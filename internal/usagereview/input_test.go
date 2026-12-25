@@ -56,6 +56,34 @@ func TestTheInputStaysWithinItsBound(t *testing.T) {
 		t.Fatalf("person wait = %+v", waited)
 	}
 	n.PersonWait = &waited
+	// Every number of a step, and every list of plugin sets and skills full.
+	big := ptr(int64(1e12))
+	for i := range full {
+		full[i].Runs, full[i].InputTokens, full[i].OutputTokens, full[i].CacheReadTokens, full[i].CacheCreationTokens = big, big, big, big, big
+		full[i].Tasks, full[i].TokensPerTask, full[i].BriefRuns, full[i].AverageBriefBytes, full[i].LargestBriefBytes = big, big, big, big, big
+	}
+	ids := make([]string, maxSetPlugins)
+	for i := range ids {
+		ids[i] = cut(long)
+	}
+	sets, skills := []gen.UsageReviewRow{}, []gen.UsageReviewRow{}
+	for _, id := range []string{"1", "2", "3", "4", "5", "none", "unknown"} {
+		r := runRow("plugins:"+id, 1e9, 1e12)
+		r.Plugins, r.FurtherPlugins = &ids, big
+		sets = append(sets, r)
+	}
+	for i := range maxSkills + 2 {
+		id := fmt.Sprintf("skill:%02d%s", i, cut(long))
+		if i == maxSkills {
+			id = "skills:none"
+		} else if i > maxSkills {
+			id = "skills:unknown"
+		}
+		r := runRow(id, 1e9, 1e12)
+		r.Name = ptr(cut(long))
+		skills = append(skills, r)
+	}
+	n.Plugins, n.Skills = &sets, &skills
 	if err := bound(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +94,23 @@ func TestTheInputStaysWithinItsBound(t *testing.T) {
 	if len(raw) > MaxInputBytes {
 		t.Errorf("%d bytes", len(raw))
 	}
-	if n.MissingSignals != 40-len(n.Signals) || n.Signals[0].Id != "failed:00" {
+	t.Logf("%d bytes, %d signals", len(raw), len(n.Signals))
+	if n.MissingSignals != 40-len(n.Signals) || (len(n.Signals) > 0 && n.Signals[0].Id != "failed:00") {
 		t.Errorf("%d signals, %d missing", len(n.Signals), n.MissingSignals)
+	}
+	// With every list full the signals are gone, then the skills and then the
+	// smallest plugin sets. The rows for none and unknown stay.
+	ids2 := func(rows []gen.UsageReviewRow) (out []string) {
+		for _, r := range rows {
+			out = append(out, r.Id)
+		}
+		return out
+	}
+	if diff := cmp.Diff([]string{"skills:none", "skills:unknown"}, ids2(*n.Skills)); diff != "" {
+		t.Errorf("skills (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"plugins:1", "plugins:2", "plugins:3", "plugins:none", "plugins:unknown"}, ids2(*n.Plugins)); diff != "" {
+		t.Errorf("plugin sets (-want +got):\n%s", diff)
 	}
 	checks := 0
 	for _, r := range n.Counts {

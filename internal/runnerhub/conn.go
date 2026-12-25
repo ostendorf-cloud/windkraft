@@ -1047,6 +1047,22 @@ func (c *conn) recordUsage(ctx context.Context, f *wire.Finished) {
 	}
 }
 
+// recordContext stores what a runner says a run started with. Like the usage
+// it is not critical for the run.
+func (c *conn) recordContext(ctx context.Context, f *wire.Finished) {
+	if f.Context == nil {
+		return
+	}
+	h := c.h
+	invalid, err := h.usage.RecordContext(ctx, f.RunID, *f.Context)
+	if len(invalid) > 0 {
+		h.log.WarnContext(ctx, "stored values of a run as unknown: they are not valid", "values", invalid, "run_id", f.RunID, "runner_id", c.runnerID)
+	}
+	if err != nil {
+		h.log.ErrorContext(ctx, "could not store what a run started with", "run_id", f.RunID, "error", err)
+	}
+}
+
 func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	h := c.h
 	if !normalizeFinished(f) {
@@ -1089,6 +1105,7 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	c.flush(ctx, f.RunID, received, h.clock.Now())
 
 	c.recordUsage(ctx, f)
+	c.recordContext(ctx, f)
 
 	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped, Interrupted: f.Interrupted,

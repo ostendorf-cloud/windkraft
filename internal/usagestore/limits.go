@@ -113,6 +113,9 @@ type StepUsage struct {
 	StepName string
 	// LiveRuns are the runs that are alive now. They add nothing to Sums yet.
 	LiveRuns int64
+	// BriefRuns are the ended runs with a known size of the brief, BriefBytes
+	// their sum and LargestBriefBytes the largest one.
+	BriefRuns, BriefBytes, LargestBriefBytes int64
 	Sums
 }
 
@@ -120,12 +123,35 @@ type StepUsage struct {
 type TaskUsage struct {
 	Total Sums
 	Steps []StepUsage
+	// Plugins and Skills are the names of the ended runs. They are filled by
+	// Store.TaskUsage only, and nil when no run has a known value.
+	Plugins, Skills *RunNames
+}
+
+// RunNames are the names of the runs that have a known value.
+type RunNames struct {
+	Runs  int64
+	Names []string
 }
 
 // TaskUsage sums the runs of a task that ended, by the step of their session
 // in the order of the first run.
 func (s *Store) TaskUsage(ctx context.Context, taskID uuid.UUID) (TaskUsage, error) {
-	return TaskUsageOf(ctx, s.q, taskID)
+	out, err := TaskUsageOf(ctx, s.q, taskID)
+	if err != nil {
+		return out, err
+	}
+	n, err := s.q.TaskRunNames(ctx, taskID)
+	if err != nil {
+		return out, fmt.Errorf("list the plugins and skills of the task: %w", err)
+	}
+	if n.PluginRuns > 0 {
+		out.Plugins = &RunNames{Runs: n.PluginRuns, Names: n.PluginNames}
+	}
+	if n.SkillRuns > 0 {
+		out.Skills = &RunNames{Runs: n.SkillRuns, Names: n.SkillNames}
+	}
+	return out, nil
 }
 
 // TaskUsageOf is TaskUsage on the given queries.
@@ -138,6 +164,7 @@ func TaskUsageOf(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID) (Tas
 	for _, r := range rows {
 		st := StepUsage{
 			StepKey: r.StepKey, StepName: r.StepName, LiveRuns: r.LiveRuns,
+			BriefRuns: r.BriefRuns, BriefBytes: r.BriefBytes, LargestBriefBytes: r.LargestBriefBytes,
 			Sums: Sums{
 				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests,
 				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,

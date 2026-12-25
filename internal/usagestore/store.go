@@ -18,6 +18,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
@@ -145,6 +146,39 @@ func (s *Store) RecordRun(ctx context.Context, runID uuid.UUID, r usage.Report) 
 		}
 		return nil
 	})
+}
+
+// RecordContext stores the size of the brief, the plugins and the skills a
+// runner reports for a run. A value outside its limits is stored as unknown and
+// returned by name, so one bad value does not touch the others. The values are
+// set once; a report that arrives again changes nothing.
+func (s *Store) RecordContext(ctx context.Context, runID uuid.UUID, c wire.RunContext) ([]string, error) {
+	var invalid []string
+	params := sqlcgen.SetRunContextParams{ID: runID}
+	if wire.ValidBriefBytes(c.BriefBytes) {
+		params.BriefBytes = c.BriefBytes
+	} else {
+		invalid = append(invalid, "brief_bytes")
+	}
+	switch {
+	case !wire.ValidPlugins(c.Plugins):
+		invalid = append(invalid, "plugins")
+	case c.Plugins != nil:
+		data, err := json.Marshal(c.Plugins)
+		if err != nil {
+			return invalid, fmt.Errorf("encode the plugins: %w", err)
+		}
+		params.Plugins = data
+	}
+	if wire.ValidSkills(c.Skills) {
+		params.Skills = c.Skills
+	} else {
+		invalid = append(invalid, "skills")
+	}
+	if _, err := s.q.SetRunContext(ctx, params); err != nil {
+		return invalid, fmt.Errorf("set what the run started with: %w", err)
+	}
+	return invalid, nil
 }
 
 // Expire deletes the requests, the samples of runners and the history that are

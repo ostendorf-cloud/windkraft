@@ -257,6 +257,13 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 	return gen.GetUsageSeries200JSONResponse(out), nil
 }
 
+func toRunNames(n *RunNames) *gen.TaskRunNames {
+	if n == nil {
+		return nil
+	}
+	return &gen.TaskRunNames{Runs: n.Runs, Names: append([]string{}, n.Names...)}
+}
+
 // GetTaskUsage reports the usage of one task by step.
 func (h *Handlers) GetTaskUsage(ctx context.Context, req gen.GetTaskUsageRequestObject) (gen.GetTaskUsageResponseObject, error) {
 	if _, err := sqlcgen.New(h.store.pool).GetTask(ctx, req.TaskId); db.IsNoRows(err) {
@@ -270,8 +277,13 @@ func (h *Handlers) GetTaskUsage(ctx context.Context, req gen.GetTaskUsageRequest
 	}
 	out := gen.TaskUsage{Total: ToSums(u.Total), Steps: make([]gen.StepUsage, 0, len(u.Steps))}
 	for _, st := range u.Steps {
-		out.Steps = append(out.Steps, gen.StepUsage{StepKey: st.StepKey, StepName: st.StepName, LiveRuns: st.LiveRuns, Sums: ToSums(st.Sums)})
+		step := gen.StepUsage{StepKey: st.StepKey, StepName: st.StepName, LiveRuns: st.LiveRuns, Sums: ToSums(st.Sums)}
+		if st.BriefRuns > 0 {
+			step.Brief = &gen.StepBrief{Runs: st.BriefRuns, AverageBytes: st.BriefBytes / st.BriefRuns, LargestBytes: st.LargestBriefBytes}
+		}
+		out.Steps = append(out.Steps, step)
 	}
+	out.Plugins, out.Skills = toRunNames(u.Plugins), toRunNames(u.Skills)
 	return gen.GetTaskUsage200JSONResponse(out), nil
 }
 

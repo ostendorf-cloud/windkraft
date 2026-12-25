@@ -17,7 +17,8 @@ SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_co
        recording_size, started_at, ended_at, created_at,
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
        usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
-       skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash
+       skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash,
+       brief_bytes, plugins, skills
 FROM runs
 WHERE id = $1
 `
@@ -52,6 +53,9 @@ type GetRunRow struct {
 	WorkflowRevision         *int32
 	Release                  *string
 	RulesHash                *string
+	BriefBytes               *int64
+	Plugins                  []byte
+	Skills                   []string
 }
 
 func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
@@ -87,6 +91,9 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 		&i.WorkflowRevision,
 		&i.Release,
 		&i.RulesHash,
+		&i.BriefBytes,
+		&i.Plugins,
+		&i.Skills,
 	)
 	return i, err
 }
@@ -198,7 +205,8 @@ SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_co
        recording_size, started_at, ended_at, created_at,
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
        usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
-       skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash
+       skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash,
+       brief_bytes, plugins, skills
 FROM runs
 WHERE session_id = ANY($1::uuid[])
 ORDER BY session_id, attempt
@@ -234,6 +242,9 @@ type ListRunsOfSessionsRow struct {
 	WorkflowRevision         *int32
 	Release                  *string
 	RulesHash                *string
+	BriefBytes               *int64
+	Plugins                  []byte
+	Skills                   []string
 }
 
 // Runs of sessions, oldest first.
@@ -276,6 +287,9 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 			&i.WorkflowRevision,
 			&i.Release,
 			&i.RulesHash,
+			&i.BriefBytes,
+			&i.Plugins,
+			&i.Skills,
 		); err != nil {
 			return nil, err
 		}

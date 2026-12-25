@@ -5923,8 +5923,11 @@ export interface components {
         /**
          * @description One row of the input of a review. `id` says what it is: `totals`, `account:<name>`, `step:<key>`,
          *     `project:<id>`, `task:<number>`, the signals `failed:<reason>`, `after_failure:<step>`,
-         *     `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, and the counts
-         *     `returns:<reason>`, `check:<name>` and `filed_by_agents`. A field that does not apply is absent.
+         *     `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, the counts
+         *     `returns:<reason>`, `check:<name>` and `filed_by_agents`, the plugin sets `plugins:<n>`,
+         *     `plugins:none` and `plugins:unknown`, and the skills `skill:<name>`, `skills:none` and
+         *     `skills:unknown`. The tokens of a skill row are those of the whole runs that used the skill, and one
+         *     run can be in several skill rows. A field that does not apply is absent.
          *     One run can be in several signals, so signals do not add up.
          */
         UsageReviewRow: {
@@ -5981,6 +5984,33 @@ export interface components {
             tasks?: number;
             /** Format: int64 */
             tokens_per_task?: number;
+            /**
+             * Format: int64
+             * @description Of a step: the runs with a known size of the brief.
+             */
+            brief_runs?: number;
+            /**
+             * Format: int64
+             * @description Of a step.
+             */
+            average_brief_bytes?: number;
+            /**
+             * Format: int64
+             * @description Of a step.
+             */
+            largest_brief_bytes?: number;
+            /** @description Of a plugin set: at most 10 plugin ids, without versions, each at most 80 characters. */
+            plugins?: string[];
+            /**
+             * Format: int64
+             * @description Of a plugin set: the plugins beyond those in `plugins`.
+             */
+            further_plugins?: number;
+            /**
+             * Format: int64
+             * @description Of a plugin set or a skill row.
+             */
+            tokens_per_run?: number;
             /** @description Of a task: 1 plus its returns. */
             rounds?: number;
             /** Format: int64 */
@@ -6057,6 +6087,10 @@ export interface components {
             steps: components["schemas"]["UsageReviewRow"][];
             /** @description The 10 with the most tokens. */
             projects: components["schemas"]["UsageReviewRow"][];
+            /** @description The 5 plugin sets with the most tokens, then the runs with none and with unknown plugins. Absent in an older review. */
+            plugins?: components["schemas"]["UsageReviewRow"][];
+            /** @description The 15 skills with the most tokens, then the runs that used none and those where it is unknown. Absent in an older review. When the input is too large without signals, the skills and then the plugin sets with the fewest tokens are left out. */
+            skills?: components["schemas"]["UsageReviewRow"][];
             /** @description The 10 with the most tokens. */
             tasks: components["schemas"]["UsageReviewRow"][];
             /** @description The 30 with the most tokens. */
@@ -6483,6 +6517,22 @@ export interface components {
              * @example 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
              */
             skills_commit?: string | null;
+            /**
+             * Format: int64
+             * @description The size of the brief file as the agent got it, in bytes. It does not hold what the agent program loads itself. `null` when the run ended before the brief was complete, for a run of an older runner and for older runs.
+             * @example 49152
+             */
+            brief_bytes: number | null;
+            /** @description The plugins the session loaded, without built-in ones, also those the repository does not enable. An empty list is none. `null` is unknown: the agent program is not Claude Code, the plugins could not be listed, or the runner or the run is older. */
+            plugins: components["schemas"]["RunPlugin"][] | null;
+            /**
+             * @description The names of the skills the run used, each once, sorted. An empty list is none. `null` is unknown: the agent program is not Claude Code, the runner collects no usage, the run reported no request, or the runner or the run is older.
+             * @example [
+             *       "skills:go",
+             *       "commit"
+             *     ]
+             */
+            skills: string[] | null;
             state: components["schemas"]["RunState"];
             /** @description The outcome key the agent returned. */
             outcome?: string | null;
@@ -6507,6 +6557,32 @@ export interface components {
             created_at: string;
             /** @description What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it. */
             usage?: components["schemas"]["RunUsage"] | null;
+        };
+        /** @description One plugin a session loads. Built-in plugins are left out. */
+        RunPlugin: {
+            /**
+             * @description `name@marketplace`.
+             * @example skills@example-market
+             */
+            id: string;
+            /**
+             * @description The version, or empty when the plugin has none.
+             * @example 1.4.0
+             */
+            version: string;
+        };
+        /** @description What a run started with and what of it the agent used. `null` is unknown, an empty list is none. */
+        RunContext: {
+            /**
+             * Format: int64
+             * @description The size of the brief file as the agent gets it.
+             * @example 49152
+             */
+            brief_bytes: number | null;
+            /** @description The plugins the session loads. */
+            plugins: components["schemas"]["RunPlugin"][] | null;
+            /** @description The names of the used skills, each once, sorted. */
+            skills: string[] | null;
         };
         /**
          * @description The tokens and the estimated cost of the requests the agent made in one run. The numbers are
@@ -7805,12 +7881,51 @@ export interface components {
              */
             live_runs: number;
             sums: components["schemas"]["UsageSums"];
+            /** @description The size of the briefs of the ended runs. `null` when no run has a known size. */
+            brief?: components["schemas"]["StepBrief"] | null;
+        };
+        StepBrief: {
+            /**
+             * Format: int64
+             * @description The ended runs with a known size.
+             * @example 3
+             */
+            runs: number;
+            /**
+             * Format: int64
+             * @example 40960
+             */
+            average_bytes: number;
+            /**
+             * Format: int64
+             * @example 49152
+             */
+            largest_bytes: number;
+        };
+        TaskRunNames: {
+            /**
+             * Format: int64
+             * @description The ended runs with a known value.
+             * @example 4
+             */
+            runs: number;
+            /**
+             * @description Every name of these runs once, sorted.
+             * @example [
+             *       "skills@example-market"
+             *     ]
+             */
+            names: string[];
         };
         /** @description The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage. */
         TaskUsage: {
             total: components["schemas"]["UsageSums"];
             /** @description In the order of the first run. */
             steps: components["schemas"]["StepUsage"][];
+            /** @description The plugins of the ended runs, without versions. `null` when no run has a known value. */
+            plugins?: components["schemas"]["TaskRunNames"] | null;
+            /** @description The skills the ended runs used. `null` when no run has a known value. */
+            skills?: components["schemas"]["TaskRunNames"] | null;
         };
         /**
          * @description The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
@@ -8812,6 +8927,8 @@ export interface components {
             pushed?: boolean;
             /** @description The commit of the task branch on the remote, as the runner saw it when the run ended. Absent when the branch is not on the remote or the runner could not read it. An older runner does not send it, an older server ignores it. */
             pushed_commit?: string;
+            /** @description The size of the brief, the loaded plugins and the names of the used skills. Absent when all are unknown. An older runner does not send it, an older server ignores it. The server stores a value outside its limits as unknown. */
+            context?: components["schemas"]["RunContext"];
             /** @description Why the runner could not start or run the agent. A frame with an `error` and no result is the failure `runner_error`. A non-empty result wins over a non-zero exit code and over an error of the runner. */
             error?: string | null;
         };

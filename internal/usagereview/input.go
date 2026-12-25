@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,6 +35,9 @@ const (
 	maxSignals    = 30
 	maxChecks     = 10
 	maxTop        = 3
+	maxPluginSets = 5
+	maxSetPlugins = 10
+	maxSkills     = 15
 	// maxName is the longest name or title of a row.
 	maxName = 80
 )
@@ -207,10 +211,21 @@ func (in *Input) Numbers(ctx context.Context, from, to time.Time) (gen.UsageRevi
 	for _, g := range steps {
 		stepNames[g.key] = g.label
 	}
+	sizes, err := in.q.BriefSizeByStep(ctx, sqlcgen.BriefSizeByStepParams{RangeStart: from, RangeEnd: to})
+	if err != nil {
+		return out, fmt.Errorf("sum the sizes of the briefs: %w", err)
+	}
+	briefs := map[string]sqlcgen.BriefSizeByStepRow{}
+	for _, b := range sizes {
+		briefs[b.StepKey] = b
+	}
 	for _, g := range first(steps, maxSteps) {
 		r := row("step:"+g.key, g.label, g.sums)
 		if n := review.StepTasks[g.key]; n > 0 {
 			r.Tasks, r.TokensPerTask = ptr(n), ptr(total(g.sums)/n)
+		}
+		if b, ok := briefs[g.key]; ok {
+			r.BriefRuns, r.AverageBriefBytes, r.LargestBriefBytes = ptr(b.Runs), ptr(b.Bytes/b.Runs), ptr(b.Largest)
 		}
 		out.Steps = append(out.Steps, r)
 	}
@@ -236,6 +251,12 @@ func (in *Input) Numbers(ctx context.Context, from, to time.Time) (gen.UsageRevi
 		return out, fmt.Errorf("read the waits for a person: %w", err)
 	}
 	out.PersonWait = ptr(personWait(waits))
+	if out.Plugins, err = in.pluginSets(ctx, from, to); err != nil {
+		return out, err
+	}
+	if out.Skills, err = in.skills(ctx, from, to); err != nil {
+		return out, err
+	}
 	if err := bound(&out); err != nil {
 		return out, err
 	}
@@ -243,6 +264,56 @@ func (in *Input) Numbers(ctx context.Context, from, to time.Time) (gen.UsageRevi
 }
 
 func first[T any](s []T, n int) []T { return s[:min(len(s), n)] }
+
+// runRow is a row of runs that are counted by what they started with or used.
+func runRow(id string, runs, tokens int64) gen.UsageReviewRow {
+	return gen.UsageReviewRow{Id: id, Runs: ptr(runs), TotalTokens: ptr(tokens), TokensPerRun: ptr(tokens / runs)}
+}
+
+// pluginSets are the plugin sets with the most tokens, then the runs with no
+// plugin and those where the plugins are unknown.
+func (in *Input) pluginSets(ctx context.Context, from, to time.Time) (*[]gen.UsageReviewRow, error) {
+	rows, err := in.q.PluginSetUsage(ctx, sqlcgen.PluginSetUsageParams{RangeStart: from, RangeEnd: to, MaxSets: maxPluginSets})
+	if err != nil {
+		return nil, fmt.Errorf("sum the usage by plugin set: %w", err)
+	}
+	out, rest := []gen.UsageReviewRow{}, []gen.UsageReviewRow{}
+	for _, r := range rows {
+		if r.Kind != "set" {
+			rest = append(rest, runRow("plugins:"+r.Kind, r.Runs, r.Tokens))
+			continue
+		}
+		set := runRow("plugins:"+strconv.Itoa(len(out)+1), r.Runs, r.Tokens)
+		set.Plugins = ptr(first(r.Ids, maxSetPlugins))
+		if n := len(r.Ids) - maxSetPlugins; n > 0 {
+			set.FurtherPlugins = ptr(int64(n))
+		}
+		out = append(out, set)
+	}
+	out = append(out, rest...)
+	return &out, nil
+}
+
+// skills are the skills of the runs with the most tokens, then the runs that
+// used none and those where it is unknown.
+func (in *Input) skills(ctx context.Context, from, to time.Time) (*[]gen.UsageReviewRow, error) {
+	rows, err := in.q.SkillUsage(ctx, sqlcgen.SkillUsageParams{RangeStart: from, RangeEnd: to, MaxSkills: maxSkills})
+	if err != nil {
+		return nil, fmt.Errorf("sum the usage by skill: %w", err)
+	}
+	out, rest := []gen.UsageReviewRow{}, []gen.UsageReviewRow{}
+	for _, r := range rows {
+		if r.Kind != "skill" {
+			rest = append(rest, runRow("skills:"+r.Kind, r.Runs, r.Tokens))
+			continue
+		}
+		skill := runRow("skill:"+r.Name, r.Runs, r.Tokens)
+		skill.Name = ptr(r.Name)
+		out = append(out, skill)
+	}
+	out = append(out, rest...)
+	return &out, nil
+}
 
 // top are the keys with the most tokens.
 func top[K comparable](m map[K]int64, order func(a, b K) int) []K {
@@ -357,17 +428,41 @@ func personWait(waits []activity.DoneWait) gen.UsageReviewPersonWait {
 	return out
 }
 
-// bound drops the signals with the fewest tokens until the input fits.
+// bound drops the signals with the fewest tokens until the input fits. When no
+// signal is left, the skills and then the plugin sets with the fewest tokens go.
+// The rows for none and unknown stay.
 func bound(n *gen.UsageReviewNumbers) error {
 	for {
 		raw, err := engine.EncodeUsageNumbers(*n)
 		if err != nil {
 			return err
 		}
-		if len(raw) <= MaxInputBytes || len(n.Signals) == 0 {
+		switch {
+		case len(raw) <= MaxInputBytes:
+			return nil
+		case len(n.Signals) > 0:
+			n.Signals = n.Signals[:len(n.Signals)-1]
+			n.MissingSignals++
+		case dropLast(n.Skills, "skill:"):
+		case dropLast(n.Plugins, "plugins:"):
+		default:
 			return nil
 		}
-		n.Signals = n.Signals[:len(n.Signals)-1]
-		n.MissingSignals++
 	}
+}
+
+// dropLast removes the last row that names a skill or a plugin set, and tells
+// whether there was one.
+func dropLast(rows *[]gen.UsageReviewRow, prefix string) bool {
+	if rows == nil {
+		return false
+	}
+	for i := len(*rows) - 1; i >= 0; i-- {
+		id := (*rows)[i].Id
+		if strings.HasPrefix(id, prefix) && id != prefix+"none" && id != prefix+"unknown" {
+			*rows = slices.Delete(*rows, i, i+1)
+			return true
+		}
+	}
+	return false
 }
