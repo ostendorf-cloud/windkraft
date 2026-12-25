@@ -54,6 +54,7 @@ type fakeObserver struct {
 	// waits are the durations of persons, returns the reasons of the returns.
 	waits   []time.Duration
 	returns []string
+	waited  []time.Duration
 }
 
 func (f *fakeObserver) TaskReturned(reason string) {
@@ -74,6 +75,7 @@ func (f *fakeObserver) RunEnded(agentType, state string, d time.Duration) {
 func (f *fakeObserver) RunStarted(agentType string, wait time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.waited = append(f.waited, wait)
 	f.started = append(f.started, agentType+"/"+wait.String())
 }
 
@@ -223,6 +225,8 @@ func TestTaskThatWaitsTooLongAlertsOnce(t *testing.T) {
 	e := newAlarmEnv(t, 10*time.Minute)
 	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
+	// Ends of runs have the clock of the database, so the test starts in the past.
+	e.clock.Advance(-3 * time.Hour)
 	// No runner at all: the task waits, and no runner alarm applies either.
 	task := e.started(project.Id)
 
@@ -243,16 +247,28 @@ func TestTaskThatWaitsTooLongAlertsOnce(t *testing.T) {
 	e.tick()
 	e.expect("task_waiting_too_long/firing")
 
-	// A new stay in waiting is a new alarm: the task ran and waits again.
-	e.exec("UPDATE tasks SET step_entered_at = $1 WHERE id = $2", e.clock.Now().Add(-11*time.Minute), task.Id)
+	// A new wait is a new alarm: the task ran for the rest of the three hours and waits again.
+	runner := e.runnerOf("r1", "personal", 1, true)
 	e.tick()
-	e.expect("task_waiting_too_long/firing", "task_waiting_too_long/firing")
+	e.clock.Advance(3*time.Hour - 12*time.Minute)
+	one := 1
+	if err := e.run(engine.RunFinished{ExitCode: &one}, e.hub.lastStart(t).RunID); err != nil {
+		t.Fatal(err)
+	}
+	e.hub.disconnect(runner)
+	e.tick()
+	e.expect("task_waiting_too_long/firing")
+	e.clock.Advance(11 * time.Minute)
+	e.tick()
+	if n := e.waitAlarms(); n != 2 {
+		t.Errorf("alarms = %d, want one for each wait", n)
+	}
 	if n := len(e.svc.WaitAlertKeys()); n != 1 {
 		t.Errorf("alerted keys = %d, want the one task that still waits", n)
 	}
 
 	// The task is placed: the key is pruned.
-	e.runnerOf("r1", "personal", 1, true)
+	e.hub.connect(runner)
 	e.tick()
 	e.tick()
 	if n := len(e.svc.WaitAlertKeys()); n != 0 {
@@ -336,4 +352,10 @@ func TestPausedSchedulerGivesNoWaitOrRunnerAlarm(t *testing.T) {
 	decode[gen.Scheduler](t, e.do(http.MethodPatch, "/scheduler", map[string]any{"paused": false}), http.StatusOK)
 	e.tick()
 	e.expect("runner_disconnected/firing", "task_waiting_too_long/firing")
+}
+
+func (f *fakeObserver) queueWaits() []time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.waited)
 }

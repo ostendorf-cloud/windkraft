@@ -23,10 +23,10 @@ const (
 	noRunnerGrace = 2 * time.Minute
 )
 
-// waitKey names one stay of a task in the waiting status.
+// waitKey names one wait of a task for a runner.
 type waitKey struct {
 	task    uuid.UUID
-	entered int64 // UnixMicro of step_entered_at
+	entered int64 // UnixMicro of waiting_since
 }
 
 // alarmState is what the scheduler remembers about its alarms. It lives in
@@ -37,7 +37,7 @@ type alarmState struct {
 	// the condition does not hold.
 	noRunnerSince time.Time
 	noRunnerFired bool
-	// waiting holds the stays already alerted. It is pruned to the tasks that
+	// waiting holds the waits already alerted. It is pruned to the tasks that
 	// still wait, so it stays bounded.
 	waiting map[waitKey]bool
 }
@@ -74,7 +74,7 @@ func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 		}
 		key := waitKey{task: r.ID, entered: r.WaitingSince.UnixMicro()}
 		if held {
-			// The stay goes on: a task alerted before does not alert again.
+			// The wait goes on: a task alerted before does not alert again.
 			if s.alarms.waiting[key] {
 				seen[key] = true
 			}
@@ -163,8 +163,8 @@ func (t *tick) noRunnerAlarm(ctx context.Context) {
 	a.noRunnerSince, a.noRunnerFired = time.Time{}, false
 }
 
-// WaitAlertKeys returns how many stays in waiting the scheduler has alerted
-// and still remembers. Tests use it to check that the set stays bounded.
+// WaitAlertKeys returns the tasks of the waits the scheduler has alerted and
+// still remembers. Tests use it to check that the set stays bounded.
 func (s *Service) WaitAlertKeys() []uuid.UUID {
 	s.alarms.mu.Lock()
 	defer s.alarms.mu.Unlock()

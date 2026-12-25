@@ -21,7 +21,7 @@ type Observer interface {
 	// it never started.
 	RunEnded(agentType, state string, d time.Duration)
 	// RunStarted is called when a run was created for a waiting task. queueWait
-	// is the time the task waited.
+	// is the time the task waited, counted from the start of the wait.
 	RunStarted(agentType string, queueWait time.Duration)
 	// PersonWaitEnded is called when a request that waited for a person was
 	// closed. resolution is answered or canceled and d the time it waited for a

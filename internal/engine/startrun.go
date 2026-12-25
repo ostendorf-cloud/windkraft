@@ -162,6 +162,12 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 			readToken = tok
 		}
 
+		// Read before the transition: the view holds only waiting tasks.
+		waitingSince, err := q.WaitingSince(ctx, taskID)
+		waited := err == nil
+		if err != nil && !db.IsNoRows(err) {
+			return fmt.Errorf("read the start of the wait: %w", err)
+		}
 		change, err := tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunStarting, RunID: &runID, RunnerID: &runnerID})
 		if err != nil {
 			return err
@@ -205,8 +211,8 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		if err != nil {
 			return err
 		}
-		if s.observer != nil && row.StepEnteredAt != nil {
-			wait := max(startedAt.Sub(*row.StepEnteredAt), 0)
+		if s.observer != nil && waited {
+			wait := max(startedAt.Sub(waitingSince), 0)
 			obs := s.observer
 			tx.After(func(context.Context) { obs.RunStarted(choice.agentType, wait) })
 		}
