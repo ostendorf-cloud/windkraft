@@ -2,6 +2,7 @@
 
 import type { Page } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { reviewId } from './mock-reviews'
 
 // The one frame of every page: back link (detail pages), title with the primary button beside it, intro,
 // filters, then the content, in two widths, both left.
@@ -36,6 +37,15 @@ const pages: Record<string, Parts> = {
   runners: { path: '/runners', width: 'full', action: 'New runner' },
   providers: { path: '/providers', width: 'full', intro: 'Add the accounts' },
   usage: { path: '/usage', width: 'full', intro: 'What the runs used', filter: 'Range' },
+  usageReviews: {
+    path: '/usage/reviews',
+    width: 'full',
+    back: 'Usage',
+    action: 'Review now',
+    intro: 'A usage review',
+    filter: 'Range to review',
+  },
+  usageReview: { path: `/usage/reviews/${reviewId}`, width: 'full', back: 'Usage reviews' },
   releases: { path: '/releases', width: 'full', intro: 'Open releases', filter: 'Project' },
   projectReleases: {
     path: `/releases?project=${project}`,

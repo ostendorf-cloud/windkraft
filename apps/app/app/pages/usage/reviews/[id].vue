@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowLeft } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
 // One review: its state, the totals of the range, the wastes it names and what it used itself. Every number
@@ -30,23 +29,13 @@ const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
         ? t('usageReview.of', { from: format.dateTime(review.from), to: format.dateTime(review.to) })
         : t('usageReview.title')
     "
+    :back="{ to: localePath('/usage/reviews'), label: t('usageReview.back') }"
     :status="status"
     :error="query.error.value"
     :empty-title="t('usageReview.empty.title')"
     :empty-text="t('usageReview.empty.text')"
     @retry="query.refetch()"
   >
-    <template #switch>
-      <div>
-        <UiButton as-child variant="ghost" size="sm">
-          <NuxtLink :to="localePath('/usage/reviews')">
-            <ArrowLeft />
-            {{ t('usageReview.back') }}
-          </NuxtLink>
-        </UiButton>
-      </div>
-    </template>
-
     <template v-if="review">
       <div class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" role="status">
         <UsageReviewStateBadge :state="review.state" />
