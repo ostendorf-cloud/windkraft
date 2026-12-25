@@ -1641,7 +1641,7 @@ func (q *Queries) ListInboxSecrets(ctx context.Context, ids []uuid.UUID) ([]List
 const listInboxTasks = `-- name: ListInboxTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
        t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at,
-       t.attention_audience, t.passed_on_reason, t.person_reason, t.no_reaction_since, t.attention_level, backlog_by_orchestrator, t.target_release, t.released_in, p.name AS project_name,
+       t.attention_audience, t.passed_on_reason, t.person_reason, t.no_reaction_since, t.attention_level, t.target_release, t.released_in, p.name AS project_name,
        COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
        hr.kind AS human_kind,
        (SELECT count(*) FROM orchestrator_log l
@@ -1659,33 +1659,32 @@ type ListInboxTasksParams struct {
 }
 
 type ListInboxTasksRow struct {
-	ID                    uuid.UUID
-	Number                int64
-	ProjectID             uuid.UUID
-	Title                 string
-	Priority              string
-	State                 string
-	StepKey               *string
-	StepStatus            *string
-	CurrentRunID          *uuid.UUID
-	SuggestionTarget      *string
-	AttentionReason       *string
-	RunnerID              *uuid.UUID
-	CreatedBy             string
-	InitiativeID          *uuid.UUID
-	UpdatedAt             time.Time
-	AttentionAudience     string
-	PassedOnReason        *string
-	PersonReason          *string
-	NoReactionSince       *time.Time
-	AttentionLevel        *string
-	BacklogByOrchestrator bool
-	TargetRelease         *string
-	ReleasedIn            *string
-	ProjectName           string
-	WaitingSince          time.Time
-	HumanKind             *string
-	OpenProposals         int64
+	ID                uuid.UUID
+	Number            int64
+	ProjectID         uuid.UUID
+	Title             string
+	Priority          string
+	State             string
+	StepKey           *string
+	StepStatus        *string
+	CurrentRunID      *uuid.UUID
+	SuggestionTarget  *string
+	AttentionReason   *string
+	RunnerID          *uuid.UUID
+	CreatedBy         string
+	InitiativeID      *uuid.UUID
+	UpdatedAt         time.Time
+	AttentionAudience string
+	PassedOnReason    *string
+	PersonReason      *string
+	NoReactionSince   *time.Time
+	AttentionLevel    *string
+	TargetRelease     *string
+	ReleasedIn        *string
+	ProjectName       string
+	WaitingSince      time.Time
+	HumanKind         *string
+	OpenProposals     int64
 }
 
 // The tasks of a page of the inbox. open_proposals counts what the row of a
@@ -1720,7 +1719,6 @@ func (q *Queries) ListInboxTasks(ctx context.Context, arg ListInboxTasksParams) 
 			&i.PersonReason,
 			&i.NoReactionSince,
 			&i.AttentionLevel,
-			&i.BacklogByOrchestrator,
 			&i.TargetRelease,
 			&i.ReleasedIn,
 			&i.ProjectName,

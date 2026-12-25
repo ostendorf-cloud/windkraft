@@ -359,7 +359,7 @@ SELECT ((SELECT count(*)
 -- name: ListInboxTasks :many
 SELECT t.id, t.number, t.project_id, t.title, t.priority, t.state, t.step_key, t.step_status, t.current_run_id,
        t.suggestion_target, t.attention_reason, t.runner_id, t.created_by, t.initiative_id, t.updated_at,
-       t.attention_audience, t.passed_on_reason, t.person_reason, t.no_reaction_since, t.attention_level, backlog_by_orchestrator, t.target_release, t.released_in, p.name AS project_name,
+       t.attention_audience, t.passed_on_reason, t.person_reason, t.no_reaction_since, t.attention_level, t.target_release, t.released_in, p.name AS project_name,
        COALESCE(t.attention_at, t.step_entered_at, t.updated_at)::timestamptz AS waiting_since,
        hr.kind AS human_kind,
        (SELECT count(*) FROM orchestrator_log l
