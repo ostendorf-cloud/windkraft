@@ -712,6 +712,29 @@ func TestTheBuiltinReviewChecksThatTheBranchMerges(t *testing.T) {
 	}
 }
 
+func TestTheBuiltinOpenPRCompilesTheCodeAfterARebase(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		var p string
+		for _, s := range builtin(t, key).Steps {
+			if s.Key == "open_pr" {
+				p = s.Agent.Instruction
+			}
+		}
+		for _, want := range []string{
+			"quick compile or type check of the code and its tests",
+			"Do not fix the code and do not undo the rebase",
+			"names no such check, or the host lacks a tool for it",
+			"rebase once more as in step 1, with its checks",
+		} {
+			if !strings.Contains(p, want) {
+				t.Errorf("the open_pr instruction of %s lacks %q", key, want)
+			}
+		}
+	}
+}
+
 func TestTheBuiltinStepsPutPicturesOnThePullRequest(t *testing.T) {
 	t.Parallel()
 

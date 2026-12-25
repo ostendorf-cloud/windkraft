@@ -353,10 +353,12 @@ steps:
 
         1. Check that the branch is clean and holds the work: run `git status` and `git log` against the default branch. Right before the push, fetch and rebase the branch onto the current default branch.
            - Resolve conflicts only in generated files and in the running numbers of migrations or decision records, as the repository's `AGENTS.md` or contributing guide describes. Never merge generated files by hand: generate them again. Renumber a migration or record whose number the default branch took, without changing its content.
-           - After a rebase, run the checks the repository names for generated code, not the whole suite.
+           - When the rebase moved the branch, run the checks the repository names for generated code and the quick compile or type check of the code and its tests that it names for this. Do not run the whole suite.
+           - When the compile or type check fails, run it on the default branch too: `git switch --detach origin/<default branch>`, then switch back to the branch of the task. When it passes there, end with `needs_work` and name the command and the error. Do not fix the code and do not undo the rebase, so that Implement sees the error. When it fails there with the same error, go on and say so in your comment.
+           - When the repository names no such check, or the host lacks a tool for it, go on and say so in your comment. CI then decides.
            - For a conflict in code written by hand, or any other change the branch needs, run `git rebase --abort` if a rebase is open, end with `needs_work` and say what the Implement step must do. End with `blocked` only when a person must act.
         2. Look for a pull request of this branch first (`gh pr list --head <branch>`). If one exists, use it and update its description when needed. When it is a draft, mark it ready with `gh pr ready` before the push of step 3, so that the checks of the push run on a pull request that is ready. A draft cannot be merged. When that fails, end with `blocked`. When its title breaks the rule of step 4, fix it with `gh pr edit --title`.
-        3. Push the branch of the task with `git push --force-with-lease`, never with a plain force. Never push to the default branch. When the push is rejected because the default branch moved again, rebase once more as in step 1.
+        3. Push the branch of the task with `git push --force-with-lease`, never with a plain force. Never push to the default branch. When the push is rejected because the default branch moved again, rebase once more as in step 1, with its checks.
         4. If none exists, open a pull request against the default branch with the `gh` command of the host. The title follows the commit rules of the repository. The description says what changed, why, and how it was tested, from the plan and the commits. The title holds no `#<n>` and does not end with a number in brackets, because the merge adds the number of the pull request. The runner refuses a title that breaks this, and the step runs again. To link the task, use its full URL in the description. Write no attribution to an AI.
         5. When the plan asks for pictures, post those that the last comment of Implement lists in one comment on the pull request: `gh pr comment <number> --body "<what they show>" --attach '../pictures/<file>#<alt text>'`, with `--attach` once per picture. Put them in a comment and not in the description, because the merge can copy the description into the commit message. Never use `--edit-last` or `--delete-last`: the last comment can be the one of a person who uses the same account.
            - Look at each picture first. Everyone who can read the pull request can see it. Attach it only when all of its content may be seen by them, and leave it out when you are in doubt. In a public repository that means everyone.
@@ -373,7 +375,7 @@ steps:
         ## Outcome
 
         - `opened`: the pull request exists and its address is in `pull_request_url`.
-        - `needs_work`: the branch needs a change to code written by hand first. The task goes back to Implement.
+        - `needs_work`: the branch needs a change to code written by hand first, for a conflict or because the code no longer compiles after the rebase. The task goes back to Implement.
     outcomes:
       - key: opened
         to: next
