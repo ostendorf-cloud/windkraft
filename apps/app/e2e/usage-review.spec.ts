@@ -64,6 +64,31 @@ test('the report shows the wastes and makes a task of a proposal', async ({ page
   await expect(findings.first().getByRole('button', { name: 'Create task' })).toBeHidden()
 })
 
+test.describe('refusals', () => {
+  // The mock answers 409, as the server does when another window made the task first.
+  test.use({ allowStatuses: [404, 409] })
+
+  test('a refused task of a finding shows the reason of the server', async ({ context, page }) => {
+    const other = await context.newPage()
+    const open = async (window: typeof page) => {
+      await window.goto(`/en-US/usage/reviews/${reviewId}`)
+      await window.getByTestId('review-finding').first().getByRole('button', { name: 'Create task' }).click()
+      const dialog = window.getByRole('dialog', { name: 'Create task' })
+      await dialog.getByLabel('Project').selectOption({ index: 1 })
+      return dialog
+    }
+    const late = await open(page)
+    const first = await open(other)
+    await first.getByRole('button', { name: 'Create task' }).click()
+    await expect(first).toBeHidden()
+
+    await late.getByRole('button', { name: 'Create task' }).click()
+    await expect(late.getByRole('alert')).toContainText(
+      'This is not possible in the current state. A task was made of this finding already',
+    )
+  })
+})
+
 test('the settings switch the weekly review on', async ({ page }) => {
   await page.goto('/en-US/settings')
   const card = page.getByTestId('settings-usage-review')

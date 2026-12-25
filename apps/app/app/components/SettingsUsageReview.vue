@@ -52,7 +52,7 @@ async function save() {
     notify.success(t('settings.usageReview.done'))
   } catch (error) {
     const result = describeFailure(error)
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     errors.value = result.fields
   } finally {
     busy.value = false
@@ -69,7 +69,7 @@ async function save() {
     <UiCardContent>
       <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
         <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <div class="flex items-center gap-2">
           <UiSwitch :id="weeklyId" :model-value="weekly" @update:model-value="setWeekly(Boolean($event))" />
