@@ -183,6 +183,7 @@ export const notificationReasons = listOf<Schemas['NotificationReason']>({
   default_branch_red: true,
   orchestrator_not_reacting: true,
   usage_review: true,
+  runner_disconnected: true,
 })
 
 export const runnerNotReadyCauses = listOf<Schemas['RunnerNotReadyCause']>({

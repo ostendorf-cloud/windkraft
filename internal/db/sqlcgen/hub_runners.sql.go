@@ -28,6 +28,42 @@ func (q *Queries) ClearRunnerNotReady(ctx context.Context, id uuid.UUID) (string
 	return name, err
 }
 
+const clearRunnersDisconnected = `-- name: ClearRunnersDisconnected :many
+UPDATE runners
+SET disconnected_since = NULL, disconnected_reported_at = NULL, disconnected_audience = NULL
+WHERE disconnected_since IS NOT NULL
+  AND (last_seen_at > disconnected_since OR NOT enabled OR deleted_at IS NOT NULL)
+RETURNING id, name, (enabled AND deleted_at IS NULL)::boolean AS back
+`
+
+type ClearRunnersDisconnectedRow struct {
+	ID   uuid.UUID
+	Name string
+	Back bool
+}
+
+// Ends the state of the runners that were seen again, are paused or are
+// deleted. back says that the runner was seen again and still takes work.
+func (q *Queries) ClearRunnersDisconnected(ctx context.Context) ([]ClearRunnersDisconnectedRow, error) {
+	rows, err := q.db.Query(ctx, clearRunnersDisconnected)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClearRunnersDisconnectedRow{}
+	for rows.Next() {
+		var i ClearRunnersDisconnectedRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Back); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getRunnerAuth = `-- name: GetRunnerAuth :one
 
 SELECT id, name, enabled, token_hash
@@ -75,6 +111,42 @@ func (q *Queries) GetRunnerNotReadyCheck(ctx context.Context, id uuid.UUID) (Get
 	return i, err
 }
 
+const listDisconnectedCandidates = `-- name: ListDisconnectedCandidates :many
+SELECT id, name
+FROM runners
+WHERE enabled AND deleted_at IS NULL AND disconnected_since IS NULL AND last_seen_at IS NOT NULL
+  AND greatest(last_seen_at, resumed_at) <= $1::timestamptz
+ORDER BY name
+`
+
+type ListDisconnectedCandidatesRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// The enabled runners that were connected once and were last seen or resumed
+// before the given time, without the reported ones. The caller leaves out the
+// connected ones.
+func (q *Queries) ListDisconnectedCandidates(ctx context.Context, before time.Time) ([]ListDisconnectedCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, listDisconnectedCandidates, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDisconnectedCandidatesRow{}
+	for rows.Next() {
+		var i ListDisconnectedCandidatesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockRunnerNotReady = `-- name: LockRunnerNotReady :one
 SELECT name, not_ready_since FROM runners WHERE id = $1 FOR NO KEY UPDATE
 `
@@ -118,6 +190,41 @@ func (q *Queries) MarkRunnerOutdated(ctx context.Context, arg MarkRunnerOutdated
 	var changed bool
 	err := row.Scan(&changed)
 	return changed, err
+}
+
+const setRunnerDisconnected = `-- name: SetRunnerDisconnected :one
+UPDATE runners
+SET disconnected_since = last_seen_at, disconnected_reported_at = $1::timestamptz,
+    disconnected_audience = $2::text
+WHERE id = $3 AND enabled AND deleted_at IS NULL AND disconnected_since IS NULL AND last_seen_at IS NOT NULL
+  AND greatest(last_seen_at, resumed_at) <= $4::timestamptz
+RETURNING name, disconnected_since
+`
+
+type SetRunnerDisconnectedParams struct {
+	ReportedAt time.Time
+	Audience   string
+	ID         uuid.UUID
+	Before     time.Time
+}
+
+type SetRunnerDisconnectedRow struct {
+	Name              string
+	DisconnectedSince *time.Time
+}
+
+// Stores that a runner is reported as not connected, since its last sight. No
+// row when it changed since it was listed.
+func (q *Queries) SetRunnerDisconnected(ctx context.Context, arg SetRunnerDisconnectedParams) (SetRunnerDisconnectedRow, error) {
+	row := q.db.QueryRow(ctx, setRunnerDisconnected,
+		arg.ReportedAt,
+		arg.Audience,
+		arg.ID,
+		arg.Before,
+	)
+	var i SetRunnerDisconnectedRow
+	err := row.Scan(&i.Name, &i.DisconnectedSince)
+	return i, err
 }
 
 const setRunnerNotReady = `-- name: SetRunnerNotReady :exec

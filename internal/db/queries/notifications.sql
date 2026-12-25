@@ -5,11 +5,12 @@ INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title
 VALUES (@kind, sqlc.narg('reason'), sqlc.narg('task_id'), sqlc.narg('project_id'), sqlc.narg('task_number'), @title, @created_at, @audience, sqlc.narg('secret'), sqlc.narg('level'), sqlc.narg('orchestrator'), sqlc.narg('held_until'))
 RETURNING id;
 
--- A message about a runner. Its title is the name of the runner
--- and its reason the cause.
+-- A message about a runner. Its title is the name of the runner. A runner that
+-- is not ready has the cause as its reason, one that is not connected the time
+-- since when.
 -- name: InsertRunnerNotification :exec
-INSERT INTO notifications (kind, reason, runner_id, title, created_at, audience)
-VALUES ('runner_not_ready', @cause::text, @runner_id::uuid, @title, @created_at, @audience);
+INSERT INTO notifications (kind, reason, runner_id, title, created_at, audience, since)
+VALUES (@kind, sqlc.narg('cause'), @runner_id::uuid, @title, @created_at, @audience, sqlc.narg('since'));
 
 -- name: LockUnexpandedNotifications :many
 -- The rows stay locked until the transaction ends, so two servers do not
@@ -113,7 +114,7 @@ CROSS JOIN user_webhooks w
 JOIN users u ON u.id = w.user_id
 WHERE n.id = ANY(@ids::uuid[]) AND w.enabled
   -- The webhook of a user carries tasks only.
-  AND n.kind NOT IN ('runner_not_ready', 'usage_review')
+  AND n.kind NOT IN ('runner_not_ready', 'runner_disconnected', 'usage_review')
   AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
 -- One batch can hold several notifications for one user. Their deliveries get
 -- their write_order in this order.
@@ -224,7 +225,7 @@ WITH due AS (
     RETURNING d.id, d.notification_id, d.user_id, d.channel, d.push_subscription_id, d.attempts
 )
 SELECT c.id, c.notification_id, c.user_id, c.channel, c.push_subscription_id, c.attempts,
-       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.orchestrator, n.created_at AS occurred_at,
+       n.kind, n.reason, n.task_id, n.project_id, n.task_number, n.runner_id, n.title, n.secret, n.orchestrator, n.created_at AS occurred_at, n.since,
        n.level, (SELECT count(*) FROM notification_deliveries m WHERE m.merged_into = c.id AND m.status = 'merged') AS merged
 FROM claimed c
 JOIN notifications n ON n.id = c.notification_id

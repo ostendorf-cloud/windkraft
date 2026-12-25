@@ -336,7 +336,7 @@ func TestPauseBesideOtherRunnersAlarms(t *testing.T) {
 		e.tick()
 		e.clock.Advance(11 * time.Minute)
 		e.tick()
-		e.expect("no_runner_connected/firing", "task_waiting_too_long/firing")
+		e.expect("runner_disconnected/firing", "no_runner_connected/firing", "task_waiting_too_long/firing")
 	})
 	t.Run("the other runner is not ready", func(t *testing.T) {
 		t.Parallel()

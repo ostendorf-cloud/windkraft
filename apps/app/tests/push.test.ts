@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import vm from 'node:vm'
 import { ApiError } from '@windkraft/api-client'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   keyToBytes,
   pushState,
@@ -384,6 +384,32 @@ describe('the service worker', () => {
     // Without the texts the push still shows the name and leads to the runners.
     const plain = worker.fallbackNotification({ runner_id: 'r1', title: 'workstation' }, '/app/')
     expect(plain.options).toMatchObject({ tag: 'runner-r1', data: { url: '/app/en-US/runners' } })
+  })
+})
+
+describe('a message about a runner that is not connected', () => {
+  const texts = JSON.parse(readFileSync(new URL('../public/push-texts.json', import.meta.url), 'utf8'))
+  const payload = {
+    reason: 'runner_disconnected',
+    runner_id: 'r1',
+    since: '2026-12-25T01:30:00Z',
+    title: 'workstation',
+  }
+
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each([
+    ['en-US', 'Runner not connected since Dec 25, 2026, 2:30 AM'],
+    ['de-DE', 'Runner nicht verbunden seit 25.12.2026, 02:30'],
+  ])('says in %s since when in the time zone of the device and opens the runners', (locale, title) => {
+    vi.stubEnv('TZ', 'Europe/Berlin')
+    const note = worker.buildNotification({ ...payload, locale }, texts)
+    expect(note.title).toBe(title)
+    expect(note.options).toMatchObject({
+      body: 'workstation',
+      tag: 'runner-r1',
+      data: { url: `/${locale}/runners` },
+    })
   })
 })
 

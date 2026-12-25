@@ -101,9 +101,10 @@ func TestATaskContinuesWhenItsRunnerReturns(t *testing.T) {
 			e.needsAttention(task.Id, "runner_lost")
 			onlyAttention := func() {
 				t.Helper()
-				got := e.notifications()
-				if len(got) != 1 || got[0].Reason == nil || *got[0].Reason != engine.ReasonNeedsAttention {
-					t.Fatalf("notifications = %+v, want one with %s", got, engine.ReasonNeedsAttention)
+				// The runner that stayed away has a message of its own.
+				const others = "SELECT count(*) FROM notifications WHERE kind <> 'runner_disconnected'"
+				if all, asked := e.count(others), e.count(others+" AND reason = $1", engine.ReasonNeedsAttention); all != 1 || asked != 1 {
+					t.Fatalf("notifications = %d, %d with %s, want one", all, asked, engine.ReasonNeedsAttention)
 				}
 			}
 			onlyAttention()

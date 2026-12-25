@@ -270,6 +270,58 @@ func TestARunnerAloneShowsThatTheSessionIsGone(t *testing.T) {
 	}
 }
 
+// disconnectedRunner is reported as not connected while the orchestrator is on.
+// It lost its connection now and the report is the last thing that happened.
+func (e *silentEnv) disconnectedRunner() uuid.UUID {
+	e.t.Helper()
+	runner := e.runnerOf("workstation", "a", 1, false)
+	e.pass(10 * time.Minute)
+	if n := e.count(`SELECT count(*) FROM notifications WHERE kind = 'runner_disconnected' AND audience = 'orchestrator'
+		AND runner_id = $1`, runner); n != 1 {
+		e.t.Fatalf("notifications for the orchestrator = %d", n)
+	}
+	return runner
+}
+
+// The clock of a disconnected runner starts when it is reported, also when it
+// was away for long before that.
+func TestADisconnectedRunnerGoesToAPersonOnce(t *testing.T) {
+	t.Parallel()
+	e := newSilentEnv(t)
+	runner := e.runnerOf("workstation", "a", 1, false)
+	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now().Add(-48*time.Hour), runner)
+	told := func() int {
+		return e.count(`SELECT count(*) FROM notifications WHERE kind = 'runner_disconnected' AND audience = 'person'
+			AND runner_id = $1 AND title = 'workstation' AND since IS NOT NULL`, runner)
+	}
+	e.pass(10 * time.Minute)
+	e.pass(59 * time.Minute)
+	if n := told(); n != 0 {
+		t.Fatalf("notifications 59 minutes after the report = %d", n)
+	}
+	e.pass(2 * time.Minute)
+	e.pass(2 * time.Hour)
+	if n := told(); n != 1 {
+		t.Errorf("notifications = %d, want 1", n)
+	}
+}
+
+func TestADisconnectedRunnerShowsThatTheSessionIsGone(t *testing.T) {
+	t.Parallel()
+	e := newSilentEnv(t)
+	runner := e.disconnectedRunner()
+	e.silence(31 * time.Minute)
+	if s := e.notReacting(); s == nil || s.Cause != gen.CauseNoCall {
+		t.Fatalf("state = %+v", s)
+	}
+	if n := e.count("SELECT count(*) FROM notifications WHERE reason = 'orchestrator_not_reacting' AND (orchestrator->>'moved')::int = 1"); n != 1 {
+		t.Errorf("notifications that count the runner = %d", n)
+	}
+	if n := e.count("SELECT count(*) FROM runners WHERE id = $1 AND disconnected_audience = 'person'", runner); n != 1 {
+		t.Error("the runner stayed with the orchestrator")
+	}
+}
+
 func TestHeldItemsAloneDoNotShowThatTheSessionIsGone(t *testing.T) {
 	t.Parallel()
 	e := newSilentEnv(t)

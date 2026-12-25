@@ -138,6 +138,10 @@ func blockerText(b gen.RunBlocker) string {
 		if b.NotReady != nil {
 			return fmt.Sprintf("Runner %s is not ready: %s %s", runner, cli.NotReadyAdvice(b.NotReady.Cause), b.NotReady.Reason)
 		}
+	case gen.RunBlockerKindRunnerDisconnected:
+		if b.Since != nil {
+			return fmt.Sprintf("Runner %s has not been connected since %s. Check that its host is on and has a network.", runner, b.Since.UTC().Format(time.RFC3339))
+		}
 	case gen.RunBlockerKindRunnerOutdated:
 		return fmt.Sprintf("Runner %s%s is older than the server. Install the runner of the release of the server.", runner, version)
 	}

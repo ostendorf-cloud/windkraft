@@ -181,7 +181,9 @@ func (s *Service) Tick(ctx context.Context) error {
 	}
 	// Before the pause returns: holds end and items are handed over while the
 	// scheduler is paused too.
-	for _, step := range []func(context.Context) error{s.EndFinishedHolds, s.Reassign, s.CheckReaction, s.watchOrchestrator} {
+	// checkDisconnected comes before CheckReaction, so a runner that is back or
+	// paused is not handed over.
+	for _, step := range []func(context.Context) error{s.checkDisconnected, s.EndFinishedHolds, s.Reassign, s.CheckReaction, s.watchOrchestrator} {
 		if err := step(ctx); err != nil {
 			errs = append(errs, err)
 		}

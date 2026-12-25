@@ -61,12 +61,20 @@ SELECT EXISTS (
       AND NOT (operation = 'holdTask' AND state = 'taken_back')
 );
 
--- The runners that are not ready and wait with the orchestrator.
+-- The runners that are not ready or not connected and wait with the
+-- orchestrator, a runner once for each of the two. since is when its clock
+-- started: when it stopped being ready, or when it was reported as not
+-- connected.
 -- name: ListOrchestratorRunners :many
-SELECT id, name, COALESCE(not_ready_cause, '')::text AS cause, COALESCE(not_ready_since, 'epoch')::timestamptz AS since
-FROM runners
-WHERE not_ready_audience = 'orchestrator' AND deleted_at IS NULL
-ORDER BY name;
+SELECT r.id, r.name, k.kind::text AS kind, k.cause::text AS cause, k.since::timestamptz AS since
+FROM runners r
+CROSS JOIN LATERAL (
+    VALUES
+        ('runner_not_ready', COALESCE(r.not_ready_cause, ''), COALESCE(r.not_ready_since, 'epoch'), r.not_ready_audience),
+        ('runner_disconnected', '', COALESCE(r.disconnected_reported_at, 'epoch'), r.disconnected_audience)
+) AS k (kind, cause, since, audience)
+WHERE k.audience = 'orchestrator' AND r.deleted_at IS NULL
+ORDER BY r.name, r.id, k.kind;
 
 -- No row when the runner does not wait with the orchestrator any more.
 -- name: HandOverRunner :one
@@ -74,5 +82,14 @@ UPDATE runners SET not_ready_audience = 'person'
 WHERE id = @id AND not_ready_audience = 'orchestrator' AND deleted_at IS NULL
 RETURNING name;
 
+-- The same for a runner that is not connected.
+-- name: HandOverDisconnectedRunner :one
+UPDATE runners SET disconnected_audience = 'person'
+WHERE id = @id AND disconnected_audience = 'orchestrator' AND deleted_at IS NULL
+RETURNING name, disconnected_since;
+
 -- name: HandOverRunners :exec
-UPDATE runners SET not_ready_audience = 'person' WHERE not_ready_audience = 'orchestrator';
+UPDATE runners
+SET not_ready_audience = CASE WHEN not_ready_audience IS NOT NULL THEN 'person' END,
+    disconnected_audience = CASE WHEN disconnected_audience IS NOT NULL THEN 'person' END
+WHERE not_ready_audience = 'orchestrator' OR disconnected_audience = 'orchestrator';

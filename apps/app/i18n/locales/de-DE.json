@@ -604,7 +604,8 @@
     "status": {
       "notReady": "Nicht bereit: {cause}",
       "refused": "Nimmt keine Läufe an bis {time}",
-      "refusedProject": "Nimmt bis {time} keine Läufe von {project} an"
+      "refusedProject": "Nimmt bis {time} keine Läufe von {project} an",
+      "disconnected": "Nicht verbunden seit {time}"
     },
     "slots": "{used} von {n} Plätzen | {used} von {n} Platz | {used} von {n} Plätzen",
     "slotsLabel": "Belegte Plätze von {program}",
@@ -775,8 +776,8 @@
       "done": "Limits gespeichert"
     },
     "notifications": {
-      "orchestrator": "Mich auch über das benachrichtigen, was beim Orchestrator liegt, und über nicht bereite Runner",
-      "orchestratorText": "Was beim Orchestrator liegt, geht nur an deinen Webhook, ohne Push. Nicht bereite Runner senden auch einen Push.",
+      "orchestrator": "Mich auch über das benachrichtigen, was beim Orchestrator liegt, und über nicht bereite oder nicht verbundene Runner",
+      "orchestratorText": "Was beim Orchestrator liegt, geht nur an deinen Webhook, ohne Push. Nicht bereite oder nicht verbundene Runner senden auch einen Push.",
       "title": "Benachrichtigungen",
       "text": "Wähle, wo windkraft dir meldet, dass eine Aufgabe auf dich wartet oder erledigt ist. Jede Aufgabe erscheint außerdem im Posteingang, egal was du hier wählst.",
       "webhook": {
@@ -1592,6 +1593,7 @@
       "done": "Aufgabe {number} ist erledigt",
       "fallback": "Aufgabe {number} braucht dich",
       "runner_not_ready": "Runner nicht bereit: {cause}",
+      "runner_disconnected": "Runner nicht verbunden seit {time}",
       "secret_caught": "Geheimnis auf {runner} abgefangen",
       "secret_github_login": "Geheimnis abgefangen: ersetze den GitHub-Login von {runner}",
       "secret_runner_token": "Geheimnis abgefangen: ersetze das Runner-Token von {runner}",
@@ -1802,6 +1804,7 @@
       "apiWithoutBudget": "Das Konto {account} rechnet nach Verbrauch ab und hat kein Budget. Gib ihm ein Tages- oder Monatsbudget.",
       "capacityWithoutAccount": "Der Runner {runner} hat kein Konto für {program}. Weise ihm ein Konto zu.",
       "runnerNotReady": "Der Runner {runner} ist nicht bereit. {advice}",
+      "runnerDisconnected": "Der Runner {runner} ist seit {time} nicht verbunden. Prüfe, ob sein Host läuft und Netz hat.",
       "runnerOutdated": "Der Runner {runner} (Version {version}) ist älter als der Server. Installiere auf seinem Host den Runner aus dem Release des Servers.",
       "runnerOutdatedNoVersion": "Der Runner {runner} ist älter als der Server. Installiere auf seinem Host den Runner aus dem Release des Servers.",
       "openProviders": "Zu den Anbietern",

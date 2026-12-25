@@ -86,7 +86,7 @@ func reasonNotReacting(cause gen.OrchestratorNotReactingCause) gen.PersonReason 
 
 // CheckReaction hands items to a person that the orchestrator does not react
 // to: first all of them when it does not react at all, then single ones and
-// the runners that are not ready. Every tick calls it.
+// the runners that are not ready or not connected. Every tick calls it.
 func (s *Service) CheckReaction(ctx context.Context) error {
 	o, err := sqlcgen.New(s.pool).GetOrchestrator(ctx)
 	if db.IsNoRows(err) {
@@ -128,7 +128,7 @@ func (s *Service) CheckReaction(ctx context.Context) error {
 		if s.now().Sub(r.Since) < after {
 			continue
 		}
-		if err := s.Do(ctx, func(tx *Tx) error { return tx.handOverRunner(ctx, r.ID, r.Cause) }); err != nil {
+		if err := s.Do(ctx, func(tx *Tx) error { return tx.handOverRunner(ctx, r) }); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -172,19 +172,26 @@ func (t *Tx) handOver(ctx context.Context, taskID uuid.UUID) error {
 	return err
 }
 
-// handOverRunner tells a person about a runner that is not ready and got no
-// reaction. It is handed over once: a ready runner forgets it.
-func (t *Tx) handOverRunner(ctx context.Context, id uuid.UUID, cause string) error {
-	name, err := t.q.HandOverRunner(ctx, id)
+// handOverRunner tells a person about a runner that is not ready or not
+// connected and got no reaction. It is handed over once: a runner that is ready
+// or back forgets it.
+func (t *Tx) handOverRunner(ctx context.Context, r sqlcgen.ListOrchestratorRunnersRow) error {
+	n := Notification{Kind: NotificationKind(r.Kind), Reason: r.Cause, Audience: gen.AttentionAudiencePerson, RunnerID: r.ID}
+	var err error
+	if n.Kind == NotifyRunnerDisconnected {
+		var row sqlcgen.HandOverDisconnectedRunnerRow
+		row, err = t.q.HandOverDisconnectedRunner(ctx, r.ID)
+		n.Title, n.Since = row.Name, row.DisconnectedSince
+	} else {
+		n.Title, err = t.q.HandOverRunner(ctx, r.ID)
+	}
 	if db.IsNoRows(err) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("hand over a runner: %w", err)
 	}
-	return t.Notify(ctx, Notification{
-		Kind: NotifyRunnerNotReady, Reason: cause, Audience: gen.AttentionAudiencePerson, RunnerID: id, Title: name,
-	})
+	return t.Notify(ctx, n)
 }
 
 // lockOrchestrator locks the row of the orchestrator. Without one the mode is

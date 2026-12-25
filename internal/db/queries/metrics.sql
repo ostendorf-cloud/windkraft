@@ -17,7 +17,8 @@ FROM runs
 GROUP BY 1, 2;
 
 -- name: CountRunnersByEnabled :many
-SELECT enabled, count(*) AS total
+SELECT enabled, count(*) AS total,
+       count(*) FILTER (WHERE enabled AND disconnected_since IS NOT NULL) AS disconnected
 FROM runners
 WHERE deleted_at IS NULL
 GROUP BY 1;

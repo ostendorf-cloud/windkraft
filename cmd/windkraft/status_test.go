@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -59,6 +60,7 @@ func TestStatus(t *testing.T) {
 				{Kind: gen.RunBlockerKindCapacityWithoutAccount, RunnerName: &bare, AgentType: &agentType},
 				{Kind: gen.RunBlockerKindRunnerNotReady, RunnerName: &laptop, NotReady: &gen.RunnerNotReady{Cause: gen.Disk, Reason: "no space left"}},
 				{Kind: gen.RunBlockerKindRunnerOutdated, RunnerName: &runner, Version: &version},
+				{Kind: gen.RunBlockerKindRunnerDisconnected, RunnerName: &laptop, Since: new(time.Date(2026, 12, 25, 1, 30, 0, 0, time.UTC))},
 			}})
 			return true
 		}
@@ -68,7 +70,7 @@ func TestStatus(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("exit %d: %s", r.code, r.errOut)
 	}
-	if !strings.HasPrefix(r.out, "Runs are blocked: 5\n") {
+	if !strings.HasPrefix(r.out, "Runs are blocked: 6\n") {
 		t.Errorf("status does not list what blocks runs first:\n%s", r.out)
 	}
 	// Each line names the place of the fix: budgets are set in Settings, not in Providers.
@@ -78,6 +80,7 @@ func TestStatus(t *testing.T) {
 		"  Runner bare has no account for codex. Put an account on it in Providers.\n",
 		"  Runner laptop is not ready: " + cli.NotReadyAdvice(gen.Disk) + " no space left\n",
 		"(version 0.5.0) is older than the server. Install the runner of the release of the server.\n",
+		"  Runner laptop has not been connected since 2026-12-25T01:30:00Z. Check that its host is on and has a network.\n",
 	} {
 		if !strings.Contains(r.out, want) {
 			t.Errorf("status misses %q:\n%s", want, r.out)

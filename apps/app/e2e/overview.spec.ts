@@ -563,6 +563,7 @@ test.describe('what blocks runs', () => {
       not_ready: { cause: 'disk', reason: '<b>no space</b>', since: '2026-01-01T00:00:00Z' },
     },
     { kind: 'runner_outdated', runner_id: runner, runner_name: 'attic', version: '0.5.0' },
+    { kind: 'runner_disconnected', runner_id: runner, runner_name: 'cellar', since: '2026-12-25T12:30:00Z' },
   ]
 
   async function blockers(page: Page, items: unknown[], status = () => 200) {
@@ -583,6 +584,7 @@ test.describe('what blocks runs', () => {
       ['bare has no account for Codex', 'Open Providers', '/en-US/providers'],
       ['laptop is not ready', 'Open Runners', '/en-US/runners'],
       ['attic (version 0.5.0) is older than the server', 'Open Runners', '/en-US/runners'],
+      ['cellar has not been connected since', 'Open Runners', '/en-US/runners'],
     ]
     await expect(banner.getByRole('listitem')).toHaveCount(entries.length)
     for (const [text, link, href] of entries) {
@@ -622,11 +624,21 @@ test.describe('what blocks runs', () => {
 
   test('a long name stays inside its row on a phone', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 })
-    await blockers(page, [{ kind: 'billing_unknown', account: 'a'.repeat(200) }])
+    await blockers(page, [
+      { kind: 'billing_unknown', account: 'a'.repeat(200) },
+      {
+        kind: 'runner_disconnected',
+        runner_id: runner,
+        runner_name: 'r'.repeat(200),
+        since: '2026-12-25T12:30:00Z',
+      },
+    ])
     await page.goto('/en-US')
-    const entry = page.getByTestId('overview-blockers').getByRole('listitem')
-    await expect(entry).toBeVisible()
-    expect(await entry.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const entries = page.getByTestId('overview-blockers').getByRole('listitem')
+    await expect(entries).toHaveCount(2)
+    for (const entry of await entries.all()) {
+      expect(await entry.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })
 
@@ -636,6 +648,7 @@ test.describe('what blocks runs', () => {
     const banner = page.getByTestId('overview-blockers')
     await expect(banner).toContainText('Läufe sind blockiert')
     await expect(banner).toContainText('Der Runner attic (Version 0.5.0) ist älter als der Server.')
+    await expect(banner).toContainText(/Der Runner cellar ist seit .*2026.* nicht verbunden\./)
     await expect(banner.getByRole('link', { name: 'Zu den Einstellungen' })).toHaveAttribute(
       'href',
       '/de-DE/settings',

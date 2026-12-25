@@ -227,6 +227,7 @@ func TestReasonOfTheMessage(t *testing.T) {
 		{engine.Notification{Kind: engine.NotifyDone}, gen.NotificationReasonDone},
 		{engine.Notification{Kind: engine.NotifyRunnerNotReady, Reason: "login"}, gen.NotificationReasonRunnerNotReady},
 		{engine.Notification{Kind: engine.NotifyUsageReview}, gen.NotificationReasonUsageReview},
+		{engine.Notification{Kind: engine.NotifyRunnerDisconnected}, gen.NotificationReasonRunnerDisconnected},
 	}
 	for _, tt := range tests {
 		if got := reasonOf(tt.n); got != tt.want {
@@ -257,6 +258,11 @@ func TestPayload(t *testing.T) {
 			"a task",
 			engine.Notification{Kind: engine.NotifyDone, TaskID: id, TaskNumber: 3, Title: "A task"},
 			`{"locale":"de","reason":"done","task_id":"01920000-0000-7000-8000-000000000001","task_number":3,"title":"A task"}`,
+		},
+		{
+			"a runner that is not connected",
+			engine.Notification{Kind: engine.NotifyRunnerDisconnected, RunnerID: id, Title: "box", Since: new(time.Date(2026, 12, 25, 1, 30, 0, 0, time.UTC))},
+			`{"locale":"de","reason":"runner_disconnected","runner_id":"01920000-0000-7000-8000-000000000001","since":"2026-12-25T01:30:00Z","title":"box"}`,
 		},
 		{
 			"a runner",

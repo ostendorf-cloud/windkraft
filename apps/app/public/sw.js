@@ -18,6 +18,13 @@ function fill(text, values) {
   return String(text).replace(/\{(\w+)\}/g, (match, name) => (name in values ? String(values[name]) : match))
 }
 
+/** A time of the payload in the locale of the text and the time zone of the device. */
+function timeOf(value, locale) {
+  const time = new Date(value || '')
+  if (Number.isNaN(time.getTime())) return ''
+  return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(time)
+}
+
 /**
  * The notification for a payload of the API (`PushPayload`): the title says what is wanted, the body is
  * the title of the task, or the name of the runner for a message about a runner. `texts` maps a locale to
@@ -53,6 +60,7 @@ function buildNotification(payload, texts, base = '/') {
           number: payload.task_number,
           count: payload.count,
           cause: of('causes')[payload.cause] || payload.cause,
+          time: timeOf(payload.since, locale),
         },
   )
   const name = String(payload.title || '')

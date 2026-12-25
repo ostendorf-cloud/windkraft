@@ -37,6 +37,10 @@ const (
 	NotifyRunnerNotReady NotificationKind = "runner_not_ready"
 	// NotifyUsageReview: a usage review has its report. It is about no task.
 	NotifyUsageReview NotificationKind = "usage_review"
+	// NotifyRunnerDisconnected: an enabled runner stays without a connection.
+	// It is about no task, Title is the name of the runner and Since its last
+	// sight.
+	NotifyRunnerDisconnected NotificationKind = "runner_disconnected"
 )
 
 // Reasons a task needs a person.
@@ -90,8 +94,11 @@ type Notification struct {
 	Audience gen.AttentionAudience
 	// Level is set for NotifyNeedsPerson and empty for the other kinds.
 	Level Level
-	// RunnerID is set for NotifyRunnerNotReady only, which has no task and no project.
-	RunnerID   uuid.UUID
+	// RunnerID is set for the kinds about a runner only, which have no task and
+	// no project.
+	RunnerID uuid.UUID
+	// Since is set for NotifyRunnerDisconnected: when the runner was seen last.
+	Since      *time.Time
 	TaskID     uuid.UUID
 	ProjectID  uuid.UUID
 	TaskNumber int64

@@ -108,7 +108,9 @@ func TestCollectorReadsTheDatabase(t *testing.T) {
 	f.task("needs_attention", "", "run_failed", 0)
 	f.task("needs_attention", "", "run_failed", 0)
 	f.task("needs_attention", "", "runner_lost", 0)
-	r1, _ := f.runner(true), f.runner(false)
+	r1, paused := f.runner(true), f.runner(false)
+	// A paused runner does not count, also before the next tick ends its report.
+	f.exec(`UPDATE runners SET disconnected_since = now(), disconnected_audience = 'person' WHERE id IN ($1, $2)`, r1, paused)
 	task := f.task("done", "", "", 0)
 	f.run(task, r1, "succeeded", "")
 	f.run(task, r1, "failed", "exit_code")
@@ -142,13 +144,16 @@ windkraft_runners{enabled="true"} 1
 # HELP windkraft_runners_connected Runners connected to this process. Sum it over the server processes.
 # TYPE windkraft_runners_connected gauge
 windkraft_runners_connected 1
+# HELP windkraft_runners_disconnected Enabled runners that have had no connection for more than 10 minutes.
+# TYPE windkraft_runners_disconnected gauge
+windkraft_runners_disconnected 1
 # HELP windkraft_metrics_scrape_error 1 when the database could not be read for the last scrape.
 # TYPE windkraft_metrics_scrape_error gauge
 windkraft_metrics_scrape_error 0
 `
 	if err := testutil.GatherAndCompare(reg, strings.NewReader(want),
 		"windkraft_tasks", "windkraft_tasks_needing_attention", "windkraft_runs", "windkraft_runners",
-		"windkraft_runners_connected", "windkraft_metrics_scrape_error"); err != nil {
+		"windkraft_runners_connected", "windkraft_runners_disconnected", "windkraft_metrics_scrape_error"); err != nil {
 		t.Error(err)
 	}
 
