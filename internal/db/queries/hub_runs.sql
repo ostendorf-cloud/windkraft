@@ -92,8 +92,8 @@ UPDATE runs
 SET read_token_hash = @hash, updated_at = now()
 WHERE id = @run_id AND state IN ('starting', 'running');
 
--- The run a read token belongs to, only while the run lives and its runner is
--- enabled and allows read access.
+-- The run a read token belongs to, only while the run lives and its runner
+-- allows read access. A paused runner finishes its runs, so their tokens go on.
 -- name: GetRunByReadToken :one
 SELECT r.id, s.runner_id, s.task_id, s.orchestrator_turn_id
 FROM runs r
@@ -101,4 +101,4 @@ JOIN sessions s ON s.id = r.session_id
 JOIN runners n ON n.id = s.runner_id
 WHERE r.read_token_hash = @hash
   AND r.state IN ('starting', 'running')
-  AND n.enabled AND n.read_access;
+  AND n.read_access;
