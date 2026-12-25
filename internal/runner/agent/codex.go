@@ -86,7 +86,11 @@ func (c Codex) HeadlessCommand(spec Spec) (Command, error) {
 	if spec.Resume {
 		args = append(args, spec.AgentSessionID)
 	}
-	args = append(args, "--", Prompt)
+	prompt := Prompt
+	if spec.Message != "" {
+		prompt = spec.Message
+	}
+	args = append(args, "--", prompt)
 	return Command{Path: c.Binary, Args: args}, nil
 }
 
@@ -94,7 +98,12 @@ func (c Codex) HeadlessCommand(spec Spec) (Command, error) {
 type codexEvent struct {
 	Type     string `json:"type"`
 	ThreadID string `json:"thread_id"`
-	Usage    *struct {
+	Item     *struct {
+		ID      string `json:"id"`
+		Type    string `json:"type"`
+		Command string `json:"command"`
+	} `json:"item"`
+	Usage *struct {
 		InputTokens       int64 `json:"input_tokens"`
 		CachedInputTokens int64 `json:"cached_input_tokens"`
 		CacheWriteTokens  int64 `json:"cache_write_input_tokens"`
@@ -121,6 +130,8 @@ type codexEvent struct {
 //     starts with "You’ve hit your usage limit" is a usage limit as well, with
 //     the reset time when the message ends with one. The messages about spent
 //     credits and a spend cap are none: waiting for a reset does not clear them.
+//   - item.started and item.completed of a command_execution name the command
+//     that is open.
 //
 // An `error` event is no failure: Codex prints one for a connection it retries.
 // A line that is no JSON object is no event.
@@ -132,6 +143,14 @@ func (Codex) ReadEvent(line []byte, now time.Time) Event {
 	switch e.Type {
 	case "thread.started":
 		return Event{SessionID: e.ThreadID}
+	case "item.started", "item.completed":
+		if e.Item == nil || e.Item.Type != "command_execution" || e.Item.ID == "" {
+			return Event{}
+		}
+		if e.Type == "item.completed" {
+			return Event{CommandEnded: e.Item.ID}
+		}
+		return Event{CommandStarted: &OpenCommand{ID: e.Item.ID, Line: e.Item.Command}}
 	case "turn.completed":
 		ev := Event{Final: true}
 		if u := e.Usage; u != nil {

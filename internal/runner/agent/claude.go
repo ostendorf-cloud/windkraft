@@ -46,6 +46,9 @@ type Claude struct {
 	// StatusLineFor gives the two fields above for an account whose login is in a
 	// directory. Nil leaves such an account without limits.
 	StatusLineFor func(dir string) (command, file string)
+	// TurnFile is the file the hooks write the end of a turn to, see WithTurnFile. Empty sets
+	// no hooks.
+	TurnFile string
 	// Dir is the login directory of the account. Empty is the default login.
 	Dir string
 }
@@ -98,7 +101,7 @@ func (c Claude) Command(spec Spec) (Command, error) {
 	} else {
 		args = append(args, "--session-id", spec.SessionID)
 	}
-	settings, err := claudeSettings(c.StatusLineCommand)
+	settings, err := claudeSettings(c.StatusLineCommand, c.TurnFile)
 	if err != nil {
 		return Command{}, fmt.Errorf("settings: %w", err)
 	}
@@ -106,6 +109,9 @@ func (c Claude) Command(spec Spec) (Command, error) {
 	prompt := Prompt
 	if spec.Resume {
 		prompt = ResumePrompt
+	}
+	if spec.Message != "" {
+		prompt = spec.Message
 	}
 	args = append(args, "--", prompt)
 	return Command{Path: c.Binary, Args: args}, nil
@@ -121,10 +127,16 @@ func (c Claude) Command(spec Spec) (Command, error) {
 // answer and hands it a JSON with the session on stdin. That JSON is where the program shows the
 // limits of the plan, so the command is the runner itself, which keeps the JSON in a file.
 // command is a shell line.
-func claudeSettings(command string) (string, error) {
+//
+// A turn file that is not empty sets the hooks of the end of a turn, see TurnReporter.
+func claudeSettings(command, turnFile string) (string, error) {
 	settings := map[string]any{"attribution": map[string]any{"commit": "", "pr": ""}}
 	if command != "" {
 		settings["statusLine"] = map[string]any{"type": "command", "command": command}
+	}
+	if turnFile != "" {
+		hook := []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": turnHook(turnFile)}}}}
+		settings["hooks"] = map[string]any{"Stop": hook, "StopFailure": hook}
 	}
 	b, err := json.Marshal(settings)
 	return string(b), err
