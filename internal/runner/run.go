@@ -945,6 +945,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	}
 	spec := agent.Spec{Model: f.Model, Thinking: f.Thinking, SessionID: uuid.NewString(), AddDirs: addDirs}
 	headless, isHeadless := adapter.(agent.Headless)
+	terminal, isTerminal := adapter.(agent.Terminal)
 	// A headless agent resumes with the ID it reported itself. Another agent resumes only when it takes the
 	// session ID of the runner, the others start fresh with the full prompt.
 	// A turn of an initiative never resumes: its input is built again each time.
@@ -952,7 +953,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		switch {
 		case isHeadless && headless.ResumeWith(stored):
 			spec.AgentSessionID, spec.Resume = stored, true
-		case !isHeadless && adapter.Resumable() && uuid.Validate(stored) == nil:
+		case !isHeadless && isTerminal && terminal.Resumable() && uuid.Validate(stored) == nil:
 			spec.SessionID, spec.Resume = stored, true
 		}
 	}
@@ -980,7 +981,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		switch {
 		case isHeadless && out.sessionID != "" && headless.ResumeWith(out.sessionID):
 			id = out.sessionID
-		case !isHeadless && adapter.Resumable():
+		case !isHeadless && isTerminal && terminal.Resumable():
 			id = spec.SessionID
 		}
 		if out.usageTotal != nil {
@@ -1161,7 +1162,7 @@ func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep w
 }
 
 // launch starts the agent the way its adapter asks for: without a terminal when
-// the adapter reads an event stream, in a pseudo terminal otherwise.
+// the adapter reads an event stream, in a pseudo terminal when it reads a screen.
 //
 // Whatever way the agent ends, the processes the run left behind end before launch returns, so
 // the run is reported and its directory removed only after them. The temporary folder of the run
@@ -1217,7 +1218,10 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 	if h, ok := adapter.(agent.Headless); ok {
 		return r.runHeadless(ctx, run, f, adapter, h, prep, inBox, spec, prior)
 	}
-	return r.runAgent(ctx, run, f, adapter, prep, inBox, spec)
+	if t, ok := adapter.(agent.Terminal); ok {
+		return r.runAgent(ctx, run, f, adapter, t, prep, inBox, spec)
+	}
+	return outcome{}, nil, fmt.Errorf("the adapter of %s names no way to run its program", adapter.Type())
 }
 
 // agentCommand builds the process of a start for both ways: it removes the result
@@ -1276,15 +1280,15 @@ func (r *Runner) announceStart(run *run, f *wire.Start, cmd *boundary.Command, s
 // runAgent starts the agent in a pseudo terminal, copies its output to the spool
 // and waits for its end. The first call of a run announces the start. The
 // context ends only after the runs ended, so the monitor stops the agent first.
-func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, spec agent.Spec) (outcome, *os.ProcessState, error) {
-	command, err := adapter.Command(spec)
+func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, terminal agent.Terminal, prep workspace.Prepared, box *runBox, spec agent.Spec) (outcome, *os.ProcessState, error) {
+	command, err := terminal.Command(spec)
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
 	}
 	if box != nil {
-		terminal := *box
-		terminal.box.Terminal = true
-		box = &terminal
+		withTTY := *box
+		withTTY.box.Terminal = true
+		box = &withTTY
 	}
 	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command)
 	if err != nil {
@@ -1340,7 +1344,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 			}
 		}()
 	}
-	out := r.monitor(run, f, adapter, cmd, exitCh, prep, send)
+	out := r.monitor(run, f, terminal, cmd, exitCh, prep, send)
 	close(stopKeys) // before the terminal is closed: no key is written to a closed terminal
 
 	cmd.Close()     // stragglers of the process group, or of the box
@@ -1380,7 +1384,7 @@ func failStart(run *run, why string) {
 // as started when the readings show it working for the settle time without a break.
 // It reads the last rows of the screen and never sleeps: the keys of an answer
 // go out from their own goroutine. It returns true when the run must end.
-func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch, send func([]agent.KeyStep), now time.Time) bool {
+func (r *Runner) watchStartup(run *run, terminal agent.Terminal, sw *startupWatch, send func([]agent.KeyStep), now time.Time) bool {
 	if now.Sub(sw.began) > r.o.StartupWindow {
 		// Working sets active to false, so the session never started when it is still set.
 		sw.active = false
@@ -1399,7 +1403,7 @@ func (r *Runner) watchStartup(run *run, adapter agent.Adapter, sw *startupWatch,
 	if len(screen) == 0 {
 		return false
 	}
-	st := adapter.Startup(screen)
+	st := terminal.Startup(screen)
 	sw.pending = ""
 	if st.Dialog != "" || st.Blocked != "" {
 		sw.workingSince = time.Time{}
@@ -1459,7 +1463,7 @@ type outcome struct {
 }
 
 // monitor waits for the end of the agent and ends it when it must.
-func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *boundary.Command, exitCh <-chan struct{}, prep workspace.Prepared, send func([]agent.KeyStep)) outcome {
+func (r *Runner) monitor(run *run, f *wire.Start, terminal agent.Terminal, cmd *boundary.Command, exitCh <-chan struct{}, prep workspace.Prepared, send func([]agent.KeyStep)) outcome {
 	var out outcome
 	sw := startupWatch{active: true, began: r.o.Now(), answered: map[string]bool{}}
 	timeout := time.NewTimer(time.Duration(f.TimeoutSecs) * time.Second)
@@ -1482,7 +1486,7 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *bo
 			out.failed = run.stopReason() == stopOutput
 			run.log.Info("stop requested, ending the agent")
 		case now := <-tick.C:
-			if sw.active && r.watchStartup(run, adapter, &sw, send, now) {
+			if sw.active && r.watchStartup(run, terminal, &sw, send, now) {
 				// The start may have stopped at a login screen: read the state again.
 				r.checkSignIn()
 				out.failed = true
@@ -1500,7 +1504,7 @@ func (r *Runner) monitor(run *run, f *wire.Start, adapter agent.Adapter, cmd *bo
 			}
 			tail, lastOutput := run.tailBytes()
 			if len(tail) > 0 && now.Sub(lastOutput) >= r.o.QuietLimit {
-				if u := adapter.DetectUsageLimit(tail, r.o.Now()); u.Hit {
+				if u := terminal.DetectUsageLimit(tail, r.o.Now()); u.Hit {
 					run.log.Warn("agent stopped at a usage limit, ending it")
 					out.usageLimit = u
 					r.terminate(cmd, exitCh)

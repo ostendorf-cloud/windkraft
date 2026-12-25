@@ -121,6 +121,7 @@ func (a fakeAdapter) Type() gen.AgentType {
 	}
 	return a.agentType
 }
+func (a fakeAdapter) Program() string { return a.bin }
 func (fakeAdapter) Probe() error      { return nil }
 func (fakeAdapter) Resumable() bool   { return true }
 func (fakeAdapter) EnvVars() []string { return agent.Claude{}.EnvVars() }

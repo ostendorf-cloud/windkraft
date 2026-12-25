@@ -78,8 +78,8 @@ class RecordTest(unittest.TestCase):
             bin_dir.mkdir()
             fake_program(
                 bin_dir,
-                "codex",
-                'if [ "$1" = "--version" ]; then echo "codex-cli 9.9.9"; exit 0; fi\n'
+                "claude",
+                'if [ "$1" = "--version" ]; then echo "9.9.9 (Claude Code)"; exit 0; fi\n'
                 'echo "Signed in as jane@corp.example.org"\n'
                 'echo "Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789"\n'
                 'echo "HOME is $HOME"\n',
@@ -88,7 +88,7 @@ class RecordTest(unittest.TestCase):
             env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
             with mock.patch.dict(os.environ, env, clear=True):
                 [path] = recorder.record(
-                    recorder.AGENTS["codex"], "signed-out", False, out_dir, assume_yes=True
+                    recorder.AGENTS["claude"], "signed-out", False, out_dir, assume_yes=True
                 )
             data = path.read_bytes()
             self.assertIn(b"Signed in as user@example.com", data)
@@ -97,8 +97,8 @@ class RecordTest(unittest.TestCase):
             self.assertNotIn(b"windkraft-fixture-", data)
             self.assertEqual(recorder.leftovers(data), [])
             meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
-            self.assertEqual(meta["agent"], "codex")
-            self.assertEqual(meta["version"], "codex-cli 9.9.9")
+            self.assertEqual(meta["agent"], "claude")
+            self.assertEqual(meta["version"], "9.9.9 (Claude Code)")
             self.assertEqual(meta["home"], "empty")
 
     def test_every_start_of_agy_turns_its_self_update_off(self):
@@ -117,7 +117,7 @@ class RecordTest(unittest.TestCase):
             with mock.patch.dict(os.environ, env, clear=True):
                 [path] = recorder.record(
                     recorder.AGENTS["antigravity"],
-                    "signed-out",
+                    "headless-signed-out",
                     False,
                     Path(tmp, "out"),
                     assume_yes=True,
@@ -127,9 +127,31 @@ class RecordTest(unittest.TestCase):
             self.assertEqual(meta["version"], "true")
 
     def test_a_guided_case_needs_a_signed_in_host(self):
-        with self.assertRaises(SystemExit) as raised:
-            recorder.record(recorder.AGENTS["codex"], "quota-end", False, Path("unused"), True)
+        with (
+            mock.patch.object(recorder.shutil, "which", return_value="claude"),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            recorder.record(recorder.AGENTS["claude"], "quota-end", False, Path("unused"), True)
         self.assertIn("--signed-in", str(raised.exception))
+
+    def test_a_headless_program_has_no_terminal_case(self):
+        for name in ("codex", "antigravity"):
+            for case in ("signed-out", "quota-end"):
+                with self.subTest(agent=name, case=case):
+                    with self.assertRaises(SystemExit) as raised:
+                        recorder.command_for(recorder.AGENTS[name], case)
+                    self.assertIn("use a headless case", str(raised.exception))
+
+    def test_automatic_records_signed_out_for_claude_code_only(self):
+        cases = []
+
+        def record(agent, case, *_):
+            cases.append((agent.name, case))
+            return []
+
+        with mock.patch.object(recorder, "record", record):
+            self.assertEqual(recorder.main(["--agent", "all", "--automatic"]), 0)
+        self.assertEqual([name for name, case in cases if case == "signed-out"], ["claude"])
 
 
 class ResumeRecordingTest(unittest.TestCase):

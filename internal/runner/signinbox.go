@@ -30,7 +30,7 @@ func (r *Runner) signInStatus(ctx context.Context, a agent.Adapter, reporter age
 		r.log.Warn("cannot read a sign-in state in the box", "agent_type", a.Type(), "error", err)
 		return agent.SignInStatus{State: agent.StateUnknown, Reason: agent.ReasonStatusFailed}
 	}
-	program := programName(a)
+	program := a.Program()
 	if _, ok := a.(agent.Boxed); !ok || program == "" {
 		return reporter.SignInStatus(ctx, env, nil)
 	}

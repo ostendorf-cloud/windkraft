@@ -78,83 +78,41 @@ func TestAdaptersNameTheVersionOfTheirRecordings(t *testing.T) {
 	}
 }
 
-// With an empty HOME no program shows a working session, and none claims a usage limit.
-// Claude Code draws its theme picker first: the runner answers it and meets the sign-in
-// screen after it, so the first screen of an empty HOME is a dialog and not yet blocked.
-func TestSignedOutScreens(t *testing.T) {
+// With an empty HOME Claude Code shows no working session and claims no usage limit. It
+// draws its theme picker first: the runner answers it and meets the sign-in screen after it,
+// so the first screen of an empty HOME is a dialog and not yet blocked.
+func TestSignedOutScreenOfClaude(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	tests := []struct {
-		name        string
-		adapter     agent.Adapter
-		wantDialog  string
-		wantBlocked bool
-	}{
-		{"claude", agent.Claude{}, "theme", false},
-		{"codex", agent.Codex{}, "", false},
-		{"antigravity", agent.Antigravity{}, "", true},
+	screen := fixture(t, "claude", "signed-out")
+	if m := meta(t, "claude", "signed-out"); m.Home != "empty" {
+		t.Fatalf("recorded with home %q", m.Home)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			screen := fixture(t, tt.name, "signed-out")
-			if m := meta(t, tt.name, "signed-out"); m.Home != "empty" {
-				t.Fatalf("recorded with home %q", m.Home)
-			}
-			got := tt.adapter.Startup(screen)
-			if got.Working || got.Dialog != tt.wantDialog {
-				t.Fatalf("Startup = %+v, want no working session and the dialog %q", got, tt.wantDialog)
-			}
-			if tt.wantBlocked && got.Blocked == "" {
-				t.Fatalf("Startup = %+v, want a blocked start", got)
-			}
-			if limit := tt.adapter.DetectUsageLimit(screen, now); limit.Hit {
-				t.Fatalf("DetectUsageLimit = %+v on a signed-out screen", limit)
-			}
-		})
+	a := agent.Claude{}
+	if got := a.Startup(screen); got.Working || got.Dialog != "theme" {
+		t.Fatalf("Startup = %+v, want no working session and the dialog %q", got, "theme")
+	}
+	if limit := a.DetectUsageLimit(screen, time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)); limit.Hit {
+		t.Fatalf("DetectUsageLimit = %+v on a signed-out screen", limit)
 	}
 }
 
-func TestAdaptersWithoutAResumeFixtureAreNotResumable(t *testing.T) {
+// The runner runs a program headless or in a terminal, and an adapter implements only that way.
+func TestEveryAdapterHasOneWayToRun(t *testing.T) {
 	t.Parallel()
-	for _, a := range []agent.Adapter{agent.Claude{}, agent.Codex{}, agent.OpenCode{}} {
-		if a.Resumable() && a.Type() != "claude" {
-			t.Errorf("%s is resumable without a fixture", a.Type())
+	tests := []struct {
+		adapter  agent.Adapter
+		headless bool
+	}{
+		{agent.Claude{}, false},
+		{agent.OpenCode{}, false},
+		{agent.Codex{}, true},
+		{agent.Antigravity{}, true},
+	}
+	for _, tt := range tests {
+		_, headless := tt.adapter.(agent.Headless)
+		_, terminal := tt.adapter.(agent.Terminal)
+		if headless != tt.headless || terminal == tt.headless {
+			t.Errorf("%s: headless %v, terminal %v, want only one, headless %v", tt.adapter.Type(), headless, terminal, tt.headless)
 		}
-	}
-}
-
-func TestAntigravityCommand(t *testing.T) {
-	t.Parallel()
-	got, err := agent.Antigravity{Binary: "agy"}.Command(agent.Spec{Model: "m", AddDirs: []string{"/ro"}, Resume: true, SessionID: "x"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{"--dangerously-skip-permissions", "--no-server", "--model", "m", "--add-dir", "/ro", "-i", agent.Prompt}
-	if got.Path != "agy" || strings.Join(got.Args, "\x00") != strings.Join(want, "\x00") {
-		t.Fatalf("got %s %q, want %q", got.Path, got.Args, want)
-	}
-}
-
-func TestAntigravityStartup(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		screen  string
-		blocked bool
-	}{
-		{"nothing yet", "", false},
-		{"sign-in", "Welcome to the Antigravity CLI. You are currently not signed in.\r\n Select login method:\r\n 1. Continue with Google\r\n", true},
-		{"unknown prompt", "Overwrite the file? (y/n)", true},
-		{"ordinary output", "building\r\n", false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			got := agent.Antigravity{}.Startup([]byte(tt.screen))
-			if (got.Blocked != "") != tt.blocked || got.Working || got.Dialog != "" {
-				t.Fatalf("got %+v", got)
-			}
-		})
 	}
 }

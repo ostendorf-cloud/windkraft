@@ -34,12 +34,6 @@ func TestThinkingLevelReachesTheProgram(t *testing.T) {
 			func(l string) []string { return []string{"--effort", l} },
 		},
 		{
-			"antigravity terminal", func(l string) (agent.Command, error) {
-				return agent.Antigravity{Binary: "agy"}.Command(agent.Spec{Model: "m", Thinking: l})
-			},
-			func(l string) []string { return []string{"--effort", l} },
-		},
-		{
 			"codex exec", func(l string) (agent.Command, error) {
 				return agent.Codex{Binary: "codex"}.HeadlessCommand(agent.Spec{Model: "gpt-5.5", Thinking: l})
 			},
@@ -48,12 +42,6 @@ func TestThinkingLevelReachesTheProgram(t *testing.T) {
 		{
 			"codex exec resume", func(l string) (agent.Command, error) {
 				return agent.Codex{Binary: "codex"}.HeadlessCommand(agent.Spec{Model: "gpt-5.5", Thinking: l, Resume: true, AgentSessionID: codexResumeID})
-			},
-			func(l string) []string { return []string{"-c", "model_reasoning_effort=" + l} },
-		},
-		{
-			"codex terminal", func(l string) (agent.Command, error) {
-				return agent.Codex{Binary: "codex"}.Command(agent.Spec{Model: "gpt-5.5", Thinking: l})
 			},
 			func(l string) []string { return []string{"-c", "model_reasoning_effort=" + l} },
 		},

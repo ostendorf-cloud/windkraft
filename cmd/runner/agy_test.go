@@ -43,6 +43,26 @@ func TestCheckStartsAgyWithoutSelfUpdate(t *testing.T) {
 	}
 }
 
+// A broken agy is a problem of the host, like any other agent program.
+func TestCheckReportsAnAgyThatDoesNotRun(t *testing.T) {
+	bin := testutil.BuildTool(t, "fakeagent")
+	dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
+	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
+	agy := filepath.Join(t.TempDir(), "agy")
+	if err := os.WriteFile(agy, []byte("#!/bin/sh\nexit 127\n"), 0o700); err != nil { //nolint:gosec // the test runs the script
+		t.Fatal(err)
+	}
+
+	code, stdout, stderr := run(t, nil, "check", "--antigravity-binary", agy)
+	if code != 1 {
+		t.Fatalf("code %d, want 1\n%s\n%s", code, stdout, stderr)
+	}
+	want := "problem: the agent program " + agy + " does not run: --version exited with code 127"
+	if !strings.Contains(stdout+stderr, want) {
+		t.Fatalf("no %q in\n%s\n%s", want, stdout, stderr)
+	}
+}
+
 func TestRunTurnsOffTheSelfUpdates(t *testing.T) {
 	// Another value of the host is replaced.
 	t.Setenv(agent.EnvAgyNoUpdate, "false")

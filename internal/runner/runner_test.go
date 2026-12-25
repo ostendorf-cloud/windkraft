@@ -1568,3 +1568,17 @@ func TestFinishedLeavesOutTheCommitOfABranchThatIsNotOnTheRemote(t *testing.T) {
 		t.Errorf("pushed_commit = %s, want none", *fin.PushedCommit)
 	}
 }
+
+// An adapter has to say how its program runs: headless or in a terminal.
+func TestAnAdapterWithoutAWayToRunFailsTheRun(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, func(o *runner.Options) {
+		// The embedded interface hides the methods of agent.Terminal.
+		o.Adapters = []agent.Adapter{struct{ agent.Adapter }{o.Adapters[0]}}
+	})
+	_, fin := runOne(t, g, "mode=noresult\n")
+	want := "the adapter of claude names no way to run its program"
+	if fin.Error == nil || *fin.Error != want {
+		t.Fatalf("got %+v, want the error %q", fin, want)
+	}
+}

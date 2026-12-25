@@ -89,6 +89,23 @@ func LastLines(raw []byte, n int) string {
 	return lastRows(plainCase(positionedText(raw)), n)
 }
 
+// absoluteMove is "ESC [ row ; column H", the cursor move Codex puts before every run of text.
+var absoluteMove = regexp.MustCompile(`\x1b\[(\d+);(\d+)H`)
+
+// positionedText replaces each absolute cursor move by a line break when the
+// row changes and by a space when it stays in the row.
+func positionedText(raw []byte) []byte {
+	last := -1
+	return absoluteMove.ReplaceAllFunc(raw, func(m []byte) []byte {
+		row, _ := strconv.Atoi(string(absoluteMove.FindSubmatch(m)[1]))
+		defer func() { last = row }()
+		if row == last {
+			return []byte(" ")
+		}
+		return []byte("\r\n")
+	})
+}
+
 // nextClock returns the next time after now at which the wall clock in the zone shows the given time.
 func nextClock(hourText, minuteText, meridiem, zone string, now time.Time) (time.Time, bool) {
 	hour, err := strconv.Atoi(hourText)

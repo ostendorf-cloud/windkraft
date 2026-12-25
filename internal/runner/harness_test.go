@@ -44,6 +44,7 @@ type fakeAdapter struct {
 }
 
 func (fakeAdapter) Type() gen.AgentType  { return gen.Claude }
+func (a fakeAdapter) Program() string    { return a.bin }
 func (fakeAdapter) Probe() error         { return nil }
 func (a fakeAdapter) Resumable() bool    { return !a.fresh }
 func (fakeAdapter) PluginBinary() string { return "claude" }
