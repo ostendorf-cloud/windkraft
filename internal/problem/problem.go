@@ -40,7 +40,8 @@ type Error struct {
 	Status int
 	// Title is a short, fixed text. It never holds internal details.
 	Title string
-	// Detail is an optional fixed text for the person, safe to show.
+	// Detail is an optional fixed text for the person, safe to show. It holds
+	// the reason of a conflict or an invalid state.
 	Detail string
 	// Fields lists the fields that failed validation.
 	Fields []gen.FieldError
@@ -55,9 +56,17 @@ type Error struct {
 // Error implements the error interface.
 func (e *Error) Error() string {
 	if e.Err != nil {
-		return string(e.Code) + ": " + e.Title + ": " + e.Err.Error()
+		return string(e.Code) + ": " + e.Reason() + ": " + e.Err.Error()
 	}
-	return string(e.Code) + ": " + e.Title
+	return string(e.Code) + ": " + e.Reason()
+}
+
+// Reason is the text that says why: the detail, or the title when there is none.
+func (e *Error) Reason() string {
+	if e.Detail != "" {
+		return e.Detail
+	}
+	return e.Title
 }
 
 // Unwrap returns the cause.
@@ -107,10 +116,12 @@ func FieldWithDetail(field string, code gen.FieldErrorCode, detail string) gen.F
 	return gen.FieldError{Field: field, Code: code, Detail: &detail}
 }
 
-// Conflict builds a conflict with a fixed title.
-func Conflict(title string) *Error {
+// Conflict builds a conflict with its reason as the detail. The title of
+// ErrConflict claims a change in the meantime, which most reasons are not.
+func Conflict(reason string) *Error {
 	e := *ErrConflict
-	e.Title = title
+	e.Title = "The request conflicts with the current state"
+	e.Detail = reason
 	return &e
 }
 
@@ -123,9 +134,9 @@ func CommitsMayBeLost(tasks []gen.ProblemTask) *Error {
 	}
 }
 
-// InvalidState builds an invalid state error with a fixed title.
-func InvalidState(title string) *Error {
+// InvalidState builds an invalid state error with its reason as the detail.
+func InvalidState(reason string) *Error {
 	e := *ErrInvalidState
-	e.Title = title
+	e.Detail = reason
 	return &e
 }

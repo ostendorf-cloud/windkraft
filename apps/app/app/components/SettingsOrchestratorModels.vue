@@ -75,7 +75,7 @@ async function save() {
     notify.success(t('orchestrator.settings.saved'))
   } catch (error) {
     const result = describeFailure(error)
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     errors.value = result.fields
   } finally {
     busy.value = false
@@ -94,7 +94,7 @@ async function save() {
     <h3 :id="`${id}-title`" class="text-sm font-semibold">{{ t('orchestrator.settings.models.title') }}</h3>
     <p class="text-sm text-muted-foreground">{{ t('orchestrator.settings.models.text') }}</p>
     <UiAlert v-if="failure" variant="destructive" role="alert">
-      <UiAlertDescription>{{ failure }}</UiAlertDescription>
+      <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
     </UiAlert>
     <div v-if="suggestion" class="flex flex-wrap items-center gap-2">
       <p class="text-sm text-muted-foreground">

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { accessibilityFindings, expect, signIn, test } from './fixtures'
+import { problem } from './mock-problem'
 
 // The server answers 409 and 422 on purpose. The browser logs them.
 test.use({ allowStatuses: [409, 422] })
@@ -148,18 +149,19 @@ test.describe('sources', () => {
       }
       await page.route(/\/v1\/sources(\?|\/|$)/, async (route) => {
         if (route.request().method() === 'PATCH') {
+          const refusal = problem(
+            409,
+            'conflict',
+            'The source has items, so its repository cannot change. Add a new source instead',
+          )
           await route.fulfill({
-            status: 409,
+            status: refusal.status,
             contentType: 'application/problem+json',
             headers: {
               'access-control-allow-origin': new URL(page.url()).origin,
               'access-control-allow-credentials': 'true',
             },
-            json: {
-              status: 409,
-              code: 'conflict',
-              title: 'The source has items, so its repository cannot change. Add a new source instead',
-            },
+            json: refusal.body,
           })
         } else if (route.request().method() === 'GET') {
           const response = await route.fetch()

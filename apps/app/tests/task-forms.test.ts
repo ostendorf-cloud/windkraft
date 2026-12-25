@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import { ApiError } from '@windkraft/api-client'
-import { describeFailure, fieldMessageKey } from '../app/utils/form-errors'
+import { describeFailure, failureText, fieldMessageKey } from '../app/utils/form-errors'
 import { humanizeKey, nextSelection, repeatingCheckNames } from '../app/utils/text'
 import {
   branchChange,
@@ -386,6 +386,27 @@ describe('recommendations and outcomes', () => {
   it('offers only an outcome the request lists', () => {
     expect(pickOutcome(approval, 'approve')).toBe('approve')
     expect(pickOutcome(approval, 'done')).toBeNull()
+  })
+})
+
+describe('failureText', () => {
+  const refused = (code: Schemas['ErrorCode'], detail?: string) =>
+    new ApiError(code, 409, 'A fixed title', {
+      type: 'about:blank',
+      title: 'A fixed title',
+      status: 409,
+      code,
+      detail,
+    })
+
+  it.each<[Schemas['ErrorCode'], string | undefined, string]>([
+    ['conflict', 'The name is taken.', 'errors.code.invalid_state The name is taken.'],
+    ['conflict', undefined, 'errors.code.conflict'],
+    ['invalid_state', 'Switch it off.', 'errors.code.invalid_state Switch it off.'],
+    ['invalid_state', undefined, 'errors.code.invalid_state'],
+    ['not_found', 'Not for the person.', 'errors.code.not_found'],
+  ])('%s with the detail %s', (code, detail, text) => {
+    expect(failureText(refused(code, detail), (key) => key)).toBe(text)
   })
 })
 

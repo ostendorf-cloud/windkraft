@@ -4,6 +4,8 @@
 // reviews a test asks for, which stay waiting.
 import type { components } from '@windkraft/api-client'
 
+import { problem } from './mock-problem.ts'
+
 type Schemas = components['schemas']
 
 const id = (n: number) => `0192f0a0-0000-7000-8000-${String(n).padStart(12, '0')}`
@@ -90,11 +92,6 @@ interface Answer {
 export function createMockReviews() {
   let reviews: Schemas['UsageReview'][] = [seed()]
 
-  const problem = (status: number, code: string): Answer => ({
-    status,
-    body: { type: 'about:blank', title: code, status, code },
-  })
-
   function reset() {
     reviews = [seed()]
   }
@@ -108,7 +105,8 @@ export function createMockReviews() {
       }
     }
     if (path === '/v1/usage/reviews' && method === 'POST') {
-      if (reviews.some((r) => r.state === 'waiting' || r.state === 'running')) return problem(409, 'conflict')
+      if (reviews.some((r) => r.state === 'waiting' || r.state === 'running'))
+        return problem(409, 'conflict', 'A usage review waits or runs')
       const { numbers: _numbers, ...rest } = seed()
       const review: Schemas['UsageReview'] = {
         ...rest,
@@ -138,7 +136,7 @@ export function createMockReviews() {
         .find((r) => r.id === make[1])
         ?.findings.find((f) => f.number === Number(make[2]))
       if (!finding) return problem(404, 'not_found')
-      if (finding.task) return problem(409, 'conflict')
+      if (finding.task) return problem(409, 'conflict', 'A task was made of this finding already')
       finding.task = { id: id(103), number: 3, title: String(input.title), state: 'new' }
       return { status: 201, body: finding.task }
     }

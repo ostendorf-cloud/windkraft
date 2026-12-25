@@ -936,8 +936,8 @@ func TestOpinionRunsSetting(t *testing.T) {
 	// An account the setting names cannot be removed.
 	e.exec("UPDATE runner_capacities SET account = NULL")
 	p := expectProblem(t, e.do(http.MethodDelete, "/provider-accounts/personal", nil), http.StatusConflict, gen.Conflict)
-	if !strings.Contains(p.Title, "the setting opinion_runs") {
-		t.Errorf("title = %q", p.Title)
+	if !strings.Contains(deref(p.Detail), "the setting opinion_runs") {
+		t.Errorf("detail = %q", deref(p.Detail))
 	}
 	if got := put([]any{}); len(*got.OpinionRuns) != 0 {
 		t.Errorf("an empty list did not clear the setting: %+v", got.OpinionRuns)

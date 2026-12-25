@@ -90,7 +90,7 @@ async function submit() {
     for (const [field, key] of Object.entries(result.fields)) {
       if (field.startsWith('runner_ids')) errors.value.runner_ids = key
     }
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     dialog.value?.focusInvalid()
   } finally {
     busy.value = false

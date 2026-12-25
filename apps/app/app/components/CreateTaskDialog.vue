@@ -98,7 +98,7 @@ async function submit() {
   } catch (error) {
     const result = describeFailure(error)
     errors.value = result.fields
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     detail.value = dependencyDetail(error)
     await focusInvalid()
   } finally {
@@ -117,7 +117,7 @@ async function submit() {
       <form id="create-task-form" novalidate class="flex flex-col gap-4" @submit.prevent="submit">
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <CircleAlert />
-          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <TaskFormFields
           v-model="values"

@@ -21,6 +21,12 @@ const mutations = useAdminMutations()
 
 const signInId = ref<string | null>(null)
 const startFailure = ref<unknown>(null)
+// A refusal says why. Otherwise the usual cause is a runner that is away.
+const startFailureText = computed(() => {
+  const error = startFailure.value
+  const refused = error instanceof ApiError && (error.code === 'conflict' || error.code === 'invalid_state')
+  return refused && error.problem?.detail ? failureText(error, t) : t('signIn.startFailed')
+})
 const busy = ref(false)
 const now = ref(Date.now())
 let ticker: ReturnType<typeof setInterval> | undefined
@@ -160,7 +166,7 @@ const endText = computed(() => {
       </UiDialogHeader>
 
       <UiAlert v-if="startFailure" variant="destructive" role="alert">
-        <UiAlertDescription>{{ t('signIn.startFailed') }}</UiAlertDescription>
+        <UiAlertDescription class="wrap-anywhere">{{ startFailureText }}</UiAlertDescription>
       </UiAlert>
 
       <UiAlert v-if="!startFailure && readFailure" variant="destructive" role="alert">

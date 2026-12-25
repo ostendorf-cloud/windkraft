@@ -66,7 +66,7 @@ async function submit() {
     errors.value = Object.fromEntries(
       Object.entries(result.fields).map(([field, key]) => [field.replace(/^steps\[\d+\]\.agent\./, ''), key]),
     )
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     dialog.value?.focusInvalid()
   } finally {
     busy.value = false

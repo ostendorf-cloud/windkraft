@@ -94,7 +94,7 @@ func TestARefusedUrgentOfATurnChangesNothingAndTheNextTurnKnows(t *testing.T) {
 	_, next := l.decide("And now?")
 	number := l.getTask(item).Number
 	for _, want := range []string{
-		fmt.Sprintf("refused: setTaskLevel #%d with level urgent was failed: urgent is not allowed for this item", number),
+		fmt.Sprintf("refused: setTaskLevel #%d with level urgent was failed: The action is not valid in the current state: urgent is not allowed for this item", number),
 		"Use important",
 	} {
 		if !strings.Contains(next.Brief, want) {

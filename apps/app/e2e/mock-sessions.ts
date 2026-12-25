@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { components } from '@windkraft/api-client'
+import { problem } from './mock-problem.ts'
 
 type Schemas = components['schemas']
 
@@ -17,11 +18,6 @@ export interface Answer {
 }
 
 const id = (n: number) => `0192f0a0-0000-7000-8000-${String(n).padStart(12, '0')}`
-
-const problem = (status: number, code: Schemas['ErrorCode']): Answer => ({
-  status,
-  body: { type: 'about:blank', title: code, status, code } satisfies Schemas['Problem'],
-})
 
 const encoder = new TextEncoder()
 const bytes = (text: string) => Buffer.from(encoder.encode(text))
@@ -308,7 +304,7 @@ export function createSessions(seed: { cookieName: string }) {
     if (stop && method === 'POST') {
       const found = runs[stop[1] ?? '']
       if (!found) return problem(404, 'not_found')
-      if (found.state !== 'running') return problem(409, 'invalid_state')
+      if (found.state !== 'running') return problem(409, 'invalid_state', 'The run is not running')
       found.state = 'stopped'
       found.ended_at = new Date().toISOString()
       for (const socket of sockets) socket.write(frame(0x1, Buffer.from('{"type":"end"}')))

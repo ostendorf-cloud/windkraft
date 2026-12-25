@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ApiError, type Schemas } from '@windkraft/api-client'
+import { ApiError, takeBackReasons, type Schemas } from '@windkraft/api-client'
 
 // What a person decides on an entry of the log of the orchestrator: accept, decline or take back, with
 // their dialogs. A list mounts it once and calls it.
@@ -9,6 +9,7 @@ const emit = defineEmits<{ decided: [] }>()
 
 const { t } = useI18n()
 const notify = useNotify()
+const label = useEnumLabel()
 const mutations = useOrchestratorMutations()
 
 const busy = ref(false)
@@ -22,7 +23,10 @@ async function send(action: () => Promise<unknown>, done: string): Promise<strin
     return null
   } catch (failure) {
     if (failure instanceof ApiError && failure.code === 'forbidden') return t('orchestrator.entry.never')
-    return failureText(failure, t)
+    // A take-back the server refuses carries a code, which has its own text.
+    const detail = failure instanceof ApiError ? failure.problem?.detail : undefined
+    const reason = takeBackReasons.find((item) => item === detail)
+    return reason ? label('orchestrator.noWayBack', reason) : failureText(failure, t)
   } finally {
     busy.value = false
   }

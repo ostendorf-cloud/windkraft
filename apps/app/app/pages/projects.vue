@@ -92,10 +92,7 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
     await mutations.updateProject.mutateAsync({ id: project.id, changes: { archived: value } })
     notify.success(value ? t('project.archive.done') : t('project.restore.done'))
   } catch (error) {
-    // A project with tasks that are not done or canceled cannot be archived.
-    const failure = describeFailure(error)
-    if (value && failure.code === 'invalid_state') notify.error(t('project.archive.refused'))
-    else notify.failure(error)
+    notify.failure(error)
   } finally {
     busy.value = false
   }

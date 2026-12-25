@@ -59,7 +59,7 @@ async function save() {
     notify.success(t('settings.suggestions.done'))
   } catch (error) {
     const result = describeFailure(error)
-    failure.value = t(result.messageKey)
+    failure.value = failureText(error, t)
     errors.value = result.fields
   } finally {
     busy.value = false
@@ -101,7 +101,7 @@ async function save() {
           </UiAlertDescription>
         </UiAlert>
         <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <SelectField
           v-for="target in suggestionTargets"

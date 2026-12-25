@@ -546,8 +546,8 @@ func TestUsageReviewSettings(t *testing.T) {
 	e.exec("INSERT INTO provider_accounts (name, family) VALUES ('spare', 'anthropic')")
 	put(map[string]any{"weekly": true, "run": map[string]any{"provider": "claude", "account": "spare"}})
 	problem := decode[gen.Problem](t, e.do(http.MethodDelete, "/provider-accounts/spare", nil), http.StatusConflict)
-	if !strings.Contains(problem.Title, "usage_review.run") {
-		t.Errorf("an account in use: %s", problem.Title)
+	if !strings.Contains(deref(problem.Detail), "usage_review.run") {
+		t.Errorf("an account in use: %s", deref(problem.Detail))
 	}
 	decode[gen.ProviderAccount](t, e.do(http.MethodPatch, "/provider-accounts/spare", map[string]any{"name": "work"}), http.StatusOK)
 	got := decode[gen.Settings](t, e.do(http.MethodGet, "/settings", nil), http.StatusOK)

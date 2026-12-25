@@ -70,7 +70,7 @@ async function submit() {
   } catch (error) {
     // The text stays in the field.
     const result = describeFailure(error)
-    fieldError.value = t(result.fields.body ?? result.messageKey)
+    fieldError.value = result.fields.body ? t(result.fields.body) : failureText(error, t)
   } finally {
     busy.value = false
   }
@@ -145,7 +145,7 @@ async function submit() {
           :maxlength="commentMaxLength"
           :aria-invalid="!!fieldError"
         />
-        <UiFieldError :errors="[fieldError ?? undefined]" />
+        <UiFieldError class="wrap-anywhere" :errors="[fieldError ?? undefined]" />
       </UiField>
       <div>
         <UiButton type="submit" size="sm" :disabled="busy">{{ t('task.comment.submit') }}</UiButton>

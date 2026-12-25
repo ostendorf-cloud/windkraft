@@ -2,7 +2,7 @@
 
 import { toast } from 'vue-sonner'
 
-/** The visible result of a change: a toast with the text, or with the message of the error code. */
+/** The visible result of a change: a toast with the text, or with the text of the failed request. */
 export function useNotify() {
   const { t } = useI18n()
   return {
@@ -13,7 +13,7 @@ export function useNotify() {
       toast.error(text)
     },
     failure(error: unknown) {
-      toast.error(t(describeFailure(error).messageKey))
+      toast.error(failureText(error, t))
     },
   }
 }

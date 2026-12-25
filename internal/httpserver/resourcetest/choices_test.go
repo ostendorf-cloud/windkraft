@@ -153,7 +153,7 @@ func TestADeletedDefaultAccountIsRefusedWhileASettingNamesIt(t *testing.T) {
 	e.defaultRun(map[string]any{"provider": "claude", "account": "claude-a"})
 
 	p := expectProblem(t, e.do(http.MethodDelete, "/provider-accounts/claude-a", nil), http.StatusConflict, gen.Conflict)
-	if !strings.Contains(p.Title, "default_run") {
+	if !strings.Contains(deref(p.Detail), "default_run") {
 		t.Errorf("the refusal does not say what uses the account: %+v", p)
 	}
 }
@@ -166,7 +166,7 @@ func TestAWorkflowThatNamesAnAccountKeepsItFromBeingDeleted(t *testing.T) {
 	decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "my flow", "steps": steps}), http.StatusCreated)
 
 	p := expectProblem(t, e.do(http.MethodDelete, "/provider-accounts/claude-a", nil), http.StatusConflict, gen.Conflict)
-	if !strings.Contains(p.Title, "my flow") {
+	if !strings.Contains(deref(p.Detail), "my flow") {
 		t.Errorf("the refusal does not name the workflow: %+v", p)
 	}
 }

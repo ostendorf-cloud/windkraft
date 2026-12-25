@@ -59,7 +59,7 @@ async function remove() {
     notify.success(t('workflow.delete.done'))
     await navigateTo(localePath('/workflows'))
   } catch (error) {
-    if (error instanceof ApiError && error.code === 'conflict') refused.value = error.message
+    if (error instanceof ApiError && error.code === 'conflict') refused.value = failureText(error, t)
     else {
       deleteOpen.value = false
       notify.failure(error)

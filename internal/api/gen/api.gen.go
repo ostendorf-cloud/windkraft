@@ -5791,8 +5791,14 @@ type Problem struct {
 	// Code Stable and machine readable. The web app maps it to a message.
 	//
 	// Example: invalid_state
-	Code   ErrorCode `json:"code"`
-	Detail *string   `json:"detail,omitempty"`
+	Code ErrorCode `json:"code"`
+
+	// Detail The reason, for a person. A `conflict` or `invalid_state` carries it when the server knows
+	// one. The text is English and can change, so a program reads `code`.
+	//
+	//
+	// Example: The task does not wait on a human step
+	Detail *string `json:"detail,omitempty"`
 
 	// Errors The fields that failed validation.
 	Errors *[]FieldError `json:"errors,omitempty"`
@@ -5803,7 +5809,9 @@ type Problem struct {
 	// Tasks The tasks a `commits_may_be_lost` answer is about.
 	Tasks *[]ProblemTask `json:"tasks,omitempty"`
 
-	// Title Example: The task does not wait on a human step
+	// Title A short, fixed text. It does not say why, read `detail` for that.
+	//
+	// Example: The request conflicts with the current state
 	Title string `json:"title"`
 
 	// Type Example: about:blank

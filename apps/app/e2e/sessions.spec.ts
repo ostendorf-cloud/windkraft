@@ -478,6 +478,12 @@ test.describe('the terminal, harder cases', () => {
       ).toBeVisible()
     })
 
+    test('a download of a recording that is gone says that it failed', async ({ page }) => {
+      await page.goto(`/en-US/sessions/${ids.troubleSession}?run=${ids.expiredRun}`)
+      await page.getByRole('button', { name: 'Download the recording' }).click()
+      await expect(page.getByText('The recording could not be downloaded')).toBeVisible()
+    })
+
     test('a run without output has a text of its own', async ({ page }) => {
       await page.goto(`/en-US/sessions/${ids.troubleSession}?run=${ids.emptyRun}`)
       await expect(page.getByText('The run wrote no output.')).toBeVisible()

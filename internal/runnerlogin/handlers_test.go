@@ -201,7 +201,7 @@ func TestAnotherMasterKeyAndNone(t *testing.T) {
 	}
 	h.SetMasterKey(bytes.Repeat([]byte{4}, 32))
 	var p *problem.Error
-	if _, err := h.Load(t.Context()); !errors.As(err, &p) || p.Code != gen.Conflict || !strings.Contains(p.Title, "enter it again") {
+	if _, err := h.Load(t.Context()); !errors.As(err, &p) || p.Code != gen.Conflict || !strings.Contains(p.Detail, "enter it again") {
 		t.Errorf("load = %v", err)
 	}
 	// Replacing and deleting still work.

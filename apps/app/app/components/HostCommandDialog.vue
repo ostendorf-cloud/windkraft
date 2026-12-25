@@ -25,7 +25,7 @@ async function create() {
   try {
     command.value = await mutations.createHostCommand.mutateAsync(props.host.id)
   } catch (error) {
-    failure.value = t(describeFailure(error).messageKey)
+    failure.value = failureText(error, t)
   }
 }
 watch(
@@ -57,7 +57,7 @@ async function copy(text: string) {
       </UiDialogHeader>
       <UiAlert v-if="failure" variant="destructive" role="alert">
         <CircleAlert />
-        <UiAlertDescription>{{ failure }}</UiAlertDescription>
+        <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
       </UiAlert>
       <template v-if="command">
         <pre

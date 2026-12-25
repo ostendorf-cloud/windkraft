@@ -143,7 +143,7 @@ async function save() {
     const result = describeFailure(error)
     if (result.code === 'conflict') stale.value = 'conflict'
     else {
-      failure.value = t(result.messageKey)
+      failure.value = failureText(error, t)
       errors.value = splitFieldErrors(result.fields)
       openFailed(errors.value)
       await focusFirstInvalid()
@@ -193,7 +193,7 @@ async function overwrite() {
     </UiAlert>
     <UiAlert v-if="failure" variant="destructive" role="alert">
       <CircleAlert />
-      <UiAlertDescription>{{ failure }}</UiAlertDescription>
+      <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
     </UiAlert>
 
     <div class="flex flex-wrap items-end justify-between gap-4">

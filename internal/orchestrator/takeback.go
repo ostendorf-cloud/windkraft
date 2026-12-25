@@ -225,8 +225,8 @@ func (g *Gate) wayBackRound(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.O
 
 // refusedBack says why an entry cannot be taken back.
 func refusedBack(reason gen.OrchestratorTakeBackReason) error {
-	e := problem.InvalidState("The action cannot be taken back")
-	e.Detail = string(reason)
+	e := problem.InvalidState(string(reason))
+	e.Title = "The action cannot be taken back"
 	return e
 }
 

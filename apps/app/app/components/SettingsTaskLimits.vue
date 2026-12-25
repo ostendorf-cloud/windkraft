@@ -36,7 +36,7 @@ async function save() {
     touched.value = false
     notify.success(t('settings.limits.done'))
   } catch (error) {
-    failure.value = t(describeFailure(error).messageKey)
+    failure.value = failureText(error, t)
   } finally {
     busy.value = false
   }
@@ -68,7 +68,7 @@ async function save() {
       </UiAlert>
       <form v-else novalidate class="flex flex-col gap-4" @submit.prevent="save">
         <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="touched = true" />
         <div>

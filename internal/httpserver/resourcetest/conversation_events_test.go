@@ -262,7 +262,10 @@ func TestAnAnswerAppliesItsEffectsAsThePerson(t *testing.T) {
 	if n := e.events("kind = 'person_decided' AND state = 'open'"); n == 0 {
 		t.Error("the answer wakes nobody")
 	}
-	expectProblem(t, e.do(http.MethodPost, "/orchestrator/questions/"+q.Id.String()+"/answer", map[string]any{"option": 0}), http.StatusConflict, gen.Conflict)
+	p := expectProblem(t, e.do(http.MethodPost, "/orchestrator/questions/"+q.Id.String()+"/answer", map[string]any{"option": 0}), http.StatusConflict, gen.Conflict)
+	if got := deref(p.Detail); got != "The question is not open any more." {
+		t.Errorf("detail = %q, want the reason", got)
+	}
 }
 
 func TestAnEffectOnAnAnsweredRequestIsSkipped(t *testing.T) {

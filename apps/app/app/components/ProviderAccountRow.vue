@@ -58,9 +58,8 @@ async function attach(runnerId: string, replace = false) {
     chosen.value = ''
   } catch (error) {
     // A program with one login: ask before its account is replaced. The others take a further account,
-    // and only a runner that is too old refuses one.
-    if (replace || !isReplaceConflict(error)) notify.failure(error)
-    else if (severalAccounts(props.account.provider)) notify.error(t('providers.account.runnerOutdated'))
+    // and the server says why it refuses one.
+    if (replace || !isReplaceConflict(error) || severalAccounts(props.account.provider)) notify.failure(error)
     else replacing.value = runnerId
   } finally {
     busy.value = false

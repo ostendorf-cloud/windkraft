@@ -178,8 +178,8 @@ async function save() {
       await attach(account, false)
     }
   } catch (error) {
-    if (!isReplaceConflict(error)) failed(error)
-    else if (props.adding) failure.value = t('providers.account.runnerOutdated')
+    // A program with one login asks before its account is replaced. Otherwise the server says why.
+    if (!isReplaceConflict(error) || props.adding || severalAccounts(agentType.value)) failed(error)
     else replaceOpen.value = true
   } finally {
     busy.value = false

@@ -68,8 +68,8 @@ func (l *levels) passOn(task uuid.UUID, level string) *httptest.ResponseRecorder
 func (l *levels) refused(rec *httptest.ResponseRecorder, why string) {
 	l.t.Helper()
 	p := expectProblem(l.t, rec, http.StatusConflict, gen.InvalidState)
-	if !strings.Contains(p.Title, why) {
-		l.t.Errorf("title = %q, want %q in it", p.Title, why)
+	if !strings.Contains(deref(p.Detail), why) {
+		l.t.Errorf("detail = %q, want %q in it", deref(p.Detail), why)
 	}
 }
 

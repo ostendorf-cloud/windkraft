@@ -406,9 +406,13 @@ func TestAStopThatCannotBeSentIsFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.e.hub.disconnect(runner)
-	expectProblem(t, w.e.asToken(token, http.MethodPost, path, "why", nil), http.StatusConflict, gen.InvalidState)
-	if got := w.e.newest(); got.State != gen.EntryFailed || got.Detail == nil {
+	p := expectProblem(t, w.e.asToken(token, http.MethodPost, path, "why", nil), http.StatusConflict, gen.InvalidState)
+	got := w.e.newest()
+	if got.State != gen.EntryFailed {
 		t.Errorf("entry = %+v", got)
+	}
+	if deref(p.Detail) == "" || deref(got.Detail) != deref(p.Detail) {
+		t.Errorf("entry detail = %q, want the reason %q", deref(got.Detail), deref(p.Detail))
 	}
 }
 
