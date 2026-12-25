@@ -157,6 +157,15 @@ func WithInstance(in config.Instance) APIOption {
 	return func(a *API) { a.Instance = in }
 }
 
+// WithClock sets the clock that tells today and this month for usage, budgets
+// and provider accounts. Without it they read the system clock.
+func WithClock(now func() time.Time) APIOption {
+	return func(a *API) {
+		a.usageHandlers.SetClock(now)
+		a.providerHandlers.SetClock(now)
+	}
+}
+
 // WithRunnerHub gives the runner handlers the hub: it tells which runners are
 // connected and ends the connection of a runner whose token was rotated. A hub
 // that checks sign-ins serves the provider accounts too.

@@ -152,7 +152,11 @@ func newEnvOn(t *testing.T, databaseURL string, hub engine.Hub, clock func() tim
 		change(&engineOptions)
 	}
 	svc := engine.NewService(engineOptions)
-	api, err := httpserver.NewAPI(pool, nil, logger, svc, append([]httpserver.APIOption{httpserver.WithPush(pushService)}, apiOptions...)...)
+	options := []httpserver.APIOption{httpserver.WithPush(pushService)}
+	if clock != nil {
+		options = append(options, httpserver.WithClock(clock))
+	}
+	api, err := httpserver.NewAPI(pool, nil, logger, svc, append(options, apiOptions...)...)
 	if err != nil {
 		t.Fatalf("NewAPI: %v", err)
 	}
