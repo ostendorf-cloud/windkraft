@@ -271,7 +271,7 @@ type Runner struct {
 	outbox    []outFrame
 	cur       *session
 	accepting bool
-	cleaning  map[uuid.UUID]bool                // tasks under cleanup: no run starts for them
+	cleaning  map[uuid.UUID]chan struct{}       // tasks under cleanup: a start waits until the channel closes
 	confirms  map[uuid.UUID]chan wire.Confirmed // confirm frames that wait for their answer
 	jobs      sync.WaitGroup
 	sampler   *metrics.Sampler
@@ -317,7 +317,7 @@ func New(o Options) (*Runner, error) {
 		o:       o, adapters: adapters, log: o.Logger,
 		workCtx: workCtx, cancelWork: cancel,
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]*checkJob{},
-		accepting: true, cleaning: map[uuid.UUID]bool{}, confirms: map[uuid.UUID]chan wire.Confirmed{},
+		accepting: true, cleaning: map[uuid.UUID]chan struct{}{}, confirms: map[uuid.UUID]chan wire.Confirmed{},
 		signIn:  signInState{sessions: map[signInKey]*signInSession{}},
 		ready:   newReadiness(),
 		sandbox: sandbox,
@@ -842,12 +842,19 @@ func (r *Runner) handleCleanup(f *wire.Cleanup) {
 		r.mu.Unlock()
 		return
 	}
-	if r.cleaning[f.TaskID] {
+	if r.cleaning[f.TaskID] != nil {
 		r.mu.Unlock()
 		return
 	}
-	// From here on no run starts for the task, the next frame already sees it.
-	r.cleaning[f.TaskID] = true
+	// A start from here on waits for the cleanup. Its run is not among these, so the cleanup never stops it.
+	cleaned := make(chan struct{})
+	r.cleaning[f.TaskID] = cleaned
+	var mine []*run
+	for _, run := range r.runs {
+		if run.taskID == f.TaskID {
+			mine = append(mine, run)
+		}
+	}
 	r.jobs.Add(1)
 	r.mu.Unlock()
 	go func() {
@@ -856,20 +863,13 @@ func (r *Runner) handleCleanup(f *wire.Cleanup) {
 			r.mu.Lock()
 			delete(r.cleaning, f.TaskID)
 			r.mu.Unlock()
+			close(cleaned)
 		}()
-		r.cleanup(f)
+		r.cleanup(f, mine)
 	}()
 }
 
-func (r *Runner) cleanup(f *wire.Cleanup) {
-	r.mu.Lock()
-	var mine []*run
-	for _, run := range r.runs {
-		if run.taskID == f.TaskID {
-			mine = append(mine, run)
-		}
-	}
-	r.mu.Unlock()
+func (r *Runner) cleanup(f *wire.Cleanup, mine []*run) {
 	for _, run := range mine {
 		run.requestStop(stopServer)
 		select {
