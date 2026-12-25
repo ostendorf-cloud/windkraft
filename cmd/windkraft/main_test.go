@@ -699,13 +699,13 @@ func TestTasksShowSaysWhyATaskWaits(t *testing.T) {
 		edit func(task *gen.Task)
 		want string
 	}{
-		"on its runner": {func(task *gen.Task) { task.WaitingReason, task.RunnerName = &slot, &runner }, "a free slot on build host\n"},
+		"on its runner":    {func(task *gen.Task) { task.WaitingReason, task.RunnerName = &slot, &runner }, "a free slot on build host\n"},
 		"without a runner": {func(task *gen.Task) { task.WaitingReason = &slot }, "a free slot\n"},
 		"with unpushed work": {func(task *gen.Task) {
 			task.WaitingReason, task.RunnerName, task.WaitsWithUnpushedWork = &slot, &runner, true
 		}, "a free slot on build host (stays: the last run may have left work that is not pushed)\n"},
-		"another reason": {func(task *gen.Task) { task.WaitingReason, task.RunnerName = &limit, &runner }, "limit_pause on build host\n"},
-		"a dependency":   {func(task *gen.Task) { task.WaitingReason = &dependency }, ""},
+		"another reason":  {func(task *gen.Task) { task.WaitingReason, task.RunnerName = &limit, &runner }, "limit_pause on build host\n"},
+		"a dependency":    {func(task *gen.Task) { task.WaitingReason = &dependency }, ""},
 		"a paused runner": {func(task *gen.Task) { task.WaitingReason, task.WaitsForPausedRunner = &slot, true }, "a runner that is paused or outside its hours\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
