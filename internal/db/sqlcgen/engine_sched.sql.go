@@ -7,6 +7,7 @@ package sqlcgen
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -891,7 +892,7 @@ SELECT r.id, r.name, r.not_ready_cause, r.not_ready_reason, r.not_ready_since
 FROM tasks t
 JOIN runners_public r ON r.not_ready_since IS NOT NULL AND (
     r.id = t.runner_id
-    OR (t.runner_id IS NULL AND r.enabled AND (
+    OR (t.runner_id IS NULL AND r.takes_work AND (
         NOT EXISTS (SELECT 1 FROM project_runners p WHERE p.project_id = t.project_id)
         OR EXISTS (SELECT 1 FROM project_runners p WHERE p.project_id = t.project_id AND p.runner_id = r.id)))
 )
@@ -910,7 +911,7 @@ type ListNotReadyRunnersOfTaskRow struct {
 }
 
 // The runners that are not ready and that a waiting task waits for: its own
-// one, or while it is unbound the enabled ones its project allows. A task held
+// one, or while it is unbound those that take work and its project allows. A task held
 // by a dependency waits for no runner.
 func (q *Queries) ListNotReadyRunnersOfTask(ctx context.Context, taskID uuid.UUID) ([]ListNotReadyRunnersOfTaskRow, error) {
 	rows, err := q.db.Query(ctx, listNotReadyRunnersOfTask, taskID)
@@ -942,7 +943,7 @@ const listOverdueChecks = `-- name: ListOverdueChecks :many
 SELECT c.id FROM checks c
 JOIN runners r ON r.id = c.runner_id
 WHERE c.state = 'pending' AND (c.sent_at IS NOT NULL
-    OR ((r.enabled OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
+    OR ((r.takes_work OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
   AND greatest(c.created_at, r.resumed_at, c.scheduler_resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => $1::int) < now()
 LIMIT $2::int
 `
@@ -953,8 +954,8 @@ type ListOverdueChecksParams struct {
 }
 
 // The time a check waited for the API limit of GitHub extends its deadline.
-// A check that was not sent waits while its runner or the scheduler is paused, and
-// its time starts again at the resume.
+// A check that was not sent waits while its runner takes no work (paused or
+// outside its hours) or the scheduler is paused, and its time starts again after that.
 func (q *Queries) ListOverdueChecks(ctx context.Context, arg ListOverdueChecksParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listOverdueChecks, arg.MarginSeconds, arg.PageSize)
 	if err != nil {
@@ -999,7 +1000,8 @@ type ListPendingChecksOfRunnerRow struct {
 }
 
 // Only what the runner was sent before: the scheduler sends a check for the first
-// time, so that a pause of the scheduler or of the runner holds it back.
+// time, so that a pause or the hours of the runner, or a pause of the scheduler,
+// hold it back.
 func (q *Queries) ListPendingChecksOfRunner(ctx context.Context, runnerID uuid.UUID) ([]ListPendingChecksOfRunnerRow, error) {
 	rows, err := q.db.Query(ctx, listPendingChecksOfRunner, runnerID)
 	if err != nil {
@@ -1201,20 +1203,23 @@ func (q *Queries) ListRunnerProjectRefusals(ctx context.Context, now time.Time) 
 }
 
 const listRunnersForScheduling = `-- name: ListRunnersForScheduling :many
-SELECT id, enabled, last_seen_at, read_access, refused_until, not_ready_since, priority
-FROM runners_public
+SELECT id, takes_work, last_seen_at, resumed_at, read_access, refused_until, not_ready_since, priority
+FROM runners
+WHERE deleted_at IS NULL
 `
 
 type ListRunnersForSchedulingRow struct {
 	ID            uuid.UUID
-	Enabled       bool
+	TakesWork     bool
 	LastSeenAt    *time.Time
+	ResumedAt     *time.Time
 	ReadAccess    bool
 	RefusedUntil  *time.Time
 	NotReadySince *time.Time
 	Priority      int32
 }
 
+// resumed_at is not part of runners_public, so the runners are read from their table.
 func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersForSchedulingRow, error) {
 	rows, err := q.db.Query(ctx, listRunnersForScheduling)
 	if err != nil {
@@ -1226,13 +1231,44 @@ func (q *Queries) ListRunnersForScheduling(ctx context.Context) ([]ListRunnersFo
 		var i ListRunnersForSchedulingRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Enabled,
+			&i.TakesWork,
 			&i.LastSeenAt,
+			&i.ResumedAt,
 			&i.ReadAccess,
 			&i.RefusedUntil,
 			&i.NotReadySince,
 			&i.Priority,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunnersWithHours = `-- name: ListRunnersWithHours :many
+SELECT id, hours, outside_hours_until FROM runners WHERE hours IS NOT NULL AND deleted_at IS NULL
+`
+
+type ListRunnersWithHoursRow struct {
+	ID                uuid.UUID
+	Hours             json.RawMessage
+	OutsideHoursUntil *time.Time
+}
+
+func (q *Queries) ListRunnersWithHours(ctx context.Context) ([]ListRunnersWithHoursRow, error) {
+	rows, err := q.db.Query(ctx, listRunnersWithHours)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunnersWithHoursRow{}
+	for rows.Next() {
+		var i ListRunnersWithHoursRow
+		if err := rows.Scan(&i.ID, &i.Hours, &i.OutsideHoursUntil); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1643,7 +1679,7 @@ SET state = 'finished', outcome = 'timeout', detail = $1, finished_at = now(), u
 FROM runners r
 WHERE c.id = $2 AND r.id = c.runner_id
   AND c.state = 'pending' AND (c.sent_at IS NOT NULL
-    OR ((r.enabled OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
+    OR ((r.takes_work OR r.deleted_at IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM settings WHERE scheduler_paused)))
   AND greatest(c.created_at, r.resumed_at, c.scheduler_resumed_at) + make_interval(secs => c.timeout_seconds) + make_interval(secs => c.limit_waited_seconds) + make_interval(secs => $3::int) < now()
 `
 

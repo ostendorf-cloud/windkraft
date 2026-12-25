@@ -36,7 +36,7 @@ func TestPrintRound(t *testing.T) {
 	for _, want := range []string{
 		"by octocat: done, about $0.50", "Disputed\n- A default.\n    provider=claude,model=opus: No. [disagree: because]",
 		"All say\n- Do it.", "- provider=codex: left out, cost unknown, its accounts are at a limit", "    reaction: left out, its accounts are at a limit",
-		"- provider=claude: left out, cost unknown, the runner that could run it is paused",
+		"- provider=claude: left out, cost unknown, the runner that could run it is paused or outside its hours",
 		"    Yes.\n    [2JSecond line.",
 	} {
 		if !strings.Contains(got, want) {

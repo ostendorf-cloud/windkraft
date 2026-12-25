@@ -44,9 +44,9 @@ type alarmState struct {
 
 // alarms checks the thresholds: no runner connected and a task that waits too
 // long for a runner. It runs only while the scheduler is not paused. A planned
-// pause of a runner raises neither: noRunnerAlarm counts only enabled runners,
-// and ListLongWaitingTasks leaves out what only paused runners could take and
-// counts the wait from the resume.
+// pause of a runner and its hours raise neither: noRunnerAlarm counts only
+// runners that take work, and ListLongWaitingTasks leaves out what only the
+// others could take and counts the wait from when they take work again.
 func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 	s := t.s
 	if s.alerter == nil {
@@ -103,9 +103,9 @@ func (t *tick) alarms(ctx context.Context, q *sqlcgen.Queries) error {
 func (t *tick) heldByNotReady(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, bound *uuid.UUID) (bool, error) {
 	if bound != nil {
 		r := t.runners[*bound]
-		return r != nil && r.enabled && r.notReady, nil
+		return r != nil && r.takesWork && r.notReady, nil
 	}
-	cands, err := t.candidates(ctx, q, project, func(r *runnerState) bool { return r.enabled })
+	cands, err := t.candidates(ctx, q, project, func(r *runnerState) bool { return r.takesWork })
 	if err != nil {
 		return false, err
 	}
@@ -121,23 +121,23 @@ func (t *tick) heldByNotReady(ctx context.Context, q *sqlcgen.Queries, project u
 	return notReady, nil
 }
 
-// noRunnerAlarm fires when at least one runner is enabled and none of the
-// enabled runners is connected for the grace time, and resolves when that
+// noRunnerAlarm fires when at least one runner takes work and none of those
+// is connected for the grace time, and resolves when that
 // stops.
 func (t *tick) noRunnerAlarm(ctx context.Context) {
 	s := t.s
-	enabled, connected := 0, 0
+	taking, connected := 0, 0
 	for _, r := range t.runners {
-		if !r.enabled {
+		if !r.takesWork {
 			continue
 		}
-		enabled++
+		taking++
 		if r.connected {
 			connected++
 		}
 	}
 	a := &s.alarms
-	if enabled > 0 && connected == 0 {
+	if taking > 0 && connected == 0 {
 		if a.noRunnerSince.IsZero() {
 			a.noRunnerSince = t.now
 		}
@@ -153,8 +153,8 @@ func (t *tick) noRunnerAlarm(ctx context.Context) {
 	}
 	if a.noRunnerFired {
 		msg := "A runner is connected again."
-		if enabled == 0 {
-			msg = "No runner is enabled any more."
+		if taking == 0 {
+			msg = "No runner takes work now."
 		}
 		s.alerter.Alert(ctx, Alert{
 			Event: AlertNoRunnerConnected, Status: AlertResolved, Severity: SeverityInfo, Message: msg, OccurredAt: t.now,

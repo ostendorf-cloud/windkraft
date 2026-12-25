@@ -9,8 +9,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
-// WorkLeft says what a paused runner still does, or that its machine can be
-// switched off.
+// WorkLeft says what a runner that takes no new work still does, or that its
+// machine can be switched off.
 func WorkLeft(r gen.Runner) string {
 	var parts []string
 	count := func(n int, noun string) {

@@ -265,6 +265,30 @@ test.describe('runners', () => {
       'Runner priority 7',
     )
 
+    // Hours are saved and read back, and switching them off removes them.
+    const openEdit = async () => {
+      const item = page.getByRole('listitem').filter({ hasText: name }).first()
+      await item.getByRole('button', { name: `Actions for ${name}` }).click()
+      await page.getByRole('menuitem', { name: 'Edit' }).click()
+      return page.getByRole('dialog', { name: 'Edit runner' })
+    }
+    let edit = await openEdit()
+    await edit.getByRole('switch', { name: 'Only at certain hours' }).click()
+    await edit.getByLabel('Start').fill('06:15')
+    await edit.getByLabel('End').fill('07:45')
+    await edit.getByLabel('Time zone').fill('Europe/Berlin')
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByText('Runner saved')).toBeVisible()
+    await page.reload()
+    edit = await openEdit()
+    await expect(edit.getByRole('switch', { name: 'Only at certain hours' })).toBeChecked()
+    await expect(edit.getByLabel('Start')).toHaveValue('06:15')
+    await expect(edit.getByLabel('End')).toHaveValue('07:45')
+    await expect(edit.getByLabel('Time zone')).toHaveValue('Europe/Berlin')
+    await edit.getByRole('switch', { name: 'Only at certain hours' }).click()
+    await edit.getByRole('button', { name: 'Save' }).click()
+    await expect(edit).toHaveCount(0)
+
     // A paused runner can be deleted. Its entry is gone, also after a reload.
     const entry = page.getByRole('listitem').filter({ hasText: name }).first()
     await entry.getByRole('button', { name: 'Pause', exact: true }).click()

@@ -1712,7 +1712,7 @@ export interface paths {
         /**
          * Move a task to another runner
          * @description Valid in `needs_attention`, and in `active` while the bound runner is
-         *     disabled and the task waits for a run or for a check the runner was not
+         *     paused or outside its hours and the task waits for a run or for a check the runner was not
          *     sent, or while the task has `kept_on_runner_reason`. A check that was not
          *     sent is canceled. Ends the sessions of the task and removes
          *     the binding. The task returns to its step. The scheduler binds it to the
@@ -2199,7 +2199,7 @@ export interface paths {
          * Report the load of the hosts, the quota and the slots over time
          * @description CPU and memory are the averages of the samples of a runner in a bucket, memory as a share of its total.
          *     The quota of an account is the lowest share left over its limits in the bucket. A reading holds until
-         *     the next one, at most 6 hours and never past its reset. The slots are those of enabled runners at the
+         *     the next one, at most 6 hours and never past its reset. The slots are those of runners that take work at the
          *     end of the bucket. A bucket without a value has no point. The range is at most 366 days with at most
          *     1000 buckets.
          */
@@ -2338,7 +2338,7 @@ export interface paths {
         };
         /**
          * List what blocks runs
-         * @description Returns what a person must change before runs start where they are meant to. Only enabled runners and
+         * @description Returns what a person must change before runs start where they are meant to. Only runners that take work and
          *     their capacities with more than 0 slots count. The entries are in the order of the values of
          *     `kind`, then by name. A runner that is older than the server is not listed as not ready as well.
          *     The list does not hold signed-out programs, limit pauses, spent budgets or a paused scheduler.
@@ -2964,13 +2964,14 @@ export interface paths {
          *     `RunnerConfirmed` with `ok`. After a timeout of the push or the merge it
          *     first looks at the remote branch or the pull request.
          *
-         *     A bound task of an enabled runner that stayed away for 15 minutes
+         *     A bound task of a runner that takes work and stayed away for 15 minutes
          *     moves to another runner, which starts from the pushed branch, when the
          *     branch is pushed or no step that may push finished yet. It needs
          *     attention with the reason `runner_lost` when finished work may be only
          *     on the runner, or when the runner gives its agents no read access. A
-         *     disabled (paused) runner keeps its tasks, except one that waits for a
-         *     run and whose newest run succeeded or that has no run.
+         *     disabled (paused) runner and a runner outside its hours keep their
+         *     tasks, except one that waits for a run and whose newest run succeeded or
+         *     that has no run.
          *
          *     Clean-up: the server sends `RunnerCleanup` when a task is done,
          *     canceled or rebound, also for a workspace of the hello that belongs to
@@ -4756,8 +4757,15 @@ export interface components {
             id: string;
             /** @example workstation */
             name: string;
-            /** @description `false` pauses the runner. It gets no new work, running work finishes, and a task that cannot leave it safely waits until it is enabled again. When `enabled` is `false` and `live_runs` and `live_checks` are both 0, the machine can be switched off. */
+            /** @description `false` pauses the runner. It gets no new work, running work finishes, and a task that cannot leave it safely waits until it is enabled again. When `enabled` is `false` and `live_runs` and `live_checks` are both 0, the machine can be switched off. The hours of a runner never change it. */
             enabled: boolean;
+            /** @description The hours in which the runner takes work. `null` while it always does. */
+            hours: components["schemas"]["RunnerHours"] | null;
+            /**
+             * Format: date-time
+             * @description When the runner takes work again by its hours. `null` while it is inside them or has none. It is set for a paused runner too.
+             */
+            outside_hours_until: string | null;
             /** @description The runs that are starting or running on the runner. */
             live_runs: number;
             /** @description The checks the runner got and has not answered. */
@@ -4922,7 +4930,28 @@ export interface components {
             /** @description The runner priority: when several runners could take a run, the one with the higher number gets it. Left out, a new runner gets 0 and a replace keeps the stored value. */
             priority?: number;
             capacity: components["schemas"]["RunnerCapacity"][];
+            /** @description The hours in which the runner takes work. `null` removes them. Left out, a new runner has none and a replace keeps the stored ones. */
+            hours?: components["schemas"]["RunnerHours"] | null;
         };
+        /** @description The hours in which a runner takes work: it does while any window is open. Outside them it gets no new run and no new check, and running work finishes. */
+        RunnerHours: {
+            /**
+             * @description An IANA time zone name. The clock of this zone counts.
+             * @example Europe/Berlin
+             */
+            time_zone: string;
+            windows: components["schemas"]["RunnerHoursWindow"][];
+        };
+        /** @description One window on some weekdays. An end that is not later than the start is on the next day, and the window belongs to the day it starts: `00:00` to `00:00` is the whole day. The end minute no longer counts. */
+        RunnerHoursWindow: {
+            days: components["schemas"]["RunnerHoursDay"][];
+            /** @example 18:00 */
+            from: string;
+            /** @example 23:00 */
+            to: string;
+        };
+        /** @enum {string} */
+        RunnerHoursDay: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
         RunnerWithToken: {
             runner: components["schemas"]["Runner"];
             /**
@@ -5242,9 +5271,9 @@ export interface components {
         Task: components["schemas"]["TaskSummary"] & {
             /** @description How urgent the item of the task is. `null` while the task is in neither list. */
             attention_level: (string & components["schemas"]["NotificationLevel"]) | null;
-            /** @description Whether the task waits only for runners that are paused. It goes on when one of them is enabled again. */
+            /** @description Whether the task waits only for runners that are paused or outside their hours. It goes on when one of them is enabled again or its hours begin. */
             waits_for_paused_runner: boolean;
-            /** @description Why the runner did not start the last run, while the task stays with it because it gives its agents no read access. Set only while the task is `active` and `waiting`, the runner is enabled and no run of the task ever started. Such a task can be moved with `rebind`. */
+            /** @description Why the runner did not start the last run, while the task stays with it because it gives its agents no read access. Set only while the task is `active` and `waiting`, the runner takes work and no run of the task ever started. Such a task can be moved with `rebind`. */
             kept_on_runner_reason?: string | null;
             /** @description The description cannot change, because the task stands on a step only a person approves. */
             description_locked: boolean;
@@ -5263,8 +5292,8 @@ export interface components {
             workflow_revision: number;
             /**
              * @description The runners that are not ready and that this task waits for. A
-             *     bound task lists its runner, an unbound one the enabled runners
-             *     its project allows. Empty unless the task is `active` and
+             *     bound task lists its runner, an unbound one the runners
+             *     its project allows that take work. Empty unless the task is `active` and
              *     `waiting`.
              */
             runners_not_ready: components["schemas"]["TaskRunnerNotReady"][];
@@ -5706,7 +5735,7 @@ export interface components {
         /**
          * @description Why a model has no run. `limit`: its accounts are at a limit, spent their budget or are below their
          *     reserve. `no_account`: no runner of the project has an account that may run it. `no_runner`: it
-         *     waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a paused runner has an account
+         *     waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a runner that is paused or outside its hours has an account
          *     that could run it. `failed`: the run failed. `stopped`: a person stopped the run.
          *     `repository_not_allowed`: an account may run it, and no runner that has one may take a run about the
          *     repository of the project: it is not on the list of the runner, or the runner is older and does not
@@ -6233,8 +6262,8 @@ export interface components {
          * @description Why a notification was sent. `human_step`, `needs_attention` and
          *     `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
          *     `runner_not_ready`: a runner cannot prepare runs. It is about no task.
-         *     `runner_disconnected`: an enabled runner has had no connection for 10
-         *     minutes. It is about no task.
+         *     `runner_disconnected`: a runner that takes work has had no connection
+         *     for 10 minutes. It is about no task.
          *     `secret_caught`: a runner found a secret in a run; see `secret`.
          *     `proposal`: the orchestrator proposes an action. It may be about no task.
          *     `grouped`: one push that stands for several notifications, see `count`.
@@ -6556,7 +6585,7 @@ export interface components {
         };
         AgentTypeState: {
             agent_type: components["schemas"]["AgentType"];
-            /** @description Sum over the connected and enabled runners. */
+            /** @description Sum over the connected runners that take work. */
             slots: number;
             running: number;
         };
@@ -7013,7 +7042,7 @@ export interface components {
             cpu_percent?: number | null;
             /** Format: double */
             memory_percent?: number | null;
-            /** @description Slots at the end of the bucket, 0 while disabled. */
+            /** @description Slots at the end of the bucket, 0 while paused or outside its hours. */
             slots?: number | null;
         };
         RunnerLoad: {
@@ -7712,8 +7741,8 @@ export interface components {
          * @description `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
          *     billed by API and has no budget. `capacity_without_account`: a capacity has no account.
          *     `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
-         *     the runner because it is older. `runner_disconnected`: an enabled runner has had no connection for
-         *     10 minutes.
+         *     the runner because it is older. `runner_disconnected`: a runner that takes work has had no connection
+         *     for 10 minutes.
          * @enum {string}
          */
         RunBlockerKind: "billing_unknown" | "api_without_budget" | "capacity_without_account" | "runner_not_ready" | "runner_outdated" | "runner_disconnected";

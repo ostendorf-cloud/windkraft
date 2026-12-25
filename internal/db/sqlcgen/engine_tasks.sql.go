@@ -1968,7 +1968,7 @@ func (q *Queries) ListRequestQuestions(ctx context.Context, requestID uuid.UUID)
 }
 
 const listRunnerSlots = `-- name: ListRunnerSlots :many
-SELECT r.id, c.account, c.login, r.enabled, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
+SELECT r.id, c.account, c.login, r.takes_work, c.agent_type, c.slots, c.sign_in_state, c.sign_in_kind
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id
 WHERE r.deleted_at IS NULL
@@ -1979,7 +1979,7 @@ type ListRunnerSlotsRow struct {
 	ID          uuid.UUID
 	Account     *string
 	Login       string
-	Enabled     bool
+	TakesWork   bool
 	AgentType   string
 	Slots       int32
 	SignInState string
@@ -1999,7 +1999,7 @@ func (q *Queries) ListRunnerSlots(ctx context.Context) ([]ListRunnerSlotsRow, er
 			&i.ID,
 			&i.Account,
 			&i.Login,
-			&i.Enabled,
+			&i.TakesWork,
 			&i.AgentType,
 			&i.Slots,
 			&i.SignInState,
@@ -2742,12 +2742,12 @@ SELECT EXISTS (
     SELECT 1
     FROM tasks t
     JOIN runners r ON r.id = t.runner_id
-    WHERE t.id = $1 AND r.deleted_at IS NULL AND NOT r.enabled
+    WHERE t.id = $1 AND r.deleted_at IS NULL AND NOT r.takes_work
       AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending' AND c.sent_at IS NOT NULL)
 )::boolean AS can_leave
 `
 
-// Whether the runner of a task is paused and got no pending check of it, so
+// Whether the runner of a task takes no work and got no pending check of it, so
 // that a person may move the task while it waits.
 func (q *Queries) TaskCanLeavePausedRunner(ctx context.Context, taskID uuid.UUID) (bool, error) {
 	row := q.db.QueryRow(ctx, taskCanLeavePausedRunner, taskID)
@@ -2763,7 +2763,7 @@ JOIN runners r ON r.id = t.runner_id
 JOIN sessions s ON s.task_id = t.id AND s.runner_id = r.id
 JOIN runs l ON l.session_id = s.id AND l.state = 'lost'
 WHERE t.id = $1 AND t.state = 'active' AND t.step_status = 'waiting'
-  AND r.deleted_at IS NULL AND r.enabled AND NOT r.read_access
+  AND r.deleted_at IS NULL AND r.takes_work AND NOT r.read_access
   AND NOT EXISTS (SELECT 1 FROM runs started JOIN sessions of_task ON of_task.id = started.session_id
                   WHERE of_task.task_id = t.id AND started.started_at IS NOT NULL)
 ORDER BY l.write_order DESC, l.created_at DESC, l.id DESC
@@ -2772,9 +2772,9 @@ LIMIT 1
 
 // Why the runner of a task did not start its last run, with a row only while
 // the task stays with it because an automatic move never widens read access: it
-// waits, no run of it ever started, and its runner is enabled, gives its agents
-// no read access and lost a start. A paused runner is left to
-// TaskCanLeavePausedRunner.
+// waits, no run of it ever started, and its runner takes work, gives its agents
+// no read access and lost a start. A runner that is paused or outside its hours
+// is left to TaskCanLeavePausedRunner.
 func (q *Queries) TaskKeptOnRunner(ctx context.Context, taskID uuid.UUID) (string, error) {
 	row := q.db.QueryRow(ctx, taskKeptOnRunner, taskID)
 	var reason string
@@ -2787,9 +2787,9 @@ SELECT (
     EXISTS (SELECT 1 FROM waiting_tasks w WHERE w.task_id = t.id AND w.paused)
     OR (t.state = 'active' AND t.step_status = 'checking'
         AND CASE WHEN t.runner_id IS NOT NULL
-            THEN EXISTS (SELECT 1 FROM runners r WHERE r.id = t.runner_id AND r.deleted_at IS NULL AND NOT r.enabled)
+            THEN EXISTS (SELECT 1 FROM runners r WHERE r.id = t.runner_id AND r.deleted_at IS NULL AND NOT r.takes_work)
                  AND NOT EXISTS (SELECT 1 FROM checks c WHERE c.task_id = t.id AND c.state = 'pending' AND c.sent_at IS NOT NULL)
-            ELSE coalesce((SELECT NOT bool_or(r.enabled)
+            ELSE coalesce((SELECT NOT bool_or(r.takes_work)
                            FROM runners r
                            WHERE r.deleted_at IS NULL
                              AND (NOT EXISTS (SELECT 1 FROM project_runners pr WHERE pr.project_id = t.project_id)

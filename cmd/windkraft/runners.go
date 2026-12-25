@@ -102,8 +102,11 @@ func enabledText(enabled bool) string {
 	return "disabled"
 }
 
-// runnerState is the state of a runner in one word.
+// runnerState is the state of a runner in a few words. A pause by a person wins over the hours.
 func runnerState(r gen.Runner) string {
+	if cli.OutsideHours(r) {
+		return "outside hours"
+	}
 	if r.Enabled && r.NotReady != nil {
 		return "not ready"
 	}
@@ -139,7 +142,7 @@ func (a *app) runnersShow() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show <id|name>",
 		Short: "Show a runner: state, metrics, capacities, sign-in and running work",
-		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the box its agents run in with the reason when there is none, the latest sample of its host, one row per account with its agent type, slots and sign-in state, and the work that runs on it now. A paused runner (state disabled) has the row work left: what still runs, or that the machine can be switched off.\n" +
+		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the box its agents run in with the reason when there is none, the latest sample of its host, one row per account with its agent type, slots and sign-in state, and the work that runs on it now. The row hours says when the runner takes work, always without hours. Outside them (state outside hours) the row takes work again says when it does. A paused runner (state disabled) and a runner outside its hours have the row work left: what still runs, or that the machine can be switched off.\n" +
 			"The sign-in state is the one the runner reported. A state other than signed_in is fixed on the runner page of the web app.\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners show workstation\n  windkraft runners show workstation -o json",
@@ -180,7 +183,11 @@ func (a *app) printRunner(r gen.Runner, used int) {
 	row("name", oneLine(r.Name))
 	row("state", runnerState(r))
 	row("connected", yesNo(r.Connected))
-	if !r.Enabled {
+	row("hours", oneLine(cli.HoursText(r.Hours)))
+	if cli.OutsideHours(r) {
+		row("takes work again", timeText(r.OutsideHoursUntil))
+	}
+	if !r.Enabled || cli.OutsideHours(r) {
 		row("work left", cli.WorkLeft(r))
 	}
 	row("slots", fmt.Sprintf("%d/%d", used, cli.TotalSlots(r)))
@@ -346,20 +353,31 @@ func (a *app) runnersSet() *cobra.Command {
 	var (
 		slots    []string
 		priority int
+		hours    hoursFlags
+		noHours  bool
 	)
 	cmd := &cobra.Command{
-		Use:   "set <id|name> [--slots <type>[:<account>]=<n> …] [--priority <n>]",
-		Short: "Set the slots and the runner priority of a runner",
-		Long: "Sets the slots of agent types or accounts of a runner, its runner priority, or both. At least one of --slots and --priority is needed. --slots repeats and takes a comma list. <type>=<n> changes the slots of a type the runner has, and adds a new type unless its number is 0. It fails when the runner has several accounts of the type: <type>:<account>=<n> sets the slots of one of them. The number is 0 to " + fmt.Sprint(cli.MaxSlots) + ". The agent types are " + agentTypesText() + ". Accounts are put on a runner with `windkraft providers attach`, not here.\n" +
+		Use:   "set <id|name> [--slots <type>[:<account>]=<n> …] [--priority <n>] [--hours <window> … --time-zone <zone> | --no-hours]",
+		Short: "Set the slots, the runner priority and the hours of a runner",
+		Long: "Sets the slots of agent types or accounts of a runner, its runner priority, its hours, or several of them. At least one of --slots, --priority, --hours and --no-hours is needed. --slots repeats and takes a comma list. <type>=<n> changes the slots of a type the runner has, and adds a new type unless its number is 0. It fails when the runner has several accounts of the type: <type>:<account>=<n> sets the slots of one of them. The number is 0 to " + fmt.Sprint(cli.MaxSlots) + ". The agent types are " + agentTypesText() + ". Accounts are put on a runner with `windkraft providers attach`, not here.\n" +
 			priorityText + "\n" +
-			"The name, whether it is enabled, whether its runs read, and its runner priority without --priority and every capacity you do not name stay as they are.\n" +
+			hoursText + " --hours replaces the whole list, and --no-hours removes the hours.\n" +
+			"The name, whether it is enabled, whether its runs read, and its runner priority without --priority, its hours without --hours and --no-hours and every capacity you do not name stay as they are.\n" +
 			raceNote + "\n-o json prints the runner as the API returns it.",
-		Example: "  windkraft runners set workstation --slots claude=3\n  windkraft runners set workstation --slots claude=2,codex=1\n  windkraft runners set workstation --slots codex:work-2=1\n  windkraft runners set workstation --priority 10\n  windkraft runners set workstation --priority=-10",
+		Example: "  windkraft runners set workstation --slots claude=3\n  windkraft runners set workstation --slots claude=2,codex=1\n  windkraft runners set workstation --slots codex:work-2=1\n  windkraft runners set workstation --priority 10\n  windkraft runners set workstation --priority=-10\n  windkraft runners set workstation --hours \"mon-fri 18:00-23:00\" --hours \"sat,sun 00:00-00:00\" --time-zone Europe/Berlin\n  windkraft runners set workstation --no-hours",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			hasSlots, hasPriority := cmd.Flags().Changed("slots"), cmd.Flags().Changed("priority")
-			if !hasSlots && !hasPriority {
-				return usagef("give --slots or --priority")
+			hasHours := cmd.Flags().Changed("hours") || cmd.Flags().Changed("time-zone")
+			if noHours && hasHours {
+				return usagef("--no-hours stands alone, without --hours and --time-zone")
+			}
+			if !hasSlots && !hasPriority && !hasHours && !noHours {
+				return usagef("give --slots, --priority, --hours or --no-hours")
+			}
+			next, err := hours.parse(cmd)
+			if err != nil {
+				return usageError{err}
 			}
 			set, err := cli.ParseSlots(slots)
 			if err != nil {
@@ -379,6 +397,11 @@ func (a *app) runnersSet() *cobra.Command {
 				if hasPriority {
 					w.Priority = &priority
 				}
+				if next != nil || noHours {
+					if err := cli.WriteHours(w, next); err != nil {
+						return err
+					}
+				}
 				return cli.ApplySlots(w, set)
 			})
 			if err != nil {
@@ -391,13 +414,53 @@ func (a *app) runnersSet() *cobra.Command {
 			if hasPriority {
 				_, _ = fmt.Fprintf(a.stdout, "runner priority %d\n", r.Priority)
 			}
+			if next != nil || noHours {
+				_, _ = fmt.Fprintf(a.stdout, "hours %s\n", oneLine(cli.HoursText(r.Hours)))
+				if cli.OutsideHours(r) {
+					_, _ = fmt.Fprintf(a.stdout, "takes work again %s\n", timeText(r.OutsideHoursUntil))
+				}
+			}
 			a.printCapacities(r)
 			return nil
 		},
 	}
 	cmd.Flags().StringArrayVar(&slots, "slots", nil, slotsHelp)
 	cmd.Flags().IntVar(&priority, "priority", 0, priorityHelp)
+	hours.register(cmd)
+	cmd.Flags().BoolVar(&noHours, "no-hours", false, "remove the hours: the runner takes work at any time")
 	return cmd
+}
+
+// hoursFlags are --hours and --time-zone.
+type hoursFlags struct {
+	windows []string
+	zone    string
+}
+
+const hoursText = "With hours a runner takes work only inside them: outside no new run and no new check starts, and running work finishes. --hours repeats and needs --time-zone. A window is " + cli.HoursHelp + ". An end that is not later than the start is on the next day."
+
+func (h *hoursFlags) register(cmd *cobra.Command) {
+	cmd.Flags().StringArrayVar(&h.windows, "hours", nil, cli.HoursHelp+"; repeat for more windows")
+	cmd.Flags().StringVar(&h.zone, "time-zone", "", "the IANA time zone of --hours, for example Europe/Berlin")
+}
+
+// parse is nil without --hours and --time-zone. A flag given with an empty value
+// counts as given.
+func (h *hoursFlags) parse(cmd *cobra.Command) (*gen.RunnerHours, error) {
+	if !cmd.Flags().Changed("hours") && !cmd.Flags().Changed("time-zone") {
+		return nil, nil
+	}
+	if len(h.windows) == 0 {
+		return nil, errors.New("--time-zone needs --hours")
+	}
+	if strings.TrimSpace(h.zone) == "" {
+		return nil, errors.New("--hours needs --time-zone, for example --time-zone Europe/Berlin")
+	}
+	out, err := cli.ParseHours(h.windows, h.zone)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 func (a *app) runnersDelete() *cobra.Command {
@@ -671,12 +734,14 @@ func (a *app) runnersCreate() *cobra.Command {
 		name, tokenFile string
 		slots           []string
 		priority        int
+		hours           hoursFlags
 	)
 	cmd := &cobra.Command{
-		Use:   "create --name <name> --runner-token-file <path> [--slots <type>=<n> …] [--priority <n>]",
+		Use:   "create --name <name> --runner-token-file <path> [--slots <type>=<n> …] [--priority <n>] [--hours <window> … --time-zone <zone>]",
 		Short: "Create a runner and write its token to a file",
 		Long: "Creates a runner that is enabled and whose runs get a read-only token, as the web app does. An agent type gets the only account of its program. With none or several it has no account and starts no run: put one on with `windkraft providers attach`. The runner needs the token to connect.\n" +
 			priorityText + " Without --priority it is 0.\n" +
+			hoursText + " Without --hours it takes work at any time.\n" +
 			"The token is written only to the file, with mode 0600, and never printed. The file must not exist, and its folder must: an existing file is refused before the request. The file is the runner's token, not the API token that --token-file names.\n" +
 			"-o json prints the runner without the token.",
 		Example: "  windkraft runners create --name workstation --runner-token-file ~/.config/windkraft-runner/token --slots claude=2,codex=1\n  windkraft runners create --name strong --runner-token-file ./strong.token --slots claude=4 --priority 10",
@@ -702,6 +767,15 @@ func (a *app) runnersCreate() *cobra.Command {
 			if err := cli.ApplySlots(&in, set); err != nil {
 				return usageError{err}
 			}
+			next, err := hours.parse(cmd)
+			if err != nil {
+				return usageError{err}
+			}
+			if next != nil {
+				if err := cli.WriteHours(&in, next); err != nil {
+					return err
+				}
+			}
 			c, err := a.client()
 			if err != nil {
 				return err
@@ -714,6 +788,7 @@ func (a *app) runnersCreate() *cobra.Command {
 	f.StringVar(&tokenFile, "runner-token-file", "", "the file for the token of the runner, made with mode 0600 (required)")
 	f.StringArrayVar(&slots, "slots", nil, slotsHelp)
 	f.IntVar(&priority, "priority", 0, priorityHelp)
+	hours.register(cmd)
 	return cmd
 }
 

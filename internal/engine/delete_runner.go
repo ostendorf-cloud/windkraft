@@ -274,7 +274,7 @@ func holdAllowed(ctx context.Context, q *sqlcgen.Queries, project, runner uuid.U
 
 func shareRunner(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (sqlcgen.ShareRunnerRow, error) {
 	runner, err := q.ShareRunner(ctx, id)
-	if db.IsNoRows(err) || (err == nil && (!runner.Enabled || runner.NotReadySince != nil)) {
+	if db.IsNoRows(err) || (err == nil && (!runner.TakesWork || runner.NotReadySince != nil)) {
 		return runner, errSkip
 	}
 	if err != nil {

@@ -46,7 +46,7 @@ info:
     |---|---|
     | `new` | defer, cancel |
     | `backlog` | activate, cancel |
-    | `active` | defer, cancel, respond while `step_status` is `waiting_for_person`, and rebind while the task waits for its paused runner or has `kept_on_runner_reason` |
+    | `active` | defer, cancel, respond while `step_status` is `waiting_for_person`, and rebind while the task waits for its runner that is paused or outside its hours, or has `kept_on_runner_reason` |
     | `needs_attention` | retry, move, rebind, defer, cancel |
     | `canceled` | reopen |
     | `done` | none |
@@ -183,19 +183,25 @@ info:
     to zero. A refused run changes nothing.
 
     A runner without a heartbeat for 45 seconds is disconnected. After 15
-    minutes its runs are `lost`. A bound task of an enabled runner that was
-    disconnected for 15 minutes loses that runner: it waits again, unbound,
+    minutes its runs are `lost`. A bound task of a runner that takes work and
+    was disconnected for 15 minutes loses that runner: it waits again, unbound,
     and another runner takes it from the pushed branch, when the branch is
     pushed or no step that may push finished yet. It needs attention with the
     reason `runner_lost` instead when finished work may be only on the runner,
     or when the runner gives its agents no read access. A disabled runner is
     paused: it hands over only a task that waits for a run and whose newest run
     succeeded or that has no run, and only when it gives its agents read
-    access. Every other task stays bound to it and goes on once the runner is
-    enabled, and a person may `rebind` it while it waits for a run or for a
+    access. Every other task stays bound to it and goes on once the runner
+    takes work again, and a person may `rebind` it while it waits for a run or for a
     check the runner was not sent. A task with `runner_lost` continues by
-    itself on its step once its runner is connected and enabled. `retry` waits
-    for the bound runner.
+    itself on its step once its runner is connected and takes work. `retry`
+    waits for the bound runner.
+
+    A runner may have hours (`hours`) in which it takes work. Outside them it is
+    treated like a paused runner: no new run and no new check, running work
+    finishes, the same tasks move or wait, and no alert is sent. It stays
+    connected, and `enabled` does not change. The time a task waits counts again
+    from the start of a window.
 
     A start that did not happen, because the runner refused it or did not get
     it, never widens read access either: a task of which no run ever started
@@ -2357,7 +2363,7 @@ paths:
       summary: Move a task to another runner
       description: |
         Valid in `needs_attention`, and in `active` while the bound runner is
-        disabled and the task waits for a run or for a check the runner was not
+        paused or outside its hours and the task waits for a run or for a check the runner was not
         sent, or while the task has `kept_on_runner_reason`. A check that was not
         sent is canceled. Ends the sessions of the task and removes
         the binding. The task returns to its step. The scheduler binds it to the
@@ -3026,7 +3032,7 @@ paths:
       description: |
         CPU and memory are the averages of the samples of a runner in a bucket, memory as a share of its total.
         The quota of an account is the lowest share left over its limits in the bucket. A reading holds until
-        the next one, at most 6 hours and never past its reset. The slots are those of enabled runners at the
+        the next one, at most 6 hours and never past its reset. The slots are those of runners that take work at the
         end of the bucket. A bucket without a value has no point. The range is at most 366 days with at most
         1000 buckets.
       security:
@@ -3247,7 +3253,7 @@ paths:
       operationId: listRunBlockers
       summary: List what blocks runs
       description: |
-        Returns what a person must change before runs start where they are meant to. Only enabled runners and
+        Returns what a person must change before runs start where they are meant to. Only runners that take work and
         their capacities with more than 0 slots count. The entries are in the order of the values of
         `kind`, then by name. A runner that is older than the server is not listed as not ready as well.
         The list does not hold signed-out programs, limit pauses, spent budgets or a paused scheduler.
@@ -3977,13 +3983,14 @@ paths:
         `RunnerConfirmed` with `ok`. After a timeout of the push or the merge it
         first looks at the remote branch or the pull request.
 
-        A bound task of an enabled runner that stayed away for 15 minutes
+        A bound task of a runner that takes work and stayed away for 15 minutes
         moves to another runner, which starts from the pushed branch, when the
         branch is pushed or no step that may push finished yet. It needs
         attention with the reason `runner_lost` when finished work may be only
         on the runner, or when the runner gives its agents no read access. A
-        disabled (paused) runner keeps its tasks, except one that waits for a
-        run and whose newest run succeeded or that has no run.
+        disabled (paused) runner and a runner outside its hours keep their
+        tasks, except one that waits for a run and whose newest run succeeded or
+        that has no run.
 
         Clean-up: the server sends `RunnerCleanup` when a task is done,
         canceled or rebound, also for a workspace of the hello that belongs to
@@ -6377,7 +6384,7 @@ components:
         reason: { type: string, nullable: true, description: "A fixed code that says why a sign-in failed." }
     Runner:
       type: object
-      required: [id, name, enabled, read_access, priority, connected, live_runs, live_checks, capacity, problems, created_at, updated_at]
+      required: [id, name, enabled, hours, outside_hours_until, read_access, priority, connected, live_runs, live_checks, capacity, problems, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string, example: workstation }
@@ -6386,7 +6393,20 @@ components:
           description: >-
             `false` pauses the runner. It gets no new work, running work finishes, and a task that
             cannot leave it safely waits until it is enabled again. When `enabled` is `false` and
-            `live_runs` and `live_checks` are both 0, the machine can be switched off.
+            `live_runs` and `live_checks` are both 0, the machine can be switched off. The hours of
+            a runner never change it.
+        hours:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerHours" }
+          nullable: true
+          description: The hours in which the runner takes work. `null` while it always does.
+        outside_hours_until:
+          type: string
+          format: date-time
+          nullable: true
+          description: >-
+            When the runner takes work again by its hours. `null` while it is inside them or has
+            none. It is set for a paused runner too.
         live_runs:
           type: integer
           description: The runs that are starting or running on the runner.
@@ -6570,6 +6590,52 @@ components:
           type: array
           maxItems: 100
           items: { $ref: "#/components/schemas/RunnerCapacity" }
+        hours:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerHours" }
+          nullable: true
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
+          x-omitempty: true
+          description: "The hours in which the runner takes work. `null` removes them. Left out, a new runner has none and a replace keeps the stored ones."
+    RunnerHours:
+      type: object
+      description: >-
+        The hours in which a runner takes work: it does while any window is open. Outside them it
+        gets no new run and no new check, and running work finishes.
+      required: [time_zone, windows]
+      properties:
+        time_zone:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: Europe/Berlin
+          description: An IANA time zone name. The clock of this zone counts.
+        windows:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items: { $ref: "#/components/schemas/RunnerHoursWindow" }
+    RunnerHoursWindow:
+      type: object
+      description: >-
+        One window on some weekdays. An end that is not later than the start is on the next day, and
+        the window belongs to the day it starts: `00:00` to `00:00` is the whole day. The end minute
+        no longer counts.
+      required: [days, from, to]
+      properties:
+        days:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items: { $ref: "#/components/schemas/RunnerHoursDay" }
+        from: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "18:00" }
+        to: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$", example: "23:00" }
+    RunnerHoursDay:
+      type: string
+      enum: [mon, tue, wed, thu, fri, sat, sun]
     RunnerWithToken:
       type: object
       required: [runner, token]
@@ -6976,15 +7042,15 @@ components:
             waits_for_paused_runner:
               type: boolean
               description: >-
-                Whether the task waits only for runners that are paused. It goes on when one of them
-                is enabled again.
+                Whether the task waits only for runners that are paused or outside their hours. It
+                goes on when one of them is enabled again or its hours begin.
             kept_on_runner_reason:
               type: string
               nullable: true
               description: >-
                 Why the runner did not start the last run, while the task stays with it because it gives
                 its agents no read access. Set only while the task is `active` and `waiting`, the runner
-                is enabled and no run of the task ever started. Such a task can be moved with `rebind`.
+                takes work and no run of the task ever started. Such a task can be moved with `rebind`.
             description_locked:
               type: boolean
               description: The description cannot change, because the task stands on a step only a person approves.
@@ -7007,8 +7073,8 @@ components:
               type: array
               description: |
                 The runners that are not ready and that this task waits for. A
-                bound task lists its runner, an unbound one the enabled runners
-                its project allows. Empty unless the task is `active` and
+                bound task lists its runner, an unbound one the runners
+                its project allows that take work. Empty unless the task is `active` and
                 `waiting`.
               items: { $ref: "#/components/schemas/TaskRunnerNotReady" }
             duplicate_of:
@@ -7575,7 +7641,7 @@ components:
       description: |
         Why a model has no run. `limit`: its accounts are at a limit, spent their budget or are below their
         reserve. `no_account`: no runner of the project has an account that may run it. `no_runner`: it
-        waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a paused runner has an account
+        waited for 2 hours. `runner_paused`: it waited for 2 hours, and only a runner that is paused or outside its hours has an account
         that could run it. `failed`: the run failed. `stopped`: a person stopped the run.
         `repository_not_allowed`: an account may run it, and no runner that has one may take a run about the
         repository of the project: it is not on the list of the runner, or the runner is older and does not
@@ -8098,8 +8164,8 @@ components:
         Why a notification was sent. `human_step`, `needs_attention` and
         `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
         `runner_not_ready`: a runner cannot prepare runs. It is about no task.
-        `runner_disconnected`: an enabled runner has had no connection for 10
-        minutes. It is about no task.
+        `runner_disconnected`: a runner that takes work has had no connection
+        for 10 minutes. It is about no task.
         `secret_caught`: a runner found a secret in a run; see `secret`.
         `proposal`: the orchestrator proposes an action. It may be about no task.
         `grouped`: one push that stands for several notifications, see `count`.
@@ -8393,7 +8459,7 @@ components:
         agent_type: { $ref: "#/components/schemas/AgentType" }
         slots:
           type: integer
-          description: Sum over the connected and enabled runners.
+          description: Sum over the connected runners that take work.
         running: { type: integer }
     LimitPause:
       type: object
@@ -8741,7 +8807,7 @@ components:
         start: { type: string, format: date-time }
         cpu_percent: { type: number, format: double, nullable: true }
         memory_percent: { type: number, format: double, nullable: true }
-        slots: { type: integer, nullable: true, description: "Slots at the end of the bucket, 0 while disabled." }
+        slots: { type: integer, nullable: true, description: "Slots at the end of the bucket, 0 while paused or outside its hours." }
     RunnerLoad:
       type: object
       required: [runner_id, name, points]
@@ -9345,8 +9411,8 @@ components:
         `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
         billed by API and has no budget. `capacity_without_account`: a capacity has no account.
         `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
-        the runner because it is older. `runner_disconnected`: an enabled runner has had no connection for
-        10 minutes.
+        the runner because it is older. `runner_disconnected`: a runner that takes work has had no connection
+        for 10 minutes.
       enum: [billing_unknown, api_without_budget, capacity_without_account, runner_not_ready, runner_outdated, runner_disconnected]
     RunBlocker:
       type: object

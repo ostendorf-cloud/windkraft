@@ -16,6 +16,16 @@ export function useFormat() {
     return new Intl.DateTimeFormat(locale.value, { timeStyle: 'short' }).format(new Date(value))
   }
 
+  /** The day of the week and the time, for a moment within the next days. */
+  function dayTime(value: string | null | undefined): string {
+    if (!value) return ''
+    return new Intl.DateTimeFormat(locale.value, {
+      weekday: 'long',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date(value))
+  }
+
   /** The day of the week in full. */
   function weekday(value: string | null | undefined): string {
     if (!value) return ''
@@ -139,6 +149,7 @@ export function useFormat() {
     dateTime,
     time,
     weekday,
+    dayTime,
     date,
     relative,
     number,

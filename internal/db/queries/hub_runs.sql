@@ -72,7 +72,7 @@ SELECT (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id
      + (SELECT count(*) FROM checks c WHERE c.runner_id = @runner_id AND c.state = 'pending');
 
 -- The work a runner has left: runs that live and checks it got and has not
--- answered. A check that was not sent starts only once the runner is enabled.
+-- answered. A check that was not sent starts only once the runner takes work.
 -- name: CountLiveWorkByRunner :many
 SELECT n.id,
        (SELECT count(*) FROM runs r JOIN sessions s ON s.id = r.session_id

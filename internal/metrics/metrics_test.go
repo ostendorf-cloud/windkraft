@@ -111,6 +111,8 @@ func TestCollectorReadsTheDatabase(t *testing.T) {
 	r1, paused := f.runner(true), f.runner(false)
 	// A paused runner does not count, also before the next tick ends its report.
 	f.exec(`UPDATE runners SET disconnected_since = now(), disconnected_audience = 'person' WHERE id IN ($1, $2)`, r1, paused)
+	// Nor does a runner outside its hours.
+	f.exec(`UPDATE runners SET outside_hours_until = now() + interval '1 hour', disconnected_since = now(), disconnected_audience = 'person' WHERE id = $1`, f.runner(true))
 	task := f.task("done", "", "", 0)
 	f.run(task, r1, "succeeded", "")
 	f.run(task, r1, "failed", "exit_code")
@@ -140,11 +142,11 @@ windkraft_runs{failure="exit_code",state="failed"} 2
 # HELP windkraft_runners Registered runners by enabled.
 # TYPE windkraft_runners gauge
 windkraft_runners{enabled="false"} 1
-windkraft_runners{enabled="true"} 1
+windkraft_runners{enabled="true"} 2
 # HELP windkraft_runners_connected Runners connected to this process. Sum it over the server processes.
 # TYPE windkraft_runners_connected gauge
 windkraft_runners_connected 1
-# HELP windkraft_runners_disconnected Enabled runners that have had no connection for more than 10 minutes.
+# HELP windkraft_runners_disconnected Runners that take work and have had no connection for more than 10 minutes.
 # TYPE windkraft_runners_disconnected gauge
 windkraft_runners_disconnected 1
 # HELP windkraft_metrics_scrape_error 1 when the database could not be read for the last scrape.

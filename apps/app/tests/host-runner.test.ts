@@ -62,6 +62,8 @@ function runner(over: Partial<Runner> = {}): Runner {
     connected: true,
     live_runs: 0,
     live_checks: 0,
+    hours: null,
+    outside_hours_until: null,
     agent_types: ['claude', 'codex', 'opencode'],
     capacity: [capacity()],
     problems: [],
@@ -134,6 +136,11 @@ describe('what the runner misses', () => {
     const r = runner(over)
     expect(runnerMissing(r, now)).toEqual([reason])
     expect(judge(r)).toBe('notReady')
+  })
+  it('names the hours of an enabled runner only', () => {
+    const until = '2026-12-22T18:00:00Z'
+    expect(runnerMissing(runner({ outside_hours_until: until }), now)).toEqual(['outsideHours'])
+    expect(runnerMissing(runner({ enabled: false, outside_hours_until: until }), now)).toEqual(['disabled'])
   })
   it('forgets a refusal that is over', () => {
     expect(judge(runner({ refused: { reason: 'busy', until: '2026-12-22T11:00:00Z' } }))).toBe('ready')

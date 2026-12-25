@@ -409,7 +409,7 @@
     "createdBySystem": "Created by windkraft",
     "keptOnRunner": "{runner} did not start the last run and gives its agents no read access. The task does not move by itself to a runner with read access. You can move it to another runner.",
     "runnerPaused": {
-      "text": "Waits for a paused runner. It continues when the runner is resumed.",
+      "text": "Waits for a runner that is paused or outside its hours. It continues when the runner is resumed or its hours begin.",
       "link": "Open Runners"
     },
     "hold": {
@@ -593,7 +593,8 @@
       "disconnected": "Not connected",
       "notReady": "Not ready",
       "pausing": "Pausing",
-      "paused": "Paused"
+      "paused": "Paused",
+      "outsideHours": "Outside its hours"
     },
     "lastSeen": "Last seen {time}",
     "empty": {
@@ -639,12 +640,19 @@
       "count": "{text} ({count} times)"
     },
     "details": {
-      "uptime": "Uptime {time}"
+      "uptime": "Uptime {time}",
+      "hours": "Takes work at these hours ({zone}):"
     },
     "pause": {
       "runsLeft": "Pausing, {count} run left | Pausing, {count} runs left",
       "checksLeft": "Pausing, {count} check left | Pausing, {count} checks left",
       "done": "Paused: the machine can be switched off"
+    },
+    "outside": {
+      "runsLeft": "{count} run still runs. | {count} runs still run.",
+      "checksLeft": "{count} check still runs. | {count} checks still run.",
+      "done": "The machine can be switched off.",
+      "again": "Takes work again {time}."
     }
   },
   "hosts": {
@@ -1199,7 +1207,7 @@
     "edit": {
       "button": "Edit",
       "title": "Edit runner",
-      "description": "Change the name, the runner priority or the slots. A paused runner finishes the runs it has and takes no new work.",
+      "description": "Change the name, the runner priority, the slots or the hours. A paused runner finishes the runs it has and takes no new work.",
       "submit": "Save",
       "done": "Runner saved"
     },
@@ -1312,6 +1320,18 @@
     "resume": {
       "button": "Resume",
       "done": "Runner resumed"
+    },
+    "hours": {
+      "title": "Hours",
+      "switch": "Only at certain hours",
+      "hint": "Outside these hours no new run and no new check starts, and running work finishes. 00:00 to 00:00 is the whole day. An end that is earlier than the start is on the next day.",
+      "days": "Weekdays",
+      "from": "Start",
+      "to": "End",
+      "add": "Add hours",
+      "remove": "Remove hours {number}",
+      "zone": "Time zone",
+      "zoneHint": "An IANA name, for example Europe/Berlin."
     }
   },
   "host": {
@@ -1496,7 +1516,8 @@
         "api_without_budget": "Give the account a daily or a monthly budget.",
         "limit_pause": "The account is paused after a usage limit. Runs start again when the pause ends.",
         "budget_spent": "The account spent its budget. Raise the budget in the settings, or wait for the next day or month.",
-        "below_reserve": "The account reached its reserve. Wait for the limit to reset, or lower the reserve on the Providers page."
+        "below_reserve": "The account reached its reserve. Wait for the limit to reset, or lower the reserve on the Providers page.",
+        "outsideHours": "The runner is outside its hours. It takes work again {time}."
       },
       "account": {
         "label": "Account for {program}",
@@ -2999,7 +3020,7 @@
       "no_account": "No account can run it.",
       "repository_not_allowed": "No runner may work on this repository.",
       "no_runner": "No runner took it in time.",
-      "runner_paused": "The runner that could run it is paused.",
+      "runner_paused": "The runner that could run it is paused or outside its hours.",
       "failed": "Its run failed.",
       "stopped": "Its run was stopped."
     },

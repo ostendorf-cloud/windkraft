@@ -54,7 +54,7 @@ func (t *tick) waitReason(p *placement, runners []*runnerState) Reason {
 	var ofAccount Reason
 	for _, ref := range p.refs {
 		for _, r := range runners {
-			if !r.connected || !r.enabled || !r.types[ref.agentType] {
+			if !r.connected || !r.takesWork || !r.types[ref.agentType] {
 				continue
 			}
 			for _, c := range r.capacities {

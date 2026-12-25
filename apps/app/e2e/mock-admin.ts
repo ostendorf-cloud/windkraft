@@ -952,13 +952,18 @@ export function createAdmin(seed: Seed) {
       return { status: 202, body: host.last_operation }
     }
 
-    // Runners
+    // Runners. The mock does not compute the hours: a runner with hours is always outside them.
+    const hoursOf = (hours: Schemas['RunnerHours'] | null) => ({
+      hours,
+      outside_hours_until: hours ? new Date(Date.parse(now()) + 3 * 3_600_000).toISOString() : null,
+    })
     if (path === '/v1/runners' && method === 'GET') return { status: 200, body: page(runners) }
     if (path === '/v1/runners' && method === 'POST') {
       const body = input as unknown as Schemas['RunnerWrite']
       const created = {
         id: next(),
         ...body,
+        ...hoursOf(body.hours ?? null),
         priority: body.priority ?? 0,
         capacity: withSignIn(body.capacity, providerAccounts),
         connected: false,
@@ -1039,6 +1044,8 @@ export function createAdmin(seed: Seed) {
         const body = input as unknown as Schemas['RunnerWrite']
         const known = found.capacity
         Object.assign(found, body, {
+          // Left out keeps the stored hours.
+          ...hoursOf(body.hours === undefined ? found.hours : body.hours),
           priority: body.priority ?? found.priority,
           capacity: withSignIn(body.capacity, providerAccounts, known),
           updated_at: now(),

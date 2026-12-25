@@ -62,7 +62,7 @@ type CountLiveWorkByRunnerRow struct {
 }
 
 // The work a runner has left: runs that live and checks it got and has not
-// answered. A check that was not sent starts only once the runner is enabled.
+// answered. A check that was not sent starts only once the runner takes work.
 func (q *Queries) CountLiveWorkByRunner(ctx context.Context, runnerIds []uuid.UUID) ([]CountLiveWorkByRunnerRow, error) {
 	rows, err := q.db.Query(ctx, countLiveWorkByRunner, runnerIds)
 	if err != nil {

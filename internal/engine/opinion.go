@@ -504,9 +504,9 @@ func (t *tick) placeOpinion(ctx context.Context, q *sqlcgen.Queries, row sqlcgen
 		return t.s.leaveOut(ctx, job.ID, reason, "The accounts that may run it are at a limit.")
 	case t.now.Sub(job.WaitingSince) >= opinionWait:
 		// The pause is named only when it alone held the run.
-		enabled := slices.DeleteFunc(slices.Clone(runners), func(r *runnerState) bool { return !r.enabled })
-		if reason == "" && t.leftOutReason(p, enabled) != "" {
-			return t.s.leaveOut(ctx, job.ID, leftOutRunnerPaused, "It waited for 2 hours, and only a paused runner has an account that could run it.")
+		taking := slices.DeleteFunc(slices.Clone(runners), func(r *runnerState) bool { return !r.takesWork })
+		if reason == "" && t.leftOutReason(p, taking) != "" {
+			return t.s.leaveOut(ctx, job.ID, leftOutRunnerPaused, "It waited for 2 hours, and only a runner that is paused or outside its hours has an account that could run it.")
 		}
 		return t.s.leaveOut(ctx, job.ID, leftOutNoRunner, "No runner could take it for 2 hours.")
 	}

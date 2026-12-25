@@ -137,6 +137,15 @@ func (r *runnersAPI) answer(w http.ResponseWriter, req *http.Request) bool {
 			if in.Priority != nil {
 				x.Priority = *in.Priority
 			}
+			// New hours are outside their window, like the server answers for a window that is not now.
+			if len(in.Hours) > 0 {
+				x.Hours, x.OutsideHoursUntil = nil, nil
+				_ = json.Unmarshal(in.Hours, &x.Hours)
+				if x.Hours != nil {
+					until := time.Date(2026, 3, 9, 18, 0, 0, 0, time.UTC)
+					x.OutsideHoursUntil = &until
+				}
+			}
 			old := x.Capacity
 			x.Capacity = nil
 			for _, c := range in.Capacity {
@@ -747,7 +756,7 @@ func TestARunnerThatIsNotReadyShowsWhyAndWhatToDo(t *testing.T) {
 	}
 
 	f.edit = func(task *gen.Task) { task.WaitsForPausedRunner = true }
-	if task = run(t, env, "", "tasks", "show", "42"); !regexp.MustCompile(`(?m)^waiting for:\s+a paused runner$`).MatchString(task.out) {
+	if task = run(t, env, "", "tasks", "show", "42"); !regexp.MustCompile(`(?m)^waiting for:\s+a runner that is paused or outside its hours$`).MatchString(task.out) {
 		t.Errorf("tasks show:\n%s%s", task.out, task.errOut)
 	}
 

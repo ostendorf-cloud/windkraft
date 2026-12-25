@@ -97,6 +97,8 @@ const runner = {
   connected: true,
   live_runs: 0,
   live_checks: 0,
+  hours: null,
+  outside_hours_until: null,
   last_seen_at: '2026-12-17T09:00:00Z',
   capacity: [],
   problems: [],

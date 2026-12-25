@@ -74,21 +74,22 @@ SELECT task_id, state, step_key, step_status, audience, ended_at FROM closed;
 -- Writes the slots of every program of a runner that differ from the newest row.
 -- The slots of the accounts of a program are added up. A program that the runner
 -- no longer has gets a row with 0 slots. A new row never stands before the
--- newest one, because the clock can step back.
+-- newest one, because the clock can step back. enabled of a row says whether
+-- the runner took work, so it is false outside its hours too.
 -- name: RecordSlotChanges :exec
 WITH newest AS (
     SELECT DISTINCT ON (runner_id, agent_type) runner_id, agent_type, slots, enabled, changed_at
     FROM runner_slot_changes
     ORDER BY runner_id, agent_type, changed_at DESC, id DESC
 ), present AS (
-    SELECT c.runner_id, c.agent_type, SUM(c.slots)::integer AS slots, r.enabled
+    SELECT c.runner_id, c.agent_type, SUM(c.slots)::integer AS slots, r.takes_work AS enabled
     FROM runner_capacities c
     JOIN runners r ON r.id = c.runner_id
-    GROUP BY c.runner_id, c.agent_type, r.enabled
+    GROUP BY c.runner_id, c.agent_type, r.takes_work
 ), wanted AS (
     SELECT runner_id, agent_type, slots, enabled FROM present
     UNION ALL
-    SELECT n.runner_id, n.agent_type, 0, r.enabled
+    SELECT n.runner_id, n.agent_type, 0, r.takes_work
     FROM newest n
     JOIN runners r ON r.id = n.runner_id
     WHERE NOT EXISTS (SELECT 1 FROM present p WHERE p.runner_id = n.runner_id AND p.agent_type = n.agent_type)

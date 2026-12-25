@@ -34,8 +34,9 @@ const stateLabel = computed(() => {
   if (pause) return t(`runners.state.${pause.badge}`)
   return props.runner.connected ? t('runners.state.connected') : t('runners.state.disconnected')
 })
+const outsideUntil = computed(() => pauseView(props.runner)?.until ?? null)
 const stateVariant = computed(() => {
-  if (!props.runner.enabled) return 'outline'
+  if (pauseView(props.runner)) return 'outline'
   return props.runner.connected ? 'secondary' : 'destructive'
 })
 
@@ -76,6 +77,9 @@ const used = computed(() => props.runner.capacity.filter((item) => item.slots > 
       </h3>
     </UiCardHeader>
     <UiCardContent class="flex flex-col gap-4">
+      <p v-if="outsideUntil" class="text-sm wrap-anywhere">
+        {{ t('runners.outside.again', { time: format.dayTime(outsideUntil) }) }}
+      </p>
       <RunnerAccounts v-if="used.length > 0" :capacity="used" />
       <dl v-if="line" class="grid grid-cols-3 gap-2 text-sm">
         <div>

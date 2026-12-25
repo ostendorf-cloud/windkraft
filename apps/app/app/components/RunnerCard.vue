@@ -19,7 +19,7 @@ const emit = defineEmits<{
   help: [row: ProgramRow]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { $settings } = useNuxtApp()
 const boxNote = computed(() => runnerBoxNote(props.runner))
 const format = useFormat()
@@ -30,8 +30,15 @@ const stateLabel = computed(() => {
   if (props.runner.not_ready) return t('runners.state.notReady')
   return props.runner.connected ? t('runners.state.connected') : t('runners.state.disconnected')
 })
+const pauseText = computed(() => {
+  const view = pause.value
+  if (!view) return ''
+  if (!view.until) return t(`runners.pause.${view.text}`, { count: view.count }, view.count)
+  const work = t(`runners.outside.${view.text}`, { count: view.count }, view.count)
+  return `${work} ${t('runners.outside.again', { time: format.dayTime(view.until) })}`
+})
 const stateVariant = computed(() => {
-  if (!props.runner.enabled) return 'outline'
+  if (pause.value) return 'outline'
   return props.runner.connected && !props.runner.not_ready ? 'secondary' : 'destructive'
 })
 
@@ -97,6 +104,7 @@ const laterEnds = computed(() =>
 const hasDetails = computed(
   () =>
     uptime.value !== null ||
+    !!props.runner.hours ||
     laterEnds.value.length > 0 ||
     !!props.runner.not_ready ||
     !!refused.value ||
@@ -180,13 +188,13 @@ function closed() {
       </div>
 
       <p v-if="pause" class="text-sm wrap-anywhere" role="status" data-testid="runner-pause">
-        {{ t(`runners.pause.${pause.text}`, { count: pause.count }, pause.count) }}
+        {{ pauseText }}
       </p>
       <p v-if="runner.not_ready" class="text-sm text-destructive" data-testid="runner-not-ready">
         {{ t('runners.status.notReady', { cause: t(`runners.cause.${runner.not_ready.cause}`) }) }}
       </p>
       <p
-        v-if="runner.enabled && !runner.connected && runner.last_seen_at"
+        v-if="!pause && !runner.connected && runner.last_seen_at"
         class="text-sm wrap-anywhere text-destructive"
         data-testid="runner-disconnected"
       >
@@ -291,6 +299,14 @@ function closed() {
           class="flex min-w-0 flex-col gap-2 pt-2 text-sm wrap-anywhere"
           data-testid="runner-details"
         >
+          <template v-if="runner.hours">
+            <p>{{ t('runners.details.hours', { zone: runner.hours.time_zone }) }}</p>
+            <ul>
+              <li v-for="(window, index) in runner.hours.windows" :key="index">
+                {{ windowText(window, locale) }}
+              </li>
+            </ul>
+          </template>
           <p v-if="uptime !== null">{{ t('runners.details.uptime', { time: format.duration(uptime) }) }}</p>
           <p v-for="end in laterEnds" :key="end.row.key">
             {{ t(`signIn.agent.${end.row.agentType}`)

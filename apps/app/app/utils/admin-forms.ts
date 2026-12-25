@@ -3,6 +3,7 @@
 import { agentTypes, type Schemas } from '@windkraft/api-client'
 import { familyOfProvider } from './providers'
 import type { FormErrors } from './task-forms'
+import { hoursBody, validateHours, type HoursValues } from './runner-hours'
 
 // The rules of the forms for projects and runners.
 
@@ -104,6 +105,8 @@ export interface RunnerValues {
   slots: Record<string, string>
   /** The fields of the slots, in the order of the capacities that are sent. */
   fields?: SlotField[]
+  /** The hours as the dialog shows them. Without them a write keeps the stored ones. */
+  hours?: HoursValues
 }
 
 /** One field of slots: of a program, or of one account of a program the runner has several of. */
@@ -141,7 +144,7 @@ export function validateRunner(values: RunnerValues): FormErrors {
       errors[`capacity.${type}`] = 'errors.field.out_of_range'
     }
   }
-  return errors
+  return values.hours ? { ...errors, ...validateHours(values.hours) } : errors
 }
 
 export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
@@ -155,6 +158,7 @@ export function runnerBody(values: RunnerValues): Schemas['RunnerWrite'] {
       slots: Number(values.slots[field.key] ?? 0),
       ...(field.account ? { account: field.account } : {}),
     })),
+    ...(values.hours ? { hours: hoursBody(values.hours) } : {}),
   }
 }
 

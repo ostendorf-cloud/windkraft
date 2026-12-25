@@ -28,7 +28,7 @@ func (s *Service) connectedSet() map[uuid.UUID]bool {
 }
 
 // SchedulerState reads the state the scheduler endpoint shows: whether it is
-// paused, the slots of the connected and enabled runners and the runs per
+// paused, the slots of the connected runners that take work and the runs per
 // agent type, the usage limit pauses, the accounts stopped by their budget and the tasks that run or wait for a slot.
 func (s *Service) SchedulerState(ctx context.Context) (gen.Scheduler, error) {
 	q := sqlcgen.New(s.pool)
@@ -61,7 +61,7 @@ func (s *Service) SchedulerState(ctx context.Context) (gen.Scheduler, error) {
 	connected := s.connectedSet()
 	perType := map[string]int{}
 	for _, r := range slots {
-		if r.Enabled && connected[r.ID] {
+		if r.TakesWork && connected[r.ID] {
 			perType[r.AgentType] += int(r.Slots)
 		}
 	}
