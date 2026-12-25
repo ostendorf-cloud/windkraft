@@ -619,6 +619,37 @@ func TestRunnerConnectedReconciles(t *testing.T) {
 	}
 }
 
+func TestRunnerConnectedSkipsTheCleanupOfATaskThatCameBack(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+
+	back := e.started(project.Id)
+	canceled := e.newTask(project.Id, "canceled")
+	e.do(http.MethodPost, "/tasks/"+canceled.Id.String()+"/cancel", nil)
+	e.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", runner, canceled.Id)
+	done := e.started(project.Id)
+	e.exec("UPDATE tasks SET state = $1, step_key = NULL, step_status = NULL, current_run_id = NULL, runner_id = $2 WHERE id = $3", engine.StateDone, runner, done.Id)
+	unbound := e.started(project.Id)
+	e.exec("UPDATE tasks SET runner_id = NULL WHERE id = $1", unbound.Id)
+	other := e.runnerOf("r2", "b", 1, false)
+	elsewhere := e.started(project.Id)
+	e.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", other, elsewhere.Id)
+	e.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", runner, back.Id)
+
+	rec, err := e.svc.Reports().RunnerConnected(t.Context(), runner, engine.Hello{
+		PendingCleanups: []uuid.UUID{back.Id, canceled.Id, done.Id, unbound.Id, elsewhere.Id, uuid.New()},
+	})
+	if err != nil {
+		t.Fatalf("RunnerConnected: %v", err)
+	}
+	if len(rec.SkipCleanups) != 1 || rec.SkipCleanups[0] != back.Id {
+		t.Errorf("skipped clean-ups = %v, want only %s", rec.SkipCleanups, back.Id)
+	}
+	if len(rec.CleanupTasks) != 0 {
+		t.Errorf("cleanup tasks = %v, want none", rec.CleanupTasks)
+	}
+}
+
 func contains(list []uuid.UUID, id uuid.UUID) bool {
 	for _, x := range list {
 		if x == id {

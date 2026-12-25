@@ -349,7 +349,8 @@ func (h *Hub) CancelCheck(_ context.Context, runnerID, checkID uuid.UUID) error 
 
 // Cleanup asks a runner to remove the workspace of a task. The hub remembers
 // the request and sends it again after every reconnect, until the runner
-// confirmed it.
+// confirmed it. The engine has it left out while the task is open and bound to
+// the runner.
 func (h *Hub) Cleanup(_ context.Context, runnerID, taskID uuid.UUID, taskNumber int64, branch string) error {
 	ref := cleanupRef{number: taskNumber, branch: branch}
 	h.mu.Lock()
@@ -364,7 +365,8 @@ func (h *Hub) Cleanup(_ context.Context, runnerID, taskID uuid.UUID, taskNumber 
 	return nil
 }
 
-// cleanupRef is a clean-up the hub sends again until the runner confirmed it.
+// cleanupRef is a clean-up the hub keeps until the runner confirmed it. It
+// sends it again after every reconnect on which the engine does not skip it.
 type cleanupRef struct {
 	number int64
 	branch string
