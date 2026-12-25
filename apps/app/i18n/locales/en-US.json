@@ -1579,7 +1579,8 @@
       "details": "Input tokens: {input}. Output tokens: {output}. Read from the cache: {cacheRead}. Written to the cache: {cacheCreation}. Requests: {requests}. Models: {models}.",
       "noModels": "unknown",
       "estimate": "The cost is an estimate of the agent at list price, not an invoice. An account with a subscription pays no such amount. An agent that was ended may not have reported its last requests.",
-      "incompleteDetail": "Only {costed} of {requests} requests report a cost, so the sum is too low."
+      "incompleteDetail": "Only {costed} of {requests} requests have a cost, so the sum is too low.",
+      "estimateByWindkraft": "windkraft estimated the cost from list prices, because the agent reported none. Long requests can cost more than the estimate. An account with a subscription pays no such amount."
     },
     "rules": "Rules: {repository} at {commit}",
     "workflow": "Workflow revision {version}",
@@ -1711,7 +1712,8 @@
       "cost": "Estimated cost",
       "line": "{tokens} tokens · {cost}",
       "note": "Estimate at API list price. A subscription is not billed per token.",
-      "uncosted": "{count} requests without a price are not in this sum."
+      "uncosted": "{count} requests without a price are not in this sum.",
+      "estimated": "windkraft estimated the cost of {count} of {requests} requests from list prices. Long requests can cost more than the estimate."
     },
     "models": {
       "title": "Models",
@@ -1796,7 +1798,9 @@
     "approxPartial": "approx. {cost} (incomplete)",
     "noAccount": "No account",
     "noProject": "No project",
-    "reviewsLink": "Usage reviews"
+    "reviewsLink": "Usage reviews",
+    "estimated": "estimated by windkraft",
+    "estimateNote": "windkraft estimates a cost that the program does not report."
   },
   "limits": {
     "title": "Limits",
@@ -2839,7 +2843,7 @@
       "noReactionHint": "Choose after how many minutes an item the orchestrator does nothing with comes to you. From 5 to 10080.",
       "noReactionSave": "Save minutes",
       "limit": "Daily limit in USD",
-      "limitHint": "Set the most the turns may cost per UTC day. Without a value there is no limit. A run that reports no cost does not count.",
+      "limitHint": "Set the most the turns may cost per UTC day. Without a value there is no limit. A run without a cost does not count: its model has no price, or it stored no tokens.",
       "models": {
         "title": "Models",
         "text": "Choose what runs the two stages of the built-in orchestrator. Without an own choice a stage takes the default of the installation.",

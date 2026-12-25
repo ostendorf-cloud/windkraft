@@ -142,7 +142,9 @@ const authorityLink = computed(() => ({ path: localePath('/settings'), hash: '#o
       <UiCard class="min-w-0" data-testid="orchestrator-turns">
         <UiCardHeader>
           <h2 class="leading-none font-semibold">{{ t('activity.orchestrator.turns.title') }}</h2>
-          <UiCardDescription>{{ t('activity.orchestrator.turns.text') }}</UiCardDescription>
+          <UiCardDescription>{{
+            `${t('activity.orchestrator.turns.text')} ${t('usage.estimateNote')}`
+          }}</UiCardDescription>
         </UiCardHeader>
         <UiCardContent>
           <StatisticsTable

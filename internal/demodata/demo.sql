@@ -492,6 +492,9 @@ WHERE r.state = 'succeeded' AND r.usage_models IS NOT NULL AND r.started_at IS N
 INSERT INTO usage_events (run_id, request_id, model, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_micros, duration_ms, query_source, speed, occurred_at)
 SELECT pg_temp.u(601), 'req_live_' || s.n, 'claude-sonnet-5-5', 5000 + s.n * 200, 400 + s.n * 30, s.n * 15000, 0, 40000 + s.n * 1000, 2500, 'main', '', pg_temp.ago(19 - s.n)
 FROM generate_series(1, 5) AS s(n);
+-- Codex reports no cost, so windkraft estimated the cost of its runs.
+UPDATE runs SET usage_estimated_requests = usage_costed_requests WHERE id IN (pg_temp.u(606), pg_temp.u(607));
+UPDATE usage_events SET cost_estimated = true WHERE run_id IN (pg_temp.u(606), pg_temp.u(607)) AND cost_micros IS NOT NULL;
 
 -- Human requests and their questions --------------------------------------------------------------------------------
 

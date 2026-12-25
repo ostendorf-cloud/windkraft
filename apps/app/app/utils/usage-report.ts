@@ -44,6 +44,11 @@ export function costIsPartial(sums: Pick<Sums, 'requests' | 'costed_requests'>):
   return sums.costed_requests < sums.requests
 }
 
+/** True when windkraft estimated a part of the cost, because the agent reported none. */
+export function costIsEstimated(sums: Pick<Sums, 'estimated_requests'>): boolean {
+  return sums.estimated_requests > 0
+}
+
 /** The ranges of the switch. `custom` shows the two date fields. */
 export const usagePresets = ['24h', '7d', '30d', '90d', 'custom'] as const
 export type UsagePreset = (typeof usagePresets)[number]
@@ -142,6 +147,7 @@ const sumsOf = (row: Sums): Sums => ({
   runs: row.runs,
   requests: row.requests,
   costed_requests: row.costed_requests,
+  estimated_requests: row.estimated_requests,
   input_tokens: row.input_tokens,
   output_tokens: row.output_tokens,
   cache_read_tokens: row.cache_read_tokens,
@@ -178,6 +184,7 @@ export const emptySums: Sums = {
   runs: 0,
   requests: 0,
   costed_requests: 0,
+  estimated_requests: 0,
   input_tokens: 0,
   output_tokens: 0,
   cache_read_tokens: 0,
@@ -191,6 +198,7 @@ export function addSums(a: Sums, b: Sums): Sums {
     runs: a.runs + b.runs,
     requests: a.requests + b.requests,
     costed_requests: a.costed_requests + b.costed_requests,
+    estimated_requests: a.estimated_requests + b.estimated_requests,
     input_tokens: a.input_tokens + b.input_tokens,
     output_tokens: a.output_tokens + b.output_tokens,
     cache_read_tokens: a.cache_read_tokens + b.cache_read_tokens,

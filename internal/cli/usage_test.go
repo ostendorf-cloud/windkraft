@@ -57,7 +57,7 @@ func TestUsageByGroup(t *testing.T) {
 		label := "name " + key
 		return gen.UsageReportRow{
 			Key: &key, Label: &label, Runs: 1, RunSeconds: 2, InputTokens: input, OutputTokens: 1, CacheReadTokens: cache,
-			CacheCreationTokens: 1, CostUsd: cost, Requests: 2, CostedRequests: 1, MergedPullRequests: merged,
+			CacheCreationTokens: 1, CostUsd: cost, Requests: 2, CostedRequests: 1, EstimatedRequests: 1, MergedPullRequests: merged,
 		}
 	}
 	got := UsageByGroup(gen.UsageReport{Rows: []gen.UsageReportRow{
@@ -68,7 +68,7 @@ func TestUsageByGroup(t *testing.T) {
 		t.Fatalf("order by tokens: %+v", got)
 	}
 	want := gen.UsageSums{
-		Runs: 2, RunSeconds: 4, InputTokens: 30, OutputTokens: 2, CacheCreationTokens: 2, CostUsd: 7, Requests: 4, CostedRequests: 2,
+		Runs: 2, RunSeconds: 4, InputTokens: 30, OutputTokens: 2, CacheCreationTokens: 2, CostUsd: 7, Requests: 4, CostedRequests: 2, EstimatedRequests: 2,
 	}
 	if got[1].Sums != want || got[1].Label != "name claude" || got[1].Merged == nil || *got[1].Merged != 3 {
 		t.Errorf("claude: %+v", got[1])

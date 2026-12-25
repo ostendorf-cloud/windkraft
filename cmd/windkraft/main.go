@@ -519,6 +519,9 @@ func handoverRows(h gen.TaskHandover) handoverLines {
 		if u.CostedRequests < u.Requests {
 			cost += " or more"
 		}
+		if u.EstimatedRequests > 0 {
+			cost += ", estimated by windkraft"
+		}
 		add(&out.responsibility, "usage:", fmt.Sprintf("%s, run time %s, runs: %d", cost, time.Duration(u.RunSeconds*float64(time.Second)).Round(time.Second), u.Runs))
 	}
 	if r := h.Rules; r != nil {

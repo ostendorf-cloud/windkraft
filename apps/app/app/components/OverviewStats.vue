@@ -64,6 +64,7 @@ const localePath = useLocalePath()
             })
           }}
         </p>
+        <p v-if="card.estimated" class="text-xs text-muted-foreground">{{ t('usage.estimated') }}</p>
         <p v-if="card.budgetToday !== null" class="text-sm text-muted-foreground tabular-nums">
           {{ t('overview.stats.budgetToday', { percent: format.percent(card.budgetToday) }) }}
         </p>

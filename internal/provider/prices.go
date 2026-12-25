@@ -167,3 +167,15 @@ func EstimateCost(model string, at time.Time, input, cacheRead, cacheWrite, outp
 	sum := input*price.Input + cacheRead*price.CacheRead + cacheWrite*writePrice + output*price.Output
 	return (sum + 500) / 1000, true
 }
+
+// PriceDates returns for each model with a price the dates its prices count
+// from, oldest first. The zero time is the first one.
+func PriceDates() map[string][]time.Time {
+	out := make(map[string][]time.Time, len(prices))
+	for name, entries := range prices {
+		for _, p := range entries {
+			out[name] = append(out[name], p.From)
+		}
+	}
+	return out
+}

@@ -222,6 +222,8 @@ interface UsageFact {
   cost: number
   /** The requests with no price. */
   uncosted: number
+  /** True when windkraft estimated the cost, because the agent reports none. */
+  estimated?: boolean
   merged: number
 }
 
@@ -255,6 +257,7 @@ const usageFacts: UsageFact[] = [
     tokens: { input: 2500, output: 800, cacheRead: 100, cacheWrite: 0 },
     cost: 1.1,
     uncosted: 0,
+    estimated: true,
     merged: 0,
   },
   {
@@ -586,6 +589,7 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
     runs: 0,
     requests: 0,
     costed_requests: 0,
+    estimated_requests: 0,
     input_tokens: 0,
     output_tokens: 0,
     cache_read_tokens: 0,
@@ -597,6 +601,7 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
     runs: scale,
     requests: 4 * scale,
     costed_requests: 4 * scale - f.uncosted,
+    estimated_requests: f.estimated ? 4 * scale - f.uncosted : 0,
     input_tokens: f.tokens.input * scale,
     output_tokens: f.tokens.output * scale,
     cache_read_tokens: f.tokens.cacheRead * scale,
@@ -608,6 +613,7 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
     runs: a.runs + b.runs,
     requests: a.requests + b.requests,
     costed_requests: a.costed_requests + b.costed_requests,
+    estimated_requests: a.estimated_requests + b.estimated_requests,
     input_tokens: a.input_tokens + b.input_tokens,
     output_tokens: a.output_tokens + b.output_tokens,
     cache_read_tokens: a.cache_read_tokens + b.cache_read_tokens,
@@ -771,6 +777,7 @@ function fresh(): State {
           runs: 2,
           requests: 40,
           costed_requests: 40,
+          estimated_requests: 40,
           input_tokens: 12000,
           output_tokens: 3400,
           cache_read_tokens: 50000,
@@ -1493,6 +1500,7 @@ function route(
       runs: 0,
       requests: 0,
       costed_requests: 0,
+      estimated_requests: 0,
       input_tokens: 0,
       output_tokens: 0,
       cache_read_tokens: 0,

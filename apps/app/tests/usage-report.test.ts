@@ -3,10 +3,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   accountWindows,
+  addSums,
   bucketStarts,
   byAccount,
   byModel,
   byProject,
+  costIsEstimated,
   costIsPartial,
   entriesOfSeries,
   familyKey,
@@ -28,6 +30,7 @@ const sums = {
   runs: 1,
   requests: 4,
   costed_requests: 4,
+  estimated_requests: 0,
   input_tokens: 10,
   output_tokens: 5,
   cache_read_tokens: 2,
@@ -247,6 +250,13 @@ describe('numbers of the summary', () => {
     expect(uncostedRequests({ requests: 5, costed_requests: 3 })).toBe(2)
     expect(uncostedRequests({ requests: 5, costed_requests: 5 })).toBe(0)
     expect(costIsPartial({ requests: 4, costed_requests: 3 })).toBe(true)
+  })
+
+  it('marks sums that hold an estimate of windkraft, also after adding them up', () => {
+    const estimated = { ...sums, estimated_requests: 1 }
+    expect(costIsEstimated(sums)).toBe(false)
+    expect(addSums(sums, estimated).estimated_requests).toBe(1)
+    expect(costIsEstimated(addSums(sums, estimated))).toBe(true)
   })
 
   it('has no yield without a merged pull request', () => {

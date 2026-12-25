@@ -57,11 +57,13 @@ func (g Group) valid() bool {
 }
 
 // Sums are the sums of the runs of one row. The cost is a list price estimate
-// and incomplete when CostedRequests is less than Requests.
+// and incomplete when CostedRequests is less than Requests. EstimatedRequests
+// of the costed requests have a cost that windkraft estimated.
 type Sums struct {
 	Runs                int64
 	Requests            int64
 	CostedRequests      int64
+	EstimatedRequests   int64
 	InputTokens         int64
 	OutputTokens        int64
 	CacheReadTokens     int64
@@ -75,6 +77,7 @@ func (s *Sums) add(o Sums) {
 	s.Runs += o.Runs
 	s.Requests += o.Requests
 	s.CostedRequests += o.CostedRequests
+	s.EstimatedRequests += o.EstimatedRequests
 	s.InputTokens += o.InputTokens
 	s.OutputTokens += o.OutputTokens
 	s.CacheReadTokens += o.CacheReadTokens
@@ -173,7 +176,7 @@ func (s *Store) Report(ctx context.Context, from, to time.Time, group Group, f F
 		row := Row{
 			Day: r.Day.Time.UTC(), Key: r.Key, Label: r.Label, Family: familyOf(group, r.Key, r.AccountFamily),
 			Sums: Sums{
-				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests,
+				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests,
 				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
 				CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,

@@ -41,13 +41,17 @@ const details = computed(() => {
       }),
     )
   }
-  parts.push(t('session.usage.estimate'))
+  // The text of the agent stays for the costs it reported itself.
+  if (v.estimatedRequests > 0) parts.push(t('session.usage.estimateByWindkraft'))
+  if (v.estimatedRequests === 0 || v.costedRequests > v.estimatedRequests)
+    parts.push(t('session.usage.estimate'))
   return parts.join(' ')
 })
 </script>
 
 <template>
   <span v-if="view" :title="details" data-testid="run-usage">
-    {{ summary }}<template v-if="view.incomplete"> ({{ t('session.usage.incomplete') }})</template>
+    {{ summary }}<template v-if="view.incomplete"> ({{ t('session.usage.incomplete') }})</template
+    ><template v-if="view.estimatedRequests > 0"> ({{ t('usage.estimated') }})</template>
   </span>
 </template>

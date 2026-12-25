@@ -2366,6 +2366,8 @@ export interface paths {
          *     works after the single requests expired. A run that ended without a usage report counts as a run with its
          *     run time and no tokens or cost. A run that did not end adds nothing. The model is the model the session was started with: the sums of a run cannot be split by the
          *     models that answered. The cost is an estimate at list price and may be partial, see `costed_requests`.
+         *     windkraft estimates the cost an agent does not report from the list prices of the providers, see
+         *     `estimated_requests`.
          *     `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
          *     `account`, `model`, `task`, `step`, `provider`, which is the account of the run and its agent type,
          *     and `agent_type`, which is the agent program of the session. `project` and `account` narrow the
@@ -5793,7 +5795,7 @@ export interface components {
             session_id: string | null;
             /**
              * Format: double
-             * @description The estimated cost of the opinion and the reaction. `null`: the program reports none.
+             * @description The estimated cost of the opinion and the reaction. `null`: neither run has a cost, because the agent reported none and windkraft has no price or no tokens to estimate one.
              */
             cost_usd: number | null;
         };
@@ -5837,7 +5839,7 @@ export interface components {
             summary_runs: components["schemas"]["OpinionStrongRun"][];
             /**
              * Format: double
-             * @description The estimated cost of all runs of the round that report one. `null`: none does.
+             * @description The estimated cost of all runs of the round that have one, as the agent reported it or windkraft estimated it. `null`: none has.
              */
             cost_usd: number | null;
             /** @description Why the round failed. On a `done` round: why the recommendation of the summary stands. */
@@ -6446,8 +6448,9 @@ export interface components {
         };
         /**
          * @description The tokens and the estimated cost of the requests the agent made in one run. The numbers are
-         *     collected on the host of the runner, from the telemetry of the agent, and cover a failed, stopped
-         *     or timed out run as well.
+         *     collected on the host of the runner, from the telemetry or the output of the agent, and cover a
+         *     failed, stopped or timed out run as well. Claude Code reports a cost. For a request without one,
+         *     windkraft estimates it from the list price of the model.
          */
         RunUsage: {
             /**
@@ -6462,6 +6465,12 @@ export interface components {
              * @example 12
              */
             costed_requests: number;
+            /**
+             * Format: int64
+             * @description The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+             * @example 0
+             */
+            estimated_requests: number;
             /**
              * Format: int64
              * @description The input tokens, without the tokens read from and written to the cache.
@@ -6485,7 +6494,7 @@ export interface components {
             cache_creation_tokens: number;
             /**
              * Format: double
-             * @description The estimated cost in US dollars: the sum of the costs of the requests that report one.
+             * @description The estimated cost in US dollars: the sum of the costs of the requests that have one.
              * @example 0.42
              */
             cost_usd: number;
@@ -6498,7 +6507,7 @@ export interface components {
              */
             models: string[];
             /**
-             * @description Always `true`. The cost is an estimate of the agent at list price, not an invoice. An account
+             * @description Always `true`. The cost is an estimate at list price, by the agent or by windkraft, not an invoice. An account
              *     with a subscription pays no such amount. An agent that was ended may not have reported its last
              *     requests.
              */
@@ -6845,6 +6854,11 @@ export interface components {
              * @description The requests that carry a cost. The cost is incomplete when this is less than `requests`.
              */
             costed_requests: number;
+            /**
+             * Format: int64
+             * @description The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+             */
+            estimated_requests: number;
             /** Format: int64 */
             input_tokens: number;
             /** Format: int64 */
@@ -7202,7 +7216,7 @@ export interface components {
             cache_creation_tokens: number | null;
             /**
              * Format: double
-             * @description At list price. Null when no run reported a cost.
+             * @description At list price, as the agents reported it or windkraft estimated it. Null when no run has a cost.
              */
             cost_usd: number | null;
         };

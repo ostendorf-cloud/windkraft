@@ -8,6 +8,7 @@ import { useFormat } from '../app/composables/useFormat'
 const usage = {
   requests: 12,
   costed_requests: 12,
+  estimated_requests: 0,
   input_tokens: 12345,
   output_tokens: 3210,
   cache_read_tokens: 90000,
@@ -44,6 +45,11 @@ describe('runUsageView', () => {
   it('tells that the cost is incomplete when a request carries none', () => {
     expect(runUsageView({ ...usage, costed_requests: 11 })?.incomplete).toBe(true)
     expect(runUsageView({ ...usage, requests: 0, costed_requests: 0 })?.incomplete).toBe(false)
+  })
+
+  it('tells how many requests windkraft estimated', () => {
+    expect(runUsageView(usage)?.estimatedRequests).toBe(0)
+    expect(runUsageView({ ...usage, estimated_requests: 3 })?.estimatedRequests).toBe(3)
   })
 
   it('formats the cost with the locale and keeps a small amount visible', () => {

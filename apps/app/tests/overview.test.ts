@@ -190,6 +190,7 @@ const sums = (over: Partial<Schemas['UsageSums']> = {}): Schemas['UsageSums'] =>
   runs: 1,
   requests: 2,
   costed_requests: 2,
+  estimated_requests: 0,
   input_tokens: 100,
   output_tokens: 50,
   cache_read_tokens: 10,
@@ -344,6 +345,19 @@ describe('providerCards', () => {
       now,
     )
     expect(card?.partial).toBe(true)
+  })
+
+  it('marks the cost that windkraft estimated', () => {
+    const [own, estimated] = providerCards(
+      series([
+        { key: 'personal', start: '2026-12-21T10:00:00Z', over: { cost_usd: 3 } },
+        { key: 'team', start: '2026-12-21T10:00:00Z', over: { estimated_requests: 2 } },
+      ]),
+      [],
+      [],
+      now,
+    )
+    expect([own?.estimated, estimated?.estimated]).toEqual([false, true])
   })
 
   it('is empty without data and skips points without a key', () => {

@@ -139,6 +139,15 @@ type DefaultBranchCheck struct {
 	UpdatedAt      time.Time
 }
 
+type EstimatePrice struct {
+	Model      string
+	ValidFrom  time.Time
+	Input      pgtype.Numeric
+	CacheRead  pgtype.Numeric
+	CacheWrite pgtype.Numeric
+	Output     pgtype.Numeric
+}
+
 type HeldTask struct {
 	TaskID uuid.UUID
 }
@@ -797,6 +806,7 @@ type Run struct {
 	MovedTipPushed           bool
 	WriteOrder               int64
 	NotSent                  bool
+	UsageEstimatedRequests   *int64
 }
 
 type RunRecording struct {
@@ -1156,6 +1166,7 @@ type UsageEvent struct {
 	OccurredAt          time.Time
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
+	CostEstimated       bool
 }
 
 type UsageReview struct {

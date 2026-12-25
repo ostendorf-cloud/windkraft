@@ -19,7 +19,7 @@ const scrapeTimeout = 5 * time.Second
 var (
 	labels                                = []string{"project", "account", "agent_type", "model"}
 	tokensDesc                            = prometheus.NewDesc("windkraft_run_tokens_total", "Tokens of the ended runs by type. The runner reports them with the end of a run. The values come from the database.", append(append([]string{}, labels...), "type"), nil)
-	costDesc                              = prometheus.NewDesc("windkraft_run_cost_usd_total", "Estimated cost in US dollars at list price of the ended runs. A run may report only part of its cost. The values come from the database.", labels, nil)
+	costDesc                              = prometheus.NewDesc("windkraft_run_cost_usd_total", "Estimated cost in US dollars at list price of the ended runs. windkraft estimates the cost an agent does not report. A run may have only part of its cost. The values come from the database.", labels, nil)
 	runsDesc                              = prometheus.NewDesc("windkraft_runs_total", "Runs that ended by final state: succeeded, failed, stopped or lost.", append(append([]string{}, labels...), "state"), nil)
 	liveDesc                              = prometheus.NewDesc("windkraft_runs_live", "Runs that are starting or running now.", labels, nil)
 	errorDesc                             = prometheus.NewDesc("windkraft_usage_metrics_scrape_error", "1 when the usage metrics could not be read from the database for this scrape, otherwise 0.", nil, nil)

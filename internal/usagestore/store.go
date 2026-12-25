@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
@@ -51,12 +53,52 @@ type Totals struct {
 
 // Record stores the requests of a run and returns how many were new. A request
 // the run reported before is skipped, so an export that arrives twice counts
-// once.
+// once. A request without a cost stays without one: RecordRun estimates it.
 func (s *Store) Record(ctx context.Context, runID uuid.UUID, events []usage.Event) (int64, error) {
-	return record(ctx, s.q, runID, events)
+	rows := make([]storedEvent, len(events))
+	for i, e := range events {
+		rows[i] = storedEvent{Event: e}
+	}
+	return record(ctx, s.q, runID, rows)
 }
 
-func record(ctx context.Context, q *sqlcgen.Queries, runID uuid.UUID, events []usage.Event) (int64, error) {
+// storedEvent is a request as the table holds it. The marker is not part of
+// usage.Event, so a runner cannot send it.
+type storedEvent struct {
+	usage.Event
+	CostEstimated bool `json:"cost_estimated"`
+}
+
+// estimate fills the cost of each request that has none and a model with a
+// price, at the time of the request. It returns the rows to store, the sum of
+// the estimates and their number. It does not change the events.
+func estimate(events []usage.Event) (rows []storedEvent, micros, requests int64) {
+	rows = make([]storedEvent, len(events))
+	for i, e := range events {
+		rows[i] = storedEvent{Event: e}
+		if e.CostMicros != nil {
+			continue
+		}
+		cost, ok := provider.EstimateCost(e.Model, e.OccurredAt, e.InputTokens, e.CacheReadTokens, e.CacheCreationTokens, e.OutputTokens)
+		if !ok {
+			continue
+		}
+		rows[i].CostMicros, rows[i].CostEstimated = &cost, true
+		micros = addSat(micros, cost)
+		requests++
+	}
+	return rows, micros, requests
+}
+
+// addSat adds two numbers that are not negative and stops at the largest one.
+func addSat(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
+}
+
+func record(ctx context.Context, q *sqlcgen.Queries, runID uuid.UUID, events []storedEvent) (int64, error) {
 	if len(events) == 0 {
 		return 0, nil
 	}
@@ -72,8 +114,9 @@ func record(ctx context.Context, q *sqlcgen.Queries, runID uuid.UUID, events []u
 }
 
 // RecordRun stores the report of a runner for a run: the requests and the
-// sums at the run, in one transaction. The sums are set once; a report that
-// arrives again changes nothing. A report outside its limits is refused with
+// sums at the run, in one transaction. A request without a cost gets one from
+// the list price of its model, and the sums count it as estimated. The sums are
+// set once; a report that arrives again changes nothing. A report outside its limits is refused with
 // ErrInvalid and nothing is stored.
 func (s *Store) RecordRun(ctx context.Context, runID uuid.UUID, r usage.Report) error {
 	if !r.Valid() {
@@ -83,15 +126,20 @@ func (s *Store) RecordRun(ctx context.Context, runID uuid.UUID, r usage.Report) 
 	if models == nil {
 		models = []string{}
 	}
+	rows, micros, estimated := estimate(r.Events)
+	// The costed requests never exceed the requests of the run.
+	estimated = min(estimated, r.Requests-r.CostedRequests)
+	costed := r.CostedRequests + estimated
+	cost := addSat(r.CostMicros, micros)
 	return db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
-		if _, err := record(ctx, q, runID, r.Events); err != nil {
+		if _, err := record(ctx, q, runID, rows); err != nil {
 			return err
 		}
 		if _, err := q.SetRunUsage(ctx, sqlcgen.SetRunUsageParams{
-			ID: runID, Requests: &r.Requests, CostedRequests: &r.CostedRequests,
+			ID: runID, Requests: &r.Requests, CostedRequests: &costed,
 			InputTokens: &r.InputTokens, OutputTokens: &r.OutputTokens,
 			CacheReadTokens: &r.CacheReadTokens, CacheCreationTokens: &r.CacheCreationTokens,
-			CostMicros: &r.CostMicros, Models: models,
+			CostMicros: &cost, EstimatedRequests: &estimated, Models: models,
 		}); err != nil {
 			return fmt.Errorf("set the usage of the run: %w", err)
 		}

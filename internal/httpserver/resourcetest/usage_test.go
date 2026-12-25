@@ -159,11 +159,22 @@ func TestGetUsage(t *testing.T) {
 	rep := decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage", nil), http.StatusOK)
 	if !rep.Approximate || rep.GroupBy != nil || len(rep.Rows) != 1 || rep.Rows[0].Key != nil ||
 		rep.Rows[0].Runs != 2 || rep.Rows[0].CostUsd != 3 || rep.Rows[0].InputTokens != 200 || rep.Totals.CostUsd != 3 ||
-		rep.Totals.Requests != 6 || rep.Totals.CostedRequests != 6 {
+		rep.Totals.Requests != 6 || rep.Totals.CostedRequests != 6 || rep.Totals.EstimatedRequests != 0 {
 		t.Errorf("report = %+v", rep)
 	}
 	if rep.To.Sub(rep.From.Time) != 29*24*time.Hour {
 		t.Errorf("default range = %s to %s, want 30 days", rep.From, rep.To)
+	}
+
+	// The answers carry how many of the costed requests windkraft estimated.
+	e.exec(`UPDATE runs SET usage_estimated_requests = 1`)
+	rep = decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage", nil), http.StatusOK)
+	if rep.Totals.EstimatedRequests != 2 || rep.Rows[0].EstimatedRequests != 2 {
+		t.Errorf("estimated requests = %+v", rep)
+	}
+	taskUsage := decode[gen.TaskUsage](t, e.do(http.MethodGet, "/tasks/"+task.String()+"/usage", nil), http.StatusOK)
+	if taskUsage.Total.EstimatedRequests != 2 {
+		t.Errorf("usage of the task = %+v", taskUsage)
 	}
 
 	rep = decode[gen.UsageReport](t, e.do(http.MethodGet, "/usage?group_by=project", nil), http.StatusOK)

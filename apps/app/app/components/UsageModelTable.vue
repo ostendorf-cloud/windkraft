@@ -69,7 +69,14 @@ const rows = computed(() =>
                 <UiTableCell class="text-right tabular-nums">{{
                   format.number(row.model.tokens)
                 }}</UiTableCell>
-                <UiTableCell class="text-right tabular-nums">{{ format.cost(row.model.cost) }}</UiTableCell>
+                <UiTableCell class="text-right tabular-nums">
+                  {{ format.cost(row.model.cost) }}
+                  <span
+                    v-if="costIsEstimated(row.model.sums)"
+                    class="block text-xs whitespace-normal text-muted-foreground"
+                    >{{ t('usage.estimated') }}</span
+                  >
+                </UiTableCell>
               </UiTableRow>
             </UiTableBody>
           </UiTable>

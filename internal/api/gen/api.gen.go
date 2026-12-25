@@ -4921,7 +4921,7 @@ type NotificationWebhookPayloadReason string
 
 // Opinion One model of a round.
 type Opinion struct {
-	// CostUsd The estimated cost of the opinion and the reaction. `null`: the program reports none.
+	// CostUsd The estimated cost of the opinion and the reaction. `null`: neither run has a cost, because the agent reported none and windkraft has no price or no tokens to estimate one.
 	CostUsd *float64 `json:"cost_usd"`
 
 	// Detail Why the opinion is missing.
@@ -5037,7 +5037,7 @@ type OpinionRound struct {
 	// ByOrchestrator The orchestrator asked for the round.
 	ByOrchestrator bool `json:"by_orchestrator"`
 
-	// CostUsd The estimated cost of all runs of the round that report one. `null`: none does.
+	// CostUsd The estimated cost of all runs of the round that have one, as the agent reported it or windkraft estimated it. `null`: none has.
 	CostUsd   *float64  `json:"cost_usd"`
 	CreatedAt time.Time `json:"created_at"`
 
@@ -5268,7 +5268,7 @@ type OrchestratorActivityTurns struct {
 	CacheCreationTokens *int64 `json:"cache_creation_tokens"`
 	CacheReadTokens     *int64 `json:"cache_read_tokens"`
 
-	// CostUsd At list price. Null when no run reported a cost.
+	// CostUsd At list price, as the agents reported it or windkraft estimated it. Null when no run has a cost.
 	CostUsd      *float64 `json:"cost_usd"`
 	InputTokens  *int64   `json:"input_tokens"`
 	OutputTokens *int64   `json:"output_tokens"`
@@ -6971,10 +6971,11 @@ type RunStatistics struct {
 }
 
 // RunUsage The tokens and the estimated cost of the requests the agent made in one run. The numbers are
-// collected on the host of the runner, from the telemetry of the agent, and cover a failed, stopped
-// or timed out run as well.
+// collected on the host of the runner, from the telemetry or the output of the agent, and cover a
+// failed, stopped or timed out run as well. Claude Code reports a cost. For a request without one,
+// windkraft estimates it from the list price of the model.
 type RunUsage struct {
-	// Approximate Always `true`. The cost is an estimate of the agent at list price, not an invoice. An account
+	// Approximate Always `true`. The cost is an estimate at list price, by the agent or by windkraft, not an invoice. An account
 	// with a subscription pays no such amount. An agent that was ended may not have reported its last
 	// requests.
 	Approximate bool `json:"approximate"`
@@ -6985,7 +6986,7 @@ type RunUsage struct {
 	// CacheReadTokens Example: 98765
 	CacheReadTokens int64 `json:"cache_read_tokens"`
 
-	// CostUsd The estimated cost in US dollars: the sum of the costs of the requests that report one.
+	// CostUsd The estimated cost in US dollars: the sum of the costs of the requests that have one.
 	//
 	// Example: 0.42
 	CostUsd float64 `json:"cost_usd"`
@@ -6994,6 +6995,11 @@ type RunUsage struct {
 	//
 	// Example: 12
 	CostedRequests int64 `json:"costed_requests"`
+
+	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	//
+	// Example: 0
+	EstimatedRequests int64 `json:"estimated_requests"`
 
 	// InputTokens The input tokens, without the tokens read from and written to the cache.
 	//
@@ -9251,6 +9257,9 @@ type UsageReportRow struct {
 	// Day The UTC day the runs ended.
 	Day openapi_types.Date `json:"day"`
 
+	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	EstimatedRequests int64 `json:"estimated_requests"`
+
 	// Family The model family. Group `model`: the family from the model catalog of the server, `null` for a model
 	// that is not in it and for an empty model. Groups `account` and `provider`: the family of the provider
 	// account. Group `agent_type`: the family of the agent program, `null` for `opencode`, which takes any
@@ -9599,6 +9608,9 @@ type UsageSeriesPoint struct {
 	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
 	CostedRequests int64 `json:"costed_requests"`
 
+	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	EstimatedRequests int64 `json:"estimated_requests"`
+
 	// Family The model family. Group `model`: the family from the model catalog of the server, `null` for a model
 	// that is not in it and for an empty model. Groups `account` and `provider`: the family of the provider
 	// account. Group `agent_type`: the family of the agent program, `null` for `opencode`, which takes any
@@ -9637,9 +9649,12 @@ type UsageSums struct {
 
 	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
 	CostedRequests int64 `json:"costed_requests"`
-	InputTokens    int64 `json:"input_tokens"`
-	OutputTokens   int64 `json:"output_tokens"`
-	Requests       int64 `json:"requests"`
+
+	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	EstimatedRequests int64 `json:"estimated_requests"`
+	InputTokens       int64 `json:"input_tokens"`
+	OutputTokens      int64 `json:"output_tokens"`
+	Requests          int64 `json:"requests"`
 
 	// RunSeconds The time between start and end of the runs that started.
 	RunSeconds float64 `json:"run_seconds"`

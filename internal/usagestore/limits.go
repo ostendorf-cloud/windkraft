@@ -139,7 +139,7 @@ func TaskUsageOf(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID) (Tas
 		st := StepUsage{
 			StepKey: r.StepKey, StepName: r.StepName, LiveRuns: r.LiveRuns,
 			Sums: Sums{
-				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests,
+				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests,
 				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
 				CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,
@@ -234,7 +234,7 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 		p := SeriesPoint{
 			Start: r.BucketStart.UTC(), Key: r.Key, Label: r.Label, Family: familyOf(group, r.Key, r.AccountFamily),
 			Sums: Sums{
-				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests,
+				Runs: r.Runs, Requests: r.Requests, CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests,
 				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
 				CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,

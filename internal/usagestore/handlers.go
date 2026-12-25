@@ -44,7 +44,7 @@ func toMicros(v float64) int64 { return int64(math.Round(v * 1e6)) }
 // ToSums converts sums to the form of the API.
 func ToSums(s Sums) gen.UsageSums {
 	return gen.UsageSums{
-		Runs: s.Runs, Requests: s.Requests, CostedRequests: s.CostedRequests,
+		Runs: s.Runs, Requests: s.Requests, CostedRequests: s.CostedRequests, EstimatedRequests: s.EstimatedRequests,
 		InputTokens: s.InputTokens, OutputTokens: s.OutputTokens,
 		CacheReadTokens: s.CacheReadTokens, CacheCreationTokens: s.CacheCreationTokens,
 		CostUsd: usd(s.CostMicros), RunSeconds: s.RunSeconds,
@@ -184,7 +184,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 	for _, r := range rep.Rows {
 		row := gen.UsageReportRow{
 			Day: openapi_types.Date{Time: r.Day}, Runs: r.Runs, Requests: r.Requests,
-			CostedRequests: r.CostedRequests, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
+			CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 			CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
 			CostUsd: usd(r.CostMicros), RunSeconds: r.RunSeconds,
 			Family: familyPtr(r.Family), MergedPullRequests: r.Merged,
@@ -231,7 +231,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 	for _, p := range ser.Points {
 		sums := ToSums(p.Sums)
 		pt := gen.UsageSeriesPoint{
-			Start: p.Start, Runs: sums.Runs, Requests: sums.Requests, CostedRequests: sums.CostedRequests,
+			Start: p.Start, Runs: sums.Runs, Requests: sums.Requests, CostedRequests: sums.CostedRequests, EstimatedRequests: sums.EstimatedRequests,
 			InputTokens: sums.InputTokens, OutputTokens: sums.OutputTokens, CacheReadTokens: sums.CacheReadTokens,
 			CacheCreationTokens: sums.CacheCreationTokens, CostUsd: sums.CostUsd, RunSeconds: sums.RunSeconds,
 			Family: familyPtr(p.Family), MergedPullRequests: p.Merged,

@@ -184,7 +184,7 @@ type UsageGroupSums struct {
 }
 
 // UsageByGroup sums the rows of a report with a group over all days. The group
-// with the most tokens comes first, because Codex reports no cost.
+// with the most tokens comes first: a model without a price has no cost.
 func UsageByGroup(r gen.UsageReport) []UsageGroupSums {
 	groups := map[string]*UsageGroupSums{}
 	for _, row := range r.Rows {
@@ -210,6 +210,7 @@ func UsageByGroup(r gen.UsageReport) []UsageGroupSums {
 		s.CostUsd += row.CostUsd
 		s.Requests += row.Requests
 		s.CostedRequests += row.CostedRequests
+		s.EstimatedRequests += row.EstimatedRequests
 		if row.MergedPullRequests != nil {
 			if g.Merged == nil {
 				g.Merged = new(int64)

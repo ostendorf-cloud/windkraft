@@ -1579,7 +1579,8 @@
       "details": "Eingabe-Tokens: {input}. Ausgabe-Tokens: {output}. Aus dem Cache gelesen: {cacheRead}. In den Cache geschrieben: {cacheCreation}. Requests: {requests}. Modelle: {models}.",
       "noModels": "unbekannt",
       "estimate": "Die Kosten sind eine Schätzung des Agents zum Listenpreis, keine Abrechnung. Bei einem Konto mit Abo fällt kein solcher Betrag an. Ein beendeter Agent hat seine letzten Requests unter Umständen nicht mehr gemeldet.",
-      "incompleteDetail": "Nur {costed} von {requests} Requests melden Kosten, die Summe ist daher zu niedrig."
+      "incompleteDetail": "Nur {costed} von {requests} Requests haben Kosten, die Summe ist daher zu niedrig.",
+      "estimateByWindkraft": "windkraft hat die Kosten aus Listenpreisen geschätzt, weil der Agent keine gemeldet hat. Lange Requests können mehr kosten als die Schätzung. Bei einem Konto mit Abo fällt kein solcher Betrag an."
     },
     "rules": "Regeln: {repository} bei {commit}",
     "workflow": "Workflow-Revision {version}",
@@ -1711,7 +1712,8 @@
       "cost": "Geschätzte Kosten",
       "line": "{tokens} Tokens · {cost}",
       "note": "Schätzung zum Listenpreis der API. Ein Abonnement wird nicht pro Token abgerechnet.",
-      "uncosted": "{count} Anfragen ohne Preis sind nicht in dieser Summe."
+      "uncosted": "{count} Anfragen ohne Preis sind nicht in dieser Summe.",
+      "estimated": "windkraft hat die Kosten von {count} von {requests} Requests aus Listenpreisen geschätzt. Lange Requests können mehr kosten als die Schätzung."
     },
     "models": {
       "title": "Modelle",
@@ -1796,7 +1798,9 @@
     "approxPartial": "ca. {cost} (unvollständig)",
     "noAccount": "Kein Konto",
     "noProject": "Kein Projekt",
-    "reviewsLink": "Verbrauchsprüfungen"
+    "reviewsLink": "Verbrauchsprüfungen",
+    "estimated": "von windkraft geschätzt",
+    "estimateNote": "windkraft schätzt Kosten, die das Programm nicht meldet."
   },
   "limits": {
     "title": "Limits",
@@ -2839,7 +2843,7 @@
       "noReactionHint": "Wähle, nach wie vielen Minuten ein Eintrag zu dir kommt, mit dem der Orchestrator nichts tut. Von 5 bis 10080.",
       "noReactionSave": "Minuten speichern",
       "limit": "Tageslimit in USD",
-      "limitHint": "Lege fest, wie viel die Durchgänge pro UTC-Tag höchstens kosten dürfen. Ohne Wert gibt es kein Limit. Ein Lauf ohne gemeldete Kosten zählt nicht.",
+      "limitHint": "Lege fest, wie viel die Durchgänge pro UTC-Tag höchstens kosten dürfen. Ohne Wert gibt es kein Limit. Ein Lauf ohne Kosten zählt nicht: Sein Modell hat keinen Preis, oder er hat keine Tokens gespeichert.",
       "models": {
         "title": "Modelle",
         "text": "Wähle, was die zwei Stufen des eingebauten Orchestrators ausführt. Ohne eigene Wahl nimmt eine Stufe den Standard der Installation.",
