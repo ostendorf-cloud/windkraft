@@ -76,7 +76,7 @@ test('a refused removal leaves the account on its runners', async ({ page }) => 
   page.on('request', (request) => {
     if (request.method() === 'DELETE') sent.push(new URL(request.url()).pathname)
   })
-  await account.getByRole('button', { name: 'Remove', exact: true }).click()
+  await chooseFromMenu(account, 'Remove')
   const refused = page.waitForResponse((response) => response.request().method() === 'DELETE')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
   expect((await refused).status()).toBe(409)

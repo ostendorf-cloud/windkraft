@@ -613,7 +613,7 @@ test.describe('removing an account', () => {
       const onRunner = row.getByTestId(`account-runner-${runner.name}`)
       await expect(onRunner).toBeVisible()
       const remove = async () => {
-        await row.getByRole('button', { name: 'Remove', exact: true }).click()
+        await chooseFromMenu(row, 'Remove')
         const answer = page.waitForResponse(
           (response) =>
             response.request().method() === 'DELETE' && response.url().includes('/provider-accounts/'),
