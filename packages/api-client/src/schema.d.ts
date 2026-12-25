@@ -2985,6 +2985,9 @@ export interface paths {
          *     Clean-up: the server sends `RunnerCleanup` when a task is done,
          *     canceled or rebound, also for a workspace of the hello that belongs to
          *     such a task. The runner answers `RunnerCleanupFinished`.
+         *     One exception: a runner the scheduler moved a waiting task away from
+         *     keeps its workspace, and gets the clean-up only when the task is done or
+         *     canceled.
          *
          *     Several accounts of one program: a frame names a login. Without `login` it means the default login of the
          *     program, any other value is the name of an account with a login directory of its own on the host. A runner

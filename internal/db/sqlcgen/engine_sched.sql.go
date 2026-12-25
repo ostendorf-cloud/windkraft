@@ -62,6 +62,31 @@ func (q *Queries) DeleteExpiredLimitPauses(ctx context.Context, now time.Time) e
 	return err
 }
 
+const deleteKeptComment = `-- name: DeleteKeptComment :many
+DELETE FROM comments WHERE run_id = $1 AND code = 'work_kept_on_runner' RETURNING id
+`
+
+// Takes back the note of a move that did not happen.
+func (q *Queries) DeleteKeptComment(ctx context.Context, runID *uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteKeptComment, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deletePushSubscription = `-- name: DeletePushSubscription :execrows
 DELETE FROM push_subscriptions WHERE id = $1 AND user_id = $2
 `
@@ -183,6 +208,20 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const forgetKeptWorkspace = `-- name: ForgetKeptWorkspace :exec
+DELETE FROM kept_workspaces WHERE task_id = $1 AND runner_id = $2
+`
+
+type ForgetKeptWorkspaceParams struct {
+	TaskID   uuid.UUID
+	RunnerID uuid.UUID
+}
+
+func (q *Queries) ForgetKeptWorkspace(ctx context.Context, arg ForgetKeptWorkspaceParams) error {
+	_, err := q.db.Exec(ctx, forgetKeptWorkspace, arg.TaskID, arg.RunnerID)
+	return err
 }
 
 const getAliveSession = `-- name: GetAliveSession :one
@@ -587,6 +626,29 @@ func (q *Queries) IsRunnerProjectRefused(ctx context.Context, arg IsRunnerProjec
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const keepWorkspace = `-- name: KeepWorkspace :one
+WITH kept AS (
+    INSERT INTO kept_workspaces (task_id, runner_id)
+    VALUES ($1, $2)
+    ON CONFLICT (task_id, runner_id) DO UPDATE SET updated_at = now()
+    RETURNING runner_id
+)
+SELECT r.name FROM kept JOIN runners r ON r.id = kept.runner_id
+`
+
+type KeepWorkspaceParams struct {
+	TaskID   uuid.UUID
+	RunnerID uuid.UUID
+}
+
+// Remembers that the runner keeps the workspace of the task, and returns its name.
+func (q *Queries) KeepWorkspace(ctx context.Context, arg KeepWorkspaceParams) (string, error) {
+	row := q.db.QueryRow(ctx, keepWorkspace, arg.TaskID, arg.RunnerID)
+	var name string
+	err := row.Scan(&name)
+	return name, err
 }
 
 const lastFinishedRunOfStep = `-- name: LastFinishedRunOfStep :one
@@ -1343,8 +1405,16 @@ func (q *Queries) ListTasksOnMissingSteps(ctx context.Context, pageSize int32) (
 }
 
 const listTasksWithWorkspaceOnRunner = `-- name: ListTasksWithWorkspaceOnRunner :many
-SELECT id, number, branch, state, runner_id FROM tasks WHERE id = ANY($1::uuid[])
+SELECT t.id, t.number, t.branch, t.state, t.runner_id,
+       EXISTS (SELECT 1 FROM kept_workspaces k WHERE k.task_id = t.id AND k.runner_id = $1)::boolean AS kept
+FROM tasks t
+WHERE t.id = ANY($2::uuid[])
 `
+
+type ListTasksWithWorkspaceOnRunnerParams struct {
+	RunnerID uuid.UUID
+	Ids      []uuid.UUID
+}
 
 type ListTasksWithWorkspaceOnRunnerRow struct {
 	ID       uuid.UUID
@@ -1352,10 +1422,12 @@ type ListTasksWithWorkspaceOnRunnerRow struct {
 	Branch   string
 	State    string
 	RunnerID *uuid.UUID
+	Kept     bool
 }
 
-func (q *Queries) ListTasksWithWorkspaceOnRunner(ctx context.Context, ids []uuid.UUID) ([]ListTasksWithWorkspaceOnRunnerRow, error) {
-	rows, err := q.db.Query(ctx, listTasksWithWorkspaceOnRunner, ids)
+// kept is true when the runner keeps the workspace of a task that moved away from it.
+func (q *Queries) ListTasksWithWorkspaceOnRunner(ctx context.Context, arg ListTasksWithWorkspaceOnRunnerParams) ([]ListTasksWithWorkspaceOnRunnerRow, error) {
+	rows, err := q.db.Query(ctx, listTasksWithWorkspaceOnRunner, arg.RunnerID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -1369,6 +1441,7 @@ func (q *Queries) ListTasksWithWorkspaceOnRunner(ctx context.Context, ids []uuid
 			&i.Branch,
 			&i.State,
 			&i.RunnerID,
+			&i.Kept,
 		); err != nil {
 			return nil, err
 		}
@@ -1655,6 +1728,31 @@ func (q *Queries) StepPushedSince(ctx context.Context, arg StepPushedSinceParams
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const takeKeptWorkspaces = `-- name: TakeKeptWorkspaces :many
+DELETE FROM kept_workspaces WHERE task_id = $1 RETURNING runner_id
+`
+
+// Forgets every runner that keeps a workspace of the task, and returns them.
+func (q *Queries) TakeKeptWorkspaces(ctx context.Context, taskID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, takeKeptWorkspaces, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var runner_id uuid.UUID
+		if err := rows.Scan(&runner_id); err != nil {
+			return nil, err
+		}
+		items = append(items, runner_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const taskHasStartedRun = `-- name: TaskHasStartedRun :one

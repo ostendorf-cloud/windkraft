@@ -356,6 +356,7 @@
       "dependency_ignored": "A proposed dependency was not added:",
       "started_anyway": "Started anyway, although these tasks were not done:",
       "secret_caught": "The runner found a secret in this run and kept it back.",
+      "work_kept_on_runner": "The task moved to another runner and continues from the pushed branch. Work that was not pushed stays on the old runner until the task is done or canceled. Old runner:",
       "reported_again": "Another task found this again:",
       "report_added": "The result reported this task again:",
       "report_ignored": "A report was not counted:",

@@ -602,7 +602,11 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) (bool, error)
 		pid, tid := task.ProjectID, task.ID
 		t.Publish(events.Event{Kind: events.KindComment, ID: id.ID, TaskID: &tid, ProjectID: &pid})
 	}
-	if err := t.hubEffects(ctx, task, fx); err != nil {
+	keepers, err := t.saveKeptWorkspaces(ctx, task.ID, fx)
+	if err != nil {
+		return false, err
+	}
+	if err := t.hubEffects(ctx, task, fx, keepers); err != nil {
 		return false, err
 	}
 	// After the comments: the models read the one of the step that just ended.
@@ -741,8 +745,28 @@ func (t *Tx) openRequest(ctx context.Context, task Task, r *RequestOpen, kept js
 	return nil
 }
 
-// hubEffects queues the frames the effects need after the commit.
-func (t *Tx) hubEffects(ctx context.Context, task Task, fx Effects) error {
+// saveKeptWorkspaces forgets the kept workspaces a change ends. It returns the
+// runners that kept one and now have to remove it.
+func (t *Tx) saveKeptWorkspaces(ctx context.Context, taskID uuid.UUID, fx Effects) ([]uuid.UUID, error) {
+	// A runner that is told to clean up keeps nothing.
+	if fx.Cleanup != nil {
+		if err := t.q.ForgetKeptWorkspace(ctx, sqlcgen.ForgetKeptWorkspaceParams{TaskID: taskID, RunnerID: *fx.Cleanup}); err != nil {
+			return nil, fmt.Errorf("forget the kept workspace: %w", err)
+		}
+	}
+	if !fx.CleanupKept {
+		return nil, nil
+	}
+	runners, err := t.q.TakeKeptWorkspaces(ctx, taskID)
+	if err != nil {
+		return nil, fmt.Errorf("take the kept workspaces: %w", err)
+	}
+	return runners, nil
+}
+
+// hubEffects queues the frames the effects need after the commit. kept are the
+// runners that have to remove a workspace they kept.
+func (t *Tx) hubEffects(ctx context.Context, task Task, fx Effects, kept []uuid.UUID) error {
 	hub := t.s.hub
 	if hub == nil {
 		return nil
@@ -767,8 +791,12 @@ func (t *Tx) hubEffects(ctx context.Context, task Task, fx Effects) error {
 			}
 		})
 	}
+	cleanups := kept
 	if fx.Cleanup != nil {
-		runner, id, number, branch := *fx.Cleanup, task.ID, task.Number, task.Branch
+		cleanups = append(cleanups, *fx.Cleanup)
+	}
+	for _, runner := range cleanups {
+		id, number, branch := task.ID, task.Number, task.Branch
 		t.After(func(ctx context.Context) {
 			if err := hub.Cleanup(ctx, runner, id, number, branch); err != nil {
 				t.s.logger.WarnContext(ctx, "ask for cleanup", "task_id", id, "error", err)

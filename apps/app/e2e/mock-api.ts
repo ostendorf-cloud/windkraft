@@ -902,6 +902,11 @@ function fresh(): State {
       system(20, 'octocat', 'retried'),
       system(21, 'octocat', 'moved'),
       system(22, '2/5', 'conflict_return'),
+      system(
+        23,
+        'build-runner-with-a-very-long-name-that-has-no-place-to-break-at-all-anywhere-01',
+        'work_kept_on_runner',
+      ),
     ],
   }
   const published = new Map<string, string>()

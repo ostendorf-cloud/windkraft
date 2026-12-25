@@ -582,6 +582,28 @@ test.describe('system comments with a code', () => {
     }
   }
 
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const [locale, text] of [
+      ['en-US', 'Work that was not pushed stays on the old runner until the task is done or canceled.'],
+      [
+        'de-DE',
+        'Nicht gepushte Arbeit bleibt auf dem alten Runner, bis die Aufgabe erledigt oder abgebrochen ist.',
+      ],
+    ] as const) {
+      test(`the runner that keeps work stays inside a phone, ${scheme} ${locale}`, async ({ page }) => {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width: 360, height: 800 })
+        await page.goto(`/${locale}/tasks/${taskId(1)}`)
+        const item = page.getByRole('listitem').filter({ hasText: text })
+        await expect(item).toContainText('build-runner-with-a-very-long-name')
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        )
+        expect(overflow).toBeLessThanOrEqual(0)
+      })
+    }
+  }
+
   test('the same texts exist in German', async ({ page }) => {
     await page.goto(`/de-DE/tasks/${taskId(1)}`)
     await expect(page.getByText('Der Lauf ist fehlgeschlagen und wird einmal wiederholt.')).toBeVisible()

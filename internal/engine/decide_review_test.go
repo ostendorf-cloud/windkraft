@@ -43,7 +43,7 @@ func TestWholeChanges(t *testing.T) {
 		want.RunnerID = &runner
 		want.CurrentRunID = nil
 		run := theRun
-		wantFx := engine.Effects{StopRun: &run, EndSessions: true, Cleanup: &runner}
+		wantFx := engine.Effects{StopRun: &run, EndSessions: true, Cleanup: &runner, CleanupKept: true}
 		if diff := cmp.Diff(engine.Change{Task: want, Effects: wantFx, Changed: true}, got, cmpopts.EquateEmpty()); diff != "" {
 			t.Errorf("change (-want +got):\n%s", diff)
 		}

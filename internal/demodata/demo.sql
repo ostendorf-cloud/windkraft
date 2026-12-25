@@ -543,6 +543,7 @@ INSERT INTO comments (task_id, kind, user_id, step_key, step_name, outcome, run_
 (pg_temp.u(321), 'result', NULL, 'review', 'Review', 'approved', pg_temp.u(607), 'The time is written once. Approved.', NULL, pg_temp.ago(60*24*5 + 291)),
 (pg_temp.u(321), 'system', NULL, 'merge', 'Merge', NULL, NULL, 'The pull request https://github.com/example-org/demo-api/pull/412 was merged.', NULL, pg_temp.ago(60*24*5)),
 (pg_temp.u(324), 'system', NULL, NULL, NULL, NULL, NULL, 'The agent suggested this task while it worked on #321.', 'suggestion_task', pg_temp.ago(60*24*5)),
+(pg_temp.u(312), 'system', NULL, 'implement', 'Implement', NULL, NULL, 'runner-refused', 'work_kept_on_runner', pg_temp.ago(60*5 - 2)),
 (pg_temp.u(312), 'result', NULL, 'implement', 'Implement', NULL, pg_temp.u(611), 'The run failed before it wrote a result.', NULL, pg_temp.ago(60*5 - 4)),
 (pg_temp.u(312), 'system', NULL, 'implement', 'Implement', NULL, NULL, 'The task needs attention: the run failed.', 'needs_attention.run_failed', pg_temp.ago(60*4)),
 (pg_temp.u(312), 'comment', pg_temp.u(101), NULL, NULL, NULL, NULL, 'The module path changed upstream. I will open the settings and give it a hint.', NULL, pg_temp.ago(60*3)),
@@ -561,6 +562,10 @@ INSERT INTO comments (task_id, kind, user_id, step_key, step_name, outcome, run_
 (pg_temp.u(332), 'comment', pg_temp.u(104), NULL, NULL, NULL, NULL, repeat('A comment that is long on purpose, to see how the thread wraps lines and keeps its shape. ', 6), NULL, pg_temp.ago(60*24*5)),
 (pg_temp.u(332), 'system', NULL, NULL, NULL, NULL, NULL, 'The step Plan was changed in the workflow while the task waited.', 'step_changed', pg_temp.ago(60*24*5 + 20)),
 (pg_temp.u(328), 'system', NULL, 'wait_for_merge', 'Wait for merge', NULL, NULL, 'The pull request https://github.com/example-org/shop-frontend/pull/81 waits for a person to merge it.', NULL, pg_temp.ago(60*20));
+
+-- A usage limit moved this task, so its first runner keeps the work until the task ends.
+INSERT INTO kept_workspaces (task_id, runner_id, created_at, updated_at) VALUES
+(pg_temp.u(312), pg_temp.u(403), pg_temp.ago(60*5 - 2), pg_temp.ago(60*5 - 2));
 
 -- Notifications ------------------------------------------------------------------------------------------------------------------
 

@@ -269,6 +269,9 @@ type Command struct {
 	// RunnerID: the runner of a rebind (nil lets the scheduler choose), of a
 	// run that starts and of a check that opens.
 	RunnerID *uuid.UUID
+	// LeftRunner is the name of the runner the task leaves with a run that
+	// starts (run_starting), which keeps the workspace. Empty when it does not move.
+	LeftRunner string
 	// ReadAccess and CommitsAtRisk describe a deleted runner: whether its
 	// agents had read access, and whether the newest run of the task may have
 	// left commits on it only.
@@ -361,6 +364,9 @@ type Effects struct {
 	EndSessions bool
 	// Cleanup asks this runner to remove the workspace of the task.
 	Cleanup *uuid.UUID
+	// CleanupKept asks every runner that keeps a workspace of the task to
+	// remove it.
+	CleanupKept bool
 	// SetQuestions replaces the kept questions. Nil leaves them, an empty
 	// list drops them.
 	SetQuestions *[]gen.Question
@@ -435,6 +441,7 @@ const (
 	CodeRunnerReturned  = "runner_returned"
 	CodeRunnerReleased  = "runner_released"
 	CodeRunnerDeleted   = "runner_deleted"
+	CodeWorkKept        = "work_kept_on_runner"
 	CodeUsageLimit      = "usage_limit"
 	CodeStepChanged     = "step_changed"
 	CodeWorkIgnored     = "work_ignored"
@@ -770,6 +777,7 @@ func (d *decision) finish(state string) {
 	d.t.AttentionReason, d.t.AttentionDetail, d.t.AttentionAt = nil, nil, nil
 	d.t.DeferredState, d.t.DeferredStepStatus = nil, nil
 	d.fx.EndSessions = true
+	d.fx.CleanupKept = true
 	if d.t.RunnerID != nil {
 		id := *d.t.RunnerID
 		d.fx.Cleanup = &id
@@ -1649,6 +1657,9 @@ func (d *decision) runStarting() error {
 	d.t.Lease++
 	d.t.StepStatus = str(StatusRunning)
 	d.t.CurrentRunID = d.c.RunID
+	if d.c.LeftRunner != "" {
+		d.fx.Comments = append(d.fx.Comments, NewComment{Kind: "system", Code: CodeWorkKept, StepKey: d.t.StepKey, RunID: d.c.RunID, Body: d.c.LeftRunner})
+	}
 	return nil
 }
 

@@ -352,6 +352,13 @@ type InitiativeVersionProject struct {
 	UpdatedAt time.Time
 }
 
+type KeptWorkspace struct {
+	TaskID    uuid.UUID
+	RunnerID  uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type LimitPause struct {
 	ID          uuid.UUID
 	Account     string

@@ -340,8 +340,33 @@ WHERE t.id = @task_id AND t.state = 'active' AND t.step_status = 'waiting'
 ORDER BY r.name, r.id
 LIMIT 100;
 
+-- kept is true when the runner keeps the workspace of a task that moved away from it.
 -- name: ListTasksWithWorkspaceOnRunner :many
-SELECT id, number, branch, state, runner_id FROM tasks WHERE id = ANY(@ids::uuid[]);
+SELECT t.id, t.number, t.branch, t.state, t.runner_id,
+       EXISTS (SELECT 1 FROM kept_workspaces k WHERE k.task_id = t.id AND k.runner_id = @runner_id)::boolean AS kept
+FROM tasks t
+WHERE t.id = ANY(@ids::uuid[]);
+
+-- Remembers that the runner keeps the workspace of the task, and returns its name.
+-- name: KeepWorkspace :one
+WITH kept AS (
+    INSERT INTO kept_workspaces (task_id, runner_id)
+    VALUES (@task_id, @runner_id)
+    ON CONFLICT (task_id, runner_id) DO UPDATE SET updated_at = now()
+    RETURNING runner_id
+)
+SELECT r.name FROM kept JOIN runners r ON r.id = kept.runner_id;
+
+-- name: ForgetKeptWorkspace :exec
+DELETE FROM kept_workspaces WHERE task_id = @task_id AND runner_id = @runner_id;
+
+-- Forgets every runner that keeps a workspace of the task, and returns them.
+-- name: TakeKeptWorkspaces :many
+DELETE FROM kept_workspaces WHERE task_id = @task_id RETURNING runner_id;
+
+-- Takes back the note of a move that did not happen.
+-- name: DeleteKeptComment :many
+DELETE FROM comments WHERE run_id = @run_id AND code = 'work_kept_on_runner' RETURNING id;
 
 -- name: GetSettingsRow :one
 SELECT scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill
