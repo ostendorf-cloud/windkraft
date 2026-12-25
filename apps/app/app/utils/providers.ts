@@ -162,6 +162,22 @@ export function providerStatuses(
   return out
 }
 
+/**
+ * The one program to show where there is room for one: a pause first, then the limit `tighter` puts first. Of
+ * two equal ones the first stays. A program without a readable limit never counts, so the answer is `null`
+ * when there is nothing else.
+ */
+export function worstStatus(statuses: readonly ProviderStatus[]): ProviderStatus | null {
+  const paused = statuses.find((status) => status.kind === 'paused')
+  if (paused) return paused
+  let found: ProviderStatus | null = null
+  for (const status of statuses) {
+    if (!status.shown) continue
+    if (!found?.shown || tighter(status.shown, found.shown)) found = status
+  }
+  return found
+}
+
 /** Whole seconds until a time, never below zero. */
 export function secondsUntil(time: string | null | undefined, now: number = Date.now()): number {
   if (!time) return 0

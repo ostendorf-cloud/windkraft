@@ -11,6 +11,7 @@ import {
   providerStatuses,
   shortTokens,
   tightestLimit,
+  worstStatus,
 } from '../app/utils/providers'
 
 const now = Date.parse('2026-12-21T12:00:00Z')
@@ -204,5 +205,46 @@ describe('small helpers', () => {
     expect(shortTokens(1_234_000)).toEqual({ unit: 'm', amount: 1.2 })
     expect(shortTokens(34_000)).toEqual({ unit: 'k', amount: 34 })
     expect(shortTokens(800)).toEqual({ unit: '', amount: 800 })
+  })
+})
+
+describe('worstStatus', () => {
+  // A week limit with `left` percent whose reset is `resetsIn` hours ahead decides the color.
+  const week = (left: number, resetsIn: number) =>
+    limit({
+      window: 'week',
+      left_percent: left,
+      resets_at: new Date(now + resetsIn * 3_600_000).toISOString(),
+      observed_at: new Date(now).toISOString(),
+    })
+  const red = week(40, 84)
+  const yellow = week(27, 48)
+  const worst = (...limits: Schemas['ProviderLimit'][]) => {
+    const providers = ['claude', 'codex', 'antigravity', 'opencode'] as const
+    const accounts = limits.map((own, index) => account({ provider: providers[index]!, limits: [own] }))
+    return worstStatus(providerStatuses(accounts, now))?.provider
+  }
+
+  it('puts a pause before a red limit', () => {
+    const statuses = providerStatuses(
+      [account({ limits: [red] }), account({ provider: 'codex', paused_until: later })],
+      now,
+    )
+    expect(worstStatus(statuses)?.kind).toBe('paused')
+  })
+
+  it('puts red before yellow before no color, then the least left', () => {
+    expect(worst(week(90, 84), yellow, red)).toBe('antigravity')
+    expect(worst(week(10, 1), yellow)).toBe('codex')
+    expect(worst(week(90, 84), week(80, 84))).toBe('codex')
+  })
+
+  it('keeps the first of two equal ones', () => {
+    expect(worst(week(90, 84), week(90, 84))).toBe('claude')
+  })
+
+  it('has none for unreadable limits alone and for an empty list', () => {
+    expect(worst(unreadable('not_reported'))).toBeUndefined()
+    expect(worstStatus([])).toBeNull()
   })
 })

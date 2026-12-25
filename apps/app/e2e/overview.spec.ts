@@ -2,7 +2,7 @@
 
 import type { APIRequestContext, Page, Route } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
-import { account, fourProducts, useAccounts } from './provider-limits'
+import { account, fourProducts, red, useAccounts, week } from './provider-limits'
 
 test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
@@ -135,7 +135,15 @@ test('the status line colors the pace and says it in words', async ({ page }) =>
   await expect(codex.getByText(/27\s?%/)).toHaveCSS('color', 'rgb(138, 97, 0)')
   await expect(codex).toHaveAccessibleName(/At this pace used up on \w+ at .+, \d+ hours before the reset$/)
   const antigravity = line.getByTestId('status-antigravity')
-  await expect(antigravity.getByText(/90\s?%/)).toHaveCSS('color', 'oklch(0.21 0.005 250)')
+  // A limit that lasts has no color of its own: it is as muted as the row.
+  const muted = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('span'))
+    probe.style.color = 'var(--muted-foreground)'
+    const color = getComputedStyle(probe).color
+    probe.remove()
+    return color
+  })
+  await expect(antigravity.getByText(/90\s?%/)).toHaveCSS('color', muted)
   await expect(antigravity).toHaveAccessibleName(/At this pace it lasts until the reset$/)
   await codex.click()
   await expect(page.getByRole('dialog')).toContainText('At this pace used up on')
@@ -152,31 +160,108 @@ test('the status line says the pace in German', async ({ page }) => {
   await expect(page.getByRole('dialog')).toContainText('vor dem Zurücksetzen')
 })
 
-for (const locale of ['en-US', 'de-DE']) {
-  test(`three products fit in one row of a small phone, ${locale}`, async ({ page }) => {
-    await useAccounts(page, fourProducts().slice(0, 3))
-    await page.setViewportSize({ width: 360, height: 800 })
+const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+
+for (const [locale, needYou] of [
+  ['en-US', '2 need you'],
+  ['de-DE', '2 brauchen dich'],
+] as const) {
+  test(`a small phone shows the count and the worst limit in its header, ${locale}`, async ({ page }) => {
+    await useAccounts(page, fourProducts())
+    await page.setViewportSize({ width: 360, height: 400 })
     await page.goto(`/${locale}/tasks`)
-    const line = page.getByTestId('status-line')
-    await expect(line.getByTestId('status-antigravity')).toContainText(/90\s?%, 3/)
-    const tops = await Promise.all(
-      ['claude', 'codex', 'antigravity'].map(
-        async (provider) => (await line.getByTestId(`status-${provider}`).boundingBox())!.y,
-      ),
-    )
-    expect(new Set(tops).size).toBe(1)
+    await expect(page.getByTestId('status-line')).toBeHidden()
+    const count = page.getByTestId('phone-need-you')
+    await expect(count).toHaveText('2')
+    await expect(count).toHaveAccessibleName(needYou)
+    const limit = page.getByTestId('phone-limit')
+    await expect(limit).toContainText(/40\s?%/)
+    await expect(limit).toHaveAccessibleName(/^Claude /)
+    await limit.click()
+    await expect(page.getByRole('dialog')).toContainText('claude-main')
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(56)
+    await expect(count).toBeInViewport()
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
+    await count.click()
+    await expect(page).toHaveURL(new RegExp(`/${locale}/inbox`))
   })
 }
 
-test('a fourth product does not push a small phone sideways', async ({ page }) => {
-  await useAccounts(page, fourProducts())
+test('a pause, a long instance label and the count fit into the header of a small phone', async ({
+  page,
+  request,
+}) => {
+  const paused = { ...account('antigravity', [week(90, 84)]), paused_until: '2099-01-01T00:00:00Z' }
+  await useAccounts(page, [account('claude', [red()]), paused as never])
+  await request.post(`${apiOrigin}/__mock/instance?label=Production-Europe-01&color=orange`)
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/de-DE/tasks')
-  await expect(page.getByTestId('status-opencode')).toBeVisible()
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
-  ).toBeLessThanOrEqual(0)
+  const limit = page.getByTestId('phone-limit')
+  await expect(limit.getByText('pausiert', { exact: true })).toBeVisible()
+  await expect(limit).toHaveAccessibleName(/^Antigravity pausiert bis .*2099/)
+  await expect(page.getByTestId('instance-badge')).toBeVisible()
+  await expect(page.getByTestId('phone-need-you')).toBeInViewport({ ratio: 1 })
+  await expect(limit).toBeInViewport({ ratio: 1 })
+  expect(await sideways(page)).toBeLessThanOrEqual(0)
 })
+
+test('the header of a phone shows no count without items and no limit that cannot be read', async ({
+  page,
+}) => {
+  const unreadable = { ...week(0, 1), left_percent: null, resets_at: null, unavailable: 'not_reported' }
+  await useAccounts(page, [account('claude', [unreadable as never])])
+  await page.route(/\/v1\/inbox\?/, (route) =>
+    route.fulfill({
+      json: { items: [], total: 0, next_cursor: null },
+      headers: {
+        'access-control-allow-origin': process.env.E2E_APP_ORIGIN!,
+        'access-control-allow-credentials': 'true',
+      },
+    }),
+  )
+  await page.setViewportSize({ width: 360, height: 800 })
+  const answered = page.waitForResponse(/\/v1\/provider-accounts/)
+  await page.goto('/en-US/tasks')
+  await answered
+  // The row holds the same data: once it says "n/a", the header had its chance too.
+  await expect(page.getByTestId('status-claude')).toHaveText('n/a')
+  await expect(page.getByTestId('phone-need-you')).toHaveCount(0)
+  await expect(page.getByTestId('phone-limit')).toHaveCount(0)
+})
+
+test('the row on a computer is one line without a border', async ({ page }) => {
+  await useAccounts(page, fourProducts())
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/en-US/tasks')
+  const line = page.getByTestId('status-line')
+  await expect(line.getByTestId('status-opencode')).toBeVisible()
+  await expect(line.getByTestId('status-running')).toBeVisible()
+  const centers = await line
+    .locator('a, button')
+    .evaluateAll((items) =>
+      items.map((item) =>
+        Math.round(item.getBoundingClientRect().y + item.getBoundingClientRect().height / 2),
+      ),
+    )
+  expect(centers).toHaveLength(6)
+  expect(new Set(centers).size).toBe(1)
+  await expect(line).toHaveCSS('border-bottom-width', '0px')
+  await expect(page.getByTestId('phone-limit')).toBeHidden()
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`the header of a phone passes axe in ${scheme}`, async ({ page }) => {
+    await useAccounts(page, fourProducts())
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto('/en-US/tasks')
+    await expect(page.getByTestId('phone-limit')).toBeVisible()
+    await expect(page.getByTestId('phone-need-you')).toBeVisible()
+    expect(await accessibilityFindings(page, 'header')).toEqual([])
+  })
+}
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`the colored limits and their popover pass axe in ${scheme}`, async ({ page }) => {
@@ -429,21 +514,6 @@ test('the German status line says one runs and two run', async ({ page, request 
   await setStatus(request, 3, 'running')
   await page.reload()
   await expect(running).toHaveText('2 laufen')
-})
-
-test('on a small phone both counts share a line, what needs the person first', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 })
-  await page.goto('/de-DE/tasks')
-  const line = page.getByTestId('status-line')
-  const need = await line.getByRole('link', { name: /brauchen dich/ }).boundingBox()
-  const running = await line.getByTestId('status-running').boundingBox()
-  expect(running!.y).toBe(need!.y)
-  expect(running!.height).toBe(need!.height)
-  expect(need!.x).toBeLessThan(running!.x)
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  )
-  expect(overflow).toBeLessThanOrEqual(0)
 })
 
 for (const scheme of ['light', 'dark'] as const) {

@@ -4,6 +4,7 @@ import type { Schemas } from '@windkraft/api-client'
 
 // The one conversation of the installation, the newest message at the end. The view and the search live
 // in the URL.
+definePageMeta({ ownOrchestratorNotice: true })
 const { t } = useI18n()
 const format = useFormat()
 useHead({ title: () => t('chat.title') })

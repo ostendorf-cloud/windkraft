@@ -77,18 +77,28 @@ for (const [locale, scheme, words] of [
 
 test('the pages say that the orchestrator does not react', async ({ page, request }) => {
   await request.post(`${apiOrigin}/__mock/silent`)
-  await page.setViewportSize({ width: 360, height: 740 })
+  const notices = page.getByTestId('orchestrator-not-reacting').filter({ visible: true })
   for (const [locale, title, short] of [
     ['en-US', 'The orchestrator does not react', 'Orchestrator does not react'],
     ['de-DE', 'Der Orchestrator reagiert nicht', 'Orchestrator reagiert nicht'],
   ] as const) {
-    for (const path of ['inbox', 'orchestrator']) {
+    await page.setViewportSize({ width: 360, height: 740 })
+    for (const path of ['inbox', 'chat', 'orchestrator', 'tasks']) {
       await page.goto(`/${locale}/${path}`)
-      await expect(page.getByTestId('orchestrator-not-reacting')).toContainText(title)
-      await expect(page.getByTestId('status-orchestrator')).toHaveText(short)
+      await expect(notices).toHaveCount(1)
+      await expect(notices).toContainText(title)
+      await expect(page.getByTestId('status-orchestrator')).toBeHidden()
       expect(await overflow(page)).toBe(0)
     }
     expect(await accessibilityFindings(page)).toEqual([])
+    // An open item takes the place of the list and of its notice.
+    await page.goto(`/${locale}/inbox?task=${taskId(3)}`)
+    await expect(notices).toHaveCount(1)
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto(`/${locale}/tasks`)
+    await expect(page.getByTestId('status-orchestrator')).toBeVisible()
+    await expect(page.getByTestId('status-orchestrator')).toHaveText(short)
+    await expect(notices).toHaveCount(0)
   }
   await request.post(`${apiOrigin}/__mock/silent?cause=daily_limit`)
   await page.goto('/en-US/orchestrator')

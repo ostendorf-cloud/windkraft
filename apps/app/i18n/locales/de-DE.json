@@ -1907,6 +1907,7 @@
     "needYou": "{count} braucht dich | {count} brauchen dich",
     "working": "Arbeit läuft",
     "paused": "pausiert bis {time}",
+    "pausedShort": "pausiert",
     "limit": "{percent}, {time}",
     "unavailable": "k. A.",
     "running": "{count} läuft | {count} laufen",
