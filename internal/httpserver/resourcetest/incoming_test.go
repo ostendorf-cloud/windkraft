@@ -430,7 +430,10 @@ func TestIncomingAPITokenCannotDecide(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+personalTok)
 		rec := httptest.NewRecorder()
 		e.h.ServeHTTP(rec, req)
-		expectProblem(t, rec, http.StatusForbidden, gen.SessionRequired)
+		p := expectProblem(t, rec, http.StatusForbidden, gen.SessionRequired)
+		if want := "Sign in with the web app to decide about an incoming item"; p.Title != want {
+			t.Errorf("%s: title = %q, want %q", action, p.Title, want)
+		}
 	}
 	if n := e.count("tasks"); n != 0 {
 		t.Errorf("%d tasks, want none", n)

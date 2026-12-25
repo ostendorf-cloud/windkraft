@@ -714,7 +714,7 @@
     },
     "tokens": {
       "title": "API tokens",
-      "text": "A token lets a script or a Claude session use windkraft with your rights, for example to file tasks with the command line tool. It can do what you can, except create or revoke tokens.",
+      "text": "A token lets a script or a Claude session use windkraft with your rights, for example to file tasks with the command line tool. Some actions need you in the web app, for example approving a concept.",
       "empty": "You have no API tokens.",
       "new": "New token",
       "name": "Name",

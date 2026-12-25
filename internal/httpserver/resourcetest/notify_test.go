@@ -476,16 +476,6 @@ func TestWebhookNeedsASession(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	decode[gen.WebhookSaved](t, putWebhook(e, "https://hooks.example.com/x", true), http.StatusOK)
-	token := uuid.New()
-	withToken := func(method, path string, body any) *httptest.ResponseRecorder {
-		t.Helper()
-		inner := e.h
-		e.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			inner.ServeHTTP(w, r.WithContext(auth.WithAPIToken(r.Context(), token)))
-		})
-		defer func() { e.h = inner }()
-		return e.do(method, path, body)
-	}
 	for name, tt := range map[string]struct {
 		method, path string
 		body         any
@@ -497,7 +487,7 @@ func TestWebhookNeedsASession(t *testing.T) {
 		"rotate":      {http.MethodPost, "/me/webhook/secret", nil},
 		"delete":      {http.MethodDelete, "/me/webhook", nil},
 	} {
-		expectProblem(t, withToken(tt.method, tt.path, tt.body), http.StatusForbidden, gen.SessionRequired)
+		expectProblem(t, e.withToken(tt.method, tt.path, tt.body), http.StatusForbidden, gen.SessionRequired)
 		_ = name
 	}
 	got := decode[gen.Webhook](t, e.do(http.MethodGet, "/me/webhook", nil), http.StatusOK)

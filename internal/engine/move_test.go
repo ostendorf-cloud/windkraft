@@ -80,3 +80,82 @@ func TestAMovePassesNoPerson(t *testing.T) {
 		}
 	}
 }
+
+func TestAMovePassesNoPersonOnlyStep(t *testing.T) {
+	t.Parallel()
+	sign := func(key, approve, reject string) gen.Step {
+		s := human(key, gen.Approval, o("approve", approve), o("reject", reject))
+		only := true
+		s.Human.PersonOnly = &only
+		return s
+	}
+	listed := []gen.Step{
+		agent("draft", o("ok", "next")),
+		sign("sign", "next", "draft"),
+		agent("build", o("ok", "done")),
+	}
+	// The outcomes go draft, sign, build. The list does not.
+	reordered := []gen.Step{
+		agent("draft", o("ok", "sign")),
+		agent("build", o("ok", "done")),
+		sign("sign", "build", "draft"),
+	}
+	branch := []gen.Step{
+		agent("draft", o("ok", "next")),
+		sign("first", "second", "fix"),
+		sign("second", "done", "draft"),
+		agent("fix", o("ok", "first")),
+	}
+	// A rejection leads to fix, and fix leads back to the approval.
+	fixFirst := []gen.Step{
+		agent("draft", o("ok", "sign")),
+		agent("fix", o("ok", "sign")),
+		sign("sign", "build", "fix"),
+		agent("build", o("ok", "done")),
+	}
+	fixLast := []gen.Step{fixFirst[0], fixFirst[2], fixFirst[1], fixFirst[3]}
+	either := []gen.Step{
+		agent("draft", o("small", "lead"), o("large", "board")),
+		sign("lead", "build", "draft"),
+		sign("board", "build", "draft"),
+		agent("build", o("ok", "done")),
+	}
+	plain := []gen.Step{
+		agent("draft", o("ok", "next")),
+		human("look", gen.Approval, o("approve", "next"), o("reject", "draft")),
+		agent("build", o("ok", "done")),
+	}
+	for _, c := range []struct {
+		name     string
+		steps    []gen.Step
+		from, to string
+		passes   bool
+	}{
+		{name: "past", steps: listed, from: "draft", to: "build", passes: true},
+		{name: "onto", steps: listed, from: "draft", to: "sign"},
+		{name: "off forwards", steps: listed, from: "sign", to: "build", passes: true},
+		{name: "off backwards", steps: listed, from: "sign", to: "draft"},
+		{name: "back from behind", steps: listed, from: "build", to: "draft"},
+		{name: "from a step that is gone", steps: listed, from: "gone", to: "build", passes: true},
+		{name: "reordered: past", steps: reordered, from: "draft", to: "build", passes: true},
+		{name: "reordered: off forwards", steps: reordered, from: "sign", to: "build", passes: true},
+		{name: "reordered: off backwards", steps: reordered, from: "sign", to: "draft"},
+		{name: "reordered: back from behind", steps: reordered, from: "build", to: "draft"},
+		{name: "back into the side branch", steps: branch, from: "second", to: "fix"},
+		{name: "into the side branch too early", steps: branch, from: "draft", to: "fix", passes: true},
+		{name: "rejected, fix listed first: past", steps: fixFirst, from: "fix", to: "build", passes: true},
+		{name: "rejected, fix listed first: onto", steps: fixFirst, from: "fix", to: "sign"},
+		{name: "rejected, fix listed first: back", steps: fixFirst, from: "fix", to: "draft"},
+		{name: "rejected, fix listed last: past", steps: fixLast, from: "fix", to: "build", passes: true},
+		{name: "rejected, fix listed last: onto", steps: fixLast, from: "fix", to: "sign"},
+		{name: "rejected, fix listed last: back", steps: fixLast, from: "fix", to: "draft"},
+		{name: "past either of two", steps: either, from: "draft", to: "build", passes: true},
+		{name: "back from either of two", steps: either, from: "build", to: "draft"},
+		{name: "a step without person_only", steps: plain, from: "draft", to: "build"},
+	} {
+		m := engine.Move{CreatedBy: engine.CreatorUser, From: &c.from, To: c.to}
+		if got := m.PassesPersonOnly(c.steps); got != c.passes {
+			t.Errorf("%s: %s -> %s passes a person-only step = %v, want %v", c.name, c.from, c.to, got, c.passes)
+		}
+	}
+}

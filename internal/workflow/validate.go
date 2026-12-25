@@ -29,9 +29,12 @@ const BlockedOutcome = "blocked"
 // it leads to canceled. Its result then names the original in duplicate_of.
 const DuplicateOutcome = "duplicate"
 
+// ApproveOutcome is the outcome key that approves on an Approval step.
+const ApproveOutcome = "approve"
+
 // humanOutcomes are the fixed outcome keys per kind of human step.
 var humanOutcomes = map[gen.HumanKind][]string{
-	gen.Approval: {"approve", "reject"},
+	gen.Approval: {ApproveOutcome, "reject"},
 	gen.Answers:  {"answered"},
 	gen.Action:   {"done"},
 }

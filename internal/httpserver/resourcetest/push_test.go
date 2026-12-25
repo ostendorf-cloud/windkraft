@@ -162,6 +162,26 @@ func TestPushSubscriptions(t *testing.T) {
 	})
 }
 
+func TestPushSubscriptionsNeedASession(t *testing.T) {
+	t.Parallel()
+	e, public := pushEnv(t, newPushService(t))
+	kept := e.subscribe("https://push.example.com/session")
+	p256dh, auth := subscriptionKeys(t)
+
+	expectProblem(t, e.withToken(http.MethodPost, "/push/subscriptions", map[string]any{
+		"endpoint": "https://push.example.com/token", "keys": map[string]any{"p256dh": p256dh, "auth": auth}, "locale": "en",
+	}), http.StatusForbidden, gen.SessionRequired)
+	expectProblem(t, e.withToken(http.MethodDelete, "/push/subscriptions/"+kept.Id.String(), nil), http.StatusForbidden, gen.SessionRequired)
+
+	var id uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT id FROM push_subscriptions").Scan(&id); err != nil || id != kept.Id || e.count(`SELECT count(*) FROM push_subscriptions`) != 1 {
+		t.Errorf("subscription = %s, %v, want only %s", id, err, kept.Id)
+	}
+	if got := decode[gen.PushConfig](t, e.withToken(http.MethodGet, "/push/config", nil), http.StatusOK); got.PublicKey != public {
+		t.Errorf("public key = %q", got.PublicKey)
+	}
+}
+
 func TestPushForANewInboxItemAndExpiredSubscriptions(t *testing.T) {
 	t.Parallel()
 	service := newPushService(t)

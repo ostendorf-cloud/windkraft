@@ -192,3 +192,58 @@ func TestStatusTableCoversEveryErrorCode(t *testing.T) {
 		}
 	}
 }
+
+var guideCall = regexp.MustCompile("`((?:GET|HEAD|POST|PUT|PATCH|DELETE) /[^`]*)`")
+
+// The token guide holds the one list of the calls that need a session.
+func TestTheTokenGuideListsEveryCallThatNeedsASession(t *testing.T) {
+	t.Parallel()
+
+	spec, err := gen.GetSpec()
+	if err != nil {
+		t.Fatalf("load the embedded spec: %v", err)
+	}
+	want := map[string]bool{}
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			if op.Security == nil {
+				continue
+			}
+			lists := func(scheme string) bool {
+				return slices.ContainsFunc(*op.Security, func(r openapi3.SecurityRequirement) bool {
+					_, ok := r[scheme]
+					return ok
+				})
+			}
+			if lists("session") && !lists("token") {
+				want[method+" "+path] = true
+			}
+		}
+	}
+	for language, heading := range map[string]string{"": "What a token cannot do", "de": "Was ein Token nicht kann"} {
+		file := filepath.Join("docs", language, "02.guides", "8.use-api-tokens.md")
+		doc, err := os.ReadFile(filepath.Join("..", "..", file)) //nolint:gosec // The test names the files itself.
+		if err != nil {
+			t.Fatalf("read the guide: %v", err)
+		}
+		_, section, ok := strings.Cut(string(doc), "\n## "+heading+"\n")
+		if !ok {
+			t.Fatalf("%s lacks the section %q", file, heading)
+		}
+		section, _, _ = strings.Cut(section, "\n## ")
+		listed := map[string]bool{}
+		for _, m := range guideCall.FindAllStringSubmatch(section, -1) {
+			listed[m[1]] = true
+		}
+		for call := range want {
+			if !listed[call] {
+				t.Errorf("%s: %q lacks `%s`", file, heading, call)
+			}
+		}
+		for call := range listed {
+			if !want[call] {
+				t.Errorf("%s: %q lists `%s`, which does not need a session in the contract", file, heading, call)
+			}
+		}
+	}
+}

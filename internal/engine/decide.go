@@ -1202,20 +1202,6 @@ func (d *decision) move() error {
 	return nil
 }
 
-// PassesPersonStep reports whether a move from the step current to the step
-// target goes past a step that only a signed-in person answers: one from
-// current (included) to target (excluded) in the order of the workflow. A task
-// on a step the workflow no longer has counts as before the first step. A move
-// onto such a step or backwards passes none.
-func PassesPersonStep(steps []gen.Step, current *string, target string) bool {
-	to := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == target })
-	from := 0
-	if current != nil {
-		from = max(0, slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == *current }))
-	}
-	return to > from && slices.ContainsFunc(steps[from:to], workflow.PersonOnly)
-}
-
 func (d *decision) rebind() error {
 	if !d.t.canLeavePausedRunner() {
 		if err := d.require(StateNeedsAttention); err != nil {
