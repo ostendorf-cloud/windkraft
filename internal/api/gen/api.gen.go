@@ -9453,10 +9453,10 @@ type UsageReviewRow struct {
 	CacheCreationTokens *int64 `json:"cache_creation_tokens,omitempty"`
 	CacheReadTokens     *int64 `json:"cache_read_tokens,omitempty"`
 
-	// CostUsd An estimate at list price, only of the requests that report a cost.
+	// CostUsd An estimate at list price, only of the requests that have a cost.
 	CostUsd *float64 `json:"cost_usd,omitempty"`
 
-	// CostedRequests Of the totals: the requests that report a cost.
+	// CostedRequests Of the totals: the requests that have a cost.
 	CostedRequests *int64 `json:"costed_requests,omitempty"`
 
 	// Count Of returns, of red checks and of the tasks filed by agents.

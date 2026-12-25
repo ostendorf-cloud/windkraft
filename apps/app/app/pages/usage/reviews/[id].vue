@@ -63,6 +63,10 @@ const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
         <p class="max-w-3xl text-sm whitespace-pre-wrap wrap-anywhere">{{ review.comment }}</p>
       </div>
 
+      <p v-if="totals || review.usage.runs > 0" class="max-w-3xl text-sm text-muted-foreground">
+        {{ t('usage.estimateNote') }}
+      </p>
+
       <UiCard v-if="totals" class="min-w-0" data-testid="review-totals">
         <UiCardHeader>
           <h2 class="leading-none font-semibold">{{ t('usageReview.totals.title') }}</h2>

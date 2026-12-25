@@ -44,6 +44,7 @@ test('the report shows the wastes and makes a task of a proposal', async ({ page
     'Signals left out of the input, those with the fewest tokens: 3.',
   )
   await expect(page.getByTestId('review-usage')).toContainText('2,500')
+  await expect(page.getByText('windkraft estimates a cost that the program does not report.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open the session of the review' })).toBeVisible()
   const findings = page.getByTestId('review-finding')
   await expect(findings).toHaveCount(2)

@@ -7837,9 +7837,9 @@ components:
         cache_read_tokens: { type: integer, format: int64 }
         cache_creation_tokens: { type: integer, format: int64 }
         total_tokens: { type: integer, format: int64, description: The sum of the four token kinds. }
-        cost_usd: { type: number, format: double, description: "An estimate at list price, only of the requests that report a cost." }
+        cost_usd: { type: number, format: double, description: "An estimate at list price, only of the requests that have a cost." }
         requests: { type: integer, format: int64, description: Of the totals. }
-        costed_requests: { type: integer, format: int64, description: "Of the totals: the requests that report a cost." }
+        costed_requests: { type: integer, format: int64, description: "Of the totals: the requests that have a cost." }
         run_seconds: { type: number, format: double }
         tasks: { type: integer, format: int64, description: "Of a step: the tasks that ran on it." }
         tokens_per_task: { type: integer, format: int64 }

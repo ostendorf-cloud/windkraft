@@ -29,7 +29,7 @@ func TestEstimatedCostMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const version, before = 20261225005939, 20261224195351
+	const version, before = 20261225043430, 20261225031211
 	if _, err := migrations.UpTo(t.Context(), before); err != nil {
 		t.Fatal(err)
 	}

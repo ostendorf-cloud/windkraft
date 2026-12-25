@@ -5922,7 +5922,7 @@ export interface components {
             total_tokens?: number;
             /**
              * Format: double
-             * @description An estimate at list price, only of the requests that report a cost.
+             * @description An estimate at list price, only of the requests that have a cost.
              */
             cost_usd?: number;
             /**
@@ -5932,7 +5932,7 @@ export interface components {
             requests?: number;
             /**
              * Format: int64
-             * @description Of the totals: the requests that report a cost.
+             * @description Of the totals: the requests that have a cost.
              */
             costed_requests?: number;
             /** Format: double */
