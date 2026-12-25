@@ -314,6 +314,22 @@ func TestARunnerThatRemovedAWorkspaceKeepsNothing(t *testing.T) {
 	}
 }
 
+func TestATaskThatReturnedToAKeptWorkspaceHasItCheckedWhenItLeaves(t *testing.T) {
+	t.Parallel()
+	f := newFullRunner(t)
+	task := f.bound("succeeded")
+	f.exec("INSERT INTO kept_workspaces (task_id, runner_id) VALUES ($1, $2)", task, f.first)
+	second := f.idle("second", "claude-b")
+
+	f.tick()
+
+	f.wantMoved(task, second)
+	f.answerCleanup(f.first, task, false)
+	if all, _ := f.keptRowsOf(task); all != 0 {
+		t.Errorf("kept rows = %d after the runner removed the workspace", all)
+	}
+}
+
 func TestARunnerThatFindsUnpushedWorkKeepsTheWorkspaceAndTheTaskSaysSo(t *testing.T) {
 	t.Parallel()
 	f, task := moved(t)
