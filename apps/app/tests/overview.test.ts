@@ -58,6 +58,9 @@ const run = (state: Schemas['RunState']): Schemas['Run'] => ({
   cols: 80,
   rows: 24,
   recording_size: 0,
+  brief_bytes: null,
+  plugins: null,
+  skills: null,
   started_at: '2026-12-21T11:00:00Z',
   created_at: '2026-12-21T10:59:00Z',
 })

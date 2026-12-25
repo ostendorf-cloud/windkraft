@@ -44,8 +44,24 @@ const rowKinds = [
   'returns',
   'check',
   'filed_by_agents',
+  'skill',
 ] as const
-export type RowKind = (typeof rowKinds)[number] | 'other'
+export type RowKind =
+  | (typeof rowKinds)[number]
+  | 'pluginSet'
+  | 'pluginsNone'
+  | 'pluginsUnknown'
+  | 'skillsNone'
+  | 'skillsUnknown'
+  | 'other'
+
+/** The ids of rows that name no plugin set and no skill. */
+const fixedRows: Record<string, RowKind> = {
+  'plugins:none': 'pluginsNone',
+  'plugins:unknown': 'pluginsUnknown',
+  'skills:none': 'skillsNone',
+  'skills:unknown': 'skillsUnknown',
+}
 
 /** The families of values a row can end in, by its kind. */
 const rowValues = {
@@ -59,13 +75,22 @@ export interface RowSubject {
   name: string
   /** Set when the name is a value of the contract, which has a text in each language. */
   family?: (typeof rowValues)[keyof typeof rowValues]
+  /** Of a plugin set: the plugins that the name does not list. */
+  further?: number
 }
 
 /**
  * What a row of the input is about: its kind from the id and the name to show, which is the name of the row or
  * else the part of the id after the colon.
  */
-export function rowSubject(row: Pick<Row, 'id' | 'name' | 'task_number'>): RowSubject {
+export function rowSubject(
+  row: Pick<Row, 'id' | 'name' | 'task_number' | 'plugins' | 'further_plugins'>,
+): RowSubject {
+  const fixed = fixedRows[row.id]
+  if (fixed) return { kind: fixed, name: '' }
+  if (row.id.startsWith('plugins:')) {
+    return { kind: 'pluginSet', name: (row.plugins ?? []).join(', '), further: row.further_plugins }
+  }
   const colon = row.id.indexOf(':')
   const prefix = colon < 0 ? row.id : row.id.slice(0, colon)
   const kind = (rowKinds as readonly string[]).includes(prefix) ? (prefix as RowKind) : 'other'
@@ -82,7 +107,7 @@ export function rowSubject(row: Pick<Row, 'id' | 'name' | 'task_number'>): RowSu
   return { kind, name: row.name || (kind === 'other' ? row.id : rest) }
 }
 
-export type NumberKind = 'number' | 'cost' | 'share'
+export type NumberKind = 'number' | 'cost' | 'share' | 'bytes'
 export interface RowNumber {
   key: string
   value: number
@@ -99,6 +124,10 @@ export function rowNumbers(row: Row): RowNumber[] {
   add('share', row.share === undefined ? undefined : row.share * 100, 'share')
   add('cost', row.cost_usd, 'cost')
   add('runs', row.runs)
+  add('tokensPerRun', row.tokens_per_run)
+  add('briefRuns', row.brief_runs)
+  add('averageBrief', row.average_brief_bytes, 'bytes')
+  add('largestBrief', row.largest_brief_bytes, 'bytes')
   add('tasks', row.tasks)
   add('tokensPerTask', row.tokens_per_task)
   add('rounds', row.rounds)

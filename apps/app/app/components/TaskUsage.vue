@@ -67,6 +67,34 @@ function tokens(sums: Schemas['UsageSums']): string {
   })
 }
 
+function brief(step: Schemas['StepUsage']): string {
+  if (!step.brief) return t('task.usage.unknown')
+  const sizes = t('task.usage.brief', {
+    average: format.bytes(step.brief.average_bytes),
+    largest: format.bytes(step.brief.largest_bytes),
+  })
+  return withKnown(sizes, step.brief.runs, step.sums.runs)
+}
+
+// A value that not every ended run has says for how many it is known.
+function withKnown(text: string, known: number, ended: number): string {
+  const part = knownRuns(known, ended)
+  return part ? t('task.usage.knownFor', { text, ...part }) : text
+}
+
+// One line each for the plugins and the used skills of the ended runs.
+const nameLines = computed(() => {
+  const data = usage.data.value
+  if (!data) return []
+  return (['plugins', 'skills'] as const).map((key) => {
+    const value = data[key]
+    if (!value) return { key, text: t(`task.usage.${key}Line`, { names: t('task.usage.unknown') }) }
+    const names = value.names.length > 0 ? value.names.join(', ') : t('task.usage.noNames')
+    const line = t(`task.usage.${key}Line`, { names })
+    return { key, text: withKnown(line, value.runs, data.total.runs) }
+  })
+})
+
 function cost(sums: Schemas['UsageSums']): string {
   const text = format.cost(sums.cost_usd)
   return sums.costed_requests < sums.requests
@@ -106,6 +134,7 @@ function cost(sums: Schemas['UsageSums']): string {
             <UiTableHead class="text-right">{{ t('task.usage.column.runTime') }}</UiTableHead>
             <UiTableHead>{{ t('task.usage.column.tokens') }}</UiTableHead>
             <UiTableHead class="text-right">{{ t('task.usage.column.cost') }}</UiTableHead>
+            <UiTableHead>{{ t('task.usage.column.brief') }}</UiTableHead>
           </UiTableRow>
         </UiTableHeader>
         <UiTableBody>
@@ -115,7 +144,7 @@ function cost(sums: Schemas['UsageSums']): string {
             <UiTableCell class="text-right tabular-nums">{{
               format.duration(step.sums.run_seconds)
             }}</UiTableCell>
-            <UiTableCell class="tabular-nums">{{ tokens(step.sums) }}</UiTableCell>
+            <UiTableCell class="min-w-32 whitespace-normal tabular-nums">{{ tokens(step.sums) }}</UiTableCell>
             <UiTableCell class="text-right tabular-nums">
               {{ cost(step.sums) }}
               <span
@@ -124,6 +153,7 @@ function cost(sums: Schemas['UsageSums']): string {
                 >{{ t('usage.estimated') }}</span
               >
             </UiTableCell>
+            <UiTableCell class="min-w-32 whitespace-normal tabular-nums">{{ brief(step) }}</UiTableCell>
           </UiTableRow>
         </UiTableBody>
         <UiTableFooter v-if="total">
@@ -133,7 +163,7 @@ function cost(sums: Schemas['UsageSums']): string {
             <UiTableCell class="text-right tabular-nums">{{
               format.duration(total.run_seconds)
             }}</UiTableCell>
-            <UiTableCell class="tabular-nums">{{ tokens(total) }}</UiTableCell>
+            <UiTableCell class="min-w-32 whitespace-normal tabular-nums">{{ tokens(total) }}</UiTableCell>
             <UiTableCell class="text-right tabular-nums">
               {{ cost(total) }}
               <span
@@ -142,9 +172,13 @@ function cost(sums: Schemas['UsageSums']): string {
                 >{{ t('usage.estimated') }}</span
               >
             </UiTableCell>
+            <UiTableCell />
           </UiTableRow>
         </UiTableFooter>
       </UiTable>
+      <ul class="flex min-w-0 flex-col gap-1 text-sm" data-testid="task-run-names">
+        <li v-for="line in nameLines" :key="line.key" class="wrap-anywhere">{{ line.text }}</li>
+      </ul>
     </ViewState>
   </section>
 </template>

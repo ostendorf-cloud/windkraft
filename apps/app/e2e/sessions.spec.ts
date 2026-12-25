@@ -852,3 +852,47 @@ test.describe('accessibility of the sessions and the terminal', () => {
     }
   }
 })
+
+test.describe('what a run started with', () => {
+  const doneTask = taskId(2)
+
+  test('a run shows the size of its brief, its plugins and its skills, and opens to the names', async ({
+    page,
+  }) => {
+    await page.goto(`/en-US/sessions/${doneSession}`)
+    const context = page.getByTestId('run-context')
+    const toggle = context.getByRole('button', { name: /2 plugins · 3 skills used/ })
+    await expect(toggle).toContainText('Brief')
+    await expect(context.getByText('conventions@example 1.4.0')).toBeHidden()
+    await toggle.press('Enter')
+    await expect(context.getByText('conventions@example 1.4.0')).toBeVisible()
+    await expect(context.getByText('conventions:go')).toBeVisible()
+    expect(await accessibilityFindings(page)).toEqual([])
+  })
+
+  test('none and unknown read differently', async ({ page }) => {
+    await page.goto(`/en-US/sessions/${liveSession}`)
+    // The failed run has none of both, the live run has no known value and shows nothing.
+    const context = page.getByTestId('run-context')
+    await expect(context).toHaveCount(1)
+    await expect(context).toContainText('No plugins · No skills used')
+    await expect(context.getByRole('button')).toHaveCount(0)
+  })
+
+  test('a long name stays inside the page on a phone, on the session and on the task', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    const overflow = () =>
+      page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    await page.goto(`/en-US/sessions/${doneSession}`)
+    await page.getByTestId('run-context').getByRole('button').click()
+    await expect(page.getByTestId('run-context').getByText('x'.repeat(200))).toBeVisible()
+    expect(await overflow()).toBeLessThanOrEqual(0)
+
+    await page.goto(`/en-US/tasks/${doneTask}`)
+    const names = page.getByTestId('task-run-names')
+    await expect(names).toContainText('known for 4 of 6 runs')
+    await expect(names).toContainText('Used skills: none')
+    await expect(page.getByTestId('task-usage')).toContainText('40 kB average')
+    expect(await overflow()).toBeLessThanOrEqual(0)
+  })
+})

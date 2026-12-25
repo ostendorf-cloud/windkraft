@@ -52,6 +52,9 @@ export const ids = {
   vapidKey: 'BNbxGYNMhEIi9zrneh7mqV4oUanjLUK3m-mYZBc_i7bQ_a2UM2oHLzHKvEAHmGgnYNBsxO3b2KRD5V_nwbFhqEE',
 }
 
+/** A skill name of 200 characters without a break. */
+export const longSkill = 'x'.repeat(200)
+
 /** The recording of a finished run: colors, a long list and a wide line. */
 function finishedOutput(): Buffer {
   const lines = [
@@ -144,6 +147,9 @@ export function createSessions(seed: { cookieName: string }) {
       recording_size: size,
       created_at: '2026-12-17T08:00:00Z',
       started_at: '2026-12-17T08:00:05Z',
+      brief_bytes: null,
+      plugins: null,
+      skills: null,
       ...extra,
     }) satisfies Schemas['Run']
 
@@ -158,6 +164,10 @@ export function createSessions(seed: { cookieName: string }) {
         failure_detail: 'The agent stopped with an error.',
         exit_code: 2,
         ended_at: '2026-12-17T08:10:00Z',
+        // A run with none of both.
+        brief_bytes: 2048,
+        plugins: [],
+        skills: [],
       }),
       [ids.liveRun]: run(ids.liveRun, 2, 'running', liveOutput.length, {
         workflow_id: id(20),
@@ -171,6 +181,12 @@ export function createSessions(seed: { cookieName: string }) {
         skills_repository_url: 'https://github.com/example/skills',
         skills_commit: '3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b',
         ended_at: '2026-12-17T08:20:00Z',
+        brief_bytes: 49152,
+        plugins: [
+          { id: 'conventions@example', version: '1.4.0' },
+          { id: 'notes@example', version: '' },
+        ],
+        skills: ['commit', longSkill, 'conventions:go'],
       }),
       [ids.expiredRun]: run(ids.expiredRun, 1, 'succeeded', 1200, { ended_at: '2026-12-01T08:20:00Z' }),
       [ids.emptyRun]: run(ids.emptyRun, 2, 'failed', 0, {

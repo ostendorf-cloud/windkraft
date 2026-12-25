@@ -14,14 +14,16 @@ const label = useEnumLabel()
 
 const subject = computed(() => rowSubject(props.row))
 const title = computed(() => {
-  const { kind, name, family } = subject.value
-  return t(`usageReview.row.${kind}`, { name: family ? label(family, name) : name })
+  const { kind, name, family, further } = subject.value
+  const text = t(`usageReview.row.${kind}`, { name: family ? label(family, name) : name })
+  return further ? `${text} ${t('usageReview.furtherPlugins', further)}` : text
 })
 const numbers = computed(() => rowNumbers(props.row))
 const tasks = computed(() => (props.row.top_tasks ?? []).filter((task) => task.task_id !== undefined))
 function show(number: RowNumber): string {
   if (number.kind === 'cost') return format.cost(number.value)
   if (number.kind === 'share') return format.share(number.value)
+  if (number.kind === 'bytes') return format.bytes(number.value)
   return format.number(number.value)
 }
 </script>

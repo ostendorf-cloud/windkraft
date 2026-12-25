@@ -62,6 +62,9 @@ const run = {
   cols: 80,
   rows: 24,
   recording_size: recording.length,
+  brief_bytes: null,
+  plugins: null,
+  skills: null,
   created_at: '2026-12-17T08:00:00Z',
   started_at: '2026-12-17T08:00:05Z',
 }
