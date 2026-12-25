@@ -130,6 +130,9 @@ func TestCodexReadEvent(t *testing.T) {
 			if u.InputTokens != 50 || u.CacheReadTokens != 40 || u.CacheCreationTokens != 10 || u.OutputTokens != 7 {
 				t.Fatalf("usage %+v", u)
 			}
+			if got := float64(u.CacheReadTokens) / float64(u.InputTokens+u.CacheReadTokens+u.CacheCreationTokens); got != 0.4 {
+				t.Errorf("cache share = %v, want 0.4", got)
+			}
 		}},
 		{"turn completed with more cached than input tokens", `{"type":"turn.completed","usage":{"input_tokens":5,"cached_input_tokens":9,"output_tokens":1}}`, func(t *testing.T, e agent.Event) {
 			if e.Usage[0].InputTokens != 0 || e.Usage[0].CacheReadTokens != 9 {
@@ -319,6 +322,10 @@ func TestCodexHeadlessResumeFixtureCountsTheWholeThread(t *testing.T) {
 	f, r := first.Usage[0], resumed.Usage[0]
 	if f.InputTokens != 1511 || f.CacheReadTokens != 9472 || f.OutputTokens != 5 || r.InputTokens != 2155 || r.CacheReadTokens != 20452 || r.OutputTokens != 10 {
 		t.Fatalf("first %+v, resumed %+v", f, r)
+	}
+	// The share of the input that came from the cache, as the reports compute it.
+	if got := float64(r.CacheReadTokens) / float64(r.InputTokens+r.CacheReadTokens+r.CacheCreationTokens); got != 20452.0/22607 {
+		t.Errorf("cache share = %v, want %v", got, 20452.0/22607)
 	}
 	if got := sessionOf(t, "headless-run"); got == "" || got != sessionOf(t, "headless-resume") {
 		t.Fatalf("the resume has another session ID: %q", got)
