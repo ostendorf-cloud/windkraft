@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/SherClockHolmes/webpush-go"
 	"github.com/google/uuid"
@@ -203,7 +204,8 @@ func (s *Service) Send(ctx context.Context, d notify.Delivery, m notify.Message)
 	resp, err := webpush.SendNotificationWithContext(ctx, payload, &webpush.Subscription{
 		Endpoint: sub.Endpoint, Keys: webpush.Keys{Auth: sub.Auth, P256dh: sub.P256dh},
 	}, &webpush.Options{
-		HTTPClient: s.client, Subscriber: s.subject, VAPIDPublicKey: s.public, VAPIDPrivateKey: s.private,
+		// The library puts mailto: before every subscriber that is not an https: address.
+		HTTPClient: s.client, Subscriber: strings.TrimPrefix(s.subject, "mailto:"), VAPIDPublicKey: s.public, VAPIDPrivateKey: s.private,
 		TTL: 24 * 3600, Urgency: urgency,
 	})
 	if err != nil {

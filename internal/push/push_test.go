@@ -38,7 +38,9 @@ type pushService struct {
 	status   int
 	requests int
 	urgency  string
-	srv      *httptest.Server
+	// authorization is the VAPID header of the last request.
+	authorization string
+	srv           *httptest.Server
 }
 
 func newPushService(t *testing.T, status int) *pushService {
@@ -47,6 +49,7 @@ func newPushService(t *testing.T, status int) *pushService {
 	p.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
 		p.urgency = r.Header.Get("Urgency")
+		p.authorization = r.Header.Get("Authorization")
 		p.requests++
 		p.mu.Unlock()
 		w.WriteHeader(p.status)
@@ -130,6 +133,39 @@ func TestSendSetsTheUrgency(t *testing.T) {
 		if f.push.urgency != want {
 			t.Errorf("level %q: urgency = %q, want %q", level, f.push.urgency, want)
 		}
+	}
+}
+
+func TestSendSignsTheSubject(t *testing.T) {
+	t.Parallel()
+	for _, subject := range []string{"mailto:ops@example.com", "https://example.com/contact"} {
+		t.Run(subject, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, http.StatusCreated)
+			f.service.subject = subject
+			if got := f.service.Send(t.Context(), f.delivery(), message(task)); !got.OK {
+				t.Fatalf("result = %+v", got)
+			}
+			// The header is "vapid t=<token>, k=<public key>".
+			token, _, _ := strings.Cut(strings.TrimPrefix(f.push.authorization, "vapid t="), ",")
+			parts := strings.Split(token, ".")
+			if len(parts) != 3 {
+				t.Fatalf("the token has %d parts, want 3", len(parts))
+			}
+			payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+			if err != nil {
+				t.Fatalf("decode the claims: %v", err)
+			}
+			var claims struct {
+				Sub string `json:"sub"`
+			}
+			if err := json.Unmarshal(payload, &claims); err != nil {
+				t.Fatalf("read the claims: %v", err)
+			}
+			if claims.Sub != subject {
+				t.Errorf("sub = %q, want %q", claims.Sub, subject)
+			}
+		})
 	}
 }
 
