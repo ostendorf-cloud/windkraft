@@ -23,6 +23,7 @@ type GHScript struct {
 	Auth        []GHStep `json:"auth,omitempty"`         // gh auth status and gh auth token
 	View        []GHStep `json:"view,omitempty"`         // gh pr view
 	MergeState  []GHStep `json:"merge_state,omitempty"`  // gh pr view that asks for autoMergeRequest
+	Lines       []GHStep `json:"lines,omitempty"`        // gh pr view that asks for additions
 	Checks      []GHStep `json:"checks,omitempty"`       // gh pr checks
 	Merge       []GHStep `json:"merge,omitempty"`        // gh pr merge
 	DisableAuto []GHStep `json:"disable_auto,omitempty"` // gh pr merge --disable-auto
@@ -69,6 +70,7 @@ func WithGHDefaults(s GHScript) GHScript {
 		{&s.Auth, GHStep{}},
 		{&s.UserRepos, GHStep{}},
 		{&s.MergeState, GHStep{Stdout: `{"state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","autoMergeRequest":null}`}},
+		{&s.Lines, GHStep{Stdout: `{"additions":12,"deletions":3}`}},
 		{&s.Graphql, GHStep{Stdout: `{"data":{"repository":{"mergeQueue":null,"pullRequest":{"state":"OPEN","mergeQueueEntry":null,"timelineItems":{"filteredCount":0,"nodes":[]}}}}}`}},
 		{&s.Compare, GHStep{Stdout: "0\n"}},
 		{&s.Rules, GHStep{Stdout: "[]"}},
@@ -143,6 +145,9 @@ func (s *GHScript) list(args []string) *[]GHStep {
 	case "pr view":
 		if i := slices.Index(args, "--json"); i >= 0 && i+1 < len(args) && strings.Contains(args[i+1], "autoMergeRequest") {
 			return &s.MergeState
+		}
+		if i := slices.Index(args, "--json"); i >= 0 && i+1 < len(args) && strings.Contains(args[i+1], "additions") {
+			return &s.Lines
 		}
 		return &s.View
 	case "pr checks":

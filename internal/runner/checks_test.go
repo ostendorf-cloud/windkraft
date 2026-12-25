@@ -296,3 +296,15 @@ func TestCheckMarksAConflictingPullRequest(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestCheckSendsTheChangedLines(t *testing.T) {
+	g := newRig(t)
+	testutil.FakeGH(t, prState("MERGED"), true)
+	g.start()
+	check := newCheck(gen.WaitForMerge, "https://github.com/example/shop/pull/7")
+	g.srv.send(check)
+	got := g.srv.waitCheck(check.CheckID)
+	if got.Outcome != wire.OutcomeOK || got.ChangedLines == nil || *got.ChangedLines != (wire.ChangedLines{Added: 12, Removed: 3}) {
+		t.Errorf("check_finished = %+v, lines %+v", got, got.ChangedLines)
+	}
+}

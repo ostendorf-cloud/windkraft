@@ -958,7 +958,7 @@ func (r *Runner) handleCheck(_ context.Context, f *wire.Check) { //nolint:contex
 		if err == nil {
 			res.Detail, _ = r.secretSet(ctx, "").Redact(res.Detail)
 			r.log.Info("check finished", "check_id", f.CheckID, "action", f.Action, "outcome", res.Outcome)
-			r.emit(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: f.CheckID, Lease: f.Lease, Outcome: res.Outcome, Detail: clip(res.Detail, 20000), Conflict: res.Conflict}, f.CheckID)
+			r.emit(wire.CheckFinished{Type: wire.TypeCheckFinished, CheckID: f.CheckID, Lease: f.Lease, Outcome: res.Outcome, Detail: clip(res.Detail, 20000), Conflict: res.Conflict, ChangedLines: res.Lines}, f.CheckID)
 		} else {
 			r.log.Info("check ended without an answer", "check_id", f.CheckID, "reason", err.Error())
 		}
