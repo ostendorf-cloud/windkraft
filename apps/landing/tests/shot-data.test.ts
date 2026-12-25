@@ -49,6 +49,25 @@ describe('the usage of the pictures', () => {
     expect(series('agent_type').points.filter((point) => point.key === 'opencode')).toEqual([])
   })
 
+  it('has line counts for every merged task, and less tokens in them than in all the work', () => {
+    for (const group of ['', 'project']) {
+      const answer = series(group)
+      const total = answer.merged_changes
+      expect(total.tasks, group).toBe(answer.merged_pull_requests)
+      expect(total.tokens, group).toBeLessThan(
+        answer.totals.input_tokens +
+          answer.totals.output_tokens +
+          answer.totals.cache_read_tokens +
+          answer.totals.cache_creation_tokens,
+      )
+      for (const field of ['tasks', 'lines_added', 'lines_removed', 'tokens'] as const) {
+        const sum = answer.points.reduce((value, point) => value + point.merged_changes![field], 0)
+        expect(sum, `${group} ${field}`).toBe(total[field])
+      }
+    }
+    expect(series('model').points.every((point) => point.merged_changes === null)).toBe(true)
+  })
+
   it('adds up to the same totals by model, project, account and step', () => {
     const totals = series('').totals
     for (const group of ['', 'model', 'project', 'account', 'step', 'agent_type']) {

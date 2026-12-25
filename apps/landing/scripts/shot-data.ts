@@ -319,6 +319,14 @@ function keyOf(stream: Stream, group: string) {
 const mergedIn = (start: number, project: number) =>
   (Math.floor(start / (6 * hour)) + project * 2) % (project === 2 ? 9 : 4) === 0 ? 1 : 0
 
+/** The changed lines and the tokens of merged tasks: every one has line counts and is of the same size. */
+const changesOf = (tasks: number): Schemas['UsageMergedChanges'] => ({
+  tasks,
+  lines_added: tasks * 310,
+  lines_removed: tasks * 90,
+  tokens: tasks * 3_200_000,
+})
+
 /** The answer of `/v1/usage/series`, for the bucket of six hours the page asks for. */
 export function usageSeries(url: URL): Schemas['UsageSeries'] {
   const { from, to, bucket, starts } = asked(url)
@@ -336,6 +344,7 @@ export function usageSeries(url: URL): Schemas['UsageSeries'] {
         ...add(before ?? noSums, cell(stream, start, index)),
         start: new Date(start).toISOString(),
         merged_pull_requests: null,
+        merged_changes: null,
       })
     })
     for (const point of found.values()) {
@@ -345,6 +354,7 @@ export function usageSeries(url: URL): Schemas['UsageSeries'] {
             sum + (group === '' || point.key === project.id ? mergedIn(start, index) : 0),
           0,
         )
+        point.merged_changes = changesOf(point.merged_pull_requests)
       }
       points.push(point)
     }
@@ -358,6 +368,7 @@ export function usageSeries(url: URL): Schemas['UsageSeries'] {
     points,
     totals: points.reduce<Schemas['UsageSums']>((sum, point) => add(sum, point), noSums),
     merged_pull_requests: merged,
+    merged_changes: changesOf(merged),
   }
 }
 
