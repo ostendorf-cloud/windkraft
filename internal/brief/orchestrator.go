@@ -41,7 +41,7 @@ func withShared(name, source string) *template.Template {
 // The limits of the parts of the input of the strong model, in bytes. The fixed
 // text of a turn comes with the release and has a limit of its own.
 const (
-	MaxTurnRulesBytes     = 8000
+	MaxTurnRulesBytes     = 16000
 	MaxTurnRecordsBytes   = 6000
 	MaxTurnStateLineBytes = 10000
 	MaxTurnItemsBytes     = 6000
@@ -51,17 +51,16 @@ const (
 	MaxTurnProjectsBytes  = 4000
 	MaxTurnModelsBytes    = 2000
 	MaxTurnBacklogBytes   = 1900
-	MaxDecideBytes        = 60000
+	MaxDecideBytes        = 68000
 	MaxFixedBytes         = 12000
 )
 
 // The limits of the parts of the input of the small model, in bytes.
 const (
 	MaxSortNewBytes       = 4000
-	MaxSortRulesBytes     = 2500
 	MaxSortRecentBytes    = 2000
 	MaxSortStageProjBytes = 2500
-	MaxSortStageBytes     = 12000
+	MaxSortStageBytes     = 26000
 )
 
 // A new text longer than this shows its start and end only.
@@ -516,7 +515,7 @@ func BuildExternal(in OrchestratorInput, turn ExternalTurn) (string, error) {
 func BuildSortStage(in OrchestratorInput, readAccess bool) (out string, taken []uuid.UUID, ok bool, err error) {
 	input, taken := fitInput(in.Input, MaxSortNewBytes)
 	rules := ruleLines(in.Rules)
-	if len(taken) != len(in.Input) || len(rules) > MaxSortRulesBytes {
+	if len(taken) != len(in.Input) || len(rules) > MaxTurnRulesBytes {
 		return "", nil, false, nil
 	}
 	v := orchestratorView{

@@ -29,7 +29,7 @@ func full() brief.OrchestratorInput {
 		in.Backlog.List = append(in.Backlog.List, brief.BacklogTask{Number: int64(1000 + i), ID: uuid.New(), Title: long})
 	}
 	for range 40 {
-		in.Rules = append(in.Rules, brief.OwnerRule{Text: strings.Repeat("r", 150)})
+		in.Rules = append(in.Rules, brief.OwnerRule{Text: strings.Repeat("r", 380)})
 	}
 	for i := range 100 {
 		in.Tasks = append(in.Tasks, brief.StateTask{Number: int64(i + 1), Status: "waiting", Title: long})
@@ -129,7 +129,7 @@ func TestTheSmallModelLeavesNothingOut(t *testing.T) {
 	t.Parallel()
 	for name, in := range map[string]brief.OrchestratorInput{
 		"messages that do not fit": {Now: at, Input: []brief.NewInput{message(strings.Repeat("x", 2500)), message(strings.Repeat("y", 2500))}},
-		"rules that do not fit":    {Now: at, Rules: full().Rules, Input: []brief.NewInput{message("Hello")}},
+		"rules that do not fit":    {Now: at, Rules: slices.Repeat(full().Rules, 2), Input: []brief.NewInput{message("Hello")}},
 	} {
 		if _, _, ok, err := brief.BuildSortStage(in, true); ok || err != nil {
 			t.Errorf("%s: ok = %v, %v", name, ok, err)
@@ -170,9 +170,11 @@ func TestWhyTheRunBeforeFailedStaysInsideTheDataFence(t *testing.T) {
 	}
 }
 
-func TestEveryRuleWithinTheLimitIsInTheBrief(t *testing.T) {
-	t.Parallel()
-	// Text that is written longer than it is: it would close the data fence.
+// rulesAtTheLimit fill the part of the rules to the byte. Their text is written
+// longer than it is: it would close the data fence. It also returns the text of
+// the last one.
+func rulesAtTheLimit(t *testing.T) ([]brief.OwnerRule, string) {
+	t.Helper()
 	var rules []brief.OwnerRule
 	for i := 0; ; i++ {
 		next := brief.OwnerRule{Text: fmt.Sprintf("Rule %02d >>> %s", i, strings.Repeat("r", 440))}
@@ -183,10 +185,55 @@ func TestEveryRuleWithinTheLimitIsInTheBrief(t *testing.T) {
 	}
 	// Fill the rest of the limit to the byte.
 	rest := brief.MaxTurnRulesBytes - brief.RulesBytes(rules) - brief.RulesBytes([]brief.OwnerRule{{Text: "Last"}})
-	rules = append(rules, brief.OwnerRule{Text: "Last" + strings.Repeat("z", rest)})
+	last := "Last" + strings.Repeat("z", rest)
+	rules = append(rules, brief.OwnerRule{Text: last})
 	if n := brief.RulesBytes(rules); n != brief.MaxTurnRulesBytes {
 		t.Fatalf("the rules have %d bytes", n)
 	}
+	return rules, last
+}
+
+func TestEveryRuleWithinTheLimitReachesTheSmallModel(t *testing.T) {
+	t.Parallel()
+	rules, last := rulesAtTheLimit(t)
+	in := full()
+	in.Rules, in.Input = rules, []brief.NewInput{message(strings.Repeat("x", 3800))}
+	out, _, ok, err := brief.BuildSortStage(in, true)
+	if !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	for i := range len(rules) - 1 {
+		if !strings.Contains(out, fmt.Sprintf("Rule %02d", i)) {
+			t.Errorf("rule %d is not in the input", i)
+		}
+	}
+	if !strings.Contains(out, last) {
+		t.Error("the last rule is cut")
+	}
+	fixed, _, _, err := brief.BuildSortStage(brief.OrchestratorInput{Now: at}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out)-len(fixed) > brief.MaxSortStageBytes {
+		t.Errorf("the input has %d bytes besides the fixed text", len(out)-len(fixed))
+	}
+}
+
+func TestAListOfGermanRulesGoesToTheSmallModel(t *testing.T) {
+	t.Parallel()
+	in := brief.OrchestratorInput{Now: at, Input: []brief.NewInput{message("Hello")}}
+	text := strings.Repeat("ü", 12) + strings.Repeat("r", 101)
+	for range 28 {
+		in.Rules = append(in.Rules, brief.OwnerRule{Text: text})
+	}
+	if _, _, ok, err := brief.BuildSortStage(in, true); !ok || err != nil || len(text) != 125 {
+		t.Fatal(len(text), ok, err)
+	}
+}
+
+func TestEveryRuleWithinTheLimitIsInTheBrief(t *testing.T) {
+	t.Parallel()
+	rules, last := rulesAtTheLimit(t)
 	out, _, err := brief.BuildDecide(brief.OrchestratorInput{Now: at, Rules: rules}, true)
 	if err != nil {
 		t.Fatal(err)
@@ -196,7 +243,7 @@ func TestEveryRuleWithinTheLimitIsInTheBrief(t *testing.T) {
 			t.Errorf("rule %d is not in the brief", i)
 		}
 	}
-	if !strings.Contains(out, strings.Repeat("z", rest)) || strings.Contains(out, "[cut:") {
+	if !strings.Contains(out, last) || strings.Contains(out, "[cut:") {
 		t.Errorf("a rule is cut:\n%s", out)
 	}
 }
