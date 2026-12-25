@@ -3,8 +3,8 @@
 // The invented data of the pictures that scripts/screenshots.ts takes: three projects, three runners
 // and four accounts. It is typed with the schemas of the API, so a changed API fails the type check.
 // Every time counts back from the fixed `now` of the pictures. tests/shot-data.test.ts holds the data
-// to the product: only Claude Code reports a cost, OpenCode reports no usage, and the views of a page
-// add up to the same totals.
+// to the product: only Claude Code reports a cost, windkraft estimates it for Codex and Antigravity,
+// OpenCode reports no usage, and the views of a page add up to the same totals.
 import type { components } from '@windkraft/api-client'
 
 type Schemas = components['schemas']
@@ -214,17 +214,22 @@ const streams: Stream[] = [
   {
     account: 'lab',
     ...antigravity,
-    model: 'gemini-3.5-pro',
+    model: 'gemini-4-neon-high',
     ...security,
     project: 2,
     thousands: [58, 9, 140, 0],
   },
 ]
 
-/** Dollars for a million tokens of input, output, cache read and cache write. */
+/**
+ * Dollars for a million tokens of input, output, cache read and cache write, as in
+ * internal/provider/prices.go.
+ */
 const prices: Record<string, [number, number, number, number]> = {
-  'claude-opus-5-5': [5, 25, 0.5, 6.25],
-  'claude-sonnet-5-6': [3, 15, 0.3, 3.75],
+  'claude-opus-5-5': [4, 20, 0.2, 5],
+  'claude-sonnet-5-6': [2, 10, 0.1, 2.5],
+  'gpt-6.3-astra': [8, 40, 0.4, 10],
+  'gemini-4-neon-high': [3, 15, 0.15, 0],
 }
 
 function cell(stream: Stream, start: number, index: number): Schemas['UsageSums'] {
@@ -234,21 +239,22 @@ function cell(stream: Stream, start: number, index: number): Schemas['UsageSums'
   const [input, output, cacheRead, cacheWrite] = stream.thousands.map((n) =>
     Math.round(n * factor * 1000),
   ) as [number, number, number, number]
-  const price = prices[stream.model]
+  const price = prices[stream.model]!
   const requests = Math.max(1, Math.round(factor * 24))
   return {
     runs: 1 + (index % 2),
     requests,
-    costed_requests: price ? requests : 0,
+    costed_requests: requests,
+    // Claude Code reports its cost, for the others windkraft estimates it from the list price.
+    estimated_requests: stream.program === 'claude' ? 0 : requests,
     input_tokens: input,
     output_tokens: output,
     cache_read_tokens: cacheRead,
     cache_creation_tokens: cacheWrite,
-    cost_usd: price
-      ? Math.round(
-          (input * price[0] + output * price[1] + cacheRead * price[2] + cacheWrite * price[3]) / 10_000,
-        ) / 100
-      : 0,
+    cost_usd:
+      Math.round(
+        (input * price[0] + output * price[1] + cacheRead * price[2] + cacheWrite * price[3]) / 10_000,
+      ) / 100,
     run_seconds: Math.round(factor * 900),
   }
 }
@@ -257,6 +263,7 @@ const noSums: Schemas['UsageSums'] = {
   runs: 0,
   requests: 0,
   costed_requests: 0,
+  estimated_requests: 0,
   input_tokens: 0,
   output_tokens: 0,
   cache_read_tokens: 0,
@@ -505,7 +512,7 @@ export const activityToday: Schemas['ActivityToday'] = {
 }
 
 // The waits that ended in the week: how often, how long half of them and the slowest tenth took.
-const runnerWaits = { count: 84, median_seconds: 660, slowest_tenth_seconds: 2400 }
+const runnerWaits = { count: 190, median_seconds: 3900, slowest_tenth_seconds: 14_400 }
 const personWaits = { count: 96, median_seconds: 10_800, slowest_tenth_seconds: 50_400 }
 
 /** The answer of `/v1/activity/tasks`. The last stretch holds the numbers of today. */
@@ -551,6 +558,13 @@ export function activityReading(url: URL): Schemas['ActivityReading'] {
     recorded_from: from,
     findings: [
       {
+        key: 'person',
+        held_seconds: person,
+        share: person / held,
+        median_seconds: personWaits.median_seconds,
+        slowest_tenth_seconds: personWaits.slowest_tenth_seconds,
+      },
+      {
         key: 'slots_full_host_busy',
         full_share: sum((s) => (s.tasks.running >= slots ? s.seconds : 0)) / sum((s) => s.seconds),
         median_seconds: runnerWaits.median_seconds,
@@ -558,13 +572,6 @@ export function activityReading(url: URL): Schemas['ActivityReading'] {
         runner_name: linux.name,
         cpu_percent: 91,
         memory_percent: 82,
-      },
-      {
-        key: 'person',
-        held_seconds: person,
-        share: person / held,
-        median_seconds: personWaits.median_seconds,
-        slowest_tenth_seconds: personWaits.slowest_tenth_seconds,
       },
     ],
   }

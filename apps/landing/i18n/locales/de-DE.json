@@ -132,7 +132,7 @@
     "windowTitle": "Verbrauch",
     "pictureAlt": "Die Seite Verbrauch der windkraft-Web-App mit den Tokens und den geschätzten Kosten aller Sitzungen, einer Zeile je Modell und einem Diagramm der Tokens über die Zeit.",
     "costTitle": "Die Kosten sind eine Schätzung",
-    "costText": "Sie sind der API-Listenpreis und keine Rechnung. Ein Abo wird nicht je Token abgerechnet. Nur Claude Code meldet Kosten. Codex und Antigravity melden allein Tokens, OpenCode meldet beides nicht.",
+    "costText": "Sie sind der API-Listenpreis und keine Rechnung. Ein Abo wird nicht je Token abgerechnet. Claude Code meldet die Kosten. Für Codex und Antigravity schätzt windkraft sie aus den Tokens, wenn der Preis des Modells bekannt ist. OpenCode meldet weder Tokens noch Kosten.",
     "limitsTitle": "Was von deinen Limits übrig ist",
     "limitsText": "Zwei Diagramme zeigen, was vom Fünf-Stunden- und vom Wochenlimit jedes Kontos übrig ist. Eine Prognose sagt, ob die Woche reicht. Claude Code, Codex und Antigravity melden Limits, OpenCode meldet keine.",
     "limitsAlt": "Die Limits auf der Seite Verbrauch: ein Diagramm, das für vier Konten zeigt, was vom Wochenlimit übrig ist, mit einer Prognose für jedes.",

@@ -27,19 +27,21 @@ const fields = [
   'cost_usd',
   'requests',
   'costed_requests',
+  'estimated_requests',
   'runs',
 ] as const
 
 describe('the usage of the pictures', () => {
-  it('has a cost for Claude Code and for no other program', () => {
+  it('has a reported cost for Claude Code and an estimate for Codex and Antigravity', () => {
     const points = series('agent_type').points
-    const claude = points.filter((point) => point.key === 'claude')
-    expect(claude.reduce((sum, point) => sum + point.cost_usd, 0)).toBeGreaterThan(0)
-    for (const point of points.filter((p) => p.key !== 'claude')) {
-      expect([point.cost_usd, point.costed_requests]).toEqual([0, 0])
-    }
-    for (const program of ['codex', 'antigravity']) {
-      expect(points.some((point) => point.key === program && point.input_tokens > 0)).toBe(true)
+    for (const program of ['claude', 'codex', 'antigravity']) {
+      const own = points.filter((point) => point.key === program)
+      expect(own.length, program).toBeGreaterThan(0)
+      for (const point of own) {
+        expect(point.cost_usd, program).toBeGreaterThan(0)
+        expect(point.costed_requests, program).toBe(point.requests)
+        expect(point.estimated_requests, program).toBe(program === 'claude' ? 0 : point.requests)
+      }
     }
   })
 
@@ -115,7 +117,7 @@ describe('what holds the work up in the pictures', () => {
   it('says how long all slots were taken', () => {
     const full = stretches.filter((s) => s.of('running') === slots).reduce((sum, s) => sum + s.seconds, 0)
     expect(full / recorded).toBeGreaterThanOrEqual(0.5)
-    expect(findings[0]!.full_share).toBeCloseTo(full / recorded, 6)
+    expect(findings.find((f) => f.key === 'slots_full_host_busy')!.full_share).toBeCloseTo(full / recorded, 6)
   })
 
   it('says how long the tasks waited for you', () => {
@@ -124,11 +126,19 @@ describe('what holds the work up in the pictures', () => {
     expect(finding.share).toBeCloseTo(held('person') / all, 6)
   })
 
+  it('has waits for a runner long enough for the chart', () => {
+    const { waits } = taskActivity(url('activity/tasks'))
+    const { count, median_seconds, slowest_tenth_seconds } = waits.runner
+    // No mean is below half the median or far above the slowest tenth.
+    expect(count * slowest_tenth_seconds!).toBeGreaterThanOrEqual(held('runner'))
+    expect(count * median_seconds!).toBeGreaterThanOrEqual(held('runner') / 2)
+  })
+
   // The thresholds of internal/activity/reading.go.
   it('leaves out no sentence the server would say', () => {
     expect(held('person') / all).toBeGreaterThanOrEqual(0.4)
     expect(held('limit') / all).toBeLessThan(0.2)
     expect(held('dependency') / all).toBeLessThan(0.3)
-    expect(findings.map((f) => f.key)).toEqual(['slots_full_host_busy', 'person'])
+    expect(findings.map((f) => f.key)).toEqual(['person', 'slots_full_host_busy'])
   })
 })

@@ -132,7 +132,7 @@
     "windowTitle": "Usage",
     "pictureAlt": "The page Usage of the windkraft web app with the tokens and the estimated cost of all sessions, one row for each model and a chart of the tokens over time.",
     "costTitle": "The cost is an estimate",
-    "costText": "It is the API list price, not an invoice. A subscription is not billed per token. Only Claude Code reports a cost. Codex and Antigravity report tokens alone, and OpenCode reports neither.",
+    "costText": "It is the API list price, not an invoice. A subscription is not billed per token. Claude Code reports the cost. For Codex and Antigravity windkraft estimates it from the tokens when the model has a known price. OpenCode reports neither tokens nor cost.",
     "limitsTitle": "What is left of your limits",
     "limitsText": "Two charts show what is left of the five hour and the weekly limit of each account. A forecast says whether the week lasts. Claude Code, Codex and Antigravity report limits, OpenCode reports none.",
     "limitsAlt": "The limits on the page Usage: a chart of what is left of the weekly limit of four accounts, with a forecast for each.",
