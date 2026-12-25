@@ -629,6 +629,10 @@ func (unimplemented) CreateOrchestratorRule(context.Context, gen.CreateOrchestra
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) ImportOrchestratorRules(context.Context, gen.ImportOrchestratorRulesRequestObject) (gen.ImportOrchestratorRulesResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) UpdateOrchestratorRule(context.Context, gen.UpdateOrchestratorRuleRequestObject) (gen.UpdateOrchestratorRuleResponseObject, error) {
 	return nil, ErrNotImplemented
 }

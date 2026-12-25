@@ -3425,9 +3425,31 @@ export interface paths {
          * Add a rule
          * @description A session adds it at once. With the token of the orchestrator it is a proposal, answered with
          *     `202`, that a person accepts; a turn of the built-in one proposes it in its result. There are at most 100 rules, and `conflict` answers one that would make the
-         *     enabled rules exceed 8,000 bytes in the brief.
+         *     enabled rules exceed 16,000 bytes in the brief.
          */
         post: operations["createOrchestratorRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orchestrator/rules/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add several rules at once
+         * @description All rules are added or none, nothing is cut, and the existing rules stay. `conflict` answers
+         *     when there would be more than 100 rules or the enabled ones would exceed 16,000 bytes in the
+         *     brief. A field error names its entry, for example `rules[3].text`.
+         */
+        post: operations["importOrchestratorRules"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3874,6 +3896,9 @@ export interface components {
             project_id?: string | null;
             /** @default true */
             enabled: boolean;
+        };
+        OrchestratorRuleImport: {
+            rules: components["schemas"]["OrchestratorRuleCreate"][];
         };
         OrchestratorRuleUpdate: {
             text?: string;
@@ -13863,6 +13888,43 @@ export interface operations {
                 };
             };
             202: components["responses"]["OrchestratorProposed"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    importOrchestratorRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "rules": [
+                 *         {
+                 *           "text": "Ask before you cancel a task."
+                 *         },
+                 *         {
+                 *           "text": "Never stop a run at night."
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["OrchestratorRuleImport"];
+            };
+        };
+        responses: {
+            /** @description The rules it added, in the order of the request. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrchestratorRuleList"];
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };

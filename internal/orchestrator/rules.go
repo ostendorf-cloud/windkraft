@@ -4,6 +4,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -71,17 +72,23 @@ func checkRuleProject(ctx context.Context, q *sqlcgen.Queries, id *uuid.UUID) er
 	return nil
 }
 
-// checkRuleSize refuses a rule that would make the enabled ones exceed their
-// part of the brief. skip is the rule the values replace.
-func checkRuleSize(ctx context.Context, q *sqlcgen.Queries, skip uuid.UUID, v ruleValues) error {
-	if !v.Enabled {
+// checkRuleSize refuses rules that would make the enabled ones exceed their part
+// of the brief. skip is the rule the values replace.
+func checkRuleSize(ctx context.Context, q *sqlcgen.Queries, skip uuid.UUID, vs ...ruleValues) error {
+	var rules []brief.OwnerRule
+	for _, v := range vs {
+		if v.Enabled {
+			rules = append(rules, brief.OwnerRule{Text: v.Text, ProjectID: v.ProjectID})
+		}
+	}
+	// Rules that are off take no room.
+	if len(rules) == 0 {
 		return nil
 	}
 	rows, err := q.ListOrchestratorRules(ctx)
 	if err != nil {
 		return fmt.Errorf("list the rules: %w", err)
 	}
-	rules := []brief.OwnerRule{{Text: v.Text, ProjectID: v.ProjectID}}
 	for _, r := range rows {
 		if r.Enabled && r.ID != skip {
 			rules = append(rules, brief.OwnerRule{Text: r.Text, ProjectID: r.ProjectID})
@@ -93,34 +100,82 @@ func checkRuleSize(ctx context.Context, q *sqlcgen.Queries, skip uuid.UUID, v ru
 	return nil
 }
 
-// addRule stores a new rule, under the lock of the rules.
-func addRule(ctx context.Context, tx *engine.Tx, v ruleValues) (uuid.UUID, error) {
+// checkRules checks the text and project of every rule and names all that are
+// wrong at once. field is the name of a field of the rule at an index.
+func checkRules(ctx context.Context, q *sqlcgen.Queries, vs []ruleValues, field func(int, string) string) error {
+	var fields []gen.FieldError
+	for i, v := range vs {
+		for _, err := range []error{checkRuleText(v.Text), checkRuleProject(ctx, q, v.ProjectID)} {
+			if err == nil {
+				continue
+			}
+			var wrong *problem.Error
+			if !errors.As(err, &wrong) {
+				return err
+			}
+			for _, f := range wrong.Fields {
+				f.Field = field(i, f.Field)
+				fields = append(fields, f)
+			}
+		}
+	}
+	if len(fields) > 0 {
+		return problem.Invalid(fields...)
+	}
+	return nil
+}
+
+// oneRule keeps the field names of a request that holds a single rule.
+func oneRule(_ int, name string) string { return name }
+
+// addRules stores new rules in their order, under the lock of the rules: all of
+// them or none. It returns their IDs.
+func addRules(ctx context.Context, tx *engine.Tx, vs []ruleValues, field func(int, string) string) ([]uuid.UUID, error) {
 	q := tx.Queries()
 	if err := q.LockOrchestratorRules(ctx); err != nil {
-		return uuid.Nil, fmt.Errorf("lock the rules: %w", err)
+		return nil, fmt.Errorf("lock the rules: %w", err)
 	}
-	if err := checkRuleText(v.Text); err != nil {
-		return uuid.Nil, err
-	}
-	if err := checkRuleProject(ctx, q, v.ProjectID); err != nil {
-		return uuid.Nil, err
+	if err := checkRules(ctx, q, vs, field); err != nil {
+		return nil, err
 	}
 	rows, err := q.ListOrchestratorRules(ctx)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("list the rules: %w", err)
+		return nil, fmt.Errorf("list the rules: %w", err)
 	}
 	if len(rows) >= maxRules {
-		return uuid.Nil, problem.Conflict(fmt.Sprintf("There are %d rules already. Delete one first.", maxRules))
+		return nil, problem.Conflict(fmt.Sprintf("There are %d rules already. Delete one first.", maxRules))
 	}
-	if err := checkRuleSize(ctx, q, uuid.Nil, v); err != nil {
+	if len(rows)+len(vs) > maxRules {
+		return nil, problem.Conflict(fmt.Sprintf("There would be more than %d rules. Delete some first.", maxRules))
+	}
+	if err := checkRuleSize(ctx, q, uuid.Nil, vs...); err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(vs))
+	for _, v := range vs {
+		id, err := q.InsertOrchestratorRule(ctx, sqlcgen.InsertOrchestratorRuleParams{Text: v.Text, ProjectID: v.ProjectID, Enabled: v.Enabled})
+		if err != nil {
+			return nil, fmt.Errorf("insert the rule: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	tx.Publish(events.Event{Kind: events.KindOrchestrator, ID: ids[0]})
+	return ids, nil
+}
+
+// addRule stores one new rule.
+func addRule(ctx context.Context, tx *engine.Tx, v ruleValues) (uuid.UUID, error) {
+	ids, err := addRules(ctx, tx, []ruleValues{v}, oneRule)
+	if err != nil {
 		return uuid.Nil, err
 	}
-	id, err := q.InsertOrchestratorRule(ctx, sqlcgen.InsertOrchestratorRuleParams{Text: v.Text, ProjectID: v.ProjectID, Enabled: v.Enabled})
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("insert the rule: %w", err)
-	}
-	tx.Publish(events.Event{Kind: events.KindOrchestrator, ID: id})
-	return id, nil
+	return ids[0], nil
+}
+
+// newRuleValues are the values of a rule a request creates. It is on unless the
+// request says otherwise.
+func newRuleValues(b gen.OrchestratorRuleCreate) ruleValues {
+	return ruleValues{Text: b.Text, ProjectID: b.ProjectId, Enabled: b.Enabled == nil || *b.Enabled}
 }
 
 // changeRule applies the fields an update names, under the lock of the rules.
@@ -183,7 +238,7 @@ func (g *Gate) planCreateRule(_ context.Context, _ *engine.Tx, a Action) (plan, 
 	if err := checkRuleText(body.Text); err != nil {
 		return plan{}, err
 	}
-	v := ruleValues{Text: body.Text, ProjectID: body.ProjectId, Enabled: body.Enabled == nil || *body.Enabled}
+	v := newRuleValues(body)
 	return plan{key: gen.KeyRules, perform: func(ctx context.Context, tx *engine.Tx, _ engine.Actor) (performed, error) {
 		id, err := addRule(ctx, tx, v)
 		if err != nil {
@@ -288,7 +343,7 @@ func (h *Handlers) CreateOrchestratorRule(ctx context.Context, req gen.CreateOrc
 	if _, err := auth.SessionUser(ctx); err != nil {
 		return nil, err
 	}
-	v := ruleValues{Text: req.Body.Text, ProjectID: req.Body.ProjectId, Enabled: req.Body.Enabled == nil || *req.Body.Enabled}
+	v := newRuleValues(*req.Body)
 	var out gen.OrchestratorRule
 	err := h.gate.svc.Do(ctx, func(tx *engine.Tx) error {
 		id, err := addRule(ctx, tx, v)
@@ -303,6 +358,37 @@ func (h *Handlers) CreateOrchestratorRule(ctx context.Context, req gen.CreateOrc
 		return nil, err
 	}
 	return gen.CreateOrchestratorRule201JSONResponse(out), nil
+}
+
+// ImportOrchestratorRules adds several rules of a person, all of them or none.
+func (h *Handlers) ImportOrchestratorRules(ctx context.Context, req gen.ImportOrchestratorRulesRequestObject) (gen.ImportOrchestratorRulesResponseObject, error) {
+	if _, err := auth.SessionUser(ctx); err != nil {
+		return nil, err
+	}
+	vs := make([]ruleValues, 0, len(req.Body.Rules))
+	for _, b := range req.Body.Rules {
+		vs = append(vs, newRuleValues(b))
+	}
+	items := make([]gen.OrchestratorRule, 0, len(vs))
+	err := h.gate.svc.Do(ctx, func(tx *engine.Tx) error {
+		items = items[:0]
+		ids, err := addRules(ctx, tx, vs, func(i int, name string) string { return fmt.Sprintf("rules[%d].%s", i, name) })
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			row, err := tx.Queries().GetOrchestratorRule(ctx, id)
+			if err != nil {
+				return fmt.Errorf("read the rule: %w", err)
+			}
+			items = append(items, ruleToAPI(row))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return gen.ImportOrchestratorRules201JSONResponse{Items: items}, nil
 }
 
 // UpdateOrchestratorRule changes a rule.

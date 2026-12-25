@@ -118,6 +118,7 @@ var orchestratorPersonRoutes = map[string]bool{
 	"POST " + apiBasePath + "/orchestrator/log/{entry_id}/decline":   true,
 	"POST " + apiBasePath + "/orchestrator/log/{entry_id}/take-back": true,
 	"POST " + apiBasePath + "/orchestrator/rules":                    true,
+	"POST " + apiBasePath + "/orchestrator/rules/import":             true,
 	"PATCH " + apiBasePath + "/orchestrator/rules/{rule_id}":         true,
 	"DELETE " + apiBasePath + "/orchestrator/rules/{rule_id}":        true,
 	"POST " + apiBasePath + "/orchestrator/turns/{turn_id}/retry":    true,
