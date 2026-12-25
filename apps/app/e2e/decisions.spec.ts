@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { Page, Route } from '@playwright/test'
-import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, chooseFromMenu, expect, signIn, test } from './fixtures'
 import { decisionId, longDecisionTitle } from './mock-decisions.ts'
 
 const shop = '0192f0a0-0000-7000-8000-000000000010'
@@ -58,7 +58,8 @@ test('a project from the projects page shows its concept and the files that were
   page,
 }) => {
   await page.goto('/en-US/projects')
-  await page.getByRole('main').getByRole('link', { name: 'Decisions' }).click()
+  const row = page.getByRole('main').locator('[data-slot=item]').filter({ hasText: 'shop-api' })
+  await chooseFromMenu(row, 'Decisions')
   await expect(page).toHaveURL(new RegExp(`/decisions\\?project=${shop}`))
   const concept = page.getByRole('region', { name: 'Concept' })
   await expect(concept).toContainText('Sells mugs.')

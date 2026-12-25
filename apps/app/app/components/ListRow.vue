@@ -7,8 +7,8 @@ import type { RouteLocationRaw } from 'vue-router'
 const props = withDefaults(
   defineProps<{
     title: string
-    /** The number of a task, in front of the title. */
-    number?: number
+    /** In front of the title: the number of a task, shown as `#<n>`, or a text as written. */
+    number?: number | string
     /** The parts of the line below the title. Empty ones are left out. */
     line?: (string | null | undefined | false)[]
     /** Cuts the line after three rows: only for one that ends with free text of a person or an agent. */
@@ -37,6 +37,7 @@ const parts = computed(() => (props.line ?? []).filter((part): part is string =>
 const wholeRow = () =>
   props.to !== undefined && !slots.control && !slots.action && !slots.menu && !slots.details
 const hasEnd = () => !!(slots.badges || props.time || slots.control || slots.action || slots.menu)
+const mark = computed(() => (typeof props.number === 'number' ? `#${props.number}` : props.number))
 const current = computed(() => (props.selected ? 'true' : undefined))
 </script>
 
@@ -60,9 +61,9 @@ const current = computed(() => (props.selected ? 'true' : undefined))
             class="flex min-w-0 items-start gap-2"
             :class="to !== undefined && !wholeRow() ? 'underline underline-offset-4' : ''"
           >
-            <span v-if="number !== undefined" class="shrink-0 tabular-nums text-muted-foreground"
-              >#{{ number }}</span
-            >{{ ' ' }}
+            <span v-if="number !== undefined" class="shrink-0 tabular-nums text-muted-foreground">{{
+              mark
+            }}</span>{{ ' ' }}
             <span class="min-w-0 wrap-anywhere">{{ title }}</span>
           </component>
         </UiItemTitle>

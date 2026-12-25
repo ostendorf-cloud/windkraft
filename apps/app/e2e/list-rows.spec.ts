@@ -17,6 +17,7 @@ const pages: Record<string, { path: string; full: boolean }> = {
   session: { path: `/sessions/${session}`, full: true },
   projects: { path: '/projects', full: true },
   workflows: { path: '/workflows', full: true },
+  decisions: { path: '/decisions', full: true },
   activityTasks: { path: '/activity/tasks?metric=returned', full: true },
   settings: { path: '/settings', full: false },
   // Its rows stand in narrow columns, where the end wraps under the text by itself.
@@ -29,6 +30,7 @@ test.use({ allowStatuses: [404] })
 test.beforeEach(async ({ context, page, request }) => {
   await signIn(context)
   await request.post(`${apiOrigin}/__mock/releases`)
+  await request.post(`${apiOrigin}/__mock/decisions`)
   // The mock has no source and no token until someone adds one: Settings would have no row.
   const source = { kind: 'github', name: 'Shop issues', repository: 'example/shop-api' }
   expect((await page.request.post(`${apiOrigin}/v1/sources`, { data: source })).ok()).toBe(true)
@@ -98,6 +100,7 @@ const longKeys = [
   'source_name',
   'step_name',
   'author',
+  'summary',
   'text',
 ]
 
