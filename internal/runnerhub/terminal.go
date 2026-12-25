@@ -4,6 +4,7 @@ package runnerhub
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -21,6 +23,12 @@ import (
 // stateCheckInterval is how often the one poller of a run asks the database
 // whether the run ended, in case no one told the store.
 const stateCheckInterval = 2 * time.Second
+
+// defaultSignInCheckInterval is how often an open terminal checks that the
+// sign-in that opened it still holds.
+const defaultSignInCheckInterval = 20 * time.Second
+
+var errSignInGone = errors.New("the sign-in ended")
 
 // MaxViewers is how many people may watch the terminal of one run at once.
 const MaxViewers = 20
@@ -161,15 +169,22 @@ func (h *Handlers) serveTerminal(w http.ResponseWriter, r *http.Request) {
 func isLive(state string) bool { return state == "starting" || state == "running" }
 
 // stream sends the recording from offset, then every new chunk, then the end
-// frame once the run ended and everything was sent.
+// frame once the run ended and everything was sent. It closes the connection,
+// without an end frame, when the sign-in of the request is gone.
 func (h *Handlers) stream(ctx context.Context, ws *websocket.Conn, runID uuid.UUID, offset int64, live bool, clientGone <-chan struct{}) {
 	changed, stop := h.store.Watch(runID)
 	defer stop()
 	buf := make([]byte, wire.MaxOutputPayload)
+	signIn := time.NewTicker(h.signInEvery)
+	defer signIn.Stop()
 	for {
 		// Learn about the end before the last read, so no byte is lost between them.
 		ended := !live || h.store.Ended(runID)
-		sent, err := h.sendFrom(ctx, ws, runID, offset, buf)
+		sent, err := h.sendFrom(ctx, ws, runID, offset, buf, signIn.C)
+		if errors.Is(err, errSignInGone) {
+			closeSignInGone(ws)
+			return
+		}
 		if err != nil {
 			return
 		}
@@ -193,13 +208,24 @@ func (h *Handlers) stream(ctx context.Context, ws *websocket.Conn, runID uuid.UU
 			_ = ws.Close(websocket.StatusGoingAway, "the server is shutting down")
 			return
 		case <-changed:
+		case <-signIn.C:
+			if auth.SignInGone(ctx) {
+				closeSignInGone(ws)
+				return
+			}
 		}
 	}
 }
 
+func closeSignInGone(ws *websocket.Conn) {
+	_ = ws.Close(websocket.StatusPolicyViolation, errSignInGone.Error())
+}
+
 // sendFrom sends the stored bytes from offset in binary frames of at most 64 KiB
-// and returns how many it sent.
-func (h *Handlers) sendFrom(ctx context.Context, ws *websocket.Conn, runID uuid.UUID, offset int64, buf []byte) (int64, error) {
+// and returns how many it sent. One call can send a whole recording, so it
+// checks the sign-in before a chunk when check is due, and returns
+// errSignInGone when it is gone.
+func (h *Handlers) sendFrom(ctx context.Context, ws *websocket.Conn, runID uuid.UUID, offset int64, buf []byte, check <-chan time.Time) (int64, error) {
 	rd, n, err := h.store.Reader(runID, offset)
 	if err != nil {
 		return 0, err
@@ -207,6 +233,13 @@ func (h *Handlers) sendFrom(ctx context.Context, ws *websocket.Conn, runID uuid.
 	defer func() { _ = rd.Close() }()
 	var sent int64
 	for sent < n {
+		select {
+		case <-check:
+			if auth.SignInGone(ctx) {
+				return sent, errSignInGone
+			}
+		default:
+		}
 		k, err := io.ReadFull(rd, buf[:min(int64(len(buf)), n-sent)])
 		if k > 0 {
 			wctx, cancel := context.WithTimeout(ctx, writeTimeout)

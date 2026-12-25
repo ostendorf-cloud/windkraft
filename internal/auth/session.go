@@ -45,44 +45,61 @@ func validToken(token string) bool {
 // user is no longer on the list of allowed logins. An expired session is
 // deleted. The time of the last use is updated at most once a minute.
 func (s *Service) Authenticate(ctx context.Context, token string) (User, uuid.UUID, error) {
-	if !validToken(token) {
-		return User{}, uuid.Nil, ErrUnauthenticated
-	}
-	hash := hashToken(token)
-	row, err := s.sessionByHash(ctx, hash)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return User{}, uuid.Nil, ErrUnauthenticated
-	}
+	row, err := s.findSession(ctx, token)
 	if err != nil {
-		return User{}, uuid.Nil, fmt.Errorf("find the session: %w", err)
+		return User{}, uuid.Nil, err
 	}
-	// The lookup went by the hash already. The comparison keeps the check of
-	// the secret in one place that does not depend on the database.
-	if !equal(row.tokenHash, hash) {
-		return User{}, uuid.Nil, ErrUnauthenticated
-	}
-
-	now := s.now()
-	if !now.Before(row.expiresAt) || !now.Before(row.lastSeenAt.Add(s.cfg.SessionIdleTimeout)) {
-		if err := s.deleteSession(ctx, row.id); err != nil {
-			return User{}, uuid.Nil, fmt.Errorf("delete an expired session: %w", err)
-		}
-		return User{}, uuid.Nil, ErrUnauthenticated
-	}
-	if !s.cfg.Allowed(row.user.GitHubID, row.user.Login) {
-		// The person left the list: the session goes with it.
-		if err := s.deleteSession(ctx, row.id); err != nil {
-			return User{}, uuid.Nil, fmt.Errorf("delete a session of a person who is not allowed: %w", err)
-		}
-		return User{}, uuid.Nil, ErrUnauthenticated
-	}
-	if now.Sub(row.lastSeenAt) >= touchInterval {
+	if now := s.now(); now.Sub(row.lastSeenAt) >= touchInterval {
 		// The session is valid either way: a failed update must not sign the person out.
 		if err := s.touchSession(ctx, row.id, now); err != nil {
 			s.log.WarnContext(ctx, "update of the last use of a session failed", "error", err)
 		}
 	}
 	return row.user, row.id, nil
+}
+
+// CheckSession is Authenticate without the use: it leaves the time of the last
+// use as it is. An open connection asks with it whether its session still holds,
+// which must not keep an idle session alive.
+func (s *Service) CheckSession(ctx context.Context, token string) error {
+	_, err := s.findSession(ctx, token)
+	return err
+}
+
+// findSession returns the valid session of a token, or ErrUnauthenticated.
+func (s *Service) findSession(ctx context.Context, token string) (sessionRow, error) {
+	if !validToken(token) {
+		return sessionRow{}, ErrUnauthenticated
+	}
+	hash := hashToken(token)
+	row, err := s.sessionByHash(ctx, hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sessionRow{}, ErrUnauthenticated
+	}
+	if err != nil {
+		return sessionRow{}, fmt.Errorf("find the session: %w", err)
+	}
+	// The lookup went by the hash already. The comparison keeps the check of
+	// the secret in one place that does not depend on the database.
+	if !equal(row.tokenHash, hash) {
+		return sessionRow{}, ErrUnauthenticated
+	}
+
+	now := s.now()
+	if !now.Before(row.expiresAt) || !now.Before(row.lastSeenAt.Add(s.cfg.SessionIdleTimeout)) {
+		if err := s.deleteSession(ctx, row.id); err != nil {
+			return sessionRow{}, fmt.Errorf("delete an expired session: %w", err)
+		}
+		return sessionRow{}, ErrUnauthenticated
+	}
+	if !s.cfg.Allowed(row.user.GitHubID, row.user.Login) {
+		// The person left the list: the session goes with it.
+		if err := s.deleteSession(ctx, row.id); err != nil {
+			return sessionRow{}, fmt.Errorf("delete a session of a person who is not allowed: %w", err)
+		}
+		return sessionRow{}, ErrUnauthenticated
+	}
+	return row, nil
 }
 
 // Logout deletes a session.

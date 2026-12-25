@@ -620,6 +620,11 @@ func TestOriginCheckSkipsRequestsWithABearerHeader(t *testing.T) {
 // bearerOnly accepts one token.
 type bearerOnly struct{}
 
+func (a bearerOnly) CheckToken(ctx context.Context, value string) error {
+	_, _, err := a.AuthenticateToken(ctx, value)
+	return err
+}
+
 func (bearerOnly) AuthenticateToken(_ context.Context, value string) (auth.User, uuid.UUID, error) {
 	if value == "wkp_"+strings.Repeat("a", 43) {
 		return auth.User{Login: "tester"}, uuid.Nil, nil

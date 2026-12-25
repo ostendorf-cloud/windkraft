@@ -176,6 +176,10 @@ type envOptions struct {
 	runnerAPI httpserver.RunnerAuthenticator
 	ids       []int64
 	failTouch bool
+	// database wraps the database of the sign-in.
+	database func(auth.DB) auth.DB
+	// router changes the options of the router.
+	router func(*httpserver.Options)
 }
 
 func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
@@ -212,6 +216,9 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 	if o.failTouch {
 		database = failTouchDB{pool}
 	}
+	if o.database != nil {
+		database = o.database(database)
+	}
 	// The defaults of auth.New, on the transport of the stand-in.
 	github := &http.Client{
 		Transport:     stubSrv.Client().Transport,
@@ -225,7 +232,7 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 	if err != nil {
 		t.Fatalf("auth.New: %v", err)
 	}
-	h, err := httpserver.New(httpserver.Options{
+	options := httpserver.Options{
 		Logger:         slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Metrics:        httpserver.NewMetrics(),
 		AllowedOrigins: []string{webOrigin},
@@ -236,7 +243,11 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 		RunnerAuth:     o.runnerAPI,
 		LoginLimiter:   auth.NewLimiter(30, time.Minute, clock.Now),
 		ClientIPHeader: o.ipHeader,
-	})
+	}
+	if o.router != nil {
+		o.router(&options)
+	}
+	h, err := httpserver.New(options)
 	if err != nil {
 		t.Fatalf("httpserver.New: %v", err)
 	}

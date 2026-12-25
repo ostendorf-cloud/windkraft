@@ -33,6 +33,10 @@ const (
 // sign-in: it accepts every request.
 type allowAll struct{}
 
+func (allowAll) CheckSession(context.Context, string) error {
+	return nil
+}
+
 func (allowAll) Authenticate(context.Context, string) (auth.User, uuid.UUID, error) {
 	return auth.User{ID: uuid.Nil, Login: "tester"}, uuid.Nil, nil
 }

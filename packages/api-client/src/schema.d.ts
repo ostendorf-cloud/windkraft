@@ -154,8 +154,10 @@ export interface paths {
         post?: never;
         /**
          * Revoke an API token
-         * @description Deletes the token. It stops working at once. Only a session may call
-         *     it: a call with a token is answered with `session_required`.
+         * @description Deletes the token. The next call with it is refused at once. Live
+         *     updates and terminals that are open with it end within about 20
+         *     seconds. Only a session may call it: a call with a token is answered
+         *     with `session_required`.
          */
         delete: operations["deleteAPIToken"];
         options?: never;
@@ -1965,7 +1967,8 @@ export interface paths {
          *     `Origin`. The server sends the recording from `offset` and then every
          *     new chunk as a binary frame. It sends the text frame `{"type":"end"}`
          *     when the run ended, then closes. The terminal is read only: the server
-         *     ignores frames of the client.
+         *     ignores frames of the client. It checks the sign-in every 20 seconds
+         *     and closes with code 1008 when the session or token is gone.
          */
         get: operations["watchRunTerminal"];
         put?: never;
@@ -2708,6 +2711,7 @@ export interface paths {
          *     `workflow`, `project`, `incoming`, `orchestrator`. `orchestrator` also covers its messages, turns and rules. A `host` event has the ID of the host and means that the host or one of its operations changed. The data is an `Event`. The web app then reads
          *     the object again. The event `resync` has an empty object as data: the
          *     client was too slow and lost events, so it reloads everything it shows. The stream sends a comment line every 20 seconds.
+         *     With each comment line the server checks the sign-in, and it ends the stream when the session or token is gone.
          *     The client reads everything again each time the stream opens, the first time included. There is no replay.
          */
         get: operations["watchEvents"];

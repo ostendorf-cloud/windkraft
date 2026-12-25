@@ -22,6 +22,10 @@ import (
 // refuseAll is a session check that accepts nobody.
 type refuseAll struct{}
 
+func (refuseAll) CheckSession(context.Context, string) error {
+	return auth.ErrUnauthenticated
+}
+
 func (refuseAll) Authenticate(context.Context, string) (auth.User, uuid.UUID, error) {
 	return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
 }
