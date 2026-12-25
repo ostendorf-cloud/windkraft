@@ -6262,8 +6262,8 @@ export interface components {
          * @description Why a notification was sent. `human_step`, `needs_attention` and
          *     `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
          *     `runner_not_ready`: a runner cannot prepare runs. It is about no task.
-         *     `runner_disconnected`: an enabled runner has had no connection for 10
-         *     minutes. It is about no task.
+         *     `runner_disconnected`: a runner that takes work has had no connection
+         *     for 10 minutes. It is about no task.
          *     `secret_caught`: a runner found a secret in a run; see `secret`.
          *     `proposal`: the orchestrator proposes an action. It may be about no task.
          *     `grouped`: one push that stands for several notifications, see `count`.
@@ -7741,8 +7741,8 @@ export interface components {
          * @description `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
          *     billed by API and has no budget. `capacity_without_account`: a capacity has no account.
          *     `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
-         *     the runner because it is older. `runner_disconnected`: an enabled runner has had no connection for
-         *     10 minutes.
+         *     the runner because it is older. `runner_disconnected`: a runner that takes work has had no connection
+         *     for 10 minutes.
          * @enum {string}
          */
         RunBlockerKind: "billing_unknown" | "api_without_budget" | "capacity_without_account" | "runner_not_ready" | "runner_outdated" | "runner_disconnected";

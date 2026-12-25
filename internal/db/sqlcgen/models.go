@@ -835,12 +835,12 @@ type Runner struct {
 	BoundaryReason         *string
 	ResumedAt              *time.Time
 	NotReadyAudience       *string
-	Hours                  json.RawMessage
-	OutsideHoursUntil      *time.Time
-	TakesWork              bool
 	DisconnectedSince      *time.Time
 	DisconnectedReportedAt *time.Time
 	DisconnectedAudience   *string
+	Hours                  json.RawMessage
+	OutsideHoursUntil      *time.Time
+	TakesWork              bool
 }
 
 type RunnerCapacity struct {

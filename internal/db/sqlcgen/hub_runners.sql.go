@@ -32,8 +32,8 @@ const clearRunnersDisconnected = `-- name: ClearRunnersDisconnected :many
 UPDATE runners
 SET disconnected_since = NULL, disconnected_reported_at = NULL, disconnected_audience = NULL
 WHERE disconnected_since IS NOT NULL
-  AND (last_seen_at > disconnected_since OR NOT enabled OR deleted_at IS NOT NULL)
-RETURNING id, name, (enabled AND deleted_at IS NULL)::boolean AS back
+  AND (last_seen_at > disconnected_since OR NOT takes_work OR deleted_at IS NOT NULL)
+RETURNING id, name, (takes_work AND deleted_at IS NULL)::boolean AS back
 `
 
 type ClearRunnersDisconnectedRow struct {
@@ -42,8 +42,8 @@ type ClearRunnersDisconnectedRow struct {
 	Back bool
 }
 
-// Ends the state of the runners that were seen again, are paused or are
-// deleted. back says that the runner was seen again and still takes work.
+// Ends the state of the runners that were seen again, are paused, are outside
+// their hours or are deleted. back says that the runner was seen again and still takes work.
 func (q *Queries) ClearRunnersDisconnected(ctx context.Context) ([]ClearRunnersDisconnectedRow, error) {
 	rows, err := q.db.Query(ctx, clearRunnersDisconnected)
 	if err != nil {
@@ -114,7 +114,7 @@ func (q *Queries) GetRunnerNotReadyCheck(ctx context.Context, id uuid.UUID) (Get
 const listDisconnectedCandidates = `-- name: ListDisconnectedCandidates :many
 SELECT id, name
 FROM runners
-WHERE enabled AND deleted_at IS NULL AND disconnected_since IS NULL AND last_seen_at IS NOT NULL
+WHERE takes_work AND deleted_at IS NULL AND disconnected_since IS NULL AND last_seen_at IS NOT NULL
   AND greatest(last_seen_at, resumed_at) <= $1::timestamptz
 ORDER BY name
 `
@@ -124,7 +124,7 @@ type ListDisconnectedCandidatesRow struct {
 	Name string
 }
 
-// The enabled runners that were connected once and were last seen or resumed
+// The runners that take work and were connected once and were last seen or resumed
 // before the given time, without the reported ones. The caller leaves out the
 // connected ones.
 func (q *Queries) ListDisconnectedCandidates(ctx context.Context, before time.Time) ([]ListDisconnectedCandidatesRow, error) {
@@ -196,7 +196,7 @@ const setRunnerDisconnected = `-- name: SetRunnerDisconnected :one
 UPDATE runners
 SET disconnected_since = last_seen_at, disconnected_reported_at = $1::timestamptz,
     disconnected_audience = $2::text
-WHERE id = $3 AND enabled AND deleted_at IS NULL AND disconnected_since IS NULL AND last_seen_at IS NOT NULL
+WHERE id = $3 AND takes_work AND deleted_at IS NULL AND disconnected_since IS NULL AND last_seen_at IS NOT NULL
   AND greatest(last_seen_at, resumed_at) <= $4::timestamptz
 RETURNING name, disconnected_since
 `

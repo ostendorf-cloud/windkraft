@@ -199,7 +199,7 @@ var (
 	descConnected = prometheus.NewDesc("windkraft_runners_connected",
 		"Runners connected to this process. Sum it over the server processes.", nil, nil)
 	descDisconnected = prometheus.NewDesc("windkraft_runners_disconnected",
-		"Enabled runners that have had no connection for more than 10 minutes.", nil, nil)
+		"Runners that take work and have had no connection for more than 10 minutes.", nil, nil)
 	descOldest = prometheus.NewDesc("windkraft_oldest_waiting_task_age_seconds",
 		"Age of the oldest active task in the step status, 0 when there is none.", []string{"step_status"}, nil)
 	descScrapeError = prometheus.NewDesc("windkraft_metrics_scrape_error",

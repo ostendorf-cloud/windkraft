@@ -37,7 +37,7 @@ const (
 	NotifyRunnerNotReady NotificationKind = "runner_not_ready"
 	// NotifyUsageReview: a usage review has its report. It is about no task.
 	NotifyUsageReview NotificationKind = "usage_review"
-	// NotifyRunnerDisconnected: an enabled runner stays without a connection.
+	// NotifyRunnerDisconnected: a runner that takes work stays without a connection.
 	// It is about no task, Title is the name of the runner and Since its last
 	// sight.
 	NotifyRunnerDisconnected NotificationKind = "runner_disconnected"

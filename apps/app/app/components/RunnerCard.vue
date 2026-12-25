@@ -194,7 +194,7 @@ function closed() {
         {{ t('runners.status.notReady', { cause: t(`runners.cause.${runner.not_ready.cause}`) }) }}
       </p>
       <p
-        v-if="runner.enabled && !runner.connected && runner.last_seen_at"
+        v-if="!pause && !runner.connected && runner.last_seen_at"
         class="text-sm wrap-anywhere text-destructive"
         data-testid="runner-disconnected"
       >

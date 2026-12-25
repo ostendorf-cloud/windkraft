@@ -15,15 +15,15 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 )
 
-// runnerDisconnectedAfter is how long an enabled runner is without a
+// runnerDisconnectedAfter is how long a runner that takes work is without a
 // connection before anybody hears of it. It is longer than the pause after
 // which a runner that was refused as disabled asks again, and shorter than
 // RunnerGoneAfter.
 const runnerDisconnectedAfter = 10 * time.Minute
 
-// checkDisconnected reports each enabled runner that stays without a
-// connection, once, and ends the reports of the runners that are back, paused
-// or deleted. Every tick calls it.
+// checkDisconnected reports each runner that takes work and stays without a
+// connection, once, and ends the reports of the runners that are back, paused,
+// outside their hours or deleted. Every tick calls it.
 func (s *Service) checkDisconnected(ctx context.Context) error {
 	if err := s.endDisconnected(ctx); err != nil {
 		return err

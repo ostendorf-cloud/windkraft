@@ -46,6 +46,8 @@ for (const text of cases) {
       const response = await route.fetch()
       const body = await response.json()
       body.items[0].name = name
+      body.items[0].connected = false
+      body.items[0].last_seen_at = '2026-01-05T10:00:00Z'
       await route.fulfill({ response, json: body })
     })
     await page.setViewportSize({ width: 360, height: 740 })
@@ -57,6 +59,9 @@ for (const text of cases) {
     }
 
     await page.goto(`/${text.locale}/runners`)
+    await expect(page.getByRole('heading', { name })).toBeVisible()
+    const disconnected = page.getByTestId('runner-disconnected')
+    const before = await disconnected.count()
     await openEdit()
     const dialog = page.getByRole('dialog')
     await dialog.getByRole('switch', { name: text.only }).click()
@@ -90,6 +95,8 @@ for (const text of cases) {
 
     await expect(page.getByText(text.badge, { exact: true })).toBeVisible()
     await expect(page.getByTestId('runner-pause')).toContainText(text.again)
+    // Outside its hours a machine that is off is no fault.
+    await expect(disconnected).toHaveCount(before - 1)
     await expect(page.getByRole('heading', { name })).toBeVisible()
     await page.getByRole('button', { name: text.details }).click()
     await expect(page.getByTestId('runner-details')).toContainText(text.line)

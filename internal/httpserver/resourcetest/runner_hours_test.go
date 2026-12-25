@@ -315,3 +315,28 @@ func TestATaskKeptOnARunnerOutsideItsHoursOnlyWaitsForTheRunner(t *testing.T) {
 		t.Errorf("without hours: reason %v, waits %v", got.KeptOnRunnerReason, got.WaitsForPausedRunner)
 	}
 }
+
+func TestARunnerOutsideItsHoursIsNotReportedAsDisconnected(t *testing.T) {
+	t.Parallel()
+	e, runner := goneEnv(t)
+	start := e.closeFor(runner)
+	e.after(30 * time.Minute)
+	e.expect()
+	if n := e.reports(); n != 0 {
+		t.Fatalf("notifications outside the hours = %d", n)
+	}
+	// The wait counts from the start of the window.
+	e.at(start)
+	e.tick()
+	e.after(9 * time.Minute)
+	e.expect()
+	e.after(time.Minute)
+	e.expect("runner_disconnected/firing")
+	// The end of the window ends the report without a message, as a pause does.
+	e.at(start.Add(2 * time.Hour))
+	e.tick()
+	e.expect("runner_disconnected/firing")
+	if e.states() != 0 || e.reports() != 1 {
+		t.Errorf("after the end: reported runners = %d, notifications = %d, want 0 and 1", e.states(), e.reports())
+	}
+}
