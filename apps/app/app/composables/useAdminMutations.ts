@@ -372,7 +372,17 @@ export function useAdminMutations() {
       refreshAccounts()
       // A rename changes the name everywhere it is shown.
       if (input.changes.name)
-        refresh('runs', 'task', 'sessions', 'workflows', 'settings', 'budgets', 'usage', 'activity')
+        refresh(
+          'runs',
+          'task',
+          'sessions',
+          'workflows',
+          'settings',
+          'budgets',
+          'usage',
+          'usage-reporters',
+          'activity',
+        )
     },
   })
 

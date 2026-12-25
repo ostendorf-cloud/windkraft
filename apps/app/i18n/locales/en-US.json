@@ -1797,7 +1797,7 @@
     },
     "tokens": {
       "title": "Tokens over time",
-      "text": "Input, output, cache read and cache write tokens of the runs that ended in each bucket.",
+      "text": "Input, output, cache read and cache write tokens of the runs that ended in each bucket and of the requests of external sessions made in it.",
       "caption": "Tokens by kind and time",
       "chartLabel": "Stacked bars of {tokens} tokens over the range",
       "input": "Input",
@@ -1878,7 +1878,7 @@
     },
     "cacheShare": {
       "title": "Cache share over time",
-      "text": "The share of the input that came from the cache, for the runs that ended in each bucket.",
+      "text": "The share of the input that came from the cache, for the runs that ended in each bucket and the requests of external sessions made in it.",
       "series": "Cache share",
       "chartLabel": "Line of the cache share over the range",
       "caption": "Cache share by time"
@@ -1894,7 +1894,7 @@
       "merged": "{merged} merged",
       "noMerge": "No merged pull request in this range.",
       "failed": "Failed or repeated",
-      "failedText": "Runs that did not succeed or ran a step of a task again, each counted once, and their part of the cost.",
+      "failedText": "Runs that did not succeed or ran a step of a task again, each counted once, and their part of the cost of the runs.",
       "runs": "Runs: {runs}",
       "perLine": "Per changed line",
       "line": {

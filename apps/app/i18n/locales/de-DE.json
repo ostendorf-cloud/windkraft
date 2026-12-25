@@ -1797,7 +1797,7 @@
     },
     "tokens": {
       "title": "Tokens im Zeitverlauf",
-      "text": "Eingabe-, Ausgabe-, Cache-Lese- und Cache-Schreib-Tokens der Läufe, die in jedem Abschnitt endeten.",
+      "text": "Eingabe-, Ausgabe-, Cache-Lese- und Cache-Schreib-Tokens der Läufe, die in jedem Abschnitt endeten, und der Anfragen externer Sessions aus diesem Abschnitt.",
       "caption": "Tokens nach Art und Zeit",
       "chartLabel": "Gestapelte Balken mit {tokens} Tokens im Zeitraum",
       "input": "Eingabe",
@@ -1878,7 +1878,7 @@
     },
     "cacheShare": {
       "title": "Cache-Anteil im Verlauf",
-      "text": "Welcher Teil der Eingabe aus dem Cache kam, für die Läufe, die in jedem Abschnitt endeten.",
+      "text": "Welcher Teil der Eingabe aus dem Cache kam, für die Läufe, die in jedem Abschnitt endeten, und die Anfragen externer Sessions aus diesem Abschnitt.",
       "series": "Aus dem Cache",
       "chartLabel": "Linie des Cache-Anteils über den Zeitraum",
       "caption": "Cache-Anteil nach Zeit"
@@ -1894,7 +1894,7 @@
       "merged": "{merged} gemergt",
       "noMerge": "In diesem Zeitraum wurde kein Pull Request gemergt.",
       "failed": "Fehlgeschlagen oder wiederholt",
-      "failedText": "Läufe ohne Erfolg oder erneute Läufe eines Schritts einer Aufgabe, jeder einmal gezählt, und ihr Teil der Kosten.",
+      "failedText": "Läufe ohne Erfolg oder erneute Läufe eines Schritts einer Aufgabe, jeder einmal gezählt, und ihr Teil der Kosten der Läufe.",
       "runs": "Läufe: {runs}",
       "perLine": "Je geänderter Zeile",
       "line": {
