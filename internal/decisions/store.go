@@ -45,7 +45,7 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, f *wire.RepositoryIndex) ([]
 	p := sqlcgen.UpsertDecisionRecordsParams{RepositoryKey: repo.Key(), Paths: []string{}}
 	for _, r := range content.Records {
 		p.Paths = append(p.Paths, r.Path)
-		p.Numbers = append(p.Numbers, int32(r.Number)) //nolint:gosec // Four digits.
+		p.Numbers = append(p.Numbers, r.Number)
 		p.Titles = append(p.Titles, r.Title)
 		p.Statuses = append(p.Statuses, r.Status)
 		p.Dates = append(p.Dates, r.Date)

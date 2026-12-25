@@ -27,7 +27,7 @@ const (
 // Record is one decision record.
 type Record struct {
 	Path   string
-	Number int
+	Number int32
 	Title  string
 	Status string
 	// Date is YYYY-MM-DD, empty when the file names none.
@@ -127,7 +127,8 @@ func parseRecord(path, text string) (Record, string) {
 	}
 	name := strings.TrimSuffix(strings.TrimPrefix(path, wire.DecisionsDir+"/"), ".md")
 	number, slug, _ := strings.Cut(name, "-")
-	r.Number, _ = strconv.Atoi(number) // The pattern of the path has four digits.
+	n, _ := strconv.ParseInt(number, 10, 32) // The pattern of the path has four digits.
+	r.Number = int32(n)
 	if day, err := time.Parse(time.DateOnly, values["date"]); err == nil && day.Year() > 0 {
 		r.Date = values["date"]
 	}
