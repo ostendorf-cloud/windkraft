@@ -92,11 +92,13 @@ export function useChatFiles() {
     if (found?.id) drop(found.id)
   }
 
-  /** After a sent message: it took the files. */
-  function clear() {
-    files.value = []
+  /** After a sent message: it took the files of these IDs. */
+  function clear(sent: string[]) {
+    for (const file of files.value) {
+      if (file.id && sent.includes(file.id)) contents.delete(file.key)
+    }
+    files.value = files.value.filter((file) => !file.id || !sent.includes(file.id))
     refused.value = []
-    contents.clear()
   }
 
   /** A send waits for every upload, and never leaves a failed one out without a word. */

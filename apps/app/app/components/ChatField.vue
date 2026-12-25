@@ -77,7 +77,8 @@ async function send() {
         body: text.value.trim(),
         ...(fileIds.length > 0 ? { file_ids: fileIds } : {}),
       })
-      attached.clear()
+      // A file added while the message was on its way stays for the next one.
+      attached.clear(fileIds)
       sent.value = true
       emit('sent')
     }
@@ -99,7 +100,13 @@ function onPick(event: Event) {
   input.value = ''
 }
 
-/** Takes the files of a paste or a drop. A paste of text goes into the field as before. */
+// Spreadsheets and word processors put a picture of the copied text on the clipboard too.
+// Such a paste is meant as text: it goes into the field, and no file is taken.
+function onPaste(event: ClipboardEvent) {
+  if (event.clipboardData?.types.includes('text/plain')) return
+  takeFiles(event, event.clipboardData)
+}
+
 function takeFiles(event: Event, data: DataTransfer | null) {
   if (!takesFiles.value || !data || data.files.length === 0) return
   event.preventDefault()
@@ -144,7 +151,7 @@ function onKeydown(event: KeyboardEvent) {
       :maxlength="messageMaxLength"
       :aria-describedby="`${id}-hint`"
       @keydown="onKeydown"
-      @paste="takeFiles($event, $event.clipboardData)"
+      @paste="onPaste"
     />
     <template v-if="takesFiles">
       <ul
