@@ -80,3 +80,38 @@ func TestReturnsAreStoredAndTheReviewGetsTheDifference(t *testing.T) {
 		t.Errorf("the brief after a finding names a difference:\n%s", brief)
 	}
 }
+
+// Somebody else pushes to the branch while Review runs, and the runner reports
+// that commit. Review never stood on it, so nothing is recorded as reviewed and
+// the next review is a full one. Security starts on that commit and records it.
+func TestAPushDuringAReviewIsNotRecordedAsReviewed(t *testing.T) {
+	t.Parallel()
+	identity := func(c string) string { return "v1:" + strings.Repeat(c, 64) }
+	seen, moved, change := identity("a"), identity("b"), identity("c")
+	first, pushed := strings.Repeat("1", 40), strings.Repeat("2", 40)
+	const opened = `{"outcome":"opened","comment":"Opened.","pull_request_url":"https://github.com/example/shop/pull/12"}`
+	w := newWalker(t, false)
+	w.settle()
+	w.agentStep("research", okResult("no_questions"))
+	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+	w.respond(map[string]any{"outcome": "approve"})
+	w.finishReported("implement", okResult("implemented"), seen, change, first)
+	w.finishReported("review", okResult("approved"), seen, change, pushed)
+	reviewed := func(step, commit string) int {
+		return w.count("SELECT count(*) FROM task_step_counters WHERE task_id = $1 AND step_key = $2 AND reviewed_commit = $3", w.task, step, commit)
+	}
+	if got := reviewed("review", pushed); got != 0 {
+		t.Errorf("review recorded the commit it never saw")
+	}
+	w.finishReported("security", okResult("approved"), moved, change, pushed)
+	if got := reviewed("security", pushed); got != 1 {
+		t.Errorf("security did not record the commit it started on")
+	}
+
+	w.finishReported("open_pr", opened, moved, change, pushed)
+	w.settle()
+	w.at("review", "running")
+	if brief := w.e.hub.lastStart(t).Brief; strings.Contains(brief, "# Review the difference only") {
+		t.Errorf("review gets the difference to a commit it never saw:\n%s", brief)
+	}
+}

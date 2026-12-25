@@ -511,6 +511,12 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if !commitID.MatchString(seen.commit) {
 			seen.commit = ""
 		}
+		// The reported commit is the branch on the remote when the run ended. A
+		// judging step pushes nothing, so another commit than the one stored before
+		// this report was pushed by somebody else while it ran: it never saw it.
+		if judges(step) && seen.commit != deref(row.PushedCommit) {
+			seen.commit = ""
+		}
 		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, seen, result, original)
 	})
 }

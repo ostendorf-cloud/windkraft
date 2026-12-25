@@ -42,7 +42,7 @@ func (d *decision) recordApproval(idx int, outcome string) {
 // drop it.
 func (d *decision) recordReviewed(idx int, to string) {
 	key := d.steps[idx].Key
-	if d.c.PushedCommit == "" || (d.c.ReturnReason != string(gen.Conflict) && !d.forward(idx, to)) {
+	if d.c.PushedCommit == "" || (d.c.ReturnReason != string(gen.AgentReturnReasonConflict) && !d.forward(idx, to)) {
 		delete(d.t.Reviewed, key)
 		return
 	}
