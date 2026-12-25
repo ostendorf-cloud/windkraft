@@ -30,5 +30,26 @@ class ChartSchemasTest(unittest.TestCase):
                 self.assertTrue((ROOT / path.split("{{")[0]).is_dir())
 
 
+class GoTestPartsTest(unittest.TestCase):
+    def test_the_parts_run_every_go_test(self) -> None:
+        # Either side of the split is the rest of the other, so no package and no test drops out.
+        taskfile = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
+        go_test = "      - go test -race -count=1 -timeout "
+        commands = {
+            "go-test": "20m ./...",
+            "go-test-packages": '10m {{without (splitLines .PACKAGES) .RESOURCETEST | join " "}}',
+            "go-test-resources-1": "10m -run '{{.RESOURCETEST_FIRST_HALF}}' {{.RESOURCETEST}}",
+            "go-test-resources-2": "10m -skip '{{.RESOURCETEST_FIRST_HALF}}' {{.RESOURCETEST}}",
+        }
+        for name, arguments in commands.items():
+            with self.subTest(task=name):
+                task = re.search(
+                    rf"^  check:{name}:\n((?:(?:    .*)?\n)+)", taskfile, re.MULTILINE
+                ).group(1)
+                found = [line for line in task.splitlines() if "go test " in line]
+                self.assertEqual(found, [go_test + arguments])
+        self.assertIn("      PACKAGES:\n        sh: go list ./...\n", taskfile)
+
+
 if __name__ == "__main__":
     unittest.main()

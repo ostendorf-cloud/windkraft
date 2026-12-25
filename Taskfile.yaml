@@ -8,6 +8,10 @@ vars:
   VERSION: '{{.VERSION | default "dev"}}'
   REVISION:
     sh: git rev-parse --short=12 HEAD 2>/dev/null || echo unknown
+  # The slowest package of the Go tests. CI runs it in two halves: the tests whose name matches
+  # the pattern, and all others. So no test can be in neither half.
+  RESOURCETEST: github.com/ostendorf-cloud/windkraft/internal/httpserver/resourcetest
+  RESOURCETEST_FIRST_HALF: ^Test[A-I]
 
 env:
   VERSION: "{{.VERSION}}"
@@ -216,7 +220,31 @@ tasks:
     env:
       COMPOSE: "{{.COMPOSE}}"
     cmds:
-      - go test -race -count=1 ./...
+      - go test -race -count=1 -timeout 20m ./...
+
+  check:go-test-packages:
+    desc: The part of check:go-test with every package except internal/httpserver/resourcetest. CI runs the three parts side by side.
+    env:
+      COMPOSE: "{{.COMPOSE}}"
+    vars:
+      PACKAGES:
+        sh: go list ./...
+    cmds:
+      - go test -race -count=1 -timeout 10m {{without (splitLines .PACKAGES) .RESOURCETEST | join " "}}
+
+  check:go-test-resources-1:
+    desc: The part of check:go-test with the first half of internal/httpserver/resourcetest
+    env:
+      COMPOSE: "{{.COMPOSE}}"
+    cmds:
+      - go test -race -count=1 -timeout 10m -run '{{.RESOURCETEST_FIRST_HALF}}' {{.RESOURCETEST}}
+
+  check:go-test-resources-2:
+    desc: The part of check:go-test with every other test of internal/httpserver/resourcetest
+    env:
+      COMPOSE: "{{.COMPOSE}}"
+    cmds:
+      - go test -race -count=1 -timeout 10m -skip '{{.RESOURCETEST_FIRST_HALF}}' {{.RESOURCETEST}}
 
   check:go-test-runner:
     desc: Tests of the runner on this system, with the race detector. CI runs it on macOS and Windows next to go-test on Linux. Tests that need a pseudo terminal are skipped on Windows.

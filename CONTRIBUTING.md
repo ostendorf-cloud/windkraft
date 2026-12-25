@@ -67,11 +67,13 @@ Accepting the trust dialog of the agent loads the settings and hooks of a reposi
 task check
 ```
 
-Each check is its own task named `check:<name>`. CI runs one job per check, named like the check. Each check job is a required status of `main`, except `host-setup`. The jobs of `check` and `codeql` also run for the merge queue of `main`. `commit-signoff`, `commit-subjects` and `dependency-review` are skipped there, because they read the pull request.
+Each check is its own task named `check:<name>`. CI runs one job per check, named like the check. Each check job is a required status of `main`, except `host-setup` and the three parts of `go-test`. The jobs of `check` and `codeql` also run for the merge queue of `main`. `commit-signoff`, `commit-subjects` and `dependency-review` are skipped there, because they read the pull request.
 
 A pull request runs only the checks its changed files can affect, and the other jobs are skipped, which counts as passed. The release pull request is the exception: a pull request from the branch `release-me/main` of this repository runs every check, and one from a fork with that branch name does not. The merge queue runs every check. A push to `main` leaves out `go-test-macos` and `runner-smoke-macos` when their jobs succeeded in the merge queue run of the same commit, and runs every other check. A commit that did not come through the queue runs them too. The first job, `affected`, makes the list with `scripts/affected_checks.py` from `.github/affected-checks.json`. When it fails, every check runs. `task check` on your machine always runs everything.
 
 A new check needs its job, the `if` of the other jobs with its own name and its entry in `.github/affected-checks.json`. A check that starts to read another path needs that path in the map. When in doubt, add the path: an extra run costs minutes, a missed one removes the pull request from the merge queue. `check:scripts-test` fails when a job and the map do not agree, when a path of the map matches no file, when an image copies a file the map misses, and when the runner or the command line tool imports a package that the lists of the macOS checks miss.
+
+In CI, the Go tests run in three jobs side by side: `go-test-packages` has every package except `internal/httpserver/resourcetest`, and `go-test-resources-1` and `go-test-resources-2` have one half of that package each. The job `go-test` is their result and fails unless each of them passed. The parts have no entry in `.github/affected-checks.json`, because the entry `go-test` decides for all of them. The halves are split by the first letter of the test name (`RESOURCETEST_FIRST_HALF` in `Taskfile.yaml`), and the second half has every test that is not in the first. A new package or test needs no change. When one half takes much longer than the other, move the letter. `task check:go-test` runs everything at once on your machine.
 
 `check:seo` builds each site in a copy of its app below `.task/seo-build`, so it runs next to the other checks. A new check that needs another build of an app must not build in the app folder.
 
@@ -97,7 +99,7 @@ An outage of an apt repository or of a download fails the job `host-setup` witho
 
 In CI, `chart-install`, `image-run` and `image-build` read the layers of the app, documentation and landing images from the cache of GitHub Actions through `compose.cache.yaml`. Only `image-build` writes it, and only on `main`, through `compose.cache-write.yaml`. Pull requests and the merge queue read the cache of `main`. Every push to `main` has a run of its own.
 
-In CI, `go-test`, `go-e2e`, `go-lint` and `runner-cross` each restore their own Go build and module cache, `go-lint` also the cache of `golangci-lint`. Only a push to `main` saves it. The key changes with `mise.toml` and `go.sum`. Without an entry for the new key, a job starts from an older one. The tests run in every case, because their tasks use `-count=1`.
+In CI, `go-test-packages`, `go-e2e`, `go-lint` and `runner-cross` each restore their own Go build and module cache, `go-lint` also the cache of `golangci-lint`. `go-test-resources-1` and `go-test-resources-2` read the cache of `go-test-packages` and save none. Only a push to `main` saves a cache. The key changes with `mise.toml` and `go.sum`. Without an entry for the new key, a job starts from an older one. The tests run in every case, because their tasks use `-count=1`.
 
 ## Commits and pull requests
 

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Elastic-2.0
 #
 # One job per check, named like the check. Each job runs exactly one task,
-# the same one a person runs locally.
+# the same one a person runs locally. The Go tests are the exception: three jobs run a part each,
+# and the job go-test is their result.
 #
 # On a pull request, the job affected lists the checks that the changed files can affect, and a
 # check job that is not in the list is skipped. The release pull request, from the branch
@@ -34,7 +35,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The one job that runs no task: it lists the checks that the changed files can affect, from
+  # Runs no task: it lists the checks that the changed files can affect, from
   # .github/affected-checks.json.
   affected:
     runs-on: ubuntu-latest
@@ -441,11 +442,12 @@ jobs:
             ~/.cache/golangci-lint
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
-  go-test:
+  # The Go tests run in three parts side by side. The job go-test below is their result.
+  go-test-packages:
     needs: affected
     if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -463,7 +465,7 @@ jobs:
       # The tests of the runner build the box of an agent for real and fail in CI without it.
       - name: Install bubblewrap
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends bubblewrap
-      - run: task check:go-test
+      - run: task check:go-test-packages
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' && steps.go-cache.outputs.cache-hit != 'true'
         with:
@@ -471,6 +473,62 @@ jobs:
             ~/.cache/go-build
             ~/go/pkg/mod
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  go-test-resources-1:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The cache of go-test-packages, which alone writes it, see CONTRIBUTING.md.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.sum') }}
+          restore-keys: go-test-${{ runner.os }}-${{ runner.arch }}-
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: task check:go-test-resources-1
+
+  go-test-resources-2:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The cache of go-test-packages, which alone writes it, see CONTRIBUTING.md.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.sum') }}
+          restore-keys: go-test-${{ runner.os }}-${{ runner.arch }}-
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: task check:go-test-resources-2
+
+  # The required check of the Go tests. It runs whenever they have to run, also after a part failed
+  # or was skipped: a skipped job counts as passed.
+  go-test:
+    needs: [affected, go-test-packages, go-test-resources-1, go-test-resources-2]
+    if: ${{ always() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part has passed
+        run: |
+          echo "$NEEDS"
+          for result in $RESULTS; do test "$result" = success; done
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
 
   # The runner ships for Linux, macOS and Windows, so its tests run on all three. The job go-test
   # covers Linux. The race detector needs a C compiler, which the hosted images bring. Tests that
