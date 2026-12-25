@@ -4004,14 +4004,16 @@ paths:
         on the runner, or when the runner gives its agents no read access. A
         disabled (paused) runner and a runner outside its hours keep their
         tasks, except one that waits for a run and whose newest run succeeded or
-        that has no run.
+        that has no run. A task that waits for a slot moves at once from a full runner to another one with a
+        free slot when it has no started run or its last started run succeeded.
 
         Clean-up: the server sends `RunnerCleanup` when a task is done,
         canceled or rebound, also for a workspace of the hello that belongs to
         such a task. The runner answers `RunnerCleanupFinished`.
         One exception: a runner the scheduler moved a waiting task away from
         keeps its workspace, and gets the clean-up only when the task is done or
-        canceled.
+        canceled. After a move off a full runner it gets a clean-up with `keep_unpushed`
+        instead and removes the workspace, unless it finds work the remote lacks.
 
         Several accounts of one program: a frame names a login. Without `login` it means the default login of the
         program, any other value is the name of an account with a login directory of its own on the host. A runner
