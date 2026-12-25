@@ -41,7 +41,7 @@ func (a *app) decisionsCommand() *cobra.Command {
 	searchCmd := &cobra.Command{
 		Use:   "search <words>",
 		Short: "Search the titles and texts of the decision records",
-		Long: "Prints the best matches first, at most 200. A phrase in quotes, or and -word work as in a web search. The flags narrow the search as in decisions list.\n" +
+		Long: "Prints the best matches first, at most 200. A phrase in quotes, or and -word work as in a web search. Put a -word inside quotes with the other words, such as \"session -store\": on its own the shell command reads it as a flag. The flags narrow the search as in decisions list.\n" +
 			"-o json prints the records as the API returns them, without their text.",
 		Example: "  windkraft decisions search session store\n  windkraft decisions search migration --scope global",
 		Args:    cobra.MinimumNArgs(1),
