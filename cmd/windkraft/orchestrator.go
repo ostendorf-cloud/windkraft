@@ -141,7 +141,7 @@ func (a *app) orchestratorRules() *cobra.Command {
 				if r.ProjectName != nil {
 					project = *r.ProjectName
 				}
-				_, _ = fmt.Fprintf(t, "%s\t%t\t%s\t%s\n", r.Id, r.Enabled, project, oneLine(printable(r.Text)))
+				_, _ = fmt.Fprintf(t, "%s\t%t\t%s\t%s\n", r.Id, r.Enabled, project, oneLine(r.Text))
 			}
 			return t.Flush()
 		},
@@ -186,12 +186,12 @@ func (a *app) orchestratorNotes() *cobra.Command {
 				if i > 0 {
 					_, _ = fmt.Fprintln(a.stdout)
 				}
-				_, _ = fmt.Fprintf(a.stdout, "turn %s of %s\n%s\n", t.Id, t.CreatedAt.UTC().Format(time.RFC3339), printable(t.Notes.Text))
+				_, _ = fmt.Fprintf(a.stdout, "turn %s of %s\n%s\n", t.Id, t.CreatedAt.UTC().Format(time.RFC3339), safeBlock(t.Notes.Text))
 				for _, open := range t.Notes.Open {
-					_, _ = fmt.Fprintf(a.stdout, "open %s: %s\n", printable(open.Id), oneLine(printable(open.Text)))
+					_, _ = fmt.Fprintf(a.stdout, "open %s: %s\n", safeBlock(open.Id), oneLine(open.Text))
 				}
 				for _, closed := range t.Notes.Closed {
-					_, _ = fmt.Fprintf(a.stdout, "closed %s: %s\n", printable(closed.Id), oneLine(printable(closed.Reason)))
+					_, _ = fmt.Fprintf(a.stdout, "closed %s: %s\n", safeBlock(closed.Id), oneLine(closed.Reason))
 				}
 			}
 			return nil

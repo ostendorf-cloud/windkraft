@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -809,28 +810,31 @@ func (a *app) printComments(list []gen.Comment) {
 	}
 }
 
-// oneLine keeps a title or a name from breaking a table or the terminal: it
-// replaces every control character, a newline and an escape sequence included.
+// steers reports whether a character could drive the terminal or change the
+// order in which a text shows: a control character or a Unicode format
+// character such as U+202E.
+func steers(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }
+
+// oneLine keeps a title or a name from breaking a table or the terminal: a
+// control character, a newline included, becomes a space, and a format
+// character goes.
 func oneLine(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+		switch {
+		case unicode.IsControl(r):
 			return ' '
+		case steers(r):
+			return -1
 		}
 		return r
 	}, s)
 }
 
-// safeBlock keeps a text of several lines but drops the control characters
-// that could drive the terminal, an escape sequence above all. A tab and a
-// line break stay.
+// safeBlock keeps a text of several lines but drops the characters that steer
+// the terminal. A tab and a line break stay.
 func safeBlock(s string) string {
 	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\t':
-			return r
-		case r == '\r':
-			return -1
-		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
+		if r != '\n' && r != '\t' && steers(r) {
 			return -1
 		}
 		return r

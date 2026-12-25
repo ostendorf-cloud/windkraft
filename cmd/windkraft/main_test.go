@@ -864,15 +864,19 @@ func TestTerminalTextIsCleaned(t *testing.T) {
 	t.Parallel()
 	f, srv := newFake(t)
 	f.projects = []gen.Project{project(shopID, "shop\x1b[2Japi\nnext")}
-	f.tasks = []gen.TaskSummary{summary(1, task42, "evil\x1b]0;title\x07 task\r\nrow")}
+	f.tasks = []gen.TaskSummary{summary(1, task42, "evil\x1b]0;title\x07 \u202etask\r\nrow")}
+	f.comments = []gen.Comment{{Id: uuid.New(), TaskId: task42, Kind: gen.CommentKind("comment"), Body: "first\u202e line\n\tsecond\x1b[2J line", CreatedAt: created}}
 
-	for _, args := range [][]string{{"projects", "list"}, {"tasks", "list"}, {"tasks", "show", "1"}} {
+	for _, args := range [][]string{{"projects", "list"}, {"tasks", "list"}, {"tasks", "show", "1", "--comments"}} {
 		r := run(t, envFor(srv), "", args...)
 		if r.code != 0 {
 			t.Fatalf("%v = %d: %s", args, r.code, r.errOut)
 		}
-		if strings.ContainsAny(r.out, "\x1b\x07\r") {
-			t.Errorf("%v printed a control character: %q", args, r.out)
+		if strings.ContainsAny(r.out, "\x1b\x07\r\u202e") {
+			t.Errorf("%v printed a character that steers the terminal: %q", args, r.out)
+		}
+		if slices.Contains(args, "--comments") && !strings.Contains(r.out, "first line\n\tsecond[2J line") {
+			t.Errorf("the comment lost its lines: %q", r.out)
 		}
 	}
 	// JSON stays exact: it escapes the control characters itself.
