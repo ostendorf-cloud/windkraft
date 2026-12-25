@@ -65,8 +65,8 @@ func Listen(ctx context.Context, s *http.Server) (Service, error) {
 // deadline and returns. The base context of the requests ends after the
 // deadline. A clean stop returns nil.
 func Run(ctx context.Context, logger *slog.Logger, deadline, drain time.Duration, lc *Lifecycle, services ...Service) error {
-	baseCtx, cancelBase := context.WithCancel(context.WithValue(context.WithoutCancel(ctx), keyLifecycle, lc))
-	defer cancelBase()
+	baseCtx, cancelBase := context.WithCancelCause(context.WithValue(context.WithoutCancel(ctx), keyLifecycle, lc))
+	defer cancelBase(errShutdown)
 
 	failed := make(chan error, len(services))
 	var wg sync.WaitGroup
@@ -106,7 +106,7 @@ func Run(ctx context.Context, logger *slog.Logger, deadline, drain time.Duration
 	for _, svc := range services {
 		if err := svc.Server.Shutdown(shutdownCtx); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("shut down %s: %w", svc.Server.Addr, err))
-			cancelBase()
+			cancelBase(errShutdown)
 			_ = svc.Server.Close()
 		}
 	}

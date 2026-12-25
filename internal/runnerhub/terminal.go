@@ -126,6 +126,7 @@ func (h *Handlers) serveTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		problem.Record(r.Context(), problem.ErrInternal.WithCause(err))
 		writeError(w, problem.ErrInternal)
 		return
 	}
