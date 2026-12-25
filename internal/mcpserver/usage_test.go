@@ -105,7 +105,14 @@ func TestUsageSeriesAndTaskUsageTools(t *testing.T) {
 			point := func(start, key, merged, estimated string) string {
 				return `{"start":"` + start + `","key":` + key + `,"label":` + key + `,"family":null,"merged_pull_requests":` + merged + `,"runs":1,"cost_usd":0,` + zero + `,"estimated_requests":` + estimated + `}`
 			}
-			_, _ = io.WriteString(w, `{"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","bucket":"1h","group_by":null,"merged_pull_requests":2,`+
+			groups := ""
+			if r.URL.Query().Has("group_by") {
+				group := func(key string) string {
+					return `{"key":"` + key + `","label":"` + key + `","family":null,"merged_pull_requests":null,"runs":1,"cost_usd":0,` + zero + `,"estimated_requests":0}`
+				}
+				groups = group("b") + "," + group("a") + "," + group("c")
+			}
+			_, _ = io.WriteString(w, `{"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","bucket":"1h","group_by":null,"merged_pull_requests":2,"groups":[`+groups+`],`+
 				`"merged_changes":{"tasks":1,"lines_added":4,"lines_removed":1,"tokens":50},"points":[`+
 				point("2026-12-01T01:00:00Z", `"a"`, "null", "0")+","+point("2026-12-01T02:00:00Z", `"b"`, `2,"merged_changes":{"tasks":1,"lines_added":4,"lines_removed":1,"tokens":50}`, "5")+","+point("2026-12-01T03:00:00Z", `""`, "0", "0")+
 				`],"totals":{"runs":3,"cost_usd":0,`+zero+`}}`)
@@ -135,8 +142,10 @@ func TestUsageSeriesAndTaskUsageTools(t *testing.T) {
 	check("usage_series", window, head+totals+`"points":[{"start":"2026-12-01T01:00:00Z","runs":1,"cost_usd":0},`+
 		`{"start":"2026-12-01T02:00:00Z","runs":1,"cost_usd":0,"estimated_requests":5,"merged_pull_requests":2,`+changes+`},{"start":"2026-12-01T03:00:00Z","runs":1,"cost_usd":0}]}`)
 	// The newest points stay, in the order of time, and an empty key stays with by.
+	// The limit cuts the groups too, and the answer says how many.
 	check("usage_series", map[string]any{"from": window["from"], "to": window["to"], "by": "task", "limit": 2},
-		head+`"by":"task",`+totals+`"points":[`+b+`,`+empty+`],"more":1}`)
+		head+`"by":"task",`+totals+`"points":[`+b+`,`+empty+`],"more":1,`+
+			`"groups":[{"key":"b","label":"b","runs":1,"cost_usd":0},{"key":"a","label":"a","runs":1,"cost_usd":0}],"more_groups":1}`)
 	check("task_usage", map[string]any{"ref": id},
 		`{"total":{"runs":1,"cost_usd":0.5},"steps":[{"step_key":"plan","step_name":"Plan","runs":1,"cost_usd":0.5},`+
 			`{"step_key":"implement","step_name":"Implement","live_runs":1,"runs":0,"cost_usd":0}]}`)
