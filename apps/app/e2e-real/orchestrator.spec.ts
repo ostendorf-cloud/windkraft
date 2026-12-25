@@ -206,8 +206,31 @@ test.describe('orchestrator', () => {
 
     await page.goto('/en-US/chat')
     await page.getByRole('textbox', { name: 'What should happen?' }).fill(text)
+    // A picture of one pixel, stored by the real server.
+    await page.getByTestId('chat-file-input').setInputFiles({
+      name: 'screen.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    })
+    await expect(page.getByText('Ready to send')).toBeVisible()
     await page.getByRole('button', { name: 'Send', exact: true }).click()
-    await expect(page.getByRole('article').filter({ hasText: text })).toBeVisible()
+    const sent = page.getByRole('article').filter({ hasText: text })
+    await expect(sent).toBeVisible()
+    await sent.getByRole('button', { name: 'Show screen.png' }).click()
+    await expect(page.getByRole('dialog').getByRole('img', { name: 'screen.png' })).toHaveJSProperty(
+      'naturalWidth',
+      1,
+    )
+    await page.keyboard.press('Escape')
+    const downloading = page.waitForEvent('download')
+    await sent.getByRole('link', { name: 'Download screen.png' }).click()
+    expect((await downloading).suggestedFilename()).toBe('screen.png')
+    await sent.getByRole('button', { name: 'Delete file screen.png' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete file' }).click()
+    await expect(sent).toContainText('Deleted by a person')
     await page.reload()
     await expect(page.getByRole('article').filter({ hasText: text })).toBeVisible()
     await expect(page.getByTestId('chat-state')).toContainText('The orchestrator waits.')

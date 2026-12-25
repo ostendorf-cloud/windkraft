@@ -2123,6 +2123,27 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     request.on('close', () => streams.delete(response))
     return
   }
+  // A file is bytes, which the reading below would turn into text.
+  if (signedIn && url.pathname === '/v1/orchestrator/files' && method === 'POST') {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(chunk as Buffer)
+    const answer = chat.upload(url.searchParams.get('name') ?? '', Buffer.concat(chunks))
+    response.writeHead(answer.status, {
+      'Content-Type': answer.status >= 400 ? 'application/problem+json' : 'application/json',
+    })
+    response.end(JSON.stringify(answer.body))
+    return
+  }
+  const stored = /^\/v1\/orchestrator\/files\/([^/]+)$/.exec(url.pathname)
+  if (signedIn && stored && method === 'GET') {
+    const content = chat.content(stored[1]!)
+    response.writeHead(content ? 200 : 404, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': 'attachment',
+    })
+    response.end(content ?? undefined)
+    return
+  }
   const { input, raw } = method === 'GET' ? { input: {}, raw: '' } : await readBody(request)
   const answer = route(method, url.pathname, url, input, raw, signedIn)
   if (!answer) {
