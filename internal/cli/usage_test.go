@@ -8,6 +8,9 @@ import (
 	"net/http/httptest"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
@@ -72,5 +75,57 @@ func TestUsageByGroup(t *testing.T) {
 	}
 	if got[0].Sums.CacheReadTokens != 200 || got[0].Sums.CostUsd != 0 || got[0].Merged != nil {
 		t.Errorf("codex: %+v", got[0])
+	}
+}
+
+func TestUsageSeriesQuery(t *testing.T) {
+	t.Parallel()
+	const project = "0192f0a0-0000-7000-8000-0000000000f1"
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.URL.Path+"?"+r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/projects" {
+			_, _ = io.WriteString(w, `{"items":[{"id":"`+project+`","name":"shop"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := NewClient(Config{Server: srv.URL, Token: "t"}, "test")
+	// The zone of now does not matter: the client sends UTC.
+	now := time.Date(2026, 12, 2, 11, 30, 0, 0, time.FixedZone("", 3600))
+
+	for name, tt := range map[string]struct {
+		query UsageSeriesQuery
+		want  string
+	}{
+		"no filter": {UsageSeriesQuery{}, "from=2026-12-01T11%3A00%3A00Z&to=2026-12-02T11%3A00%3A00Z"},
+		"only from": {UsageSeriesQuery{From: "2026-12-01T00:00:00Z"}, "from=2026-12-01T00%3A00%3A00Z&to=2026-12-02T11%3A00%3A00Z"},
+		"only to":   {UsageSeriesQuery{To: "2026-11-05T01:00:00+01:00"}, "from=2026-11-04T00%3A00%3A00Z&to=2026-11-05T00%3A00%3A00Z"},
+		"every filter": {
+			UsageSeriesQuery{From: "2026-12-01T00:00:00Z", To: "2026-12-02T00:00:00Z", Bucket: "6h", By: "model", Project: "shop", Account: "team"},
+			"account=team&bucket=6h&from=2026-12-01T00%3A00%3A00Z&group_by=model&project=" + project + "&to=2026-12-02T00%3A00%3A00Z",
+		},
+	} {
+		calls = nil
+		if _, err := c.UsageSeries(t.Context(), tt.query, now); err != nil || len(calls) == 0 || calls[len(calls)-1] != "/v1/usage/series?"+tt.want {
+			t.Errorf("%s: %v %v", name, calls, err)
+		}
+	}
+
+	calls = nil
+	for _, q := range []UsageSeriesQuery{{By: "runner"}, {Bucket: "2h"}, {From: "2026-12-01"}, {To: "now"}, {Project: "shop", Bucket: "1w"}} {
+		if _, err := c.UsageSeries(t.Context(), q, now); err == nil {
+			t.Errorf("%+v: no error", q)
+		}
+	}
+	if len(calls) != 0 {
+		t.Errorf("a refused query calls the server: %v", calls)
+	}
+
+	id := uuid.MustParse("0192f0a0-0000-7000-8000-000000000001")
+	if _, err := c.TaskUsage(t.Context(), id); err != nil || !slices.Equal(calls, []string{"/v1/tasks/" + id.String() + "/usage?"}) {
+		t.Errorf("task usage: %v %v", calls, err)
 	}
 }

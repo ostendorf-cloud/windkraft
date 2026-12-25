@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -121,5 +122,109 @@ func TestUsageWithoutBudgets(t *testing.T) {
 	res = run(t, envFor(srv), "", "usage", "-o", "json")
 	if !strings.Contains(res.out, `"budgets": []`) {
 		t.Errorf("json: %s", res.out)
+	}
+}
+
+// seriesAPI answers the usage over time and the usage of task 42.
+func seriesAPI(t *testing.T) *httptest.Server {
+	t.Helper()
+	const id = "0192f0a0-0000-7000-8000-000000000042"
+	sums := usageNumbers + `,"requests":10,"costed_requests":7`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/usage/series":
+			group, first, second := "null", `"key":null,"label":null`, `"key":null,"label":null`
+			if r.URL.Query().Has("group_by") {
+				group, first, second = `"model"`, `"key":"m","label":"opus\u001b[2J"`, `"key":"","label":""`
+			}
+			point := func(start, key string) string {
+				return `{"start":"` + start + `",` + key + `,"family":null,"merged_pull_requests":null,` + sums + `}`
+			}
+			_, _ = io.WriteString(w, `{"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","bucket":"1h","group_by":`+group+`,"merged_pull_requests":3,
+				"points":[`+point("2026-12-01T05:00:00Z", first)+`,`+point("2026-12-01T06:00:00Z", second)+`],"totals":{`+sums+`}}`)
+		case "/v1/tasks":
+			_, _ = io.WriteString(w, `{"items":[{"id":"`+id+`","number":42}]}`)
+		case "/v1/tasks/" + id:
+			_, _ = io.WriteString(w, `{"id":"`+id+`","number":42}`)
+		case "/v1/tasks/" + id + "/usage":
+			_, _ = io.WriteString(w, `{"steps":[{"step_key":"plan","step_name":"Plan","live_runs":0,"sums":{`+sums+`}},
+				{"step_key":"implement","step_name":"","live_runs":1,"sums":{`+sums+`}}],"total":{`+sums+`}}`)
+		default:
+			t.Errorf("unexpected call %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// wantLines compares whole lines without the padding of the columns.
+func wantLines(t *testing.T, out string, want ...string) {
+	t.Helper()
+	var got []string
+	for _, l := range strings.Split(strings.TrimRight(out, "\n"), "\n") {
+		got = append(got, strings.Join(strings.Fields(l), " "))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestUsageSeries(t *testing.T) {
+	srv := seriesAPI(t)
+	const head = "RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE COST USD"
+	const n = " 2 1m30s 100 20 30 4 1.50"
+	notes := []string{"", "Merged pull requests: 3", "The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests report no price."}
+	title := "Usage from 2026-12-01 00:00 to 2026-12-02 00:00 in buckets of 1h (UTC)"
+
+	res := run(t, envFor(srv), "", "usage", "series")
+	if res.code != 0 {
+		t.Fatal(res.errOut)
+	}
+	wantLines(t, res.out, append([]string{title, "START " + head, "2026-12-01 05:00" + n, "2026-12-01 06:00" + n, "TOTAL" + n}, notes...)...)
+
+	res = run(t, envFor(srv), "", "usage", "series", "--by", "model")
+	if res.code != 0 {
+		t.Fatal(res.errOut)
+	}
+	// The control character of a label is replaced, and an empty label is a dash.
+	wantLines(t, res.out, append([]string{title, "START MODEL " + head, "2026-12-01 05:00 opus [2J" + n, "2026-12-01 06:00 -" + n, "TOTAL" + n}, notes...)...)
+
+	res = run(t, envFor(srv), "", "usage", "series", "-o", "json")
+	var got struct {
+		Bucket string           `json:"bucket"`
+		Points []map[string]any `json:"points"`
+	}
+	if err := json.Unmarshal([]byte(res.out), &got); err != nil || got.Bucket != "1h" || len(got.Points) != 2 {
+		t.Errorf("json: %v\n%s", err, res.out)
+	}
+
+	for _, flag := range [][]string{{"--by", "runner"}, {"--bucket", "2h"}, {"--from", "2026-12-01"}, {"--to", "now"}} {
+		if res := run(t, envFor(srv), "", append([]string{"usage", "series"}, flag...)...); res.code != 2 {
+			t.Errorf("%v: code %d, %s", flag, res.code, res.errOut)
+		}
+	}
+}
+
+func TestTasksUsage(t *testing.T) {
+	srv := seriesAPI(t)
+	const n = " 2 1m30s 100 20 30 4 1.50"
+
+	res := run(t, envFor(srv), "", "tasks", "usage", "42")
+	if res.code != 0 {
+		t.Fatal(res.errOut)
+	}
+	wantLines(t, res.out, "Usage of task #42", "STEP RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE COST USD RUNNING",
+		"Plan"+n+" 0", "implement"+n+" 1", "TOTAL"+n+" 1", "",
+		"The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests report no price.")
+
+	res = run(t, envFor(srv), "", "tasks", "usage", "42", "-o", "json")
+	var got struct {
+		Steps []map[string]any `json:"steps"`
+		Total map[string]any   `json:"total"`
+	}
+	if err := json.Unmarshal([]byte(res.out), &got); err != nil || len(got.Steps) != 2 || got.Total["runs"] != 2.0 {
+		t.Errorf("json: %v\n%s", err, res.out)
 	}
 }

@@ -266,3 +266,50 @@ func (a *app) tasksRounds() *cobra.Command {
 		},
 	}
 }
+
+func (a *app) tasksUsage() *cobra.Command {
+	return &cobra.Command{
+		Use:   "usage <id|number>",
+		Short: "Show the tokens and the estimated cost of a task by step",
+		Long: "Sums the ended runs of a task, one row per step. A running run adds nothing to the numbers yet: the column RUNNING counts the runs of a step that are live. " +
+			"The cost is an estimate at list price. It is incomplete when requests report no price. -o json prints what the API returns.",
+		Example: "  windkraft tasks usage 42",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			task, err := c.FindTask(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			out, err := c.TaskUsage(cmd.Context(), task.Id)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(out)
+			}
+			_, _ = fmt.Fprintf(a.stdout, "Usage of task #%d\n", task.Number)
+			w := a.table()
+			_, _ = fmt.Fprintf(w, "STEP\t%s\tRUNNING\n", usageHead)
+			var live int64
+			for _, s := range out.Steps {
+				name := s.StepName
+				if name == "" {
+					name = s.StepKey
+				}
+				live += s.LiveRuns
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%d\n", oneLine(name), usageColumns(s.Sums), s.LiveRuns)
+			}
+			_, _ = fmt.Fprintf(w, "TOTAL\t%s\t%d\n", usageColumns(out.Total), live)
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintln(a.stdout)
+			a.costNotes(out.Total)
+			return nil
+		},
+	}
+}
