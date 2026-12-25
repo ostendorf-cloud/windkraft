@@ -780,47 +780,53 @@ type RepositoryIndex struct {
 }
 
 type Run struct {
-	ID                       uuid.UUID
-	SessionID                uuid.UUID
-	Attempt                  int32
-	State                    string
-	Outcome                  *string
-	Failure                  *string
-	FailureDetail            *string
-	ExitCode                 *int32
-	Cols                     int32
-	Rows                     int32
-	RecordingSize            int64
-	StartedAt                *time.Time
-	EndedAt                  *time.Time
-	CreatedAt                time.Time
-	UpdatedAt                time.Time
-	FinishedReceivedAt       *time.Time
-	ReadTokenHash            []byte
-	UsageRequests            *int64
-	UsageCostedRequests      *int64
-	UsageInputTokens         *int64
-	UsageOutputTokens        *int64
-	UsageCacheReadTokens     *int64
-	UsageCacheCreationTokens *int64
-	UsageCostMicros          *int64
-	UsageModels              []string
-	Account                  *string
-	Family                   *string
-	SkillsRepositoryUrl      *string
-	SkillsCommit             *string
-	DiffIdentity             *string
-	WorkflowID               *uuid.UUID
-	Release                  *string
-	RulesHash                *string
-	WorkflowRevision         *int32
-	MovedTipPushed           bool
-	WriteOrder               int64
-	NotSent                  bool
-	UsageEstimatedRequests   *int64
-	BriefBytes               *int64
-	Plugins                  []byte
-	Skills                   []string
+	ID                        uuid.UUID
+	SessionID                 uuid.UUID
+	Attempt                   int32
+	State                     string
+	Outcome                   *string
+	Failure                   *string
+	FailureDetail             *string
+	ExitCode                  *int32
+	Cols                      int32
+	Rows                      int32
+	RecordingSize             int64
+	StartedAt                 *time.Time
+	EndedAt                   *time.Time
+	CreatedAt                 time.Time
+	UpdatedAt                 time.Time
+	FinishedReceivedAt        *time.Time
+	ReadTokenHash             []byte
+	UsageRequests             *int64
+	UsageCostedRequests       *int64
+	UsageInputTokens          *int64
+	UsageOutputTokens         *int64
+	UsageCacheReadTokens      *int64
+	UsageCacheCreationTokens  *int64
+	UsageCostMicros           *int64
+	UsageModels               []string
+	Account                   *string
+	Family                    *string
+	SkillsRepositoryUrl       *string
+	SkillsCommit              *string
+	DiffIdentity              *string
+	WorkflowID                *uuid.UUID
+	Release                   *string
+	RulesHash                 *string
+	WorkflowRevision          *int32
+	MovedTipPushed            bool
+	WriteOrder                int64
+	NotSent                   bool
+	UsageEstimatedRequests    *int64
+	UsageSplitRequests        *int64
+	UsageInputCostMicros      *int64
+	UsageOutputCostMicros     *int64
+	UsageCacheReadCostMicros  *int64
+	UsageCacheWriteCostMicros *int64
+	UsageCacheSavedMicros     *int64
+	BriefBytes                *int64
+	Plugins                   []byte
+	Skills                    []string
 }
 
 type RunRecording struct {
@@ -1014,6 +1020,16 @@ type Source struct {
 	ReconciledAt *time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type SplitPrice struct {
+	Model          string
+	ValidFrom      time.Time
+	Input          pgtype.Numeric
+	CacheRead      pgtype.Numeric
+	CacheWrite     pgtype.Numeric
+	CacheWriteLong pgtype.Numeric
+	Output         pgtype.Numeric
 }
 
 type Task struct {

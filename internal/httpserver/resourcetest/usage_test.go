@@ -445,3 +445,69 @@ func TestUsageAndBudgetsCountForTheAccountOfTheRun(t *testing.T) {
 		t.Errorf("the Claude Code task is %s, want it to go on", status)
 	}
 }
+
+// The share of the cache, the cost by kind, the saving, the period before, the
+// averages and the failed runs come in the reports.
+func TestGetUsageCacheNumbers(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	runner := e.runnerOf("r", "personal", 1, false)
+	task := e.doneTask(project.Id)
+	now := e.clock.Now()
+	e.endedRunWithCost(runner, task, now.Add(-time.Hour), 3_000_000)
+
+	path := "/usage?from=" + now.Format(time.DateOnly) + "&to=" + now.Format(time.DateOnly)
+	if now.Add(-time.Hour).Day() != now.Day() {
+		t.Fatalf("the clock of the test is at %s: the run is on another day", now)
+	}
+	rep := decode[gen.UsageReport](t, e.do(http.MethodGet, path, nil), http.StatusOK)
+	// The run has 100 input, 10 read and 20 written tokens and no split.
+	if share := rep.Totals.CacheShare; share == nil || *share != 10.0/130 || rep.Rows[0].CacheShare == nil {
+		t.Errorf("cache share = %v", share)
+	}
+	if rep.Totals.SplitRequests != 0 || rep.Totals.CostByKind != nil || rep.Totals.CacheSavedUsd != nil || len(rep.Groups) != 0 {
+		t.Errorf("without a split: %+v", rep.Totals)
+	}
+	if p := rep.Previous; p == nil || p.Totals.Runs != 0 || p.Totals.CacheShare != nil || !p.From.Equal(rep.From.AddDate(0, 0, -1)) || p.To != p.From {
+		t.Errorf("previous = %+v", p)
+	}
+	if a := rep.Averages; a == nil || a.CostUsdPerRun == nil || *a.CostUsdPerRun != 3 || *a.TokensPerRun != float64(rep.Totals.InputTokens+rep.Totals.OutputTokens+30) ||
+		a.TokensPerMergedPullRequest != nil || a.CostUsdPerMergedPullRequest != nil {
+		t.Errorf("averages = %+v", a)
+	}
+	if f := rep.FailedOrRepeated; f == nil || f.Runs != 0 || f.CostShare == nil || *f.CostShare != 0 {
+		t.Errorf("failed or repeated = %+v", f)
+	}
+
+	e.exec(`UPDATE runs SET usage_split_requests = 2, usage_input_cost_micros = 500000, usage_output_cost_micros = 1000000,
+		usage_cache_read_cost_micros = 100000, usage_cache_write_cost_micros = 400000, usage_cache_saved_micros = -250000, state = 'failed'`)
+	rep = decode[gen.UsageReport](t, e.do(http.MethodGet, path, nil), http.StatusOK)
+	kinds, saved := rep.Totals.CostByKind, rep.Totals.CacheSavedUsd
+	if kinds == nil || kinds.Input.CostUsd != 0.5 || kinds.Output.CostUsd != 1 || kinds.CacheRead.CostUsd != 0.1 ||
+		kinds.CacheWrite.CostUsd != 0.4 || kinds.NotSplit.CostUsd != 1 || *kinds.Output.Share != 1.0/3 || saved == nil || *saved != -0.25 {
+		t.Errorf("cost by kind = %+v, saved %v", kinds, saved)
+	}
+	if f := rep.FailedOrRepeated; f.Runs != 1 || f.CostUsd != 3 || *f.CostShare != 1 {
+		t.Errorf("failed or repeated = %+v", f)
+	}
+	usage := decode[gen.TaskUsage](t, e.do(http.MethodGet, "/tasks/"+task.String()+"/usage", nil), http.StatusOK)
+	if usage.Total.CacheShare == nil || usage.Steps[0].Sums.CostByKind == nil {
+		t.Errorf("usage of the task = %+v", usage)
+	}
+
+	grouped := decode[gen.UsageReport](t, e.do(http.MethodGet, path+"&group_by=project", nil), http.StatusOK)
+	if len(grouped.Groups) != 1 || grouped.Groups[0].Label != "shop" || grouped.Groups[0].Runs != 1 || grouped.Groups[0].CacheShare == nil ||
+		grouped.Groups[0].MergedPullRequests == nil || grouped.Previous != nil || grouped.Averages != nil || grouped.FailedOrRepeated != nil {
+		t.Errorf("by project = %+v", grouped)
+	}
+
+	from := now.Add(-2 * time.Hour).Truncate(time.Hour)
+	q := "/usage/series?bucket=1h&from=" + from.Format(time.RFC3339) + "&to=" + from.Add(3*time.Hour).Format(time.RFC3339)
+	ser := decode[gen.UsageSeries](t, e.do(http.MethodGet, q, nil), http.StatusOK)
+	if len(ser.Points) != 1 || ser.Points[0].CacheShare == nil || ser.Previous == nil || !ser.Previous.From.Equal(from.Add(-3*time.Hour)) ||
+		!ser.Previous.To.Equal(from) || ser.Averages == nil || ser.FailedOrRepeated == nil || len(ser.Groups) != 0 {
+		t.Errorf("series = %+v", ser)
+	}
+}

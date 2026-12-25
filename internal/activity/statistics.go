@@ -331,6 +331,9 @@ func (t *taskHistory) cases(q statisticsQuery) []statisticsCase {
 		d.stepKey, d.stepName = "", ""
 		add(statisticsCase{kind: caseRounds, at: *t.doneAt, dims: d, rounds: 1 + len(returns)})
 	}
+	// The usage reports count failed or repeated runs by the same rule: see the
+	// query FailedOrRepeatedRuns in internal/db/queries/usage.sql and change
+	// one only with the other.
 	previous := map[string]taskRun{}
 	for _, r := range t.runs {
 		before, repeated := previous[r.stepKey]

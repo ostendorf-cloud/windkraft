@@ -7056,6 +7056,13 @@ type RunUsage struct {
 	// CacheReadTokens Example: 98765
 	CacheReadTokens int64 `json:"cache_read_tokens"`
 
+	// CacheShare The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+	// cache write). Output is not in it. `null` without such tokens.
+	//
+	//
+	// Example: 0.89
+	CacheShare *float64 `json:"cache_share"`
+
 	// CostUsd The estimated cost in US dollars: the sum of the costs of the requests that have one.
 	//
 	// Example: 0.42
@@ -9348,6 +9355,100 @@ type TimedOutRun struct {
 	TaskTitle  *string `json:"task_title"`
 }
 
+// UsageAverages Per run: the tokens and the cost of the range / the runs that ended in the range, also those that
+// reported no usage. Per merged pull request: the tokens and the cost of the range / the pull requests
+// merged in the range. `null` when there is nothing to divide by. Tokens are those of every kind.
+type UsageAverages struct {
+	CostUsdPerMergedPullRequest *float64 `json:"cost_usd_per_merged_pull_request"`
+	CostUsdPerRun               *float64 `json:"cost_usd_per_run"`
+	TokensPerMergedPullRequest  *float64 `json:"tokens_per_merged_pull_request"`
+	TokensPerRun                *float64 `json:"tokens_per_run"`
+}
+
+// UsageCostByKind The estimated cost split into the kinds of tokens. The five parts add up to the cost. What cannot be
+// split is `not_split`.
+type UsageCostByKind struct {
+	CacheRead  UsageCostPart `json:"cache_read"`
+	CacheWrite UsageCostPart `json:"cache_write"`
+	Input      UsageCostPart `json:"input"`
+	NotSplit   UsageCostPart `json:"not_split"`
+	Output     UsageCostPart `json:"output"`
+}
+
+// UsageCostPart defines model for UsageCostPart.
+type UsageCostPart struct {
+	// CostUsd The estimated cost in US dollars at list price.
+	CostUsd float64 `json:"cost_usd"`
+
+	// Share The part of the whole cost, 0 to 1. `null` when the cost is 0.
+	Share *float64 `json:"share"`
+}
+
+// UsageFailedRuns The runs that did not succeed, or that are a later run of the same step of a task, with their cost.
+// Each run counts once, by the rule of the activity statistics. A run without a task can only count as
+// failed.
+type UsageFailedRuns struct {
+	// CostShare The part of the whole cost, 0 to 1. `null` when the cost is 0.
+	CostShare *float64 `json:"cost_share"`
+	CostUsd   float64  `json:"cost_usd"`
+	Runs      int64    `json:"runs"`
+}
+
+// UsageGroup The sums of one key over the whole range.
+type UsageGroup struct {
+	CacheCreationTokens int64 `json:"cache_creation_tokens"`
+	CacheReadTokens     int64 `json:"cache_read_tokens"`
+
+	// CacheSavedUsd What the cache saved: what the same requests would have cost with all input at the input price,
+	// less their cost. The higher price of cache writes counts against it, so it can be negative. An
+	// estimate. Only the split requests count. `null` when `split_requests` is 0.
+	CacheSavedUsd *float64 `json:"cache_saved_usd"`
+
+	// CacheShare The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+	// cache write). Output is not in it. `null` without such tokens.
+	CacheShare *float64 `json:"cache_share"`
+
+	// CostByKind The estimated cost by kind of token. `null` when `split_requests` is 0.
+	CostByKind *UsageCostByKind `json:"cost_by_kind"`
+
+	// CostUsd The estimated cost in US dollars at list price.
+	CostUsd float64 `json:"cost_usd"`
+
+	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
+	CostedRequests int64 `json:"costed_requests"`
+
+	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	EstimatedRequests int64 `json:"estimated_requests"`
+
+	// Family As in a row.
+	Family      *ProviderFamily `json:"family"`
+	InputTokens int64           `json:"input_tokens"`
+
+	// Key As in a row.
+	Key string `json:"key"`
+
+	// Label The newest label of the key in the range.
+	Label string `json:"label"`
+
+	// MergedChanges The changes of the rows of the key, added up. Set and `null` as `merged_pull_requests`.
+	MergedChanges *UsageMergedChanges `json:"merged_changes"`
+
+	// MergedPullRequests The merged pull requests of the rows of the key, added up. Set for group `project`, `null` for the other groups.
+	MergedPullRequests *int64 `json:"merged_pull_requests"`
+	OutputTokens       int64  `json:"output_tokens"`
+	Requests           int64  `json:"requests"`
+
+	// RunSeconds The time between start and end of the runs that started.
+	RunSeconds float64 `json:"run_seconds"`
+
+	// Runs The runs that ended, with or without a usage report.
+	Runs int64 `json:"runs"`
+
+	// SplitRequests The requests whose cost is split by kind of token. A request is left out when its model has no list
+	// price, when it has no cost, or when it was deleted before the server could split it.
+	SplitRequests int64 `json:"split_requests"`
+}
+
 // UsageGroupBy The dimension a report splits by. `provider` is the account of the run and its agent type, such as
 // `personal/claude`, and `""` for a run without an account. `agent_type` is the agent program of the session: `claude`, `codex`,
 // `antigravity` or `opencode`.
@@ -9377,12 +9478,39 @@ type UsageMergedChanges struct {
 	Tokens int64 `json:"tokens"`
 }
 
+// UsagePreviousDays The days of the same length directly before the range, with the same filters.
+type UsagePreviousDays struct {
+	From openapi_types.Date `json:"from"`
+
+	// To The last day, inclusive.
+	To     openapi_types.Date `json:"to"`
+	Totals UsageSums          `json:"totals"`
+}
+
+// UsagePreviousRange The range of the same length directly before the range, with the same filters.
+type UsagePreviousRange struct {
+	From time.Time `json:"from"`
+
+	// To Exclusive.
+	To     time.Time `json:"to"`
+	Totals UsageSums `json:"totals"`
+}
+
 // UsageReport defines model for UsageReport.
 type UsageReport struct {
 	// Approximate The cost is an estimate at list price. Always true.
-	Approximate bool               `json:"approximate"`
-	From        openapi_types.Date `json:"from"`
-	GroupBy     *UsageGroupBy      `json:"group_by"`
+	Approximate bool `json:"approximate"`
+
+	// Averages `null` with `group_by`.
+	Averages *UsageAverages `json:"averages"`
+
+	// FailedOrRepeated `null` with `group_by`.
+	FailedOrRepeated *UsageFailedRuns   `json:"failed_or_repeated"`
+	From             openapi_types.Date `json:"from"`
+	GroupBy          *UsageGroupBy      `json:"group_by"`
+
+	// Groups The sums of each key over the whole range, most tokens first, then by key. Empty without `group_by`.
+	Groups []UsageGroup `json:"groups"`
 
 	// MergedChanges The changed lines of merged pull requests and the tokens they took, after the filters. Tokens per changed
 	// line is `tokens` divided by the sum of the two line counts. It has no value with 0 tasks or 0 lines.
@@ -9400,8 +9528,11 @@ type UsageReport struct {
 	// with outcome `ok` and action `merge_pull_request` or `wait_for_merge`, counted at its `finished_at`,
 	// once per task and day or bucket. With `account` set, a merge counts only when the task had an ended run
 	// on that account.
-	MergedPullRequests int64            `json:"merged_pull_requests"`
-	Rows               []UsageReportRow `json:"rows"`
+	MergedPullRequests int64 `json:"merged_pull_requests"`
+
+	// Previous The period before. `null` with `group_by`. The change of the cache share is the share of the range less the share of this period, in percentage points.
+	Previous *UsagePreviousDays `json:"previous"`
+	Rows     []UsageReportRow   `json:"rows"`
 
 	// To The last day, inclusive.
 	To     openapi_types.Date `json:"to"`
@@ -9412,6 +9543,18 @@ type UsageReport struct {
 type UsageReportRow struct {
 	CacheCreationTokens int64 `json:"cache_creation_tokens"`
 	CacheReadTokens     int64 `json:"cache_read_tokens"`
+
+	// CacheSavedUsd What the cache saved: what the same requests would have cost with all input at the input price,
+	// less their cost. The higher price of cache writes counts against it, so it can be negative. An
+	// estimate. Only the split requests count. `null` when `split_requests` is 0.
+	CacheSavedUsd *float64 `json:"cache_saved_usd"`
+
+	// CacheShare The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+	// cache write). Output is not in it. `null` without such tokens.
+	CacheShare *float64 `json:"cache_share"`
+
+	// CostByKind The estimated cost by kind of token. `null` when `split_requests` is 0.
+	CostByKind *UsageCostByKind `json:"cost_by_kind"`
 
 	// CostUsd The estimated cost in US dollars at list price.
 	CostUsd float64 `json:"cost_usd"`
@@ -9454,6 +9597,10 @@ type UsageReportRow struct {
 
 	// Runs The runs that ended, with or without a usage report.
 	Runs int64 `json:"runs"`
+
+	// SplitRequests The requests whose cost is split by kind of token. A request is left out when its model has no list
+	// price, when it has no cost, or when it was deleted before the server could split it.
+	SplitRequests int64 `json:"split_requests"`
 }
 
 // UsageReview defines model for UsageReview.
@@ -9794,9 +9941,17 @@ type UsageReviewUsage struct {
 
 // UsageSeries defines model for UsageSeries.
 type UsageSeries struct {
-	Bucket  UsageSeriesBucket `json:"bucket"`
-	From    time.Time         `json:"from"`
-	GroupBy *UsageGroupBy     `json:"group_by"`
+	// Averages `null` with `group_by`.
+	Averages *UsageAverages    `json:"averages"`
+	Bucket   UsageSeriesBucket `json:"bucket"`
+
+	// FailedOrRepeated `null` with `group_by`.
+	FailedOrRepeated *UsageFailedRuns `json:"failed_or_repeated"`
+	From             time.Time        `json:"from"`
+	GroupBy          *UsageGroupBy    `json:"group_by"`
+
+	// Groups The sums of each key over the whole range, most tokens first, then by key. Empty without `group_by`.
+	Groups []UsageGroup `json:"groups"`
 
 	// MergedChanges The changed lines of merged pull requests and the tokens they took, after the filters. Tokens per changed
 	// line is `tokens` divided by the sum of the two line counts. It has no value with 0 tasks or 0 lines.
@@ -9816,8 +9971,11 @@ type UsageSeries struct {
 	// on that account.
 	MergedPullRequests int64              `json:"merged_pull_requests"`
 	Points             []UsageSeriesPoint `json:"points"`
-	To                 time.Time          `json:"to"`
-	Totals             UsageSums          `json:"totals"`
+
+	// Previous The period before. `null` with `group_by`. The change of the cache share is the share of the range less the share of this period, in percentage points.
+	Previous *UsagePreviousRange `json:"previous"`
+	To       time.Time           `json:"to"`
+	Totals   UsageSums           `json:"totals"`
 }
 
 // UsageSeriesBucket defines model for UsageSeries.Bucket.
@@ -9827,6 +9985,18 @@ type UsageSeriesBucket string
 type UsageSeriesPoint struct {
 	CacheCreationTokens int64 `json:"cache_creation_tokens"`
 	CacheReadTokens     int64 `json:"cache_read_tokens"`
+
+	// CacheSavedUsd What the cache saved: what the same requests would have cost with all input at the input price,
+	// less their cost. The higher price of cache writes counts against it, so it can be negative. An
+	// estimate. Only the split requests count. `null` when `split_requests` is 0.
+	CacheSavedUsd *float64 `json:"cache_saved_usd"`
+
+	// CacheShare The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+	// cache write). Output is not in it. `null` without such tokens.
+	CacheShare *float64 `json:"cache_share"`
+
+	// CostByKind The estimated cost by kind of token. `null` when `split_requests` is 0.
+	CostByKind *UsageCostByKind `json:"cost_by_kind"`
 
 	// CostUsd The estimated cost in US dollars at list price.
 	CostUsd float64 `json:"cost_usd"`
@@ -9865,6 +10035,10 @@ type UsageSeriesPoint struct {
 	// Runs The runs that ended, with or without a usage report.
 	Runs int64 `json:"runs"`
 
+	// SplitRequests The requests whose cost is split by kind of token. A request is left out when its model has no list
+	// price, when it has no cost, or when it was deleted before the server could split it.
+	SplitRequests int64 `json:"split_requests"`
+
 	// Start The start of the bucket.
 	Start time.Time `json:"start"`
 }
@@ -9873,6 +10047,18 @@ type UsageSeriesPoint struct {
 type UsageSums struct {
 	CacheCreationTokens int64 `json:"cache_creation_tokens"`
 	CacheReadTokens     int64 `json:"cache_read_tokens"`
+
+	// CacheSavedUsd What the cache saved: what the same requests would have cost with all input at the input price,
+	// less their cost. The higher price of cache writes counts against it, so it can be negative. An
+	// estimate. Only the split requests count. `null` when `split_requests` is 0.
+	CacheSavedUsd *float64 `json:"cache_saved_usd"`
+
+	// CacheShare The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+	// cache write). Output is not in it. `null` without such tokens.
+	CacheShare *float64 `json:"cache_share"`
+
+	// CostByKind The estimated cost by kind of token. `null` when `split_requests` is 0.
+	CostByKind *UsageCostByKind `json:"cost_by_kind"`
 
 	// CostUsd The estimated cost in US dollars at list price.
 	CostUsd float64 `json:"cost_usd"`
@@ -9891,6 +10077,10 @@ type UsageSums struct {
 
 	// Runs The runs that ended, with or without a usage report.
 	Runs int64 `json:"runs"`
+
+	// SplitRequests The requests whose cost is split by kind of token. A request is left out when its model has no list
+	// price, when it has no cost, or when it was deleted before the server could split it.
+	SplitRequests int64 `json:"split_requests"`
 }
 
 // User defines model for User.

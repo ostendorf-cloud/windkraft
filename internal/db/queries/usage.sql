@@ -45,7 +45,10 @@ UPDATE runs
 SET usage_requests = @requests, usage_costed_requests = @costed_requests,
     usage_input_tokens = @input_tokens, usage_output_tokens = @output_tokens,
     usage_cache_read_tokens = @cache_read_tokens, usage_cache_creation_tokens = @cache_creation_tokens,
-    usage_cost_micros = @cost_micros, usage_estimated_requests = @estimated_requests, usage_models = @models::text[]
+    usage_cost_micros = @cost_micros, usage_estimated_requests = @estimated_requests, usage_models = @models::text[],
+    usage_split_requests = @split_requests, usage_input_cost_micros = @input_cost_micros,
+    usage_output_cost_micros = @output_cost_micros, usage_cache_read_cost_micros = @cache_read_cost_micros,
+    usage_cache_write_cost_micros = @cache_write_cost_micros, usage_cache_saved_micros = @cache_saved_micros
 WHERE id = @id AND usage_requests IS NULL;
 
 -- Sets the size of the brief, the plugins and the skills of a run once. A
@@ -158,6 +161,12 @@ SELECT
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
     COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(r.usage_split_requests), 0)::bigint AS split_requests,
+    COALESCE(sum(r.usage_input_cost_micros), 0)::bigint AS input_cost_micros,
+    COALESCE(sum(r.usage_output_cost_micros), 0)::bigint AS output_cost_micros,
+    COALESCE(sum(r.usage_cache_read_cost_micros), 0)::bigint AS cache_read_cost_micros,
+    COALESCE(sum(r.usage_cache_write_cost_micros), 0)::bigint AS cache_write_cost_micros,
+    COALESCE(sum(r.usage_cache_saved_micros), 0)::bigint AS cache_saved_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
@@ -208,6 +217,12 @@ SELECT
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
     COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(r.usage_split_requests), 0)::bigint AS split_requests,
+    COALESCE(sum(r.usage_input_cost_micros), 0)::bigint AS input_cost_micros,
+    COALESCE(sum(r.usage_output_cost_micros), 0)::bigint AS output_cost_micros,
+    COALESCE(sum(r.usage_cache_read_cost_micros), 0)::bigint AS cache_read_cost_micros,
+    COALESCE(sum(r.usage_cache_write_cost_micros), 0)::bigint AS cache_write_cost_micros,
+    COALESCE(sum(r.usage_cache_saved_micros), 0)::bigint AS cache_saved_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
@@ -221,6 +236,26 @@ WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::times
   AND (sqlc.narg('account')::text IS NULL OR r.account = sqlc.narg('account'))
 GROUP BY 1, 2, 3, 4
 ORDER BY 1, 3, 2;
+
+-- The runs that ended in a half open range and failed or are a later run of the
+-- same step of a task, each once, with their cost. The joins and filters are
+-- those of UsageReport. The rule is that of the statistics in
+-- internal/activity/statistics.go: change one only with the other. A run
+-- without a task can only count as failed.
+-- name: FailedOrRepeatedRuns :one
+SELECT count(*)::bigint AS runs, COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
+LEFT JOIN opinion_rounds o ON o.id = oj.round_id
+LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
+WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
+  AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+  AND (sqlc.narg('account')::text IS NULL OR r.account = sqlc.narg('account'))
+  AND (r.state <> 'succeeded' OR (s.task_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM runs pr JOIN sessions ps ON ps.id = pr.session_id
+        WHERE ps.task_id = s.task_id AND ps.step_key IS NOT DISTINCT FROM s.step_key
+          AND (pr.created_at, pr.id) < (r.created_at, r.id))));
 
 -- The tasks whose pull request was merged in a half open range, by UTC day. A
 -- merge is a finished check with outcome ok and action merge_pull_request or
@@ -347,6 +382,12 @@ SELECT
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
     COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
+    COALESCE(sum(r.usage_split_requests), 0)::bigint AS split_requests,
+    COALESCE(sum(r.usage_input_cost_micros), 0)::bigint AS input_cost_micros,
+    COALESCE(sum(r.usage_output_cost_micros), 0)::bigint AS output_cost_micros,
+    COALESCE(sum(r.usage_cache_read_cost_micros), 0)::bigint AS cache_read_cost_micros,
+    COALESCE(sum(r.usage_cache_write_cost_micros), 0)::bigint AS cache_write_cost_micros,
+    COALESCE(sum(r.usage_cache_saved_micros), 0)::bigint AS cache_saved_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds,
     count(r.brief_bytes) FILTER (WHERE r.ended_at IS NOT NULL)::bigint AS brief_runs,
     COALESCE(sum(r.brief_bytes) FILTER (WHERE r.ended_at IS NOT NULL), 0)::bigint AS brief_bytes,

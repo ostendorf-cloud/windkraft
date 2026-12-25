@@ -91,6 +91,7 @@ func TestFinishedWithUsageStoresTheSumsAndTheRequests(t *testing.T) {
 		got.EstimatedRequests != want.EstimatedRequests || got.InputTokens != want.InputTokens ||
 		got.OutputTokens != want.OutputTokens || got.CacheReadTokens != want.CacheReadTokens ||
 		got.CacheCreationTokens != want.CacheCreationTokens || got.CostUsd != want.CostUsd || !got.Approximate ||
+		got.CacheShare == nil || *got.CacheShare != 900.0/1060 ||
 		strings.Join(got.Models, ",") != strings.Join(want.Models, ",") {
 		t.Errorf("usage = %+v, want %+v", *got, want)
 	}

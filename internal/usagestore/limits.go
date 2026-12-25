@@ -170,6 +170,9 @@ func TaskUsageOf(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID) (Tas
 				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
 				CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,
+				SplitRequests: r.SplitRequests, InputCostMicros: r.InputCostMicros, OutputCostMicros: r.OutputCostMicros,
+				CacheReadCostMicros: r.CacheReadCostMicros, CacheWriteCostMicros: r.CacheWriteCostMicros,
+				CacheSavedMicros: r.CacheSavedMicros,
 			},
 		}
 		out.Steps = append(out.Steps, st)
@@ -229,6 +232,8 @@ type Series struct {
 	Merged int64
 	// Changes are as at Report.
 	Changes Changes
+	// Groups are the sums of each key, empty without a group.
+	Groups []GroupSums
 }
 
 // Series sums the usage of the runs that ended in [from, to) in buckets that
@@ -268,6 +273,9 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 				InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens,
 				CostMicros: r.CostMicros, RunSeconds: r.RunSeconds,
+				SplitRequests: r.SplitRequests, InputCostMicros: r.InputCostMicros, OutputCostMicros: r.OutputCostMicros,
+				CacheReadCostMicros: r.CacheReadCostMicros, CacheWriteCostMicros: r.CacheWriteCostMicros,
+				CacheSavedMicros: r.CacheSavedMicros,
 			},
 		}
 		out.Points = append(out.Points, p)
@@ -315,6 +323,13 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 	out.Merged, err = s.mergedTotal(ctx, from, to, f)
 	if err != nil {
 		return Series{}, err
+	}
+	if group != GroupNone {
+		rows := make([]GroupSums, len(out.Points))
+		for i, p := range out.Points {
+			rows[i] = GroupSums{Key: p.Key, Label: p.Label, Family: p.Family, Merged: p.Merged, Changes: p.Changes, Sums: p.Sums}
+		}
+		out.Groups = groupsOf(rows)
 	}
 	return out, nil
 }
