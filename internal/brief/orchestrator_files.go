@@ -70,7 +70,7 @@ func fileRoom(files []File) int {
 const (
 	readFiles    = "Open a file with `curl -sS -H \"Authorization: Bearer $WINDKRAFT_TOKEN\" -o <path> \"$WINDKRAFT_SERVER_URL/v1/orchestrator/files/<ID>\"`."
 	noFiles      = "This turn cannot open %s: this runner gives you no token to read windkraft. Tell the person so when it matters, and do not guess what a file holds."
-	localFiles   = "A file of a new message lies under the path its line names, in your working directory. A path that is missing was removed by a person meanwhile."
+	localFiles   = "A file of a new message lies under the path its line names, in your working directory. A path that is missing was removed by a person meanwhile. When a file does not open, say so in your message and do not guess what it holds."
 	sessionFiles = "Save a file with `windkraft messages file <ID> --to <path>` (tool `message_file`)."
 )
 
