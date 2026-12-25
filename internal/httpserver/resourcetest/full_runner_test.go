@@ -352,6 +352,22 @@ func TestARunnerThatFindsUnpushedWorkKeepsTheWorkspaceAndTheTaskSaysSo(t *testin
 	}
 }
 
+// The check can answer late, for example after a slow fetch.
+func TestATaskThatIsBackOnItsRunnerGetsNoCommentFromALateCheck(t *testing.T) {
+	t.Parallel()
+	f, task := moved(t)
+	f.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", f.first, task)
+
+	f.answerCleanup(f.first, task, true)
+
+	if got := f.keptComments(task); len(got) != 0 {
+		t.Errorf("comments = %q about the runner of the task", got)
+	}
+	if all, _ := f.keptRowsOf(task); all != 0 {
+		t.Errorf("kept rows = %d", all)
+	}
+}
+
 func TestARunnerThatDidNotAnswerIsAskedAgainWithTheCheck(t *testing.T) {
 	t.Parallel()
 	f, task := moved(t)

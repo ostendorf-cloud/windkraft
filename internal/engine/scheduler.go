@@ -1126,7 +1126,8 @@ func allPushed(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTas
 // another allowed runner that reads no more than the bound one when the bound
 // one has no eligible account (see shouldMove), and, when all its work is pushed,
 // when the bound one is not ready, lacks the repository or is full. The option
-// names the runner it leaves, and startRun moves the task. It returns nil when nothing can take the run now, and notes why.
+// names the runner it leaves, and startRun moves the task. It returns nil when
+// nothing can take the run now, and notes why.
 func (t *tick) choose(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, steps []gen.Step) (*option, error) {
 	p, err := t.newPlacement(ctx, q, w, step, steps)
 	if err != nil || p == nil {

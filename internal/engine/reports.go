@@ -299,7 +299,8 @@ func (r *ReportsHandler) CleanupFinished(ctx context.Context, runnerID, taskID u
 }
 
 // keepCheckedWorkspace notes that the runner keeps a workspace it was to remove
-// and writes the comment that names it, once.
+// and writes the comment that names it, once. A task that is back on the runner
+// works in that workspace, so it gets no comment and nothing stays to check.
 func (s *Service) keepCheckedWorkspace(ctx context.Context, runnerID, taskID uuid.UUID) error {
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
@@ -311,9 +312,15 @@ func (s *Service) keepCheckedWorkspace(ctx context.Context, runnerID, taskID uui
 		if err != nil {
 			return err
 		}
+		if row.RunnerID != nil && *row.RunnerID == runnerID {
+			if err := q.ForgetCheckedWorkspace(ctx, sqlcgen.ForgetCheckedWorkspaceParams{TaskID: taskID, RunnerID: runnerID}); err != nil {
+				return fmt.Errorf("forget the check of the workspace: %w", err)
+			}
+			return nil
+		}
 		name, err := q.KeepCheckedWorkspace(ctx, sqlcgen.KeepCheckedWorkspaceParams{TaskID: taskID, RunnerID: runnerID})
 		if db.IsNoRows(err) {
-			return nil // The task is over or back on the runner, or the note is written.
+			return nil // The task is over, or the note is written.
 		}
 		if err != nil {
 			return fmt.Errorf("keep the workspace: %w", err)

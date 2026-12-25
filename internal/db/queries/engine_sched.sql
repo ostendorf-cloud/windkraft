@@ -365,7 +365,8 @@ SELECT r.name FROM kept JOIN runners r ON r.id = kept.runner_id;
 -- name: ForgetKeptWorkspace :exec
 DELETE FROM kept_workspaces WHERE task_id = @task_id AND runner_id = @runner_id;
 
--- The runner removed the workspace it was to check.
+-- Nothing is left to check: the runner removed the workspace, or the task is
+-- back on it.
 -- name: ForgetCheckedWorkspace :exec
 DELETE FROM kept_workspaces WHERE task_id = @task_id AND runner_id = @runner_id AND check_pushed;
 

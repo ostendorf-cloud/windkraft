@@ -231,7 +231,8 @@ type ForgetCheckedWorkspaceParams struct {
 	RunnerID uuid.UUID
 }
 
-// The runner removed the workspace it was to check.
+// Nothing is left to check: the runner removed the workspace, or the task is
+// back on it.
 func (q *Queries) ForgetCheckedWorkspace(ctx context.Context, arg ForgetCheckedWorkspaceParams) error {
 	_, err := q.db.Exec(ctx, forgetCheckedWorkspace, arg.TaskID, arg.RunnerID)
 	return err
