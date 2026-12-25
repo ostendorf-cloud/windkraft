@@ -66,12 +66,12 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		var proposed *cli.ProposedError
 		if errors.As(err, &proposed) {
 			if err := a.proposed(proposed.Entry); err != nil {
-				_, _ = fmt.Fprintln(stderr, "error:", err)
+				_, _ = fmt.Fprintln(stderr, "error:", safeBlock(err.Error()))
 				return exitFailed
 			}
 			return 0
 		}
-		_, _ = fmt.Fprintln(stderr, "error:", err)
+		_, _ = fmt.Fprintln(stderr, "error:", safeBlock(err.Error()))
 		var u usageError
 		if errors.As(err, &u) || errors.Is(err, cli.ErrReasonRequired) || errors.Is(err, cli.ErrReasonInvalid) || strings.HasPrefix(err.Error(), "unknown command") {
 			return exitUsage

@@ -886,6 +886,47 @@ func TestTerminalTextIsCleaned(t *testing.T) {
 	}
 }
 
+// The names a person or an agent stored also reach the terminal in errors and in
+// the list of the rules.
+func TestTerminalTextIsCleanedInErrorsAndRules(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	name := "evil\x1b]0;title\x07\u202ename"
+	f.answer = func(rw http.ResponseWriter, r *http.Request) bool {
+		var v any
+		switch r.URL.Path {
+		case "/v1/workflows":
+			v = gen.WorkflowList{Items: []gen.Workflow{{Id: workflowID, Name: name}}}
+		case "/v1/workflows/" + workflowID.String():
+			v = gen.Workflow{Id: workflowID, Name: name}
+		case "/v1/orchestrator/rules":
+			v = gen.OrchestratorRuleList{Items: []gen.OrchestratorRule{{Id: uuid.New(), ProjectName: &name, Text: "rule"}}}
+		default:
+			return false
+		}
+		rw.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(rw).Encode(v)
+		return true
+	}
+
+	for _, tt := range []struct {
+		args []string
+		code int
+	}{
+		{[]string{"workflows", "compare", workflowID.String()}, exitFailed},
+		{[]string{"orchestrator", "rules"}, 0},
+	} {
+		r := run(t, envFor(srv), "", tt.args...)
+		out := r.out + r.errOut
+		if r.code != tt.code || !strings.Contains(out, "]0;title") {
+			t.Errorf("%v = %d: %q", tt.args, r.code, out)
+		}
+		if strings.ContainsAny(out, "\x1b\x07\u202e") {
+			t.Errorf("%v printed a character that steers the terminal: %q", tt.args, out)
+		}
+	}
+}
+
 func TestWrongArgumentsAreAUsageError(t *testing.T) {
 	t.Parallel()
 	refused := 0

@@ -49,7 +49,7 @@ func (a *app) orchestratorWait() *cobra.Command {
 				switch {
 				case err != nil && cli.Temporary(err) && cmd.Context().Err() == nil:
 					if pause == 0 {
-						_, _ = fmt.Fprintln(a.stderr, "the server does not answer, trying again:", err)
+						_, _ = fmt.Fprintln(a.stderr, "the server does not answer, trying again:", safeBlock(err.Error()))
 						pause = waitPoll
 					} else {
 						pause = min(2*pause, waitBackoff)

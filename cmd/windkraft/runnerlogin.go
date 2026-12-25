@@ -190,7 +190,7 @@ func (a *app) runnerLoginSet() *cobra.Command {
 			names, err := loginHosts(ctx, c)
 			switch {
 			case err != nil:
-				_, _ = fmt.Fprintf(a.stderr, "The login is stored, but the hosts cannot be listed: %v\n", err)
+				_, _ = fmt.Fprintf(a.stderr, "The login is stored, but the hosts cannot be listed: %s\n", safeBlock(err.Error()))
 			case names != "":
 				_, _ = fmt.Fprintf(a.stdout, "\nThese hosts get the change now: %s. See `windkraft hosts list` for the result.\n", names)
 			}
@@ -231,7 +231,7 @@ func (a *app) runnerLoginDelete() *cobra.Command {
 			names, err := loginHosts(ctx, c)
 			switch {
 			case err != nil:
-				_, _ = fmt.Fprintf(a.stderr, "The hosts cannot be listed: %v\n", err)
+				_, _ = fmt.Fprintf(a.stderr, "The hosts cannot be listed: %s\n", safeBlock(err.Error()))
 			case names != "":
 				_, _ = fmt.Fprintf(a.stdout, "These hosts keep their copy: %s. Only revoking the token at GitHub ends its access.\n", names)
 			}

@@ -139,7 +139,7 @@ func (a *app) orchestratorRules() *cobra.Command {
 			for _, r := range items {
 				project := "all"
 				if r.ProjectName != nil {
-					project = *r.ProjectName
+					project = oneLine(*r.ProjectName)
 				}
 				_, _ = fmt.Fprintf(t, "%s\t%t\t%s\t%s\n", r.Id, r.Enabled, project, oneLine(r.Text))
 			}
