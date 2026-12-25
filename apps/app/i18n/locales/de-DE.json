@@ -372,7 +372,7 @@
     "usage": {
       "title": "Verbrauch",
       "noLimits": "Diese Aufgabe hat kein Limit.",
-      "none": "Noch kein Lauf dieser Aufgabe ist beendet.",
+      "none": "Noch kein Lauf dieser Aufgabe ist beendet. Nach dem ersten stehen hier Läufe, Tokens und Kosten.",
       "caption": "Verbrauch der Aufgabe nach Schritt",
       "column": {
         "step": "Schritt",
@@ -435,13 +435,15 @@
   "inbox": {
     "orchestrator": {
       "title": "Beim Orchestrator ({count})",
-      "empty": "Beim Orchestrator liegt nichts."
+      "empty": "Beim Orchestrator liegt nichts.",
+      "failed": "Die Aufgaben beim Orchestrator ließen sich nicht laden"
     },
     "done": {
       "title": "Erledigt ({count})",
       "acknowledge": "Abhaken",
       "acknowledgeAll": "Alle abhaken",
-      "doneAt": "Erledigt {time}"
+      "doneAt": "Erledigt {time}",
+      "failed": "Die erledigten Aufgaben ließen sich nicht laden"
     },
     "reason": {
       "human_step": "Wartet auf deine Antwort",
@@ -475,7 +477,7 @@
       "title": "Der Orchestrator schlägt vor: {operation}",
       "label": "Vorschlag des Orchestrators",
       "close": "Vorschlag schließen",
-      "gone": "Dieser Vorschlag ist nicht mehr offen."
+      "gone": "Dieser Vorschlag ist nicht mehr offen. Schließe ihn und wähle einen anderen Eintrag."
     },
     "personReason": {
       "passed_on": "An dich weitergegeben",
@@ -719,7 +721,7 @@
     "tokens": {
       "title": "API-Tokens",
       "text": "Mit einem Token nutzt ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten, zum Beispiel um Aufgaben mit dem Kommandozeilenprogramm anzulegen. Für manches braucht es dich in der Web-App, zum Beispiel um ein Konzept freizugeben.",
-      "empty": "Du hast keine API-Tokens.",
+      "empty": "Du hast keine API-Tokens. Erstelle eins, damit sich ein Werkzeug als du anmelden kann.",
       "new": "Neues Token",
       "name": "Name",
       "created": "Erstellt",
@@ -754,7 +756,7 @@
     "budgets": {
       "title": "Budgets",
       "text": "Lege für ein Konto, das pro Token zahlt, ein Tages- oder ein Monatsbudget fest, oder beide. Erreichen die geschätzten Kosten seiner Läufe im laufenden UTC-Tag oder -Monat ein Budget, startet auf seinen Runnern kein neuer Lauf, bis der Tag oder der Monat endet. Laufende Läufe werden beendet. Ein Konto mit Abo braucht kein Budget.",
-      "none": "Kein Konto hat ein Budget.",
+      "none": "Kein Konto hat ein Budget. Füge eins hinzu, um die Ausgaben eines Kontos zu begrenzen.",
       "account": "Konto",
       "monthly": "Monatsbudget (USD)",
       "daily": "Tagesbudget (USD)",
@@ -1260,7 +1262,7 @@
       "memory": "Arbeitsspeicher belegt",
       "disk": "Datenträger belegt",
       "chartLabel": "{title}, letzter Wert {latest}",
-      "empty": "Dieser Runner hat in diesem Zeitraum keine Metriken gemeldet.",
+      "empty": "Dieser Runner hat in diesem Zeitraum keine Metriken gemeldet. Wähle einen längeren Zeitraum oder prüfe, ob der Runner verbunden ist.",
       "failed": "Die Metriken konnten nicht geladen werden."
     },
     "signIn": {
@@ -1651,7 +1653,6 @@
     "accountLabel": "Account",
     "allAccounts": "Alle Accounts",
     "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage haben.",
-    "partial": "Ein Teil der Seite ließ sich nicht laden. Die anderen Teile zeigen, was sie haben.",
     "unknownModel": "Unbekanntes Modell",
     "unknownProvider": "Unbekannter Anbieter",
     "noStep": "Kein Schritt",
@@ -1877,7 +1878,8 @@
       "memory": "Speicher",
       "disk": "Festplatte",
       "noMetrics": "Noch keine Messung",
-      "runLine": "{step} · {agent} · gestartet {time}"
+      "runLine": "{step} · {agent} · gestartet {time}",
+      "runsFailed": "Die laufenden Sitzungen ließen sich nicht laden"
     },
     "usage": {
       "title": "Konten",
@@ -1893,13 +1895,11 @@
         "action": "Anbieter öffnen"
       }
     },
-    "section": {
-      "failed": "Dieser Teil konnte nicht geladen werden."
-    },
     "review": {
       "title": "Verbrauchsprüfung",
       "link": "Prüfung öffnen",
-      "all": "Alle Prüfungen"
+      "all": "Alle Prüfungen",
+      "failed": "Die Verbrauchsprüfung ließ sich nicht laden"
     }
   },
   "statusLine": {
@@ -2205,7 +2205,6 @@
     "runnerLabel": "Runner",
     "allRunners": "Alle Runner",
     "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage haben.",
-    "partial": "Ein Teil der Seite ließ sich nicht laden. Die anderen Teile zeigen, was sie haben.",
     "empty": {
       "title": "Noch keine Aktivität",
       "text": "Ein Lauf erscheint hier, sobald er startet.",
@@ -2833,7 +2832,7 @@
       "rules": {
         "title": "Deine Regeln",
         "text": "Schreib in einem Satz, wie der Orchestrator handeln soll, für alle Projekte oder für eines, etwa „Frag, bevor du eine Aufgabe abbrichst.“",
-        "empty": "Es gibt noch keine Regel.",
+        "empty": "Es gibt noch keine Regel. Lege eine an, um dem Orchestrator zu sagen, wie er handeln soll.",
         "add": "Regel anlegen",
         "edit": "Regel ändern",
         "editTitle": "Regel ändern",
@@ -2919,7 +2918,8 @@
       "dropped": "Verworfen",
       "declined": "Zurückgewiesen",
       "taken_back": "Zurückgenommen"
-    }
+    },
+    "clearFilters": "Filter zurücksetzen"
   },
   "priorityGroup": {
     "title": "Prioritätsgruppen",
@@ -2955,7 +2955,7 @@
     "askText": "Jedes Modell liest die Aufgabe und gibt seine Sicht, ohne die anderen zu sehen. Ein Lauf fasst die Sichten zusammen. Widersprechen sie sich, reagiert jedes einmal und ein letzter Lauf schreibt die Empfehlung.",
     "start": "Runde starten",
     "started": "Runde gestartet",
-    "none": "Noch kein Modell wurde zu dieser Aufgabe gefragt.",
+    "none": "Noch kein Modell wurde zu dieser Aufgabe gefragt. Frage mehrere Modelle, um ihre Antworten zu vergleichen.",
     "loadFailed": "Die Meinungen konnten nicht geladen werden.",
     "model": "Modell {number}",
     "addModel": "Modell hinzufügen",

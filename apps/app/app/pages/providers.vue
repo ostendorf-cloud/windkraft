@@ -74,11 +74,15 @@ async function setIndependent(value: boolean) {
   <ViewFrame
     :title="t('nav.providers')"
     :status="status"
+    shape="cards"
     :error="accounts.error.value"
     :empty-title="t('providers.empty.title')"
     :empty-text="t('providers.empty.text')"
     @retry="accounts.refetch()"
   >
+    <template #skeleton>
+      <LoadingSkeleton shape="cards" grid="grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3" :count="6" />
+    </template>
     <template #intro>
       <p>{{ t('providers.intro') }}</p>
     </template>

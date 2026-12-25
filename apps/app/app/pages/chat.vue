@@ -111,25 +111,24 @@ function dayLabel(date: string): string {
           {{ t('chat.older') }}
         </UiButton>
       </div>
-      <UiEmpty v-if="empty" class="border border-dashed">
-        <UiEmptyHeader>
-          <UiEmptyTitle>{{ search ? t('chat.search.none') : t('chat.empty.title') }}</UiEmptyTitle>
-          <UiEmptyDescription>{{
-            search ? t('chat.search.noneText') : t('chat.empty.text')
-          }}</UiEmptyDescription>
-        </UiEmptyHeader>
-      </UiEmpty>
-      <section v-for="day in days" :key="day.date" class="flex min-w-0 flex-col gap-3">
-        <h2 class="text-sm font-semibold text-muted-foreground">{{ dayLabel(day.date) }}</h2>
-        <ChatMessage
-          v-for="message in day.messages"
-          :key="message.id"
-          :message="message"
-          :correctable="correctable"
-          @take-back="decisions?.open($event, 'takeBack')"
-        />
-        <ChatDayLine v-if="day.counts.length > 0" :counts="day.counts" />
-      </section>
+      <ViewState
+        size="page"
+        :status="empty ? 'empty' : 'content'"
+        :empty-title="search ? t('chat.search.none') : t('chat.empty.title')"
+        :empty-text="search ? t('chat.search.noneText') : t('chat.empty.text')"
+      >
+        <section v-for="day in days" :key="day.date" class="flex min-w-0 flex-col gap-3">
+          <h2 class="text-sm font-semibold text-muted-foreground">{{ dayLabel(day.date) }}</h2>
+          <ChatMessage
+            v-for="message in day.messages"
+            :key="message.id"
+            :message="message"
+            :correctable="correctable"
+            @take-back="decisions?.open($event, 'takeBack')"
+          />
+          <ChatDayLine v-if="day.counts.length > 0" :counts="day.counts" />
+        </section>
+      </ViewState>
     </div>
     <template #dialogs>
       <OrchestratorDecisions ref="decisions" />

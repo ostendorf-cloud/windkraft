@@ -8,6 +8,7 @@ const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const login = useRunnerLoginQuery()
+const status = useViewState(login, () => (login.data.value ? 1 : 0))
 const { query: hostsQuery, items: allHosts } = useAllHostsQuery()
 const hostsState = computed(() => hostsRead(hostsQuery.status.value, hostsQuery.hasNextPage.value))
 
@@ -85,80 +86,70 @@ async function copy(text: string) {
         <UiAlertTitle>{{ t('hosts.off.title') }}</UiAlertTitle>
         <UiAlertDescription>{{ t('hosts.off.text') }}</UiAlertDescription>
       </UiAlert>
-      <div v-else-if="login.status.value === 'pending'" role="status" class="flex flex-col gap-2">
-        <span class="sr-only">{{ t('states.loading') }}</span>
-        <UiSkeleton class="h-16" />
-      </div>
-      <UiAlert v-else-if="!login.data.value" variant="destructive" role="alert">
-        <UiAlertDescription>
-          <p>{{ t(describeFailure(login.error.value).messageKey) }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="login.refetch()">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
-      <template v-else>
-        <p class="text-sm text-muted-foreground">{{ t('settings.runnerLogin.tokenAdvice') }}</p>
-        <ul class="flex flex-col divide-y">
-          <li
-            v-for="field in loginFields"
-            :key="field"
-            class="flex flex-wrap items-start justify-between gap-3 py-3"
-            :data-testid="`login-${field}`"
-          >
-            <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium">{{ t(`settings.runnerLogin.field.${field}`) }}</p>
-              <div class="text-sm wrap-anywhere text-muted-foreground">
-                <template v-if="!loginHas(login.data.value, field)">
-                  {{ t('settings.runnerLogin.notStored') }}
-                </template>
-                <template v-else-if="field === 'gh_token'">{{ t('settings.runnerLogin.stored') }}</template>
-                <template v-else-if="field === 'signing_key'">
-                  <code class="block font-mono">{{ login.data.value.signing_public_key }}</code>
-                  <span class="mt-1 block">{{ t('settings.runnerLogin.signingHint') }}</span>
-                  <UiButton
-                    variant="outline"
-                    size="sm"
-                    class="mt-2"
-                    @click="copy(login.data.value.signing_public_key ?? '')"
-                  >
-                    {{ t('host.key.copyKey') }}
-                  </UiButton>
-                </template>
-                <template v-else>{{ login.data.value[field] }}</template>
-              </div>
-            </div>
-            <UiButton
-              v-if="loginHas(login.data.value, field)"
-              variant="outline"
-              size="sm"
-              :aria-label="
-                t('settings.runnerLogin.clearLabel', { field: t(`settings.runnerLogin.field.${field}`) })
-              "
-              @click="clearing = field"
+      <ViewState v-else :status="status" :error="login.error.value" shape="form" @retry="login.refetch()">
+        <template v-if="login.data.value">
+          <p class="text-sm text-muted-foreground">{{ t('settings.runnerLogin.tokenAdvice') }}</p>
+          <ul class="flex flex-col divide-y">
+            <li
+              v-for="field in loginFields"
+              :key="field"
+              class="flex flex-wrap items-start justify-between gap-3 py-3"
+              :data-testid="`login-${field}`"
             >
-              {{ t('settings.runnerLogin.clear') }}
-            </UiButton>
-          </li>
-          <li class="py-3">
-            <p class="text-sm font-medium">{{ t('settings.runnerLogin.plugins') }}</p>
-            <div class="text-sm wrap-anywhere text-muted-foreground">
-              <template v-if="login.data.value.plugins.length === 0">
-                {{ t('settings.runnerLogin.noPlugins') }}
-              </template>
-              <ul v-else>
-                <li v-for="plugin in login.data.value.plugins" :key="plugin.plugin">{{ plugin.plugin }}</li>
-              </ul>
-            </div>
-          </li>
-        </ul>
-        <div class="flex flex-wrap gap-2">
-          <UiButton @click="editing = true">{{ t('settings.runnerLogin.change') }}</UiButton>
-          <UiButton v-if="anyStored" variant="outline" @click="deleting = true">{{
-            t('settings.runnerLogin.delete')
-          }}</UiButton>
-        </div>
-      </template>
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-medium">{{ t(`settings.runnerLogin.field.${field}`) }}</p>
+                <div class="text-sm wrap-anywhere text-muted-foreground">
+                  <template v-if="!loginHas(login.data.value, field)">
+                    {{ t('settings.runnerLogin.notStored') }}
+                  </template>
+                  <template v-else-if="field === 'gh_token'">{{ t('settings.runnerLogin.stored') }}</template>
+                  <template v-else-if="field === 'signing_key'">
+                    <code class="block font-mono">{{ login.data.value.signing_public_key }}</code>
+                    <span class="mt-1 block">{{ t('settings.runnerLogin.signingHint') }}</span>
+                    <UiButton
+                      variant="outline"
+                      size="sm"
+                      class="mt-2"
+                      @click="copy(login.data.value.signing_public_key ?? '')"
+                    >
+                      {{ t('host.key.copyKey') }}
+                    </UiButton>
+                  </template>
+                  <template v-else>{{ login.data.value[field] }}</template>
+                </div>
+              </div>
+              <UiButton
+                v-if="loginHas(login.data.value, field)"
+                variant="outline"
+                size="sm"
+                :aria-label="
+                  t('settings.runnerLogin.clearLabel', { field: t(`settings.runnerLogin.field.${field}`) })
+                "
+                @click="clearing = field"
+              >
+                {{ t('settings.runnerLogin.clear') }}
+              </UiButton>
+            </li>
+            <li class="py-3">
+              <p class="text-sm font-medium">{{ t('settings.runnerLogin.plugins') }}</p>
+              <div class="text-sm wrap-anywhere text-muted-foreground">
+                <template v-if="login.data.value.plugins.length === 0">
+                  {{ t('settings.runnerLogin.noPlugins') }}
+                </template>
+                <ul v-else>
+                  <li v-for="plugin in login.data.value.plugins" :key="plugin.plugin">{{ plugin.plugin }}</li>
+                </ul>
+              </div>
+            </li>
+          </ul>
+          <div class="flex flex-wrap gap-2">
+            <UiButton @click="editing = true">{{ t('settings.runnerLogin.change') }}</UiButton>
+            <UiButton v-if="anyStored" variant="outline" @click="deleting = true">{{
+              t('settings.runnerLogin.delete')
+            }}</UiButton>
+          </div>
+        </template>
+      </ViewState>
     </UiCardContent>
     <RunnerLoginDialog
       v-if="login.data.value"

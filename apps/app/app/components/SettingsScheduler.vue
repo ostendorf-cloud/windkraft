@@ -10,6 +10,7 @@ const format = useFormat()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const scheduler = useSchedulerQuery()
+const status = useViewState(scheduler, () => (scheduler.data.value ? 1 : 0))
 
 const confirming = ref(false)
 const busy = ref(false)
@@ -47,102 +48,87 @@ function stopText(stop: Schemas['BudgetStop']): string {
       <UiCardDescription>{{ t('settings.scheduler.text') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent>
-      <div v-if="scheduler.status.value === 'pending'" role="status" class="flex flex-col gap-2">
-        <span class="sr-only">{{ t('states.loading') }}</span>
-        <UiSkeleton class="h-10" />
-        <UiSkeleton class="h-24" />
-      </div>
-      <UiAlert
-        v-else-if="scheduler.status.value === 'error' && !scheduler.data.value"
-        variant="destructive"
-        role="alert"
-      >
-        <UiAlertDescription>
-          <p>{{ t(describeFailure(scheduler.error.value).messageKey) }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="scheduler.refetch()">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
-      <div v-else-if="scheduler.data.value" class="flex flex-col gap-6">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="flex items-center gap-2 font-medium">
-            <component :is="scheduler.data.value.paused ? Pause : Play" class="size-4" aria-hidden="true" />
+      <ViewState :status="status" :error="scheduler.error.value" shape="form" @retry="scheduler.refetch()">
+        <div v-if="scheduler.data.value" class="flex flex-col gap-6">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="flex items-center gap-2 font-medium">
+              <component :is="scheduler.data.value.paused ? Pause : Play" class="size-4" aria-hidden="true" />
+              {{
+                scheduler.data.value.paused ? t('settings.scheduler.paused') : t('settings.scheduler.running')
+              }}
+            </p>
+            <UiButton v-if="scheduler.data.value.paused" :disabled="busy" @click="set(false)">
+              <Play />
+              {{ t('settings.scheduler.resume') }}
+            </UiButton>
+            <UiButton v-else variant="outline" :disabled="busy" @click="confirming = true">
+              <Pause />
+              {{ t('settings.scheduler.pause') }}
+            </UiButton>
+          </div>
+          <p class="text-sm text-muted-foreground">
             {{
-              scheduler.data.value.paused ? t('settings.scheduler.paused') : t('settings.scheduler.running')
+              t(
+                'settings.scheduler.waiting',
+                { count: scheduler.data.value.waiting },
+                scheduler.data.value.waiting,
+              )
             }}
           </p>
-          <UiButton v-if="scheduler.data.value.paused" :disabled="busy" @click="set(false)">
-            <Play />
-            {{ t('settings.scheduler.resume') }}
-          </UiButton>
-          <UiButton v-else variant="outline" :disabled="busy" @click="confirming = true">
-            <Pause />
-            {{ t('settings.scheduler.pause') }}
-          </UiButton>
+
+          <section :aria-label="t('settings.scheduler.slotsTitle')">
+            <h3 class="mb-2 text-sm font-semibold">{{ t('settings.scheduler.slotsTitle') }}</h3>
+            <p v-if="scheduler.data.value.agent_types.length === 0" class="text-sm text-muted-foreground">
+              {{ t('settings.scheduler.noSlots') }}
+            </p>
+            <ul v-else class="flex flex-col gap-1 text-sm">
+              <li
+                v-for="item in scheduler.data.value.agent_types"
+                :key="item.agent_type"
+                class="flex justify-between gap-4"
+              >
+                <span class="font-mono">{{ item.agent_type }}</span>
+                <span class="tabular-nums">
+                  {{ t('settings.scheduler.slotsOf', { running: item.running, slots: item.slots }) }}
+                </span>
+              </li>
+            </ul>
+          </section>
+
+          <section :aria-label="t('settings.scheduler.limitsTitle')">
+            <h3 class="mb-2 text-sm font-semibold">{{ t('settings.scheduler.limitsTitle') }}</h3>
+            <p v-if="scheduler.data.value.limit_pauses.length === 0" class="text-sm text-muted-foreground">
+              {{ t('settings.scheduler.noLimits') }}
+            </p>
+            <ul v-else class="flex flex-col gap-1 text-sm">
+              <li
+                v-for="pause in scheduler.data.value.limit_pauses"
+                :key="`${pause.account}:${pause.agent_type}`"
+              >
+                {{
+                  t('settings.scheduler.limitUntil', {
+                    account: pause.account,
+                    type: pause.agent_type,
+                    time: format.dateTime(pause.paused_until),
+                  })
+                }}
+              </li>
+            </ul>
+          </section>
+
+          <section :aria-label="t('settings.scheduler.budgetsTitle')">
+            <h3 class="mb-2 text-sm font-semibold">{{ t('settings.scheduler.budgetsTitle') }}</h3>
+            <p v-if="scheduler.data.value.budget_stops.length === 0" class="text-sm text-muted-foreground">
+              {{ t('settings.scheduler.noBudgetStops') }}
+            </p>
+            <ul v-else class="flex flex-col gap-1 text-sm">
+              <li v-for="stop in scheduler.data.value.budget_stops" :key="stop.account">
+                {{ stopText(stop) }}
+              </li>
+            </ul>
+          </section>
         </div>
-        <p class="text-sm text-muted-foreground">
-          {{
-            t(
-              'settings.scheduler.waiting',
-              { count: scheduler.data.value.waiting },
-              scheduler.data.value.waiting,
-            )
-          }}
-        </p>
-
-        <section :aria-label="t('settings.scheduler.slotsTitle')">
-          <h3 class="mb-2 text-sm font-semibold">{{ t('settings.scheduler.slotsTitle') }}</h3>
-          <p v-if="scheduler.data.value.agent_types.length === 0" class="text-sm text-muted-foreground">
-            {{ t('settings.scheduler.noSlots') }}
-          </p>
-          <ul v-else class="flex flex-col gap-1 text-sm">
-            <li
-              v-for="item in scheduler.data.value.agent_types"
-              :key="item.agent_type"
-              class="flex justify-between gap-4"
-            >
-              <span class="font-mono">{{ item.agent_type }}</span>
-              <span class="tabular-nums">
-                {{ t('settings.scheduler.slotsOf', { running: item.running, slots: item.slots }) }}
-              </span>
-            </li>
-          </ul>
-        </section>
-
-        <section :aria-label="t('settings.scheduler.limitsTitle')">
-          <h3 class="mb-2 text-sm font-semibold">{{ t('settings.scheduler.limitsTitle') }}</h3>
-          <p v-if="scheduler.data.value.limit_pauses.length === 0" class="text-sm text-muted-foreground">
-            {{ t('settings.scheduler.noLimits') }}
-          </p>
-          <ul v-else class="flex flex-col gap-1 text-sm">
-            <li
-              v-for="pause in scheduler.data.value.limit_pauses"
-              :key="`${pause.account}:${pause.agent_type}`"
-            >
-              {{
-                t('settings.scheduler.limitUntil', {
-                  account: pause.account,
-                  type: pause.agent_type,
-                  time: format.dateTime(pause.paused_until),
-                })
-              }}
-            </li>
-          </ul>
-        </section>
-
-        <section :aria-label="t('settings.scheduler.budgetsTitle')">
-          <h3 class="mb-2 text-sm font-semibold">{{ t('settings.scheduler.budgetsTitle') }}</h3>
-          <p v-if="scheduler.data.value.budget_stops.length === 0" class="text-sm text-muted-foreground">
-            {{ t('settings.scheduler.noBudgetStops') }}
-          </p>
-          <ul v-else class="flex flex-col gap-1 text-sm">
-            <li v-for="stop in scheduler.data.value.budget_stops" :key="stop.account">
-              {{ stopText(stop) }}
-            </li>
-          </ul>
-        </section>
-      </div>
+      </ViewState>
     </UiCardContent>
     <ConfirmDialog
       v-model:open="confirming"

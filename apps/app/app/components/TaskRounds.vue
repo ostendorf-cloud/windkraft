@@ -12,22 +12,24 @@ const format = useFormat()
 const enumLabel = useEnumLabel()
 const rounds = useTaskRoundsQuery(() => props.taskId)
 const returns = computed<Schemas['TaskReturn'][]>(() => rounds.data.value?.returns ?? [])
+const failed = computed(() => rounds.status.value === 'error' && !rounds.data.value)
 const describe = (item: Schemas['TaskReturn']) =>
   `${enumLabel('activity.results.returnReason', item.reason)} · ${format.dateTime(item.at)}`
 </script>
 
 <template>
   <section
-    v-if="returns.length > 0"
+    v-if="returns.length > 0 || failed"
     class="flex flex-col gap-3"
     :aria-label="t('task.rounds.title')"
     data-testid="task-rounds"
   >
     <component :is="level" class="leading-none font-semibold">{{ t('task.rounds.title') }}</component>
-    <p class="text-sm text-muted-foreground">
+    <LoadError v-if="failed" :error="rounds.error.value" @retry="rounds.refetch()" />
+    <p v-if="!failed" class="text-sm text-muted-foreground">
       {{ t('task.rounds.summary', { count: rounds.data.value?.rounds ?? 1 }) }}
     </p>
-    <ol class="flex flex-col divide-y rounded-md border text-sm">
+    <ol v-if="!failed" class="flex flex-col divide-y rounded-md border text-sm">
       <li v-for="(item, i) in returns" :key="item.comment_id" class="flex min-w-0 flex-col gap-1 p-3">
         <p class="font-medium wrap-anywhere">
           {{ t('task.rounds.entry', { round: i + 2, from: item.step_name, to: item.target_step_name }) }}

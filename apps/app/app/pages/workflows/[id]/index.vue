@@ -74,6 +74,7 @@ async function remove() {
   <ViewFrame
     :title="workflow?.name ?? t('nav.workflows')"
     :status="status === 'empty' ? 'error' : status"
+    shape="detail"
     :error="query.error.value"
     :back="{ to: localePath('/workflows'), label: t('nav.workflows') }"
     @retry="query.refetch()"

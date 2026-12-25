@@ -1589,12 +1589,14 @@ test.describe('accessibility of the admin views', () => {
     await page.emulateMedia({ colorScheme: 'dark' })
     let release = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))
+    // The button is disabled while the save runs and fades back in with the answer.
     await page.route('**/v1/settings', async (route) => {
-      await held
+      if (route.request().method() === 'PUT') await held
       await route.continue()
     })
     await page.goto('/en-US/providers')
     const save = page.getByRole('button', { name: 'Save the default' })
+    await save.click()
     await expect(save).toBeDisabled()
     // Stops the fade at its first frame, the state axe met in CI.
     const fade = await save.evaluateHandle((button) => ({

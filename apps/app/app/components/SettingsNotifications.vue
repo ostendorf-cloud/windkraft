@@ -11,6 +11,7 @@ const preferences = useQuery({
   query: async ({ signal }) => (await $api.GET('/me/notifications', { signal })).data,
 })
 const current = computed(() => preferences.data.value)
+const status = useViewState(preferences, () => (preferences.data.value ? 1 : 0))
 const away = computed(() => runningAbsence(current.value?.away_until))
 
 // While the orchestrator is off nothing is with it, so there is nothing to choose.
@@ -49,23 +50,29 @@ async function store(change: Partial<Schemas['NotificationPreferences']>, messag
       <UiCardDescription>{{ t('settings.notifications.text') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent class="flex flex-col gap-6">
-      <UiButton v-if="preferences.error.value" variant="outline" @click="preferences.refetch()">
-        {{ t('states.error.retry') }}
-      </UiButton>
-      <UiField v-else-if="withOrchestrator" orientation="horizontal" class="w-auto">
-        <UiSwitch
-          id="notify-orchestrator"
-          :model-value="current?.include_orchestrator ?? false"
-          :disabled="busy"
-          @update:model-value="save.mutate({ include_orchestrator: $event })"
-        />
-        <UiFieldContent>
-          <UiFieldLabel for="notify-orchestrator">{{
-            t('settings.notifications.orchestrator')
-          }}</UiFieldLabel>
-          <UiFieldDescription>{{ t('settings.notifications.orchestratorText') }}</UiFieldDescription>
-        </UiFieldContent>
-      </UiField>
+      <ViewState
+        v-if="status !== 'content' || preferences.error.value || withOrchestrator"
+        :status="status"
+        :error="preferences.error.value"
+        shape="form"
+        :count="1"
+        @retry="preferences.refetch()"
+      >
+        <UiField v-if="withOrchestrator" orientation="horizontal" class="w-auto">
+          <UiSwitch
+            id="notify-orchestrator"
+            :model-value="current?.include_orchestrator ?? false"
+            :disabled="busy"
+            @update:model-value="save.mutate({ include_orchestrator: $event })"
+          />
+          <UiFieldContent>
+            <UiFieldLabel for="notify-orchestrator">{{
+              t('settings.notifications.orchestrator')
+            }}</UiFieldLabel>
+            <UiFieldDescription>{{ t('settings.notifications.orchestratorText') }}</UiFieldDescription>
+          </UiFieldContent>
+        </UiField>
+      </ViewState>
       <PushDeviceSetting />
       <template v-if="current">
         <p class="text-sm text-muted-foreground">{{ t('settings.notifications.held') }}</p>

@@ -6,7 +6,11 @@ import type { Schemas } from '@windkraft/api-client'
 const props = defineProps<{
   sums: Schemas['UsageSums']
   agents: UsageLine[]
+  /** The state of the read of the agents. */
+  status: ViewStatus
+  error?: unknown
 }>()
+const emit = defineEmits<{ retry: [] }>()
 
 const { t, te } = useI18n()
 const format = useFormat()
@@ -45,50 +49,52 @@ const agents = computed(() =>
           </dd>
         </div>
       </dl>
-      <template v-if="agents.length > 0">
-        <svg
-          viewBox="0 0 100 8"
-          preserveAspectRatio="none"
-          class="h-3 w-full"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <rect x="0" y="0" width="100" height="8" rx="2" class="fill-muted" />
-          <rect
-            v-for="agent in agents"
-            :key="agent.agent.key"
-            :x="xOf.get(agent.agent.key)?.x ?? 0"
-            y="0"
-            :width="xOf.get(agent.agent.key)?.width ?? 0"
-            height="8"
-            :fill="agent.color"
-          />
-        </svg>
-        <ul class="flex flex-col gap-2 text-sm" data-testid="usage-agents">
-          <li
-            v-for="agent in agents"
-            :key="agent.agent.key"
-            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"
+      <ViewState :status="status" :error="error" :count="2" @retry="emit('retry')">
+        <template v-if="agents.length > 0">
+          <svg
+            viewBox="0 0 100 8"
+            preserveAspectRatio="none"
+            class="h-3 w-full"
+            aria-hidden="true"
+            focusable="false"
           >
-            <span class="flex items-center gap-2 font-medium">
-              <span
-                class="inline-block size-3 rounded-sm"
-                :style="{ backgroundColor: agent.color }"
-                aria-hidden="true"
-              />
-              {{ agent.name }}
-            </span>
-            <span class="text-muted-foreground tabular-nums">
-              {{
-                t('usage.summary.line', {
-                  tokens: format.number(agent.agent.tokens),
-                  cost: format.cost(agent.agent.cost),
-                })
-              }}
-            </span>
-          </li>
-        </ul>
-      </template>
+            <rect x="0" y="0" width="100" height="8" rx="2" class="fill-muted" />
+            <rect
+              v-for="agent in agents"
+              :key="agent.agent.key"
+              :x="xOf.get(agent.agent.key)?.x ?? 0"
+              y="0"
+              :width="xOf.get(agent.agent.key)?.width ?? 0"
+              height="8"
+              :fill="agent.color"
+            />
+          </svg>
+          <ul class="flex flex-col gap-2 text-sm" data-testid="usage-agents">
+            <li
+              v-for="agent in agents"
+              :key="agent.agent.key"
+              class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"
+            >
+              <span class="flex items-center gap-2 font-medium">
+                <span
+                  class="inline-block size-3 rounded-sm"
+                  :style="{ backgroundColor: agent.color }"
+                  aria-hidden="true"
+                />
+                {{ agent.name }}
+              </span>
+              <span class="text-muted-foreground tabular-nums">
+                {{
+                  t('usage.summary.line', {
+                    tokens: format.number(agent.agent.tokens),
+                    cost: format.cost(agent.agent.cost),
+                  })
+                }}
+              </span>
+            </li>
+          </ul>
+        </template>
+      </ViewState>
       <p class="text-sm text-muted-foreground" data-testid="usage-cost-note">{{ t('usage.summary.note') }}</p>
       <p v-if="uncosted > 0" class="text-sm text-muted-foreground" data-testid="usage-uncosted">
         {{ t('usage.summary.uncosted', { count: format.number(uncosted) }) }}

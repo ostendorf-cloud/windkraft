@@ -45,6 +45,7 @@ const history = useRunnerMetricsQuery(
   () => metricsRangeOf(props.range),
 )
 const view = computed(() => metricsChartView(history.data.value))
+const historyStatus = useViewState(history, () => (history.data.value ? 1 : 0))
 const bucketSeconds = computed(() => history.data.value?.bucket_seconds ?? 600)
 const wide = computed(() => props.range === '1h' || props.range === '24h')
 function tickX(at: number): string {
@@ -98,16 +99,25 @@ const used = computed(() => props.runner.capacity.filter((item) => item.slots > 
       </dl>
       <p v-else class="text-sm text-muted-foreground">{{ t('overview.hosts.noMetrics') }}</p>
 
-      <div v-if="!compact && !view.empty" role="img" :aria-label="cpuLabel" data-testid="overview-host-chart">
-        <RunnerMetricsChart
-          :points="view.cpu"
-          :top="100"
-          :bucket-seconds="bucketSeconds"
-          color="var(--chart-1)"
-          :y-label="format.percent"
-          :x-label="tickX"
-        />
-      </div>
+      <ViewState
+        v-if="!compact && (historyStatus !== 'content' || !view.empty)"
+        :status="historyStatus"
+        :error="historyStatus === 'error' ? history.error.value : undefined"
+        :error-title="t('runner.metrics.failed')"
+        shape="chart"
+        @retry="history.refetch()"
+      >
+        <div role="img" :aria-label="cpuLabel" data-testid="overview-host-chart">
+          <RunnerMetricsChart
+            :points="view.cpu"
+            :top="100"
+            :bucket-seconds="bucketSeconds"
+            color="var(--chart-1)"
+            :y-label="format.percent"
+            :x-label="tickX"
+          />
+        </div>
+      </ViewState>
 
       <div>
         <h4 class="mb-2 text-sm font-medium">{{ t('overview.hosts.runs') }}</h4>

@@ -6,6 +6,7 @@ const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const settings = useSettingsQuery()
+const status = useViewState(settings, () => (settings.data.value ? 1 : 0))
 const providers = useProviderAccountsQuery()
 
 const models = ref<ChoiceValues[]>([])
@@ -56,25 +57,25 @@ async function save() {
       <UiCardDescription data-testid="opinions-auto">{{ t('settings.opinions.auto') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent>
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
-        <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-        </UiAlert>
-        <p v-if="settings.data.value && models.length === 0" class="text-sm text-muted-foreground">
-          {{ t('settings.opinions.none') }}
-        </p>
-        <OpinionModels
-          :model-value="models"
-          field="opinion_runs"
-          :errors="errors"
-          @update:model-value="change"
-        />
-        <div>
-          <UiButton type="submit" :disabled="busy || !settings.data.value">{{
-            t('settings.opinions.save')
-          }}</UiButton>
-        </div>
-      </form>
+      <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
+        <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
+          <UiAlert v-if="failure" variant="destructive" role="alert">
+            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+          </UiAlert>
+          <ViewState v-if="models.length === 0" status="empty" :empty-text="t('settings.opinions.none')" />
+          <OpinionModels
+            :model-value="models"
+            field="opinion_runs"
+            :errors="errors"
+            @update:model-value="change"
+          />
+          <div>
+            <UiButton type="submit" :disabled="busy || !settings.data.value">{{
+              t('settings.opinions.save')
+            }}</UiButton>
+          </div>
+        </form>
+      </ViewState>
     </UiCardContent>
   </UiCard>
 </template>

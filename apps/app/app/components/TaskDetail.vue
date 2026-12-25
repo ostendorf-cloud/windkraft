@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { CircleAlert, CirclePause, GitMerge, Maximize2, Pencil, RefreshCw, X } from '@lucide/vue'
+import { CircleAlert, CirclePause, GitMerge, Maximize2, Pencil, X } from '@lucide/vue'
 import { priorities, type Schemas } from '@windkraft/api-client'
 
 // A task in full: header, the form for the human step it waits on, state and step, the
@@ -171,319 +171,317 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
 
 <template>
   <section class="flex flex-col gap-6" :aria-label="variant === 'panel' ? t('task.detail.label') : undefined">
-    <div v-if="status === 'loading'" role="status" class="flex flex-col gap-3">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-8 w-2/3" />
-      <UiSkeleton class="h-24" />
-      <UiSkeleton class="h-40" />
-    </div>
+    <ViewState
+      size="page"
+      shape="detail"
+      :status="status"
+      :error="status === 'error' ? taskQuery.error.value : undefined"
+      @retry="taskQuery.refetch()"
+    >
+      <template v-if="task">
+        <header class="flex items-start justify-between gap-3">
+          <div class="flex min-w-0 flex-col gap-1">
+            <p class="text-sm text-muted-foreground tabular-nums">
+              {{ t('task.number', { number: task.number }) }}
+              <template v-if="project"> · {{ project.name }}</template>
+            </p>
+            <component
+              :is="variant === 'page' ? 'h1' : 'h2'"
+              ref="heading"
+              tabindex="-1"
+              class="text-xl font-semibold break-words outline-none"
+            >
+              {{ title }}
+            </component>
+          </div>
+          <div class="flex shrink-0 gap-1">
+            <UiButton
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="t('task.edit.open')"
+              @click="editing = true"
+            >
+              <Pencil />
+            </UiButton>
+            <UiButton
+              v-if="variant === 'panel'"
+              as-child
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="t('task.detail.openFull')"
+            >
+              <NuxtLink :to="localePath(`/tasks/${task.id}`)"><Maximize2 /></NuxtLink>
+            </UiButton>
+            <UiButton
+              v-if="variant === 'panel'"
+              as-child
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="t('task.detail.close')"
+            >
+              <NuxtLink :to="closeTo"><X /></NuxtLink>
+            </UiButton>
+          </div>
+        </header>
 
-    <UiAlert v-else-if="status === 'error'" variant="destructive" role="alert">
-      <CircleAlert />
-      <UiAlertTitle>{{ t('states.error.title') }}</UiAlertTitle>
-      <UiAlertDescription>
-        <p>{{ t(describeFailure(taskQuery.error.value).messageKey) }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="taskQuery.refetch()">
-          <RefreshCw />
-          {{ t('states.error.retry') }}
-        </UiButton>
-      </UiAlertDescription>
-    </UiAlert>
+        <UiAlert v-if="task.waits_for_paused_runner" role="status" data-testid="task-runner-paused">
+          <CirclePause />
+          <UiAlertDescription class="min-w-0 wrap-anywhere">
+            <p>{{ t('task.runnerPaused.text') }}</p>
+            <NuxtLink :to="localePath('/runners')" class="underline underline-offset-4">{{
+              t('task.runnerPaused.link')
+            }}</NuxtLink>
+          </UiAlertDescription>
+        </UiAlert>
 
-    <template v-else-if="task">
-      <header class="flex items-start justify-between gap-3">
-        <div class="flex min-w-0 flex-col gap-1">
-          <p class="text-sm text-muted-foreground tabular-nums">
-            {{ t('task.number', { number: task.number }) }}
-            <template v-if="project"> · {{ project.name }}</template>
-          </p>
-          <component
-            :is="variant === 'page' ? 'h1' : 'h2'"
-            ref="heading"
-            tabindex="-1"
-            class="text-xl font-semibold break-words outline-none"
-          >
-            {{ title }}
+        <UiAlert v-if="task.kept_on_runner_reason" role="status" data-testid="task-kept-on-runner">
+          <CirclePause />
+          <UiAlertDescription class="min-w-0 wrap-anywhere">
+            <p>{{ t('task.keptOnRunner', { runner: task.runner_name }) }}</p>
+            <!-- The alert of a runner that is not ready already has the reason. -->
+            <p v-if="!task.runners_not_ready.length">{{ task.kept_on_runner_reason }}</p>
+          </UiAlertDescription>
+        </UiAlert>
+
+        <UiAlert
+          v-for="runner in task.runners_not_ready"
+          :key="runner.runner_id"
+          variant="destructive"
+          role="status"
+          data-testid="task-runner-not-ready"
+        >
+          <CircleAlert />
+          <UiAlertTitle class="line-clamp-none min-w-0 wrap-anywhere">{{
+            t('task.runnerNotReady.title', { name: runner.name })
+          }}</UiAlertTitle>
+          <UiAlertDescription class="min-w-0 wrap-anywhere">
+            <p>{{ runner.reason }}</p>
+            <NuxtLink :to="localePath('/runners')" class="underline underline-offset-4">{{
+              t('task.runnerNotReady.link')
+            }}</NuxtLink>
+          </UiAlertDescription>
+        </UiAlert>
+
+        <UiAlert v-if="task.hold" role="status" data-testid="task-hold">
+          <UiAlertTitle>{{ t('task.hold.heading') }}</UiAlertTitle>
+          <UiAlertDescription class="min-w-0 wrap-anywhere">
+            <p>{{ task.hold.reason }}</p>
+            <p v-if="task.hold.until_task">
+              {{ t('task.hold.waitsFor') }}
+              <NuxtLink
+                :to="localePath(`/tasks/${task.hold.until_task.id}`)"
+                class="underline underline-offset-4"
+                >#{{ task.hold.until_task.number }} {{ task.hold.until_task.title }}</NuxtLink
+              >
+            </p>
+            <p>
+              {{
+                task.hold.held_by.by_orchestrator
+                  ? t('task.hold.byOrchestrator', { time: format.dateTime(task.hold.created_at) })
+                  : t('task.hold.byPerson', {
+                      name: task.hold.held_by.user?.github_login ?? '',
+                      time: format.dateTime(task.hold.created_at),
+                    })
+              }}
+            </p>
+          </UiAlertDescription>
+        </UiAlert>
+
+        <UiAlert v-if="task.no_reaction_since" role="status">
+          <UiAlertTitle class="line-clamp-none">{{
+            task.person_reason === 'orchestrator_limit'
+              ? t('orchestrator.notReacting.limitTitle')
+              : t('inbox.noReactionSince', { time: format.dateTime(task.no_reaction_since) })
+          }}</UiAlertTitle>
+        </UiAlert>
+
+        <UiAlert v-if="task.passed_on_reason">
+          <UiAlertTitle>{{ t('task.action.passedOn') }}</UiAlertTitle>
+          <UiAlertDescription class="min-w-0 wrap-anywhere">{{ task.passed_on_reason }}</UiAlertDescription>
+        </UiAlert>
+
+        <section
+          v-if="proposals.items.value.length > 0"
+          class="flex min-w-0 flex-col gap-3"
+          :aria-label="t('orchestrator.proposals')"
+        >
+          <component :is="variant === 'page' ? 'h2' : 'h3'" class="text-sm font-semibold">
+            {{ t('orchestrator.proposals') }}
           </component>
-        </div>
-        <div class="flex shrink-0 gap-1">
-          <UiButton variant="ghost" size="icon-sm" :aria-label="t('task.edit.open')" @click="editing = true">
-            <Pencil />
-          </UiButton>
-          <UiButton
-            v-if="variant === 'panel'"
-            as-child
-            variant="ghost"
-            size="icon-sm"
-            :aria-label="t('task.detail.openFull')"
-          >
-            <NuxtLink :to="localePath(`/tasks/${task.id}`)"><Maximize2 /></NuxtLink>
-          </UiButton>
-          <UiButton
-            v-if="variant === 'panel'"
-            as-child
-            variant="ghost"
-            size="icon-sm"
-            :aria-label="t('task.detail.close')"
-          >
-            <NuxtLink :to="closeTo"><X /></NuxtLink>
-          </UiButton>
-        </div>
-      </header>
-
-      <UiAlert v-if="task.waits_for_paused_runner" role="status" data-testid="task-runner-paused">
-        <CirclePause />
-        <UiAlertDescription class="min-w-0 wrap-anywhere">
-          <p>{{ t('task.runnerPaused.text') }}</p>
-          <NuxtLink :to="localePath('/runners')" class="underline underline-offset-4">{{
-            t('task.runnerPaused.link')
-          }}</NuxtLink>
-        </UiAlertDescription>
-      </UiAlert>
-
-      <UiAlert v-if="task.kept_on_runner_reason" role="status" data-testid="task-kept-on-runner">
-        <CirclePause />
-        <UiAlertDescription class="min-w-0 wrap-anywhere">
-          <p>{{ t('task.keptOnRunner', { runner: task.runner_name }) }}</p>
-          <!-- The alert of a runner that is not ready already has the reason. -->
-          <p v-if="!task.runners_not_ready.length">{{ task.kept_on_runner_reason }}</p>
-        </UiAlertDescription>
-      </UiAlert>
-
-      <UiAlert
-        v-for="runner in task.runners_not_ready"
-        :key="runner.runner_id"
-        variant="destructive"
-        role="status"
-        data-testid="task-runner-not-ready"
-      >
-        <CircleAlert />
-        <UiAlertTitle class="line-clamp-none min-w-0 wrap-anywhere">{{
-          t('task.runnerNotReady.title', { name: runner.name })
-        }}</UiAlertTitle>
-        <UiAlertDescription class="min-w-0 wrap-anywhere">
-          <p>{{ runner.reason }}</p>
-          <NuxtLink :to="localePath('/runners')" class="underline underline-offset-4">{{
-            t('task.runnerNotReady.link')
-          }}</NuxtLink>
-        </UiAlertDescription>
-      </UiAlert>
-
-      <UiAlert v-if="task.hold" role="status" data-testid="task-hold">
-        <UiAlertTitle>{{ t('task.hold.heading') }}</UiAlertTitle>
-        <UiAlertDescription class="min-w-0 wrap-anywhere">
-          <p>{{ task.hold.reason }}</p>
-          <p v-if="task.hold.until_task">
-            {{ t('task.hold.waitsFor') }}
-            <NuxtLink
-              :to="localePath(`/tasks/${task.hold.until_task.id}`)"
-              class="underline underline-offset-4"
-              >#{{ task.hold.until_task.number }} {{ task.hold.until_task.title }}</NuxtLink
-            >
-          </p>
-          <p>
-            {{
-              task.hold.held_by.by_orchestrator
-                ? t('task.hold.byOrchestrator', { time: format.dateTime(task.hold.created_at) })
-                : t('task.hold.byPerson', {
-                    name: task.hold.held_by.user?.github_login ?? '',
-                    time: format.dateTime(task.hold.created_at),
-                  })
-            }}
-          </p>
-        </UiAlertDescription>
-      </UiAlert>
-
-      <UiAlert v-if="task.no_reaction_since" role="status">
-        <UiAlertTitle class="line-clamp-none">{{
-          task.person_reason === 'orchestrator_limit'
-            ? t('orchestrator.notReacting.limitTitle')
-            : t('inbox.noReactionSince', { time: format.dateTime(task.no_reaction_since) })
-        }}</UiAlertTitle>
-      </UiAlert>
-
-      <UiAlert v-if="task.passed_on_reason">
-        <UiAlertTitle>{{ t('task.action.passedOn') }}</UiAlertTitle>
-        <UiAlertDescription class="min-w-0 wrap-anywhere">{{ task.passed_on_reason }}</UiAlertDescription>
-      </UiAlert>
-
-      <section
-        v-if="proposals.items.value.length > 0"
-        class="flex min-w-0 flex-col gap-3"
-        :aria-label="t('orchestrator.proposals')"
-      >
-        <component :is="variant === 'page' ? 'h2' : 'h3'" class="text-sm font-semibold">
-          {{ t('orchestrator.proposals') }}
-        </component>
-        <OrchestratorEntries
-          :entries="proposals.items.value"
-          :answerable="changed ? null : (shown?.request.id ?? null)"
-        />
-      </section>
-
-      <RespondForm
-        v-if="shown"
-        :key="task.id"
-        :task-id="task.id"
-        :request="shown.request"
-        :changed="changed"
-        :level="variant === 'page' ? 'h2' : 'h3'"
-        :canceling-outcomes="cancelingOutcomes"
-        @show-new="loadNewVersion"
-        @responded="respondedTo"
-      />
-
-      <dl class="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 text-sm">
-        <dt class="text-muted-foreground">{{ t('task.field.state') }}</dt>
-        <dd class="flex flex-wrap items-center gap-2">
-          <TaskStateBadge :state="task.state" />
-          <ItemLevelBadge v-if="task.attention_level" :level="task.attention_level" />
-          <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
-          <UiBadge v-if="task.created_by === 'system'" variant="secondary">
-            {{ t('task.createdBySystem') }}
-          </UiBadge>
-        </dd>
-        <template v-if="task.step_key">
-          <dt class="text-muted-foreground">{{ t('task.field.step') }}</dt>
-          <dd class="flex items-center gap-2">
-            <RotorMark v-if="running" turning />
-            <span>{{ stepName }}</span>
-            <span v-if="task.step_status" class="text-muted-foreground">
-              {{ label('task.stepStatus', task.step_status) }}
-            </span>
-            <NuxtLink
-              v-if="terminalLink"
-              :to="terminalLink"
-              class="text-primary underline underline-offset-4"
-            >
-              {{ t('task.openTerminal') }}
-            </NuxtLink>
-          </dd>
-          <dd v-if="blockedAccounts" class="col-start-2 text-sm text-muted-foreground" role="status">
-            {{ t('task.waitingBlocked', { accounts: blockedAccounts }) }}
-          </dd>
-          <dd
-            v-if="repeatingChecks"
-            class="col-start-2 min-w-0 text-sm wrap-anywhere text-muted-foreground"
-            role="status"
-          >
-            {{ t('task.repeatingChecks', { checks: repeatingChecks }) }}
-          </dd>
-          <dd v-if="task.check_limited_until" class="col-start-2 text-sm text-muted-foreground" role="status">
-            {{ t('task.checkLimited', { time: format.time(task.check_limited_until) }) }}
-          </dd>
-          <dd v-if="task.merge_held_since" class="col-start-2 text-sm text-muted-foreground" role="status">
-            {{ t('task.mergeHeld', { time: format.dateTime(task.merge_held_since) }) }}
-            <NuxtLink :to="localePath('/projects')" class="text-primary underline underline-offset-4">
-              {{ t('task.mergeHeldProject') }}
-            </NuxtLink>
-          </dd>
-        </template>
-        <dt class="text-muted-foreground">
-          <label for="task-priority">{{ t('task.field.priority') }}</label>
-        </dt>
-        <dd>
-          <UiNativeSelect id="task-priority" v-model="priorityModel">
-            <UiNativeSelectOption v-for="priority in priorities" :key="priority" :value="priority">
-              {{ label('task.priority', priority) }}
-            </UiNativeSelectOption>
-          </UiNativeSelect>
-        </dd>
-        <dd v-if="place" class="col-start-2 text-sm text-muted-foreground" data-testid="task-place">
-          {{ place }}
-        </dd>
-        <dt class="self-start pt-2 text-muted-foreground">{{ t('task.field.release') }}</dt>
-        <dd class="flex min-w-0 flex-col items-start gap-1">
-          <ReleaseField
-            :key="task.id"
-            v-model="releaseModel"
-            :label="t('releases.field.planned')"
-            :versions="versions"
-            hide-label
-            apply
-            class="gap-1"
-            @commit="setRelease"
+          <OrchestratorEntries
+            :entries="proposals.items.value"
+            :answerable="changed ? null : (shown?.request.id ?? null)"
           />
-          <span v-if="task.released_in">{{ t('releases.releasedIn', { version: task.released_in }) }}</span>
-          <NuxtLink v-if="shownRelease" :to="releaseLink" class="text-primary underline underline-offset-4">
-            {{ t('releases.openRelease') }}
-          </NuxtLink>
-        </dd>
-        <dt class="text-muted-foreground">{{ t('task.field.askLevel') }}</dt>
-        <dd>{{ label('task.askLevel', task.ask_level) }}</dd>
-        <dt class="text-muted-foreground">{{ t('task.field.updated') }}</dt>
-        <dd>{{ format.dateTime(task.updated_at) }}</dd>
-      </dl>
+        </section>
 
-      <TaskHandover :task="task" :level="variant === 'page' ? 'h2' : 'h3'" />
+        <RespondForm
+          v-if="shown"
+          :key="task.id"
+          :task-id="task.id"
+          :request="shown.request"
+          :changed="changed"
+          :level="variant === 'page' ? 'h2' : 'h3'"
+          :canceling-outcomes="cancelingOutcomes"
+          @show-new="loadNewVersion"
+          @responded="respondedTo"
+        />
 
-      <WorkflowProgress
-        v-if="workflow.data.value"
-        :steps="workflow.data.value.steps"
-        :current="task.step_key"
-      />
+        <dl class="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-3 text-sm">
+          <dt class="text-muted-foreground">{{ t('task.field.state') }}</dt>
+          <dd class="flex flex-wrap items-center gap-2">
+            <TaskStateBadge :state="task.state" />
+            <ItemLevelBadge v-if="task.attention_level" :level="task.attention_level" />
+            <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
+            <UiBadge v-if="task.created_by === 'system'" variant="secondary">
+              {{ t('task.createdBySystem') }}
+            </UiBadge>
+          </dd>
+          <template v-if="task.step_key">
+            <dt class="text-muted-foreground">{{ t('task.field.step') }}</dt>
+            <dd class="flex items-center gap-2">
+              <RotorMark v-if="running" turning />
+              <span>{{ stepName }}</span>
+              <span v-if="task.step_status" class="text-muted-foreground">
+                {{ label('task.stepStatus', task.step_status) }}
+              </span>
+              <NuxtLink
+                v-if="terminalLink"
+                :to="terminalLink"
+                class="text-primary underline underline-offset-4"
+              >
+                {{ t('task.openTerminal') }}
+              </NuxtLink>
+            </dd>
+            <dd v-if="blockedAccounts" class="col-start-2 text-sm text-muted-foreground" role="status">
+              {{ t('task.waitingBlocked', { accounts: blockedAccounts }) }}
+            </dd>
+            <dd
+              v-if="repeatingChecks"
+              class="col-start-2 min-w-0 text-sm wrap-anywhere text-muted-foreground"
+              role="status"
+            >
+              {{ t('task.repeatingChecks', { checks: repeatingChecks }) }}
+            </dd>
+            <dd
+              v-if="task.check_limited_until"
+              class="col-start-2 text-sm text-muted-foreground"
+              role="status"
+            >
+              {{ t('task.checkLimited', { time: format.time(task.check_limited_until) }) }}
+            </dd>
+            <dd v-if="task.merge_held_since" class="col-start-2 text-sm text-muted-foreground" role="status">
+              {{ t('task.mergeHeld', { time: format.dateTime(task.merge_held_since) }) }}
+              <NuxtLink :to="localePath('/projects')" class="text-primary underline underline-offset-4">
+                {{ t('task.mergeHeldProject') }}
+              </NuxtLink>
+            </dd>
+          </template>
+          <dt class="text-muted-foreground">
+            <label for="task-priority">{{ t('task.field.priority') }}</label>
+          </dt>
+          <dd>
+            <UiNativeSelect id="task-priority" v-model="priorityModel">
+              <UiNativeSelectOption v-for="priority in priorities" :key="priority" :value="priority">
+                {{ label('task.priority', priority) }}
+              </UiNativeSelectOption>
+            </UiNativeSelect>
+          </dd>
+          <dd v-if="place" class="col-start-2 text-sm text-muted-foreground" data-testid="task-place">
+            {{ place }}
+          </dd>
+          <dt class="self-start pt-2 text-muted-foreground">{{ t('task.field.release') }}</dt>
+          <dd class="flex min-w-0 flex-col items-start gap-1">
+            <ReleaseField
+              :key="task.id"
+              v-model="releaseModel"
+              :label="t('releases.field.planned')"
+              :versions="versions"
+              hide-label
+              apply
+              class="gap-1"
+              @commit="setRelease"
+            />
+            <span v-if="task.released_in">{{ t('releases.releasedIn', { version: task.released_in }) }}</span>
+            <NuxtLink v-if="shownRelease" :to="releaseLink" class="text-primary underline underline-offset-4">
+              {{ t('releases.openRelease') }}
+            </NuxtLink>
+          </dd>
+          <dt class="text-muted-foreground">{{ t('task.field.askLevel') }}</dt>
+          <dd>{{ label('task.askLevel', task.ask_level) }}</dd>
+          <dt class="text-muted-foreground">{{ t('task.field.updated') }}</dt>
+          <dd>{{ format.dateTime(task.updated_at) }}</dd>
+        </dl>
 
-      <UiAlert v-if="task.attention_reason && blocked" variant="destructive" role="alert">
-        <CircleAlert />
-        <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
-        <UiAlertDescription class="min-w-0 wrap-anywhere">
-          <MarkdownText v-if="task.attention_detail" :source="task.attention_detail" class="text-base" />
-        </UiAlertDescription>
-      </UiAlert>
-      <UiAlert v-else-if="task.attention_reason" variant="destructive" role="alert">
-        <CircleAlert />
-        <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
-        <UiAlertDescription v-if="task.attention_detail">{{ task.attention_detail }}</UiAlertDescription>
-      </UiAlert>
+        <TaskHandover :task="task" :level="variant === 'page' ? 'h2' : 'h3'" />
 
-      <TaskDependencies
-        :key="`dependencies-${task.id}`"
-        :task="task"
-        :level="variant === 'page' ? 'h2' : 'h3'"
-      />
+        <WorkflowProgress
+          v-if="workflow.data.value"
+          :steps="workflow.data.value.steps"
+          :current="task.step_key"
+        />
 
-      <TaskReports :task="task" :level="variant === 'page' ? 'h2' : 'h3'" />
+        <UiAlert v-if="task.attention_reason && blocked" variant="destructive" role="alert">
+          <CircleAlert />
+          <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
+          <UiAlertDescription class="min-w-0 wrap-anywhere">
+            <MarkdownText v-if="task.attention_detail" :source="task.attention_detail" class="text-base" />
+          </UiAlertDescription>
+        </UiAlert>
+        <UiAlert v-else-if="task.attention_reason" variant="destructive" role="alert">
+          <CircleAlert />
+          <UiAlertTitle>{{ label('task.attention', task.attention_reason) }}</UiAlertTitle>
+          <UiAlertDescription v-if="task.attention_detail">{{ task.attention_detail }}</UiAlertDescription>
+        </UiAlert>
 
-      <TaskActions :key="task.id" :task="task" :workflow="workflow.data.value" />
+        <TaskDependencies
+          :key="`dependencies-${task.id}`"
+          :task="task"
+          :level="variant === 'page' ? 'h2' : 'h3'"
+        />
 
-      <UiAlert v-if="overlap" role="note">
-        <GitMerge />
-        <UiAlertTitle>{{ t('task.detail.overlap') }}</UiAlertTitle>
-        <UiAlertDescription class="min-w-0 wrap-anywhere">
-          <MarkdownText :source="overlap" class="text-base" />
-        </UiAlertDescription>
-      </UiAlert>
+        <TaskReports :task="task" :level="variant === 'page' ? 'h2' : 'h3'" />
 
-      <section class="flex flex-col gap-2" :aria-label="t('task.field.description')">
-        <MarkdownText v-if="description" :source="description" />
-        <p v-else class="text-sm text-muted-foreground">{{ t('task.detail.noDescription') }}</p>
-      </section>
+        <TaskActions :key="task.id" :task="task" :workflow="workflow.data.value" />
 
-      <TaskRounds
-        :key="`rounds-${task.id}`"
-        :task-id="task.id"
-        :level="variant === 'page' ? 'h2' : 'h3'"
-        @show="revealed = { id: $event }"
-      />
+        <UiAlert v-if="overlap" role="note">
+          <GitMerge />
+          <UiAlertTitle>{{ t('task.detail.overlap') }}</UiAlertTitle>
+          <UiAlertDescription class="min-w-0 wrap-anywhere">
+            <MarkdownText :source="overlap" class="text-base" />
+          </UiAlertDescription>
+        </UiAlert>
 
-      <UiSeparator />
-      <TaskOpinions
-        :key="`opinions-${task.id}`"
-        :task-id="task.id"
-        :level="variant === 'page' ? 'h2' : 'h3'"
-      />
+        <section class="flex flex-col gap-2" :aria-label="t('task.field.description')">
+          <MarkdownText v-if="description" :source="description" />
+          <p v-else class="text-sm text-muted-foreground">{{ t('task.detail.noDescription') }}</p>
+        </section>
 
-      <UiSeparator />
-      <TaskUsage
-        :task-id="task.id"
-        :limits="task.limits_effective"
-        :level="variant === 'page' ? 'h2' : 'h3'"
-      />
+        <TaskRounds
+          :key="`rounds-${task.id}`"
+          :task-id="task.id"
+          :level="variant === 'page' ? 'h2' : 'h3'"
+          @show="revealed = { id: $event }"
+        />
 
-      <UiSeparator />
-      <TaskComments :task-id="task.id" :level="variant === 'page' ? 'h2' : 'h3'" :reveal="revealed" />
+        <UiSeparator />
+        <TaskOpinions
+          :key="`opinions-${task.id}`"
+          :task-id="task.id"
+          :level="variant === 'page' ? 'h2' : 'h3'"
+        />
 
-      <EditTaskDialog v-model:open="editing" :task="task" @saved="edited" />
-    </template>
+        <UiSeparator />
+        <TaskUsage
+          :task-id="task.id"
+          :limits="task.limits_effective"
+          :level="variant === 'page' ? 'h2' : 'h3'"
+        />
+
+        <UiSeparator />
+        <TaskComments :task-id="task.id" :level="variant === 'page' ? 'h2' : 'h3'" :reveal="revealed" />
+
+        <EditTaskDialog v-model:open="editing" :task="task" @saved="edited" />
+      </template>
+    </ViewState>
   </section>
 </template>

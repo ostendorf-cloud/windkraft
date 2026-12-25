@@ -12,15 +12,19 @@ const props = defineProps<{
   now: number
   /** The accounts of the server, or `null` while they are not there. */
   accounts: Schemas['ProviderAccount'][] | null
-  accountsFailed: boolean
+  /** Why the accounts could not be loaded. */
+  accountsError?: unknown
   /** The history of each window, `null` while it is not there. */
   week: Schemas['LimitActivity'] | null
   fiveHour: Schemas['LimitActivity'] | null
-  weekFailed: boolean
-  fiveHourFailed: boolean
+  weekStatus: ViewStatus
+  fiveHourStatus: ViewStatus
+  weekError?: unknown
+  fiveHourError?: unknown
   /** The account of the filter: only this one shows. Empty shows all. */
   only?: string | null
 }>()
+const emit = defineEmits<{ retry: [window: LimitWindowName]; retryAccounts: [] }>()
 
 const { t } = useI18n()
 const format = useFormat()
@@ -52,8 +56,8 @@ const view = computed(() => {
       window,
       key: week ? 'week' : 'fiveHour',
       name: week ? 'usage-week' : 'usage-five-hour',
-      loaded: (week ? props.week : props.fiveHour) !== null,
-      failed: week ? props.weekFailed : props.fiveHourFailed,
+      status: week ? props.weekStatus : props.fiveHourStatus,
+      error: week ? props.weekError : props.fiveHourError,
       cut: !week && fiveHourRange(props.range).cut,
       range,
       series: drawn.map((name) => ({
@@ -113,11 +117,13 @@ function missingText(item: { account: string; reason: MissingReason }): string {
       <UiCardDescription>{{ t(`usage.limits.${card.key}.text`) }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent class="flex flex-col gap-3">
-      <p v-if="card.failed" class="text-sm text-destructive">{{ t('usage.limits.failed') }}</p>
-      <p v-else-if="!card.loaded" class="text-sm text-muted-foreground" role="status">
-        {{ t('states.loading') }}
-      </p>
-      <template v-else>
+      <ViewState
+        :status="card.status"
+        :error="card.error"
+        :error-title="t('usage.limits.failed')"
+        shape="chart"
+        @retry="emit('retry', card.window)"
+      >
         <p v-if="card.cut" class="text-sm text-muted-foreground">{{ t('usage.limits.fiveHour.cut') }}</p>
         <LimitChart
           v-if="card.series.length > 0"
@@ -148,9 +154,12 @@ function missingText(item: { account: string; reason: MissingReason }): string {
             {{ missingText(item) }}
           </li>
         </ul>
-        <p v-if="!accounts && accountsFailed" class="text-sm text-destructive">
-          {{ t('usage.limits.accountsFailed') }}
-        </p>
+        <LoadError
+          v-if="!accounts && accountsError"
+          :error="accountsError"
+          :title="t('usage.limits.accountsFailed')"
+          @retry="emit('retryAccounts')"
+        />
         <p
           v-if="accounts && card.series.length === 0 && card.missing.length === 0"
           class="text-sm text-muted-foreground"
@@ -161,7 +170,7 @@ function missingText(item: { account: string; reason: MissingReason }): string {
         <p v-if="card.window === 'week'" class="text-sm text-muted-foreground">
           {{ t('usage.limits.week.explain') }}
         </p>
-      </template>
+      </ViewState>
     </UiCardContent>
   </UiCard>
 </template>

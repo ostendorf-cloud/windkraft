@@ -6,6 +6,7 @@ const props = defineProps<{ project?: string | null }>()
 const { t } = useI18n()
 const format = useFormat()
 const today = useActivityTodayQuery(() => ({ project: props.project }))
+const status = useViewState(today, () => (today.data.value ? 1 : 0))
 
 // The day can change without an event.
 let timer: ReturnType<typeof setInterval> | undefined
@@ -49,26 +50,31 @@ const tiles = computed(() => {
 
 <template>
   <section :aria-label="t('activity.today.title')" data-testid="tasks-today">
-    <UiAlert v-if="!today.data.value && today.status.value === 'error'" variant="destructive" role="alert">
-      <UiAlertDescription>
-        <p>{{ t('activity.today.failed') }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="today.refetch()">{{
-          t('states.error.retry')
-        }}</UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <UiSkeleton v-else-if="!today.data.value" class="h-24" />
-    <dl v-else class="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <div v-for="tile in tiles" :key="tile.key" class="min-w-0 rounded-lg border p-3">
-        <dt class="text-sm text-muted-foreground">{{ t(`activity.today.${tile.key}`) }}</dt>
-        <dd class="text-2xl font-semibold tabular-nums" :data-testid="`today-${tile.key}`">
-          {{ tile.value }}
-        </dd>
-        <dd v-for="line in tile.lines" :key="line" class="text-xs text-muted-foreground tabular-nums">
-          {{ line }}
-        </dd>
-      </div>
-    </dl>
+    <ViewState
+      :status="status"
+      :error="status === 'error' ? today.error.value : undefined"
+      :error-title="t('activity.today.failed')"
+      @retry="today.refetch()"
+    >
+      <template #skeleton>
+        <LoadingSkeleton shape="tiles">
+          <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <UiSkeleton v-for="n in 4" :key="n" class="h-24" />
+          </div>
+        </LoadingSkeleton>
+      </template>
+      <dl class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div v-for="tile in tiles" :key="tile.key" class="min-w-0 rounded-lg border p-3">
+          <dt class="text-sm text-muted-foreground">{{ t(`activity.today.${tile.key}`) }}</dt>
+          <dd class="text-2xl font-semibold tabular-nums" :data-testid="`today-${tile.key}`">
+            {{ tile.value }}
+          </dd>
+          <dd v-for="line in tile.lines" :key="line" class="text-xs text-muted-foreground tabular-nums">
+            {{ line }}
+          </dd>
+        </div>
+      </dl>
+    </ViewState>
     <p v-if="utcDays" class="mt-2 text-sm text-muted-foreground" role="status" data-testid="today-utc">
       {{ t('activity.utcDays', { zone }) }}
     </p>

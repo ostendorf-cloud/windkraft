@@ -81,24 +81,14 @@ async function submit() {
   <section class="flex flex-col gap-4" :aria-label="t('task.comment.title')">
     <component :is="level" class="text-sm font-semibold">{{ t('task.comment.title') }}</component>
 
-    <div v-if="status === 'loading'" role="status" class="flex flex-col gap-2">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-12" />
-      <UiSkeleton class="h-12" />
-    </div>
-    <UiAlert v-else-if="status === 'error'" variant="destructive" role="alert">
-      <UiAlertDescription>
-        <p>{{ t('task.comment.error') }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="comments.query.refetch()">
-          {{ t('states.error.retry') }}
-        </UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <p v-else-if="status === 'empty'" class="text-sm text-muted-foreground">{{ t('task.comment.empty') }}</p>
-    <template v-else>
-      <UiAlert v-if="comments.query.error.value" variant="destructive" role="alert">
-        <UiAlertDescription>{{ t('task.comment.error') }}</UiAlertDescription>
-      </UiAlert>
+    <ViewState
+      :status="status"
+      :error="comments.query.error.value"
+      :error-title="t('task.comment.error')"
+      :empty-text="t('task.comment.empty')"
+      :count="2"
+      @retry="comments.query.refetch()"
+    >
       <ul class="flex flex-col gap-4">
         <li
           v-for="comment in comments.items.value"
@@ -133,7 +123,7 @@ async function submit() {
           {{ t('states.loadMore') }}
         </UiButton>
       </div>
-    </template>
+    </ViewState>
 
     <form novalidate class="flex flex-col gap-3" @submit.prevent="submit">
       <UiField :data-invalid="!!fieldError">

@@ -10,6 +10,7 @@ const { t } = useI18n()
 const notify = useNotify()
 const chat = useChatMutations()
 const rules = useOrchestratorRulesQuery()
+const status = useViewState(rules, () => (rules.data.value ? 1 : 0))
 const projects = useProjectListQuery(false)
 const id = useId()
 
@@ -130,57 +131,47 @@ async function remove() {
       <CircleAlert />
       <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
     </UiAlert>
-    <div v-if="rules.status.value === 'pending'" role="status">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-12" />
-    </div>
-    <UiAlert
-      v-else-if="rules.status.value === 'error' && !rules.data.value"
-      variant="destructive"
-      role="alert"
-    >
-      <UiAlertDescription>
-        <p>{{ t(describeFailure(rules.error.value).messageKey) }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="rules.refetch()">
-          {{ t('states.error.retry') }}
-        </UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <p v-else-if="items.length === 0" class="text-sm">{{ t('orchestrator.settings.rules.empty') }}</p>
-    <ul v-else class="flex flex-col divide-y">
-      <li v-for="rule in items" :key="rule.id" class="flex min-w-0 flex-wrap items-center gap-2 py-3">
-        <div class="min-w-0 flex-1 basis-48">
-          <p :id="`${id}-rule-${rule.id}`" class="text-sm wrap-anywhere">{{ rule.text }}</p>
-          <p class="text-xs text-muted-foreground wrap-anywhere">
-            {{ rule.project_name ?? t('orchestrator.settings.rules.allProjects') }}
-          </p>
-        </div>
-        <UiSwitch
-          :model-value="rule.enabled"
-          :aria-label="t('orchestrator.settings.rules.enabled')"
-          :aria-describedby="`${id}-rule-${rule.id}`"
-          @update:model-value="setEnabled(rule, $event)"
-        />
-        <UiButton
-          variant="ghost"
-          size="icon-sm"
-          :aria-label="t('orchestrator.settings.rules.edit')"
-          :aria-describedby="`${id}-rule-${rule.id}`"
-          @click="edit(rule)"
-        >
-          <Pencil />
-        </UiButton>
-        <UiButton
-          variant="ghost"
-          size="icon-sm"
-          :aria-label="t('orchestrator.settings.rules.delete')"
-          :aria-describedby="`${id}-rule-${rule.id}`"
-          @click="deleting = rule"
-        >
-          <Trash2 />
-        </UiButton>
-      </li>
-    </ul>
+    <ViewState :status="status" :error="rules.error.value" shape="rows" @retry="rules.refetch()">
+      <ViewState
+        :status="items.length === 0 ? 'empty' : 'content'"
+        :empty-text="t('orchestrator.settings.rules.empty')"
+      >
+        <ul class="flex flex-col divide-y">
+          <li v-for="rule in items" :key="rule.id" class="flex min-w-0 flex-wrap items-center gap-2 py-3">
+            <div class="min-w-0 flex-1 basis-48">
+              <p :id="`${id}-rule-${rule.id}`" class="text-sm wrap-anywhere">{{ rule.text }}</p>
+              <p class="text-xs text-muted-foreground wrap-anywhere">
+                {{ rule.project_name ?? t('orchestrator.settings.rules.allProjects') }}
+              </p>
+            </div>
+            <UiSwitch
+              :model-value="rule.enabled"
+              :aria-label="t('orchestrator.settings.rules.enabled')"
+              :aria-describedby="`${id}-rule-${rule.id}`"
+              @update:model-value="setEnabled(rule, $event)"
+            />
+            <UiButton
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="t('orchestrator.settings.rules.edit')"
+              :aria-describedby="`${id}-rule-${rule.id}`"
+              @click="edit(rule)"
+            >
+              <Pencil />
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              size="icon-sm"
+              :aria-label="t('orchestrator.settings.rules.delete')"
+              :aria-describedby="`${id}-rule-${rule.id}`"
+              @click="deleting = rule"
+            >
+              <Trash2 />
+            </UiButton>
+          </li>
+        </ul>
+      </ViewState>
+    </ViewState>
     <div>
       <UiButton variant="outline" size="sm" @click="edit(null)">
         <Plus />

@@ -23,6 +23,10 @@ const rangeOptions = computed(() =>
 // The query runs only while the dialog is open.
 const query = useRunnerMetricsQuery(() => (open.value ? props.runner.id : null), range)
 const view = computed(() => metricsChartView(query.data.value))
+const status = computed<ViewStatus>(() => {
+  const read = pickViewStatus(query.status.value, query.data.value ? 1 : 0)
+  return read === 'content' && view.value.empty ? 'empty' : read
+})
 
 interface ChartSpec {
   key: 'cpu' | 'memory' | 'disk'
@@ -88,30 +92,31 @@ function summary(chart: ChartSpec): string {
 
       <FilterSelect v-model="rangeValue" :label="t('runner.metrics.rangeLabel')" :options="rangeOptions" />
 
-      <UiAlert v-if="query.error.value" variant="destructive" role="alert">
-        <UiAlertDescription>{{ t('runner.metrics.failed') }}</UiAlertDescription>
-      </UiAlert>
-      <p v-else-if="query.status.value === 'pending'" class="text-sm text-muted-foreground">
-        {{ t('states.loading') }}
-      </p>
-      <p v-else-if="view.empty" class="text-sm text-muted-foreground" data-testid="runner-metrics-empty">
-        {{ t('runner.metrics.empty') }}
-      </p>
-      <div v-else class="flex flex-col gap-4" data-testid="runner-metrics-charts">
-        <section v-for="chart in charts" :key="chart.key" :data-testid="`runner-metrics-${chart.key}`">
-          <h3 class="mb-1 text-sm font-medium">{{ chart.title }}</h3>
-          <div role="img" :aria-label="summary(chart)">
-            <RunnerMetricsChart
-              :points="chart.points"
-              :top="chart.top ?? null"
-              :bucket-seconds="bucketSeconds"
-              :color="chart.color"
-              :y-label="chart.tick"
-              :x-label="tickX"
-            />
-          </div>
-        </section>
-      </div>
+      <ViewState
+        :status="status"
+        :error="query.error.value"
+        :error-title="t('runner.metrics.failed')"
+        :empty-text="t('runner.metrics.empty')"
+        shape="charts"
+        :data-testid="status === 'empty' ? 'runner-metrics-empty' : undefined"
+        @retry="query.refetch()"
+      >
+        <div class="flex flex-col gap-4" data-testid="runner-metrics-charts">
+          <section v-for="chart in charts" :key="chart.key" :data-testid="`runner-metrics-${chart.key}`">
+            <h3 class="mb-1 text-sm font-medium">{{ chart.title }}</h3>
+            <div role="img" :aria-label="summary(chart)">
+              <RunnerMetricsChart
+                :points="chart.points"
+                :top="chart.top ?? null"
+                :bucket-seconds="bucketSeconds"
+                :color="chart.color"
+                :y-label="chart.tick"
+                :x-label="tickX"
+              />
+            </div>
+          </section>
+        </div>
+      </ViewState>
     </CustomDialogContent>
   </UiDialog>
 </template>

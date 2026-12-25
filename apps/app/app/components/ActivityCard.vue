@@ -1,19 +1,17 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // One card of the Activity page: a title, what it counts and which filters it follows, then its content.
-// A failed query shows its own error with a retry, so the other cards stay.
+// The card has its own states, so a failed query leaves the other cards. The slot `above` shows in every state.
 defineProps<{
   title: string
   text: string
   follows?: string
-  /** No answer yet. */
-  pending: boolean
-  /** The query failed and there is no answer to keep on the screen. */
-  failed: boolean
+  status: ViewStatus
+  /** Why the query failed. Leave it out while an answer is on the screen. */
+  error?: unknown
 }>()
 
 const emit = defineEmits<{ retry: [] }>()
-const { t } = useI18n()
 </script>
 
 <template>
@@ -26,16 +24,10 @@ const { t } = useI18n()
       </UiCardDescription>
     </UiCardHeader>
     <UiCardContent class="flex flex-col gap-3">
-      <UiAlert v-if="failed" variant="destructive" role="alert">
-        <UiAlertDescription>
-          <p>{{ t('states.error.title') }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="emit('retry')">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
-      <UiSkeleton v-else-if="pending" class="h-46" />
-      <slot v-else />
+      <slot name="above" />
+      <ViewState :status="status" :error="error" shape="chart" @retry="emit('retry')">
+        <slot />
+      </ViewState>
     </UiCardContent>
   </UiCard>
 </template>

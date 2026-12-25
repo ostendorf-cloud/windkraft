@@ -12,7 +12,10 @@ const props = defineProps<{
   emptyName: string
   /** Shows the merged pull requests and the yield. */
   merges?: boolean
+  status: ViewStatus
+  error?: unknown
 }>()
+const emit = defineEmits<{ retry: [] }>()
 
 const { t } = useI18n()
 const format = useFormat()
@@ -35,40 +38,44 @@ const rows = computed(() =>
       <UiCardDescription>{{ text }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent>
-      <p v-if="rows.length === 0" class="text-sm text-muted-foreground" role="status">
-        {{ t('usage.empty.range') }}
-      </p>
-      <div v-else>
-        <UiTable>
-          <UiTableCaption>{{ caption }}</UiTableCaption>
-          <UiTableHeader>
-            <UiTableRow>
-              <UiTableHead>{{ nameHeader }}</UiTableHead>
-              <UiTableHead class="min-w-24"
-                ><span class="sr-only">{{ t('usage.column.bar') }}</span></UiTableHead
-              >
-              <UiTableHead class="text-right">{{ t('usage.column.runs') }}</UiTableHead>
-              <UiTableHead class="text-right">{{ t('usage.column.tokens') }}</UiTableHead>
-              <UiTableHead v-if="merges" class="text-right">{{ t('usage.column.merged') }}</UiTableHead>
-              <UiTableHead v-if="merges" class="text-right">{{ t('usage.column.yield') }}</UiTableHead>
-            </UiTableRow>
-          </UiTableHeader>
-          <UiTableBody>
-            <UiTableRow v-for="row in rows" :key="row.line.key">
-              <UiTableCell class="font-medium whitespace-normal wrap-anywhere">{{ row.name }}</UiTableCell>
-              <UiTableCell><UsageBar :width="row.width" color="var(--usage-input)" /></UiTableCell>
-              <UiTableCell class="text-right tabular-nums">{{ format.number(row.line.runs) }}</UiTableCell>
-              <UiTableCell class="text-right tabular-nums">{{ format.number(row.line.tokens) }}</UiTableCell>
-              <UiTableCell v-if="merges" class="text-right tabular-nums">{{
-                format.number(row.line.merged ?? 0)
-              }}</UiTableCell>
-              <UiTableCell v-if="merges" class="text-right tabular-nums">
-                {{ row.yieldTokens === null ? t('usage.noValue') : format.number(row.yieldTokens) }}
-              </UiTableCell>
-            </UiTableRow>
-          </UiTableBody>
-        </UiTable>
-      </div>
+      <ViewState :status="status" :error="error" shape="chart" @retry="emit('retry')">
+        <p v-if="rows.length === 0" class="text-sm text-muted-foreground" role="status">
+          {{ t('usage.empty.range') }}
+        </p>
+        <div v-else>
+          <UiTable>
+            <UiTableCaption>{{ caption }}</UiTableCaption>
+            <UiTableHeader>
+              <UiTableRow>
+                <UiTableHead>{{ nameHeader }}</UiTableHead>
+                <UiTableHead class="min-w-24"
+                  ><span class="sr-only">{{ t('usage.column.bar') }}</span></UiTableHead
+                >
+                <UiTableHead class="text-right">{{ t('usage.column.runs') }}</UiTableHead>
+                <UiTableHead class="text-right">{{ t('usage.column.tokens') }}</UiTableHead>
+                <UiTableHead v-if="merges" class="text-right">{{ t('usage.column.merged') }}</UiTableHead>
+                <UiTableHead v-if="merges" class="text-right">{{ t('usage.column.yield') }}</UiTableHead>
+              </UiTableRow>
+            </UiTableHeader>
+            <UiTableBody>
+              <UiTableRow v-for="row in rows" :key="row.line.key">
+                <UiTableCell class="font-medium whitespace-normal wrap-anywhere">{{ row.name }}</UiTableCell>
+                <UiTableCell><UsageBar :width="row.width" color="var(--usage-input)" /></UiTableCell>
+                <UiTableCell class="text-right tabular-nums">{{ format.number(row.line.runs) }}</UiTableCell>
+                <UiTableCell class="text-right tabular-nums">{{
+                  format.number(row.line.tokens)
+                }}</UiTableCell>
+                <UiTableCell v-if="merges" class="text-right tabular-nums">{{
+                  format.number(row.line.merged ?? 0)
+                }}</UiTableCell>
+                <UiTableCell v-if="merges" class="text-right tabular-nums">
+                  {{ row.yieldTokens === null ? t('usage.noValue') : format.number(row.yieldTokens) }}
+                </UiTableCell>
+              </UiTableRow>
+            </UiTableBody>
+          </UiTable>
+        </div>
+      </ViewState>
     </UiCardContent>
   </UiCard>
 </template>

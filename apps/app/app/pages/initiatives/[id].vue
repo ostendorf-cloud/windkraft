@@ -5,7 +5,6 @@ import { ApiError } from '@windkraft/api-client'
 // An old link to a chat of an earlier release. The task that the chat became has its ID. A chat
 // without a task, and an unknown ID, lead to the conversation. When the server does not say whether
 // the task exists, the page offers to ask again.
-const { t } = useI18n()
 const route = useRoute()
 const localePath = useLocalePath()
 const id = String(route.params.id)
@@ -28,13 +27,8 @@ watch(
 </script>
 
 <template>
-  <UiAlert v-if="failed" variant="destructive" role="alert" class="w-full max-w-3xl">
-    <UiAlertTitle>{{ t('states.error.title') }}</UiAlertTitle>
-    <UiAlertDescription>
-      <UiButton variant="outline" size="sm" class="mt-3" @click="query.refetch()">{{
-        t('states.error.retry')
-      }}</UiButton>
-    </UiAlertDescription>
-  </UiAlert>
-  <UiSkeleton v-else class="h-24 w-full max-w-3xl" />
+  <div class="w-full max-w-3xl">
+    <LoadError v-if="failed" :error="query.error.value" @retry="query.refetch()" />
+    <LoadingSkeleton v-else shape="detail" />
+  </div>
 </template>

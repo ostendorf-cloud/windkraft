@@ -6,6 +6,7 @@ const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const settings = useSettingsQuery()
+const status = useViewState(settings, () => (settings.data.value ? 1 : 0))
 const providers = useProviderAccountsQuery()
 const accounts = computed(() => providers.data.value?.items ?? [])
 const knownModels = computed(() => providers.data.value?.known_models ?? {})
@@ -69,33 +70,35 @@ async function save() {
       <UiCardDescription>{{ t('providers.default.text') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent>
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
-        <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-        </UiAlert>
-        <UiField orientation="horizontal">
-          <UiSwitch id="default-run-none" v-model="none" :disabled="!settings.data.value" />
-          <UiFieldContent>
-            <UiFieldLabel for="default-run-none">{{ t('providers.default.none') }}</UiFieldLabel>
-            <UiFieldDescription>{{ t('providers.default.noneHint') }}</UiFieldDescription>
-          </UiFieldContent>
-        </UiField>
-        <RunChoiceFields
-          v-if="choice"
-          v-model="choice"
-          prefix="default_run"
-          :accounts="accounts"
-          :known-models="knownModels"
-          :thinking-levels="thinkingLevels"
-          :errors="errors"
-          @update:model-value="touched = true"
-        />
-        <div>
-          <UiButton type="submit" :disabled="busy || !settings.data.value">{{
-            t('providers.default.save')
-          }}</UiButton>
-        </div>
-      </form>
+      <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
+        <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
+          <UiAlert v-if="failure" variant="destructive" role="alert">
+            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+          </UiAlert>
+          <UiField orientation="horizontal">
+            <UiSwitch id="default-run-none" v-model="none" :disabled="!settings.data.value" />
+            <UiFieldContent>
+              <UiFieldLabel for="default-run-none">{{ t('providers.default.none') }}</UiFieldLabel>
+              <UiFieldDescription>{{ t('providers.default.noneHint') }}</UiFieldDescription>
+            </UiFieldContent>
+          </UiField>
+          <RunChoiceFields
+            v-if="choice"
+            v-model="choice"
+            prefix="default_run"
+            :accounts="accounts"
+            :known-models="knownModels"
+            :thinking-levels="thinkingLevels"
+            :errors="errors"
+            @update:model-value="touched = true"
+          />
+          <div>
+            <UiButton type="submit" :disabled="busy || !settings.data.value">{{
+              t('providers.default.save')
+            }}</UiButton>
+          </div>
+        </form>
+      </ViewState>
     </UiCardContent>
   </UiCard>
 </template>

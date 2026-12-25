@@ -168,18 +168,8 @@ async function copy(text: string) {
       </UiButton>
     </div>
 
-    <UiAlert v-if="failed && !ready" variant="destructive" role="alert">
-      <UiAlertDescription>
-        <p>{{ t(describeFailure(failed).messageKey) }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="retry">{{
-          t('states.error.retry')
-        }}</UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <div v-else-if="!ready" role="status">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-10" />
-    </div>
+    <LoadError v-if="failed && !ready" :error="failed" @retry="retry" />
+    <LoadingSkeleton v-else-if="!ready" :count="1" />
 
     <div v-else-if="runner" v-show="open" :id="`${id}-body`" class="flex min-w-0 flex-col gap-3 text-sm">
       <ul v-if="missing.length" class="flex flex-col gap-2" data-testid="host-runner-missing">

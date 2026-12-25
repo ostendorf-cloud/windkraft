@@ -29,6 +29,7 @@ const status = computed<ViewStatus>(() => {
   <ViewFrame
     :title="t('nav.activity')"
     :status="status"
+    shape="charts"
     :error="statistics.error.value"
     :empty-title="t('activity.empty.title')"
     :empty-text="t('activity.empty.text')"

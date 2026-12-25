@@ -122,6 +122,7 @@ const authorityLink = computed(() => ({ path: localePath('/settings'), hash: '#o
   <ViewFrame
     :title="t('nav.activity')"
     :status="status"
+    shape="charts"
     :error="query.error.value"
     :empty-title="t('activity.orchestrator.empty.title')"
     :empty-text="t('activity.orchestrator.empty.text')"

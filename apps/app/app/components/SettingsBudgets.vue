@@ -10,6 +10,7 @@ const format = useFormat()
 const notify = useNotify()
 const mutations = useAdminMutations()
 const budgets = useBudgetsQuery()
+const status = useViewState(budgets, () => (budgets.data.value ? 1 : 0))
 
 const drafts = ref<BudgetDraft[]>([])
 const problems = ref<Record<number, BudgetProblem>>({})
@@ -96,96 +97,86 @@ async function save() {
       <UiCardDescription>{{ t('settings.budgets.text') }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent>
-      <div v-if="budgets.status.value === 'pending'" role="status" class="flex flex-col gap-2">
-        <span class="sr-only">{{ t('states.loading') }}</span>
-        <UiSkeleton class="h-10" />
-      </div>
-      <UiAlert
-        v-else-if="budgets.status.value === 'error' && !budgets.data.value"
-        variant="destructive"
-        role="alert"
-      >
-        <UiAlertDescription>
-          <p>{{ t(describeFailure(budgets.error.value).messageKey) }}</p>
-          <UiButton variant="outline" size="sm" class="mt-3" @click="budgets.refetch()">{{
-            t('states.error.retry')
-          }}</UiButton>
-        </UiAlertDescription>
-      </UiAlert>
-      <form v-else novalidate class="flex flex-col gap-4" @submit.prevent="save">
-        <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-        </UiAlert>
-        <p v-if="drafts.length === 0" class="text-sm text-muted-foreground">
-          {{ t('settings.budgets.none') }}
-        </p>
-        <ul class="flex flex-col gap-4">
-          <li v-for="(draft, index) in drafts" :key="index" class="flex flex-wrap items-start gap-3">
-            <div class="min-w-48 flex-1">
-              <TextField
-                v-model="draft.account"
-                :label="t('settings.budgets.account')"
-                mono
-                :maxlength="60"
-                :error="
-                  problems[index] === 'account' || problems[index] === 'duplicate'
-                    ? `settings.budgets.problem.${problems[index]}`
-                    : undefined
-                "
-                @update:model-value="edit"
-              />
-            </div>
-            <div class="w-40">
-              <TextField
-                v-model="draft.daily"
-                :label="t('settings.budgets.daily')"
-                type="text"
-                :error="
-                  problems[index] === 'daily' || problems[index] === 'none'
-                    ? `settings.budgets.problem.${problems[index]}`
-                    : undefined
-                "
-                @update:model-value="edit"
-              />
-            </div>
-            <div class="w-40">
-              <TextField
-                v-model="draft.monthly"
-                :label="t('settings.budgets.monthly')"
-                type="text"
-                :error="problems[index] === 'monthly' ? 'settings.budgets.problem.monthly' : undefined"
-                @update:model-value="edit"
-              />
-            </div>
-            <div class="flex flex-col gap-2 pt-7">
-              <UiButton
-                type="button"
-                variant="outline"
-                size="icon"
-                :aria-label="t('settings.budgets.remove', { account: draft.account || String(index + 1) })"
-                @click="remove(index)"
-              >
-                <Trash2 />
-              </UiButton>
-            </div>
-            <p
-              v-for="line in spentLines(draft.account)"
-              :key="line.key"
-              class="basis-full text-sm"
-              :class="line.over ? 'text-destructive' : 'text-muted-foreground'"
-            >
-              {{ line.text }}
-            </p>
-          </li>
-        </ul>
-        <div class="flex flex-wrap gap-3">
-          <UiButton type="button" variant="outline" @click="add">
-            <Plus />
-            {{ t('settings.budgets.add') }}
-          </UiButton>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.budgets.save') }}</UiButton>
-        </div>
-      </form>
+      <ViewState :status="status" :error="budgets.error.value" shape="form" @retry="budgets.refetch()">
+        <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+          <UiAlert v-if="failure" variant="destructive" role="alert">
+            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+          </UiAlert>
+          <ViewState
+            :status="drafts.length === 0 ? 'empty' : 'content'"
+            :empty-text="t('settings.budgets.none')"
+          >
+            <ul class="flex flex-col gap-4">
+              <li v-for="(draft, index) in drafts" :key="index" class="flex flex-wrap items-start gap-3">
+                <div class="min-w-48 flex-1">
+                  <TextField
+                    v-model="draft.account"
+                    :label="t('settings.budgets.account')"
+                    mono
+                    :maxlength="60"
+                    :error="
+                      problems[index] === 'account' || problems[index] === 'duplicate'
+                        ? `settings.budgets.problem.${problems[index]}`
+                        : undefined
+                    "
+                    @update:model-value="edit"
+                  />
+                </div>
+                <div class="w-40">
+                  <TextField
+                    v-model="draft.daily"
+                    :label="t('settings.budgets.daily')"
+                    type="text"
+                    :error="
+                      problems[index] === 'daily' || problems[index] === 'none'
+                        ? `settings.budgets.problem.${problems[index]}`
+                        : undefined
+                    "
+                    @update:model-value="edit"
+                  />
+                </div>
+                <div class="w-40">
+                  <TextField
+                    v-model="draft.monthly"
+                    :label="t('settings.budgets.monthly')"
+                    type="text"
+                    :error="problems[index] === 'monthly' ? 'settings.budgets.problem.monthly' : undefined"
+                    @update:model-value="edit"
+                  />
+                </div>
+                <div class="flex flex-col gap-2 pt-7">
+                  <UiButton
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    :aria-label="
+                      t('settings.budgets.remove', { account: draft.account || String(index + 1) })
+                    "
+                    @click="remove(index)"
+                  >
+                    <Trash2 />
+                  </UiButton>
+                </div>
+                <p
+                  v-for="line in spentLines(draft.account)"
+                  :key="line.key"
+                  class="basis-full text-sm"
+                  :class="line.over ? 'text-destructive' : 'text-muted-foreground'"
+                >
+                  {{ line.text }}
+                </p>
+              </li>
+            </ul>
+          </ViewState>
+          <div class="flex flex-wrap gap-3">
+            <UiButton type="button" variant="outline" @click="add">
+              <Plus />
+              {{ t('settings.budgets.add') }}
+            </UiButton>
+            <UiButton type="submit" :disabled="busy">{{ t('settings.budgets.save') }}</UiButton>
+          </div>
+        </form>
+      </ViewState>
     </UiCardContent>
   </UiCard>
 </template>

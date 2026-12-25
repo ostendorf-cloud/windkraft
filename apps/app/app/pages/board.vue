@@ -82,6 +82,7 @@ function retry() {
     <ViewFrame
       :title="t('nav.board')"
       :status="status"
+      shape="board"
       :error="error"
       :empty-title="emptyTitle"
       :empty-text="emptyText"

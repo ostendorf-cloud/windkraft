@@ -2,6 +2,9 @@
 
 export type ViewStatus = 'loading' | 'error' | 'empty' | 'content'
 
+/** What the content that loads looks like, for its skeleton. */
+export type SkeletonShape = 'rows' | 'cards' | 'charts' | 'chart' | 'board' | 'form' | 'detail' | 'tiles'
+
 /**
  * Picks one of the four states of a view. A failed refresh or a failed "Load
  * more" keeps the list: the view stays content and the frame shows the error.

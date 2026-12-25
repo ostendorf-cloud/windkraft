@@ -39,9 +39,6 @@ const query = useSignInQuery(
 const readFailure = computed(() => (signInId.value ? query.error.value : null))
 // The server keeps sign-ins in memory, so a restart loses them. Its link and code are of no use then.
 const lost = computed(() => readFailure.value instanceof ApiError && readFailure.value.status === 404)
-const readFailureText = computed(() =>
-  t(lost.value ? 'signIn.lost' : describeFailure(readFailure.value).messageKey),
-)
 const signIn = computed(() => (signInId.value && !lost.value ? (query.data.value ?? null) : null))
 const active = computed(() => !!signIn.value && !signInEnded(signIn.value.state))
 const left = computed(() => (signIn.value ? secondsLeft(signIn.value.expires_at, now.value) : 0))
@@ -169,14 +166,12 @@ const endText = computed(() => {
         <UiAlertDescription class="wrap-anywhere">{{ startFailureText }}</UiAlertDescription>
       </UiAlert>
 
-      <UiAlert v-if="!startFailure && readFailure" variant="destructive" role="alert">
-        <UiAlertDescription>
-          <p>{{ readFailureText }}</p>
-          <UiButton type="button" variant="outline" size="sm" class="mt-3" @click="retry">
-            {{ t('states.error.retry') }}
-          </UiButton>
-        </UiAlertDescription>
-      </UiAlert>
+      <LoadError
+        v-if="!startFailure && readFailure"
+        :error="readFailure"
+        :text="lost ? t('signIn.lost') : undefined"
+        @retry="retry"
+      />
 
       <p
         v-if="!startFailure && !readFailure && (busy || !signIn || signIn.state === 'starting')"

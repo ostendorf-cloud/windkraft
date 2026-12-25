@@ -122,18 +122,11 @@ function onKeydown(event: KeyboardEvent) {
         <template v-else>{{ off ? t('chat.field.create') : t('chat.field.send') }}</template>
       </UiButton>
     </div>
-    <UiAlert
+    <LoadError
       v-if="orchestrator.status.value === 'error' && !orchestrator.data.value"
-      variant="destructive"
-      role="alert"
-    >
-      <UiAlertDescription>
-        <p>{{ t(describeFailure(orchestrator.error.value).messageKey) }}</p>
-        <UiButton type="button" variant="outline" size="sm" class="mt-3" @click="orchestrator.refetch()">
-          {{ t('states.error.retry') }}
-        </UiButton>
-      </UiAlertDescription>
-    </UiAlert>
+      :error="orchestrator.error.value"
+      @retry="orchestrator.refetch()"
+    />
     <p v-if="sent && link" role="status" class="text-sm">
       {{ t('chat.field.sent') }}
       <NuxtLink :to="localePath('/chat')" class="text-primary underline underline-offset-4">
