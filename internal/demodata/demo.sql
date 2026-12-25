@@ -6,7 +6,8 @@
 -- The ids are made by pg_temp.u(n): the same n gives the same id. The ranges are only for reading:
 --   users 1xx, projects 2xx (priority groups 25x), tasks 3xx, runners 4xx, sessions 5xx, runs 6xx,
 --   human requests 8xx, checks 9xx, hosts 10xx, sources and incoming items 11xx,
---   messages 12xx, opinion rounds 13xx, turns, questions and log entries of the orchestrator 14xx, usage reviews 15xx.
+--   messages 12xx, opinion rounds 13xx, turns, questions and log entries of the orchestrator 14xx, usage reviews 15xx,
+--   decision records 16xx.
 -- Logins have an underscore, which GitHub does not allow, so no real account can be one of them.
 -- Addresses use example.com.
 -- Session recordings are files, not rows: the run pages show their empty state.
@@ -248,7 +249,24 @@ INSERT INTO project_runners (project_id, runner_id) VALUES
 
 UPDATE settings SET
   task_limit_cost_micros = 8000000, task_limit_runs = 25, task_limit_run_seconds = 7200,
-  suggestion_project_tool = pg_temp.u(201), suggestion_project_prompt = pg_temp.u(201), suggestion_project_skill = pg_temp.u(201);
+  suggestion_project_tool = pg_temp.u(201), suggestion_project_prompt = pg_temp.u(201), suggestion_project_skill = pg_temp.u(201),
+  decisions_project_id = pg_temp.u(201);
+
+-- Decision records and concepts ----------------------------------------------------------------------------------
+-- What runners reported of two repositories. The records of Demo API bind every project (the setting above).
+INSERT INTO repository_indexes (repository_key, repository_url, commit_sha, concept, skipped, indexed_at, created_at, updated_at) VALUES
+('example-org__demo-api', 'https://github.com/example-org/demo-api', '0123456789abcdef0123456789abcdef01234567', E'# Demo API\n\nThe API of an example shop. It serves products, carts and orders.\n\n## Left out\n\n- Payments: a provider handles them.\n', '[]', pg_temp.ago(90), pg_temp.ago(60*24*30), pg_temp.ago(90)),
+('example-org__shop-frontend', 'git@github.com:example-org/shop-frontend.git', 'fedcba9876543210fedcba9876543210fedcba98', E'# Shop frontend\n\nSells mugs and posters to visitors with and without an account.\n\n## What it does\n\n- Lists and searches products.\n- Keeps a cart across devices.\n\n## What it leaves out\n\n- No marketplace for other sellers.\n- No native app.\n', '[{"path": "decisions/0007-notes-from-the-workshop.md", "reason": "no_front_matter"}]', pg_temp.ago(30), pg_temp.ago(60*24*25), pg_temp.ago(30));
+
+INSERT INTO decision_records (id, repository_key, path, number, title, status, decided_on, superseded_by, retired_to, summary, body, created_at, updated_at) VALUES
+(pg_temp.u(1601), 'example-org__demo-api', 'decisions/0001-write-the-api-contract-first.md', 1, 'Write the API contract first', 'accepted', (pg_temp.ago(60*24*60))::date, NULL, NULL, 'Clients and server drifted apart when the handlers were written first.', E'# Write the API contract first\n\n## Context\n\nClients and server drifted apart when the handlers were written first.\n\n## Decision\n\nEvery endpoint starts in the OpenAPI file, and the code is generated from it.\n', pg_temp.ago(60*24*60), pg_temp.ago(30)),
+(pg_temp.u(1602), 'example-org__demo-api', 'decisions/0002-sign-every-commit.md', 2, 'Sign every commit', 'accepted', (pg_temp.ago(60*24*45))::date, NULL, NULL, 'The history must show who wrote a change.', E'# Sign every commit\n\n## Context\n\nThe history must show who wrote a change.\n\n## Decision\n\nEvery commit is signed and has a `Signed-off-by` line.\n', pg_temp.ago(60*24*45), pg_temp.ago(30)),
+(pg_temp.u(1611), 'example-org__shop-frontend', 'decisions/0001-keep-the-cart-in-the-browser.md', 1, 'Keep the cart in the browser', 'superseded', (pg_temp.ago(60*24*24))::date, '0004', NULL, 'A visitor without an account needs a cart.', E'# Keep the cart in the browser\n\n## Context\n\nA visitor without an account needs a cart.\n\n## Decision\n\nThe cart is stored in the local storage of the browser.\n', pg_temp.ago(60*24*24), pg_temp.ago(30)),
+(pg_temp.u(1612), 'example-org__shop-frontend', 'decisions/0002-format-prices-by-hand.md', 2, 'Format prices by hand', 'retired', (pg_temp.ago(60*24*22))::date, NULL, 'docs/style-guide.md', 'Prices showed two decimals in one view and none in another.', E'# Format prices by hand\n\n## Context\n\nPrices showed two decimals in one view and none in another.\n\n## Decision\n\nOne helper formats every price. The rule now stands in the style guide.\n', pg_temp.ago(60*24*22), pg_temp.ago(30)),
+(pg_temp.u(1613), 'example-org__shop-frontend', 'decisions/0003-render-product-pages-on-the-server.md', 3, 'Render product pages on the server', 'accepted', (pg_temp.ago(60*24*20))::date, NULL, NULL, 'Search engines must read the name and the price of a product.', E'# Render product pages on the server\n\n## Context\n\nSearch engines must read the name and the price of a product.\n\n## Decision\n\nThe server renders every product page. The cart stays in the browser.\n', pg_temp.ago(60*24*20), pg_temp.ago(30)),
+(pg_temp.u(1614), 'example-org__shop-frontend', 'decisions/0004-store-the-cart-on-the-server.md', 4, 'Store the cart on the server', 'accepted', (pg_temp.ago(60*24*10))::date, NULL, NULL, 'People change devices between choosing and paying.', E'# Store the cart on the server\n\n## Context\n\nPeople change devices between choosing and paying.\n\n## Decision\n\nThe server stores the cart and the browser keeps its ID in a cookie.\n', pg_temp.ago(60*24*10), pg_temp.ago(30)),
+(pg_temp.u(1615), 'example-org__shop-frontend', 'decisions/0005-offer-a-wish-list.md', 5, 'Offer a wish list', 'proposed', (pg_temp.ago(60*24*2))::date, NULL, NULL, 'Visitors leave the shop to remember a product somewhere else.', E'# Offer a wish list\n\n## Context\n\nVisitors leave the shop to remember a product somewhere else.\n\n## Decision\n\nA signed-in person can save products in one list.\n', pg_temp.ago(60*24*2), pg_temp.ago(30)),
+(pg_temp.u(1616), 'example-org__shop-frontend', 'decisions/0006-long-title.md', 6, 'CheckoutPaymentProviderConfigurationForInternationalOrdersWithDeferredCaptureAndPartialRefundsAcrossSeveralCurrencies', 'proposed', (pg_temp.ago(60*24*1))::date, NULL, NULL, 'The title has no space: it must not push the layout wide.', E'# CheckoutPaymentProviderConfigurationForInternationalOrdersWithDeferredCaptureAndPartialRefundsAcrossSeveralCurrencies\n\n## Context\n\nThe title has no space: it must not push the layout wide.\n\n## Decision\n\nNothing is decided yet.\n', pg_temp.ago(60*24*1), pg_temp.ago(30));
 
 -- Tasks ---------------------------------------------------------------------------------------------------------
 

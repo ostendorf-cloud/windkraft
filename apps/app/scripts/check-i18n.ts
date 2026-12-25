@@ -19,6 +19,7 @@ import {
   type Locale,
   type Messages,
 } from './i18n-check-lib.ts'
+import { decisionScopes, decisionStatuses, skipReasons } from '../app/utils/decisions.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const sourceLocale = 'en-US'
@@ -27,6 +28,9 @@ const localeDir = join(root, 'i18n', 'locales')
 // Message families with one text per value of an enum of the contract.
 const families: Family[] = [
   { prefix: 'task.state', values: contract.taskStates },
+  { prefix: 'decisions.status', values: decisionStatuses },
+  { prefix: 'decisions.scopeName', values: decisionScopes },
+  { prefix: 'decisions.skipReason', values: skipReasons },
   { prefix: 'task.stepStatus', values: contract.stepStatuses },
   { prefix: 'task.attention', values: contract.attentionReasons },
   { prefix: 'task.priority', values: contract.priorities },

@@ -25,7 +25,8 @@
     "incomingCount": "{count} issue waits for a decision | {count} issues wait for a decision",
     "orchestrator": "Orchestrator",
     "proposalCount": "{count} proposal waits for you | {count} proposals wait for you",
-    "chat": "Chat"
+    "chat": "Chat",
+    "decisions": "Decisions"
   },
   "preferences": {
     "language": "Language",
@@ -562,7 +563,8 @@
     "emptyArchived": {
       "title": "No archived projects",
       "text": "Projects you archive show up here. You can restore one to use it again."
-    }
+    },
+    "openDecisions": "Decisions"
   },
   "workflows": {
     "stepCount": "{count} step | {count} steps",
@@ -890,6 +892,16 @@
       "save": "Save the models",
       "done": "Models saved",
       "auto": "Every new concept text starts a round by itself. With 3 models that is up to 8 runs for each text, and a rewritten text starts again."
+    },
+    "decisions": {
+      "title": "Global decisions",
+      "text": "Choose the project whose decision records bind every project, for example a repository with the rules of your team. With no project, each record counts for its own project only.",
+      "label": "Project with the global decisions",
+      "none": "None",
+      "save": "Save the global project",
+      "done": "Settings saved",
+      "archived": "{name} (archived)",
+      "unknown": "A project that is not known"
     },
     "usageReview": {
       "title": "Usage review",
@@ -3145,6 +3157,70 @@
       "changed": "Changed",
       "diff": "Show the change to the notes before",
       "sortHasNone": "A sorting writes no notes. The notes before stay."
+    }
+  },
+  "decisions": {
+    "status": {
+      "proposed": "Proposed",
+      "accepted": "Accepted",
+      "superseded": "Superseded",
+      "retired": "Retired"
+    },
+    "scopeName": {
+      "global": "Global",
+      "project": "Project"
+    },
+    "skipReason": {
+      "no_front_matter": "The file does not start with front matter.",
+      "unknown_status": "The status is missing or unknown.",
+      "too_large": "The file is larger than 64 KiB.",
+      "over_limit": "The file did not fit: windkraft reads at most 300 records and a limited amount of text from a repository."
+    },
+    "filter": {
+      "scope": "Scope",
+      "status": "Status",
+      "search": "Search",
+      "searchPlaceholder": "Words in title or text",
+      "clear": "Clear the filters"
+    },
+    "empty": {
+      "none": {
+        "title": "No decision records yet",
+        "text": "A run reads the files in decisions/ on the default branch of the repository of its project. Start a task, and its records show here.",
+        "action": "Open the projects"
+      },
+      "noIndex": {
+        "title": "Not read yet",
+        "text": "windkraft has not read this repository yet. The next run in this project reads decisions/ and CONCEPT.md from the default branch.",
+        "action": "Open the tasks"
+      },
+      "noRecords": {
+        "title": "No decision records",
+        "text": "The default branch of this repository had no file in decisions/ that could be read. A record that is merged there shows after the next run.",
+        "action": "Show all projects"
+      },
+      "filtered": {
+        "title": "Nothing found",
+        "text": "No decision record matches these filters. Try other words or fewer filters."
+      }
+    },
+    "concept": {
+      "title": "Concept",
+      "read": "Read {time} at commit {commit}",
+      "none": "This repository has no CONCEPT.md in its root.",
+      "noIndex": "The concept is not read yet. The next run in this project reads it.",
+      "skipped": "Files that were not read"
+    },
+    "detail": {
+      "all": "All decisions",
+      "number": "Record {number}",
+      "date": "Date",
+      "noDate": "No date",
+      "status": "Status",
+      "repository": "Repository",
+      "supersededBy": "Superseded by",
+      "retiredTo": "Moved to",
+      "github": "Open on GitHub"
     }
   },
   "usageReview": {

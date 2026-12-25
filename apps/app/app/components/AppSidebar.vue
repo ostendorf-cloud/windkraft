@@ -3,6 +3,7 @@
 import {
   Activity,
   ArrowDownToLine,
+  BookMarked,
   ChartColumn,
   Columns3,
   Folder,
@@ -38,6 +39,7 @@ const items = [
   { to: '/releases', icon: Milestone, labelKey: 'nav.releases' },
   { to: '/sessions', icon: Terminal, labelKey: 'nav.sessions' },
   { to: '/projects', icon: Folder, labelKey: 'nav.projects' },
+  { to: '/decisions', icon: BookMarked, labelKey: 'nav.decisions' },
   { to: '/workflows', icon: Workflow, labelKey: 'nav.workflows' },
   { to: '/runners', icon: Server, labelKey: 'nav.runners' },
   { to: '/providers', icon: Plug, labelKey: 'nav.providers' },

@@ -54,7 +54,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
   inbox: ['inbox'],
   workflow: ['workflows', 'tasks', 'task', 'board'],
   // Publishing a release changes tasks and says so with one project event.
-  project: ['projects', 'board', 'releases', 'tasks', 'task', 'inbox', 'sessions', 'session'],
+  project: ['projects', 'board', 'releases', 'tasks', 'task', 'inbox', 'sessions', 'session', 'decisions'],
   incoming: ['incoming'],
   usage_review: ['usage-reviews'],
   orchestrator: [

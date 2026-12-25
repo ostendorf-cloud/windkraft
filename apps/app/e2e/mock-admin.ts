@@ -1146,6 +1146,11 @@ export function createAdmin(seed: Seed) {
         else if (found?.archived)
           errors.push({ field: `suggestion_projects.${target}`, code: 'archived_project' })
       }
+      if (body.decisions_project) {
+        const found = projects.find((p) => p.id === body.decisions_project)
+        if (!found) errors.push({ field: 'decisions_project', code: 'unknown_project' })
+        else if (found.archived) errors.push({ field: 'decisions_project', code: 'archived_project' })
+      }
       if (errors.length > 0) return invalid(errors)
       // A missing field keeps its value, as on the server, and null clears the default run.
       settings = {
@@ -1155,6 +1160,10 @@ export function createAdmin(seed: Seed) {
         default_run: body.default_run === undefined ? (settings.default_run ?? null) : body.default_run,
         opinion_runs: body.opinion_runs ?? settings.opinion_runs ?? [],
         usage_review: body.usage_review ?? settings.usage_review,
+        decisions_project:
+          body.decisions_project === undefined
+            ? (settings.decisions_project ?? null)
+            : body.decisions_project,
       }
       return { status: 200, body: settings }
     }

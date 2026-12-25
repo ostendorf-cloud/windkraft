@@ -13,7 +13,7 @@ import (
 
 const getSettings = `-- name: GetSettings :one
 
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run, decisions_project_id
 FROM settings
 WHERE singleton
 `
@@ -40,12 +40,13 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 		&i.OpinionRuns,
 		&i.UsageReviewSince,
 		&i.UsageReviewRun,
+		&i.DecisionsProjectID,
 	)
 	return i, err
 }
 
 const getSettingsForShare = `-- name: GetSettingsForShare :one
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run, decisions_project_id
 FROM settings
 WHERE singleton
 FOR SHARE
@@ -72,6 +73,7 @@ func (q *Queries) GetSettingsForShare(ctx context.Context) (Setting, error) {
 		&i.OpinionRuns,
 		&i.UsageReviewSince,
 		&i.UsageReviewRun,
+		&i.DecisionsProjectID,
 	)
 	return i, err
 }
@@ -84,21 +86,23 @@ SET suggestion_project_tool = $1, suggestion_project_prompt = $2,
     independent_family = $7,
     default_run = $8,
     opinion_runs = $9,
+    decisions_project_id = $10,
     updated_at = now()
 WHERE singleton
-RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run
+RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run, decisions_project_id
 `
 
 type UpdateSettingsParams struct {
-	Tool              *uuid.UUID
-	Prompt            *uuid.UUID
-	Skill             *uuid.UUID
-	LimitCostMicros   *int64
-	LimitRuns         *int32
-	LimitRunSeconds   *int32
-	IndependentFamily bool
-	DefaultRun        []byte
-	OpinionRuns       []byte
+	Tool               *uuid.UUID
+	Prompt             *uuid.UUID
+	Skill              *uuid.UUID
+	LimitCostMicros    *int64
+	LimitRuns          *int32
+	LimitRunSeconds    *int32
+	IndependentFamily  bool
+	DefaultRun         []byte
+	OpinionRuns        []byte
+	DecisionsProjectID *uuid.UUID
 }
 
 func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) (Setting, error) {
@@ -112,6 +116,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		arg.IndependentFamily,
 		arg.DefaultRun,
 		arg.OpinionRuns,
+		arg.DecisionsProjectID,
 	)
 	var i Setting
 	err := row.Scan(
@@ -132,6 +137,7 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.OpinionRuns,
 		&i.UsageReviewSince,
 		&i.UsageReviewRun,
+		&i.DecisionsProjectID,
 	)
 	return i, err
 }

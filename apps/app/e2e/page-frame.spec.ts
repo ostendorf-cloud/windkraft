@@ -2,6 +2,7 @@
 
 import type { Page } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { decisionId } from './mock-decisions'
 import { reviewId } from './mock-reviews'
 
 // The one frame of every page: back link (detail pages), title with the primary button beside it, intro,
@@ -83,6 +84,8 @@ const pages: Record<string, Parts> = {
     width: 'full',
     back: 'Back to the workflow',
   },
+  decisions: { path: '/decisions', width: 'full', filter: 'Project' },
+  decision: { path: `/decisions/${decisionId(1)}`, width: 'reading', back: 'All decisions' },
   settings: { path: '/settings', width: 'reading' },
   chat: { path: '/chat', width: 'reading', filter: 'Conversation' },
   orchestrator: { path: '/orchestrator', width: 'reading', filter: 'State' },

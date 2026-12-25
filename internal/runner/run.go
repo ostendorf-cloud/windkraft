@@ -859,6 +859,9 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		r.failPreparation(run, failure{cause: workspace.HostCause(err), repository: f.RepositoryURL}, fmt.Sprintf("prepare the workspace: %v", err))
 		return
 	}
+	if f.InitiativeID == uuid.Nil {
+		r.reportIndexes(prepCtx, run, f, prep)
+	}
 
 	box, err := r.newRunBox(prepCtx, run, f, adapter, prep)
 	if r.finishStopped(run) {

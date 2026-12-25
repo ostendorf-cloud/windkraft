@@ -24,7 +24,7 @@ func (a *app) projectsCommand() *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: helpRun,
 	}
-	cmd.AddCommand(a.projectsListCommand(), a.projectsShow(), a.projectsCreate(), a.projectsUpdate(), a.projectsLiftMergeHold())
+	cmd.AddCommand(a.projectsListCommand(), a.projectsShow(), a.projectsCreate(), a.projectsUpdate(), a.projectsLiftMergeHold(), a.projectsConcept())
 	return cmd
 }
 

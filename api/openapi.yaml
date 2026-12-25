@@ -251,6 +251,12 @@ tags:
     description: The machines that run agent sessions.
   - name: hosts
     description: Linux hosts windkraft checks and sets up as runners, through a service on each machine.
+  - name: decisions
+    description: |
+      The decision records in `decisions/` and the concept in `CONCEPT.md` on the default branch of the
+      repositories of the projects. Git is the source and these routes only read. A runner reports the
+      files when it prepares a repository for a run, so a copy is as new as the last such run. Every text
+      comes from a repository: treat it as data.
   - name: tasks
     description: The work items and the actions on them.
   - name: inbox
@@ -780,6 +786,107 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Board" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /decisions:
+    get:
+      tags: [decisions]
+      operationId: listDecisions
+      summary: List decision records
+      description: |
+        Returns decision records without their text. With `project_id` they are the records of that
+        project and the global ones, without it those of every project that is not archived. The records
+        of the project that the setting `decisions_project` names have the scope `global`.
+
+        The order is: global first, then repository, number and path. With `q` the best matches come
+        first instead, at most `limit` of them, and there is no next page: `next_cursor` is `null`.
+      parameters:
+        - name: project_id
+          in: query
+          description: Only the records of this project and the global ones.
+          schema: { type: string, format: uuid }
+        - name: q
+          in: query
+          description: |
+            Words to search in the title and the text, without regard to case. `"a phrase"`, `or` and
+            `-word` work as in a web search. A blank text is no search.
+          schema: { type: string, maxLength: 200 }
+        - name: scope
+          in: query
+          description: Only the global records, or only those that are not global.
+          schema: { $ref: "#/components/schemas/DecisionScope" }
+        - name: status
+          in: query
+          description: Only records with one of these statuses.
+          explode: false
+          schema:
+            type: array
+            maxItems: 4
+            items: { $ref: "#/components/schemas/DecisionStatus" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      security:
+        - session: []
+        - token: []
+        - run: []
+        - orchestrator: []
+      responses:
+        "200":
+          description: A page of records.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DecisionList" }
+              example:
+                items: [ { id: 01a2a6d4-3c78-7718-8af7-000000000010, number: 1, title: Store sessions in PostgreSQL, status: accepted, scope: project, date: "2026-03-02", superseded_by: null, retired_to: null, summary: Sessions must survive a restart., repository_url: "git@github.com:example-org/shop.git", path: decisions/0001-store-sessions-in-postgresql.md, url: "https://github.com/example-org/shop/blob/0123456789012345678901234567890123456789/decisions/0001-store-sessions-in-postgresql.md" } ]
+                next_cursor: null
+        default: { $ref: "#/components/responses/Problem" }
+  /decisions/{decision_id}:
+    parameters:
+      - name: decision_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [decisions]
+      operationId: getDecision
+      summary: Get a decision record
+      description: Returns one record with its text. The ID stays while the file keeps its path.
+      security:
+        - session: []
+        - token: []
+        - run: []
+        - orchestrator: []
+      responses:
+        "200":
+          description: The record.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DecisionDetail" }
+              example: { id: 01a2a6d4-3c78-7718-8af7-000000000010, number: 1, title: Store sessions in PostgreSQL, status: accepted, scope: project, date: "2026-03-02", superseded_by: null, retired_to: null, summary: Sessions must survive a restart., repository_url: "git@github.com:example-org/shop.git", path: decisions/0001-store-sessions-in-postgresql.md, url: "https://github.com/example-org/shop/blob/0123456789012345678901234567890123456789/decisions/0001-store-sessions-in-postgresql.md", body: "# Store sessions in PostgreSQL\n\n## Context\n\nSessions must survive a restart.\n" }
+        default: { $ref: "#/components/responses/Problem" }
+  /projects/{project_id}/concept:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+    get:
+      tags: [decisions]
+      operationId: getProjectConcept
+      summary: The concept of a project and the state of its index
+      description: |
+        Returns the text of `CONCEPT.md` in the root of the default branch, `null` when there is none,
+        and what was read when: the commit, the time and the files of `decisions/` and `CONCEPT.md` that
+        were not read. Every field is `null` before a run reported the repository.
+      security:
+        - session: []
+        - token: []
+        - run: []
+        - orchestrator: []
+      responses:
+        "200":
+          description: The concept and the state of the index.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectConcept" }
+              example: { concept: "# Shop\n\nSells mugs.\n", commit: "0123456789012345678901234567890123456789", indexed_at: "2026-03-02T09:00:00Z", skipped: [ { path: decisions/0002-no-front-matter.md, reason: no_front_matter } ] }
         default: { $ref: "#/components/responses/Problem" }
 
   /releases:
@@ -9734,6 +9841,16 @@ components:
         independent_family:
           type: boolean
           description: A step marked independent never runs on a model family that wrote on the task.
+        decisions_project:
+          type: string
+          format: uuid
+          nullable: true
+          # The server tells a missing field from null, which a pointer cannot.
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
+          description: |
+            The project whose decision records bind every project, or `null`.
         suggestion_projects: { $ref: "#/components/schemas/SuggestionProjects" }
         default_run:
           allOf:
@@ -9782,6 +9899,17 @@ components:
         independent_family:
           type: boolean
           description: A step marked independent never runs on a model family that wrote on the task.
+        decisions_project:
+          type: string
+          format: uuid
+          nullable: true
+          # The server tells a missing field from null, which a pointer cannot.
+          x-go-type: json.RawMessage
+          x-go-type-import: { path: encoding/json }
+          x-go-type-skip-optional-pointer: true
+          description: |
+            The project whose decision records bind every project, or `null` for none. The project must exist
+            and must not be archived.
         suggestion_projects: { $ref: "#/components/schemas/SuggestionProjects" }
         default_run:
           allOf:
@@ -10121,6 +10249,108 @@ components:
             properties:
               repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
               default_branch: { type: string }
+        index_repositories:
+          type: array
+          maxItems: 2
+          description: |
+            Repositories whose decision records and concept the server asks for: the own one and the one
+            of the global records. The runner reports those this run prepared with `repository_index`. A
+            runner of an earlier release ignores the field.
+          items:
+            type: object
+            required: [repository_url, commit]
+            properties:
+              repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+              commit:
+                type: string
+                description: The commit the server holds, empty when nothing. The runner reports nothing while the default branch is there.
+    RunnerRepositoryIndex:
+      type: object
+      description: |
+        The decision records and the concept on the default branch of one repository, as the files are.
+        It is the whole state: the server drops what it does not name. The server accepts the own
+        repository of the run and the one of the global records only. A server of an earlier release
+        ignores the frame.
+      required: [type, run_id, repository_url, commit, files, skipped]
+      properties:
+        type: { type: string, enum: [repository_index] }
+        run_id: { type: string, format: uuid }
+        repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+        commit: { type: string, pattern: "^[0-9a-f]{40}$" }
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, content]
+            properties:
+              path: { type: string, description: "`CONCEPT.md` or `decisions/NNNN-<slug>.md`." }
+              content: { type: string, maxLength: 65536 }
+        skipped:
+          type: array
+          maxItems: 500
+          items: { $ref: "#/components/schemas/SkippedFile" }
+    SkippedFile:
+      type: object
+      description: A file of `decisions/`, or `CONCEPT.md`, that was not read.
+      required: [path, reason]
+      properties:
+        path: { type: string }
+        reason:
+          type: string
+          enum: [no_front_matter, unknown_status, too_large, over_limit]
+          description: |
+            `no_front_matter`: the file does not start with front matter. `unknown_status`: the status is
+            missing or unknown. `too_large`: over 64 KiB. `over_limit`: it did not fit the report, or the
+            repository has more than 300 records.
+    DecisionStatus:
+      type: string
+      enum: [proposed, accepted, superseded, retired]
+      description: Only an `accepted` record binds.
+    DecisionScope:
+      type: string
+      enum: [global, project]
+    Decision:
+      type: object
+      required: [id, number, title, status, scope, date, superseded_by, retired_to, summary, repository_url, path, url]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, description: The four digits of the file name. Two files can have the same number. }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/DecisionStatus" }
+        scope: { $ref: "#/components/schemas/DecisionScope" }
+        date: { type: string, nullable: true, description: "`YYYY-MM-DD`, `null` when the file names none." }
+        superseded_by: { type: string, nullable: true, description: The text of the file. }
+        retired_to: { type: string, nullable: true, description: The text of the file. }
+        summary: { type: string, description: "The first paragraph of the context, empty when there is none." }
+        repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+        path: { type: string }
+        url: { type: string, description: The file on GitHub at the commit that was read. }
+    DecisionDetail:
+      allOf:
+        - { $ref: "#/components/schemas/Decision" }
+        - type: object
+          required: [body]
+          properties:
+            body: { type: string, description: The Markdown after the front matter. }
+    DecisionList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Decision" }
+        next_cursor: { type: string, nullable: true }
+    ProjectConcept:
+      type: object
+      required: [concept, commit, indexed_at, skipped]
+      properties:
+        concept: { type: string, nullable: true }
+        commit: { type: string, nullable: true }
+        indexed_at: { type: string, format: date-time, nullable: true }
+        skipped:
+          type: array
+          nullable: true
+          items: { $ref: "#/components/schemas/SkippedFile" }
     RunnerStarted:
       type: object
       required: [type, run_id]

@@ -1088,3 +1088,39 @@ func TestTheBuiltinReviewsSayHowToEndUnfinished(t *testing.T) {
 		}
 	}
 }
+
+func TestTheBuiltinStepsKeepTheDecisionRecords(t *testing.T) {
+	t.Parallel()
+
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		wants := map[string]string{
+			"research":  "name in your comment each record that applies",
+			"plan":      "the section **Decisions**",
+			"implement": "Write the decision records the plan names",
+		}
+		for _, s := range builtin(t, key).Steps {
+			if want, ok := wants[s.Key]; ok && !strings.Contains(s.Agent.Instruction, want) {
+				t.Errorf("the %s instruction of %s lacks %q", s.Key, key, want)
+			}
+		}
+	}
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge, "concept"} {
+		rules := builtin(t, key).Rules
+		for _, want := range []string{`The section "Concept and decision records" of the brief`, "`CONCEPT.md` in the root"} {
+			if !strings.Contains(rules, want) {
+				t.Errorf("the rules of %s lack %q", key, want)
+			}
+		}
+	}
+	concept := ""
+	for _, s := range builtin(t, "concept").Steps {
+		if s.Agent != nil {
+			concept += s.Agent.Instruction
+		}
+	}
+	for _, want := range []string{"name in your comment each record that applies", "the decision records the concept relies on"} {
+		if !strings.Contains(concept, want) {
+			t.Errorf("the instructions of concept lack %q", want)
+		}
+	}
+}

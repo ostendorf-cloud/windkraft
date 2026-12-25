@@ -628,6 +628,8 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onSignInFinished(f)
 	case *wire.Confirm:
 		return c.onConfirm(f)
+	case *wire.RepositoryIndex:
+		return c.onRepositoryIndex(f)
 	case *wire.CleanupFinished:
 		if f.TaskID == uuid.Nil {
 			return true

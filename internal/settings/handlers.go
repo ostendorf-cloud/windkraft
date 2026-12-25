@@ -44,6 +44,14 @@ func rawChoice(stored []byte) json.RawMessage {
 func toAPI(s sqlcgen.Setting) (gen.Settings, error) {
 	out := gen.Settings{IndependentFamily: s.IndependentFamily}
 	out.DefaultRun = rawChoice(s.DefaultRun)
+	out.DecisionsProject = json.RawMessage("null")
+	if s.DecisionsProjectID != nil {
+		id, err := json.Marshal(*s.DecisionsProjectID)
+		if err != nil {
+			return gen.Settings{}, fmt.Errorf("write the setting decisions_project: %w", err)
+		}
+		out.DecisionsProject = id
+	}
 	// The column holds a list that was checked when it was written.
 	runs, err := OpinionRuns(s.OpinionRuns)
 	if err != nil {
@@ -153,6 +161,20 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 		{"suggestion_projects.prompt", sp.Prompt},
 		{"suggestion_projects.skill", sp.Skill},
 	}
+	// A missing field keeps the current project and null clears it.
+	var records *uuid.UUID
+	raw := bytes.TrimSpace(req.Body.DecisionsProject)
+	if len(raw) > 0 && string(raw) != "null" {
+		var id uuid.UUID
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return nil, problem.Invalid(problem.Field("decisions_project", gen.InvalidFormat))
+		}
+		records = &id
+		named = append(named, struct {
+			field string
+			id    *uuid.UUID
+		}{"decisions_project", records})
+	}
 	var out sqlcgen.Setting
 	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		var ids []uuid.UUID
@@ -204,7 +226,11 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 		params := sqlcgen.UpdateSettingsParams{
 			Tool: current.SuggestionProjectTool, Prompt: current.SuggestionProjectPrompt, Skill: current.SuggestionProjectSkill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
-			IndependentFamily: current.IndependentFamily,
+			IndependentFamily:  current.IndependentFamily,
+			DecisionsProjectID: current.DecisionsProjectID,
+		}
+		if len(raw) > 0 {
+			params.DecisionsProjectID = records
 		}
 		if req.Body.SuggestionProjects != nil {
 			params.Tool, params.Prompt, params.Skill = sp.Tool, sp.Prompt, sp.Skill

@@ -25,7 +25,8 @@
     "incomingCount": "{count} Issue wartet auf eine Entscheidung | {count} Issues warten auf eine Entscheidung",
     "orchestrator": "Orchestrator",
     "proposalCount": "{count} Vorschlag wartet auf dich | {count} Vorschläge warten auf dich",
-    "chat": "Chat"
+    "chat": "Chat",
+    "decisions": "Entscheidungen"
   },
   "preferences": {
     "language": "Sprache",
@@ -562,7 +563,8 @@
     "emptyArchived": {
       "title": "Keine archivierten Projekte",
       "text": "Hier erscheinen die Projekte, die du archivierst. Du kannst eins wiederherstellen, um es wieder zu nutzen."
-    }
+    },
+    "openDecisions": "Entscheidungen"
   },
   "workflows": {
     "stepCount": "{count} Schritt | {count} Schritte",
@@ -890,6 +892,16 @@
       "save": "Modelle speichern",
       "done": "Modelle gespeichert",
       "auto": "Jeder neue Konzepttext startet von selbst eine Runde. Mit 3 Modellen sind das bis zu 8 Läufe je Text, und ein neu geschriebener Text startet erneut."
+    },
+    "decisions": {
+      "title": "Globale Entscheidungen",
+      "text": "Wähle das Projekt, dessen Entscheidungen für jedes Projekt gelten, zum Beispiel ein Repository mit den Regeln deines Teams. Ohne Projekt gilt jede Entscheidung nur für ihr eigenes Projekt.",
+      "label": "Projekt mit den globalen Entscheidungen",
+      "none": "Keines",
+      "save": "Globales Projekt speichern",
+      "done": "Einstellungen gespeichert",
+      "archived": "{name} (archiviert)",
+      "unknown": "Ein unbekanntes Projekt"
     },
     "usageReview": {
       "title": "Verbrauchsprüfung",
@@ -3145,6 +3157,70 @@
       "changed": "Geändert",
       "diff": "Änderung zu den vorherigen Notizen anzeigen",
       "sortHasNone": "Beim Einsortieren entstehen keine Notizen. Die vorherigen bleiben."
+    }
+  },
+  "decisions": {
+    "status": {
+      "proposed": "Vorgeschlagen",
+      "accepted": "Angenommen",
+      "superseded": "Abgelöst",
+      "retired": "Zurückgezogen"
+    },
+    "scopeName": {
+      "global": "Global",
+      "project": "Projekt"
+    },
+    "skipReason": {
+      "no_front_matter": "Die Datei beginnt nicht mit Front Matter.",
+      "unknown_status": "Der Status fehlt oder ist unbekannt.",
+      "too_large": "Die Datei ist größer als 64 KiB.",
+      "over_limit": "Die Datei passte nicht mehr hinein: windkraft liest aus einem Repository höchstens 300 Einträge und eine begrenzte Menge Text."
+    },
+    "filter": {
+      "scope": "Geltungsbereich",
+      "status": "Status",
+      "search": "Suche",
+      "searchPlaceholder": "Wörter in Titel oder Text",
+      "clear": "Filter zurücksetzen"
+    },
+    "empty": {
+      "none": {
+        "title": "Noch keine Entscheidungen",
+        "text": "Ein Lauf liest die Dateien in decisions/ auf dem Standard-Branch des Repositorys seines Projekts. Starte eine Aufgabe, dann erscheinen seine Entscheidungen hier.",
+        "action": "Projekte öffnen"
+      },
+      "noIndex": {
+        "title": "Noch nicht gelesen",
+        "text": "windkraft hat dieses Repository noch nicht gelesen. Der nächste Lauf in diesem Projekt liest decisions/ und CONCEPT.md vom Standard-Branch.",
+        "action": "Aufgaben öffnen"
+      },
+      "noRecords": {
+        "title": "Keine Entscheidungen",
+        "text": "Auf dem Standard-Branch dieses Repositorys lag in decisions/ keine lesbare Datei. Ein dort gemergter Eintrag erscheint nach dem nächsten Lauf.",
+        "action": "Alle Projekte anzeigen"
+      },
+      "filtered": {
+        "title": "Nichts gefunden",
+        "text": "Keine Entscheidung passt zu diesen Filtern. Versuche andere Wörter oder weniger Filter."
+      }
+    },
+    "concept": {
+      "title": "Konzept",
+      "read": "Gelesen am {time}, Commit {commit}",
+      "none": "Dieses Repository hat keine CONCEPT.md im Wurzelverzeichnis.",
+      "noIndex": "Das Konzept ist noch nicht gelesen. Der nächste Lauf in diesem Projekt liest es.",
+      "skipped": "Nicht gelesene Dateien"
+    },
+    "detail": {
+      "all": "Alle Entscheidungen",
+      "number": "Eintrag {number}",
+      "date": "Datum",
+      "noDate": "Kein Datum",
+      "status": "Status",
+      "repository": "Repository",
+      "supersededBy": "Abgelöst durch",
+      "retiredTo": "Verschoben nach",
+      "github": "Auf GitHub öffnen"
     }
   },
   "usageReview": {

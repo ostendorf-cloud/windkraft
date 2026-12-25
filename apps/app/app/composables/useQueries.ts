@@ -1188,3 +1188,56 @@ export function useUsageReviewQuery(id: MaybeRefOrGetter<string>) {
       ),
   })
 }
+
+export interface DecisionFilters {
+  project_id?: string
+  scope?: Schemas['DecisionScope']
+  status?: Schemas['DecisionStatus'][]
+  q?: string
+}
+
+/** The decision records without their text. A search answers its best matches in one page. */
+export function useDecisionListQuery(filters: MaybeRefOrGetter<DecisionFilters>) {
+  const { $api } = useNuxtApp()
+  return useCursorList<Schemas['Decision'], Schemas['DecisionList']>(
+    () => ['decisions', 'list', toValue(filters)],
+    async (cursor, signal) =>
+      body(
+        await $api.GET('/decisions', {
+          params: { query: { ...toValue(filters), limit: 50, ...(cursor ? { cursor } : {}) } },
+          signal,
+        }),
+      ),
+  )
+}
+
+/** One decision record with its text. */
+export function useDecisionQuery(id: MaybeRefOrGetter<string>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['decisions', 'one', toValue(id)],
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/decisions/{decision_id}', {
+          params: { path: { decision_id: toValue(id) } },
+          signal,
+        }),
+      ),
+  })
+}
+
+/** The concept of a project and what was read when. Off without a project. */
+export function useConceptQuery(projectId: MaybeRefOrGetter<string | null>) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['decisions', 'concept', toValue(projectId)],
+    enabled: () => toValue(projectId) !== null,
+    query: async ({ signal }) =>
+      body(
+        await $api.GET('/projects/{project_id}/concept', {
+          params: { path: { project_id: toValue(projectId) ?? '' } },
+          signal,
+        }),
+      ),
+  })
+}
