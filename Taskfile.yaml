@@ -499,7 +499,7 @@ tasks:
       - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}cleanup-main
 
   release:image:
-    desc: Build one release image for amd64 and arm64. With PUBLISH=true push it with its SBOM and sign it. Needs RELEASE_TAG, or BUILD_VERSION for a main build, and REPO_OWNER.
+    desc: Build one release image for amd64 and arm64. With PUBLISH=true push it with its SBOM and sign it, with `latest` only for the highest stable tag. Needs RELEASE_TAG, or BUILD_VERSION for a main build, and REPO_OWNER.
     vars:
       IMAGE: '{{.IMAGE | default "api"}}'
       PUBLISH: '{{.PUBLISH | default "false"}}'
@@ -539,9 +539,14 @@ tasks:
       - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}chart {{.CHART}}
 
   release:publish:
-    desc: Make the draft release public once its assets are attached. Runs only in the release workflow.
+    desc: Make the draft release public once its assets are attached, marked Latest only when no public stable release is higher. Runs only in the release workflow.
     cmds:
       - python scripts/release.py publish
+
+  release:highest:
+    desc: Print highest=true or highest=false for whether RELEASE_TAG is the highest public stable release, and add it to GITHUB_OUTPUT. Runs only in the release workflow.
+    cmds:
+      - python scripts/release.py highest
 
   fetch:chart-schemas:
     desc: Downloads the schemas check:chart-kubeconform reads into charts/schemas, from pinned commits. Run it after adding a kind here or raising the Kubernetes version, and commit the files. Needs network access

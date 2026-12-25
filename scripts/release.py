@@ -6,9 +6,9 @@ archives, its own checksum file and its own signatures.
 
 The release workflow calls these steps through the tasks `release:verify`,
 `release:image`, `release:runner`, `release:runner-upload`, `release:cli`,
-`release:cli-upload`, `release:chart` and `release:publish`. Without `--publish` a step builds
-what it can without pushing, signing or uploading anything. With `--publish` it refuses to run
-outside the workflow `release` of GitHub Actions.
+`release:cli-upload`, `release:chart`, `release:publish` and `release:highest`. Without
+`--publish` a step builds what it can without pushing, signing or uploading anything. With
+`--publish` it refuses to run outside the workflow `release` of GitHub Actions.
 
 The tag comes from RELEASE_TAG, for example `v1.2.3`. The registry owner comes
 from REPO_OWNER and is written in lower case. The revision is the full commit
@@ -20,6 +20,11 @@ empty.
 The step `main-version` makes that version. It has a pre-release part, so it gets no `latest`, no
 formula and no release. The step `cleanup-main` deletes the main builds in the registry beyond the
 newest few. Without `--publish` it only prints what it would delete.
+
+The image tag `latest`, the mark "Latest" of GitHub and the Homebrew formulas belong to the highest
+stable release, by version number. A repeat of an older tag leaves them where they are: `image` and
+`publish` decide for themselves, and `highest` tells the workflow whether to write the formulas.
+`image` asks the tags of the checkout, which needs all of them, the other two the public releases.
 
 A step completes what is missing and never overwrites: an image or a chart that
 is already in the registry is only signed if it has no signature, and a runner
@@ -35,6 +40,7 @@ Usage:
     python scripts/release.py cli-upload
     python scripts/release.py [--publish] chart [windkraft|windkraft-runner]
     python scripts/release.py publish
+    python scripts/release.py highest
     python scripts/release.py main-version
     python scripts/release.py [--publish] cleanup-main
 """
@@ -199,12 +205,67 @@ def registry_path(owner: str, *parts: str) -> str:
     return "/".join([REGISTRY, owner.lower(), *parts]).lower()
 
 
-def image_tags(reference: str, version: str) -> list[str]:
-    """The version always, and latest for a stable release only."""
+def image_tags(reference: str, version: str, latest: bool) -> list[str]:
+    """The version always, and latest only when the caller says so."""
     tags = [f"{reference}:{version}"]
-    if is_stable(version):
+    if latest:
         tags.append(f"{reference}:latest")
     return tags
+
+
+def is_highest_stable(version: str, tags: Sequence[str]) -> bool:
+    """Whether no stable tag has a higher number than a stable version. False for any other.
+
+    The three parts compare as numbers, so 0.10.0 is higher than 0.9.0. An equal version counts as
+    highest. Pre-releases and tags that are no release tag do not count.
+    """
+    own = PLAIN_VERSION_PATTERN.fullmatch(version)
+    if not own:
+        return False
+    found = (PLAIN_VERSION_PATTERN.fullmatch(t[1:]) for t in tags if t.startswith("v"))
+    highest = tuple(map(int, own.groups()))
+    return all(tuple(map(int, m.groups())) <= highest for m in found if m)
+
+
+def highest_tag(run: Runner, version: str) -> bool:
+    """Whether a version is the highest stable one of the tags of the checkout.
+
+    The tag of the version must be among them: a shallow checkout has no other tags, and every
+    version would look like the highest.
+    """
+    if not is_stable(version):
+        return False
+    tags = run(["git", "tag", "--list", "v*"], None, None).split()
+    if f"v{version}" not in tags:
+        raise ValueError(f"the checkout has no tag v{version}, so it cannot tell the highest one")
+    return is_highest_stable(version, tags)
+
+
+def highest_release(run: Runner, version: str) -> bool:
+    """Whether a version is the highest of the public stable releases.
+
+    Its own release need not be listed: GitHub may not list a release at once after its publish.
+    """
+    if not is_stable(version):
+        return False
+    listing = run(
+        [
+            "gh",
+            "release",
+            "list",
+            "--limit",
+            "1000",
+            "--exclude-drafts",
+            "--exclude-pre-releases",
+            "--json",
+            "tagName",
+            "--jq",
+            ".[].tagName",
+        ],
+        None,
+        None,
+    )
+    return is_highest_stable(version, listing.split())
 
 
 def require_workflow(env: Mapping[str, str]) -> None:
@@ -228,6 +289,7 @@ def build_command(
     created: str,
     metadata_file: str,
     publish: bool,
+    latest: bool,
 ) -> list[str]:
     """The multi-platform build of one image. With publish it pushes and adds the SBOM."""
     reference = registry_path(owner, f"windkraft-{name}")
@@ -249,7 +311,7 @@ def build_command(
     if publish:
         command += ["--metadata-file", metadata_file, "--sbom", f"generator={SBOM_SCANNER}"]
         command += ["--push"]
-    for tag in image_tags(reference, version):
+    for tag in image_tags(reference, version, latest):
         command += ["--tag", tag]
     return [*command, "."]
 
@@ -363,13 +425,17 @@ def release_image(
     reference = registry_path(owner, f"windkraft-{name}")
     created = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     if not publish:
-        run(build_command(name, version, revision, owner, created, "", False), None, None)
+        command = build_command(name, version, revision, owner, created, "", False, False)
+        run(command, None, None)
         return
     digest = published_digest(run, owner, f"windkraft-{name}", version)
     if digest is None:
+        latest = highest_tag(run, version)
         with tempfile.TemporaryDirectory() as tmp:
             metadata = Path(tmp) / "metadata.json"
-            command = build_command(name, version, revision, owner, created, str(metadata), True)
+            command = build_command(
+                name, version, revision, owner, created, str(metadata), True, latest
+            )
             run(command, None, None)
             digest = digest_from_metadata(metadata.read_text())
     sign_if_missing(run, reference, digest, repository)
@@ -546,12 +612,17 @@ def publish_release(run: Runner, tag: str, root: Path = ROOT) -> None:
 
     One edit sets the notes and publishes, so nobody sees the release without them. A release
     that has the section already, or gets none, keeps its body. A failure leaves the draft.
+
+    A stable release is marked "Latest" only when no public release is higher. Without the flag
+    GitHub would mark an older release that is published late.
     """
-    version_from_tag(tag)
+    version = version_from_tag(tag)
     answer = run(["gh", "release", "view", tag, "--json", "body"], None, None)
     body = json.loads(answer)["body"]
     section = upgrade_notes.render(root, tag)
     edit = ["gh", "release", "edit", tag, "--draft=false"]
+    if is_stable(version):
+        edit.append(f"--latest={str(highest_release(run, version)).lower()}")
     if not section or upgrade_notes.MARKER in body:
         run(edit, None, None)
         return
@@ -856,6 +927,14 @@ def cleanup_main(
     return plan
 
 
+def write_outputs(env: Mapping[str, str], lines: str) -> None:
+    """Prints name=value lines and adds them to the outputs of the step of the workflow."""
+    if env.get("GITHUB_OUTPUT"):
+        with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write(lines)
+    print(lines, end="")
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--publish", action="store_true", help="push, sign and upload")
@@ -872,6 +951,7 @@ def main(argv: list[str]) -> int:
         "verify-release",
         "main-version",
         "cleanup-main",
+        "highest",
     )
     for step in (*steps, "publish"):
         parsed = sub.add_parser(step)
@@ -892,6 +972,7 @@ def main(argv: list[str]) -> int:
             "verify",
             "verify-release",
             "main-version",
+            "highest",
         ):
             require_workflow(env)
         if args.step == "image":
@@ -926,11 +1007,10 @@ def main(argv: list[str]) -> int:
             )
         elif args.step == "main-version":
             version, revision = main_build_version(run, env)
-            lines = f"version={version}\nrevision={revision}\n"
-            if env.get("GITHUB_OUTPUT"):
-                with open(env["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                    output.write(lines)
-            print(lines, end="")
+            write_outputs(env, f"version={version}\nrevision={revision}\n")
+        elif args.step == "highest":
+            highest = highest_release(run, version_from_tag(tag))
+            write_outputs(env, f"highest={str(highest).lower()}\n")
         elif args.step == "cleanup-main":
             cleanup_main(run, owner, args.publish)
         elif args.step in ("verify", "verify-release"):

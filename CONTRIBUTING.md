@@ -122,10 +122,12 @@ A breaking change must add a note. Breaking is what release-me reads as breaking
 
 Releases are cut with `release-me`. It keeps one release pull request open with the next version and the changelog. Merging that pull request tags the commit and creates the release as a draft. The workflow `release` then publishes, for that tag:
 
-- the images `ghcr.io/<owner>/windkraft-api`, `ghcr.io/<owner>/windkraft-app`, `ghcr.io/<owner>/windkraft-docs`, `ghcr.io/<owner>/windkraft-landing` and `ghcr.io/<owner>/windkraft-runner` for `linux/amd64` and `linux/arm64`, signed with keyless `cosign`, with an SBOM per platform in the image index. `latest` moves only on a stable release.
+- the images `ghcr.io/<owner>/windkraft-api`, `ghcr.io/<owner>/windkraft-app`, `ghcr.io/<owner>/windkraft-docs`, `ghcr.io/<owner>/windkraft-landing` and `ghcr.io/<owner>/windkraft-runner` for `linux/amd64` and `linux/arm64`, signed with keyless `cosign`, with an SBOM per platform in the image index.
 - the archives of the runner and of the command line tool `windkraft` for Linux, macOS and Windows on `amd64` and `arm64`, named `windkraft-runner_<version>_<os>_<arch>` and `windkraft_<version>_<os>_<arch>`, each set with its own checksums and signatures, attached to the GitHub release. The archives are reproducible: the same commit gives the same checksums.
 - the formulas `windkraft-runner` and `windkraft` in the Homebrew tap `ostendorf-cloud/homebrew-tap`, after the release is public.
 - the charts as `oci://ghcr.io/<owner>/charts/windkraft` and `oci://ghcr.io/<owner>/charts/windkraft-runner`, signed. The version of each chart and of its `appVersion` is the release version, and the release pull request sets both.
+
+The image tag `latest`, the Homebrew formulas and the mark "Latest" of GitHub move only for the highest stable release, by version number. A repeat of an older tag completes that release and leaves all three where they are.
 
 The images and the charts can be pulled before the release is public: they are signed and a published version is never overwritten. When a later job fails, run the workflow by hand with the tag, and it completes what is missing. When all of them are there, the workflow makes the release public. `task release:next` shows the next version. Releases start once the variable and the secret exist. Until then the release job is skipped. The workflow needs the variable `GH_APP_RELEASE_CLIENT_ID` and the secret `GH_APP_RELEASE_PRIVATE_KEY` of a GitHub App with write access to contents, pull requests and issues.
 
