@@ -555,10 +555,7 @@ test.describe('removing an account', () => {
     expect((await call(page, 'POST', '/workflows', { name: workflow, steps: [step] })).status).toBe(201)
 
     await page.goto('/en-US/providers')
-    await page
-      .getByTestId(`provider-account-${account}`)
-      .getByRole('button', { name: 'Remove', exact: true })
-      .click()
+    await chooseFromMenu(page.getByTestId(`provider-account-${account}`), 'Remove')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
     await expect(page.getByText(`The account ${account} is named by`)).toContainText(workflow)
     await expect(page.getByText('Reload and try again')).toHaveCount(0)
@@ -679,12 +676,7 @@ test.describe('settings', () => {
     await expect(page.getByText('Settings saved')).toBeVisible()
 
     await page.goto('/en-US/projects')
-    await page
-      .getByRole('listitem')
-      .filter({ hasText: name })
-      .first()
-      .getByRole('button', { name: 'Archive' })
-      .click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: name }).first(), 'Archive')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Archive project' }).click()
     await expect(page.getByText('The project cannot be archived while the settings name it')).toBeVisible()
     await expect(page.getByText('open tasks')).toHaveCount(0)
