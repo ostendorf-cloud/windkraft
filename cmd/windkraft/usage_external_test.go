@@ -4,19 +4,23 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -119,6 +123,84 @@ func (c *computer) write(path string, lines ...string) {
 	}
 }
 
+// The real hook ends while the sender it started still waits for the server.
+func TestUsageExternalHookReturnsWhileTheServerHangs(t *testing.T) {
+	t.Parallel()
+	bin := filepath.Join(t.TempDir(), "windkraft")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
+	if out, err := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".").CombinedOutput(); err != nil { //nolint:gosec // A path of the test.
+		t.Fatalf("build the command: %v\n%s", err, out)
+	}
+
+	c := newComputer(t)
+	c.enable()
+	reported, release := make(chan struct{}), make(chan struct{})
+	var once, free sync.Once
+	answer := c.server.Config.Handler
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		once.Do(func() { close(reported) })
+		<-release
+		answer.ServeHTTP(w, r)
+	}))
+	t.Cleanup(slow.Close)
+	// Runs before Close, which waits for the requests that are held.
+	unblock := func() { free.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	setup, err := cli.LoadSetup(c.setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup.Server = slow.URL
+	data, err := json.Marshal(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.setup, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.write(c.transcript, line("req_1", 1))
+	input, err := json.Marshal(map[string]string{"transcript_path": c.transcript})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	hook := exec.CommandContext(ctx, bin, "usage", "external", "hook", "--config", c.setup) //nolint:gosec // The binary built above.
+	hook.Stdin = bytes.NewReader(input)
+	// Only the variables of the test: in a run of windkraft the hook does nothing.
+	for name, value := range c.env {
+		hook.Env = append(hook.Env, name+"="+value)
+	}
+	// CombinedOutput also waits for every process that holds the pipes.
+	if out, err := hook.CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatalf("hook: %v, printed %q", err, out)
+	}
+	select {
+	case <-reported:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the sender never reported")
+	}
+
+	// The sender ends before the test removes its folders.
+	var before time.Time
+	if last := setup.State().LastSuccess; last != nil {
+		before = *last
+	}
+	unblock()
+	finished := func() bool {
+		last := setup.State().LastSuccess
+		return last != nil && last.After(before)
+	}
+	for deadline := time.Now().Add(20 * time.Second); !finished(); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the sender did not finish")
+		}
+	}
+}
+
 // hook runs the hook as Claude Code does, and returns what it started.
 func (c *computer) hook(input string) (started []string, out string) {
 	c.t.Helper()
@@ -177,6 +259,10 @@ func TestUsageExternalReportsNumbersOnly(t *testing.T) {
 	)
 	sub := filepath.Join(strings.TrimSuffix(c.transcript, ".jsonl"), "subagents", "agent-1.jsonl")
 	c.write(sub, strings.Replace(line("req_2", 2), `,"cache_creation":{"ephemeral_5m_input_tokens":10,"ephemeral_1h_input_tokens":20}`, "", 1))
+	// Agents in folders below, with files of one name in two of them.
+	for run, output := range map[string]int{"wf_1": 7, "wf_2": 8} {
+		c.write(filepath.Join(filepath.Dir(sub), "workflows", run, "agent-1.jsonl"), line("req_"+run, output))
+	}
 	c.stop()
 	if res := c.send(); res.code != 0 {
 		t.Fatal(res.errOut)
@@ -189,7 +275,7 @@ func TestUsageExternalReportsNumbersOnly(t *testing.T) {
 			t.Errorf("request: %+v", r)
 		}
 	}
-	if diff := cmp.Diff(map[[3]int64]bool{{5, 10, 20}: true, {2, 30, 0}: true}, got); diff != "" {
+	if diff := cmp.Diff(map[[3]int64]bool{{5, 10, 20}: true, {2, 30, 0}: true, {7, 10, 20}: true, {8, 10, 20}: true}, got); diff != "" {
 		t.Errorf("requests (-want +got):\n%s", diff)
 	}
 	sent := strings.Join(c.server.bodies, "\n")
@@ -203,7 +289,7 @@ func TestUsageExternalReportsNumbersOnly(t *testing.T) {
 	c.write(c.transcript, "\n")
 	before := len(c.server.bodies)
 	c.send()
-	if c.server.count() != 3 || len(c.server.bodies) != before+1 || strings.Count(c.server.bodies[before], "request_hash") != 1 {
+	if c.server.count() != 5 || len(c.server.bodies) != before+1 || strings.Count(c.server.bodies[before], "request_hash") != 1 {
 		t.Errorf("after the file grew: %d requests, %q", c.server.count(), c.server.bodies[before:])
 	}
 

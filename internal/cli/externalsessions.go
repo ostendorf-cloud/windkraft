@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,22 +30,27 @@ type sessionReader interface {
 }
 
 // claudeSessions reads the session files of Claude Code: one JSON object a
-// line, and the files of the subagents beside the one of the session.
+// line, and the files of the subagents below the folder of the session.
 type claudeSessions struct{}
 
+// files also looks into the folders below subagents, where the agents of a
+// workflow can be.
 func (claudeSessions) files(main string) ([]string, error) {
 	sub := filepath.Join(strings.TrimSuffix(main, filepath.Ext(main)), "subagents")
-	entries, err := os.ReadDir(sub)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return []string{main}, err
-	}
 	out := []string{main}
-	for _, e := range entries {
-		if !e.IsDir() && filepath.Ext(e.Name()) == ".jsonl" {
-			out = append(out, filepath.Join(sub, e.Name()))
+	err := filepath.WalkDir(sub, func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
+		if !e.IsDir() && filepath.Ext(path) == ".jsonl" {
+			out = append(out, path)
+		}
+		return nil
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
 	}
-	return out, nil
+	return out, err
 }
 
 // claudeLine holds the fields of a line that are read. Everything else of a

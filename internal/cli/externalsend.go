@@ -110,7 +110,13 @@ func SendUsage(ctx context.Context, setupPath, agent string) error {
 			unreadable = errors.New("a session folder cannot be read")
 		}
 		for _, file := range files {
-			key := filepath.Base(file)
+			// The path below the folder of the session file: two folders of
+			// subagents can hold files of one name.
+			key, err := filepath.Rel(filepath.Dir(note.Path), file)
+			if err != nil {
+				unreadable = errors.New("a session file cannot be read")
+				continue
+			}
 			requests, offset, err := reader.read(file, note.Offsets[key])
 			if err != nil {
 				unreadable = errors.New("a session file cannot be read")
