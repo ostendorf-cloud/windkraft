@@ -2726,6 +2726,32 @@ func (q *Queries) TaskCanLeavePausedRunner(ctx context.Context, taskID uuid.UUID
 	return can_leave, err
 }
 
+const taskKeptOnRunner = `-- name: TaskKeptOnRunner :one
+SELECT coalesce(l.failure_detail, '')::text AS reason
+FROM tasks t
+JOIN runners r ON r.id = t.runner_id
+JOIN sessions s ON s.task_id = t.id AND s.runner_id = r.id
+JOIN runs l ON l.session_id = s.id AND l.state = 'lost'
+WHERE t.id = $1 AND t.state = 'active' AND t.step_status = 'waiting'
+  AND r.deleted_at IS NULL AND r.enabled AND NOT r.read_access
+  AND NOT EXISTS (SELECT 1 FROM runs started JOIN sessions of_task ON of_task.id = started.session_id
+                  WHERE of_task.task_id = t.id AND started.started_at IS NOT NULL)
+ORDER BY l.write_order DESC, l.created_at DESC, l.id DESC
+LIMIT 1
+`
+
+// Why the runner of a task did not start its last run, with a row only while
+// the task stays with it because an automatic move never widens read access: it
+// waits, no run of it ever started, and its runner is enabled, gives its agents
+// no read access and lost a start. A paused runner is left to
+// TaskCanLeavePausedRunner.
+func (q *Queries) TaskKeptOnRunner(ctx context.Context, taskID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, taskKeptOnRunner, taskID)
+	var reason string
+	err := row.Scan(&reason)
+	return reason, err
+}
+
 const taskWaitsForPausedRunner = `-- name: TaskWaitsForPausedRunner :one
 SELECT (
     EXISTS (SELECT 1 FROM waiting_tasks w WHERE w.task_id = t.id AND w.paused)

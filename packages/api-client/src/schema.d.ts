@@ -1713,7 +1713,8 @@ export interface paths {
          * Move a task to another runner
          * @description Valid in `needs_attention`, and in `active` while the bound runner is
          *     disabled and the task waits for a run or for a check the runner was not
-         *     sent. That check is canceled. Ends the sessions of the task and removes
+         *     sent, or while the task has `kept_on_runner_reason`. A check that was not
+         *     sent is canceled. Ends the sessions of the task and removes
          *     the binding. The task returns to its step. The scheduler binds it to the
          *     given runner, or to any allowed runner when none is given. The new
          *     runner works from the pushed branch.
@@ -5240,6 +5241,8 @@ export interface components {
             attention_level: (string & components["schemas"]["NotificationLevel"]) | null;
             /** @description Whether the task waits only for runners that are paused. It goes on when one of them is enabled again. */
             waits_for_paused_runner: boolean;
+            /** @description Why the runner did not start the last run, while the task stays with it because it gives its agents no read access. Set only while the task is `active` and `waiting`, the runner is enabled and no run of the task ever started. Such a task can be moved with `rebind`. */
+            kept_on_runner_reason?: string | null;
             /** @description The description cannot change, because the task stands on a step only a person approves. */
             description_locked: boolean;
             /** @description Why the task was canceled, when a person said so or Triage closed it as a duplicate. */

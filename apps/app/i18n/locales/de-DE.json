@@ -407,6 +407,7 @@
     "mergeHeld": "Merge seit {time} angehalten: Der Standard-Branch ist rot.",
     "mergeHeldProject": "Projekt anzeigen",
     "createdBySystem": "Von windkraft angelegt",
+    "keptOnRunner": "{runner} hat den letzten Lauf nicht gestartet und gibt seinen Agenten keinen Lesezugriff. Die Aufgabe wechselt nicht von selbst zu einem Runner mit Lesezugriff. Du kannst sie zu einem anderen Runner verschieben.",
     "runnerPaused": {
       "text": "Die Aufgabe wartet auf einen pausierten Runner. Sie geht weiter, wenn der Runner fortgesetzt wird.",
       "link": "Runner öffnen"

@@ -158,12 +158,14 @@ func (r *ReportsHandler) RunStarted(ctx context.Context, runID uuid.UUID, lease 
 }
 
 // RunRefused ends a run the runner refused to start. The run is lost and
-// counts no failure, the task waits again and, when no run of the task ever
-// started, is unbound from the runner, so another runner may take it. The
-// runner gets no run for RefusalHoldOff, or until it connects again. When the
-// check of the repository failed it gets none of the project of the run for that
-// time, and other projects go on. With an error of the host it gets no run until
-// it reports that its check passed.
+// counts no failure and the task waits again. When no run of the task ever
+// started and the runner gives its agents read access, the task is unbound, so
+// another runner may take it. Without read access it stays bound, because an
+// automatic move never widens read access. The runner gets no run for
+// RefusalHoldOff, or until it connects again. When the check of the repository
+// failed it gets none of the project of the run for that time, and other
+// projects go on. With an error of the host it gets no run until it reports
+// that its check passed.
 func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UUID, refusal Refusal) (bool, error) {
 	s := r.s
 	accepted := false
@@ -227,6 +229,10 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 			return fmt.Errorf("look up started runs: %w", err)
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID})
+		access, err := unbindAllowed(ctx, q, runnerID)
+		if err != nil {
+			return err
+		}
 		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
 			return err
@@ -234,7 +240,7 @@ func (r *ReportsHandler) RunRefused(ctx context.Context, runnerID, runID uuid.UU
 		if snap.CurrentRunID == nil || *snap.CurrentRunID != runID {
 			return nil
 		}
-		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: !started})
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: !started && access})
 		if isInvalidState(err) {
 			return nil
 		}

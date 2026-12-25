@@ -241,6 +241,15 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         </UiAlertDescription>
       </UiAlert>
 
+      <UiAlert v-if="task.kept_on_runner_reason" role="status" data-testid="task-kept-on-runner">
+        <CirclePause />
+        <UiAlertDescription class="min-w-0 wrap-anywhere">
+          <p>{{ t('task.keptOnRunner', { runner: task.runner_name }) }}</p>
+          <!-- The alert of a runner that is not ready already has the reason. -->
+          <p v-if="!task.runners_not_ready.length">{{ task.kept_on_runner_reason }}</p>
+        </UiAlertDescription>
+      </UiAlert>
+
       <UiAlert
         v-for="runner in task.runners_not_ready"
         :key="runner.runner_id"

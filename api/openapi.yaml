@@ -46,7 +46,7 @@ info:
     |---|---|
     | `new` | defer, cancel |
     | `backlog` | activate, cancel |
-    | `active` | defer, cancel, respond while `step_status` is `waiting_for_person`, and rebind while the task waits for its paused runner |
+    | `active` | defer, cancel, respond while `step_status` is `waiting_for_person`, and rebind while the task waits for its paused runner or has `kept_on_runner_reason` |
     | `needs_attention` | retry, move, rebind, defer, cancel |
     | `canceled` | reopen |
     | `done` | none |
@@ -196,6 +196,11 @@ info:
     check the runner was not sent. A task with `runner_lost` continues by
     itself on its step once its runner is connected and enabled. `retry` waits
     for the bound runner.
+
+    A start that did not happen, because the runner refused it or did not get
+    it, never widens read access either: a task of which no run ever started
+    stays bound to a runner that gives its agents no read access. It names the
+    reason in `kept_on_runner_reason`, and a person may `rebind` it.
 
     Every task has a lease that rises with every run and every check, and when
     its runner changes. The server drops what a replaced run or check reports,
@@ -2353,7 +2358,8 @@ paths:
       description: |
         Valid in `needs_attention`, and in `active` while the bound runner is
         disabled and the task waits for a run or for a check the runner was not
-        sent. That check is canceled. Ends the sessions of the task and removes
+        sent, or while the task has `kept_on_runner_reason`. A check that was not
+        sent is canceled. Ends the sessions of the task and removes
         the binding. The task returns to its step. The scheduler binds it to the
         given runner, or to any allowed runner when none is given. The new
         runner works from the pushed branch.
@@ -6963,6 +6969,13 @@ components:
               description: >-
                 Whether the task waits only for runners that are paused. It goes on when one of them
                 is enabled again.
+            kept_on_runner_reason:
+              type: string
+              nullable: true
+              description: >-
+                Why the runner did not start the last run, while the task stays with it because it gives
+                its agents no read access. Set only while the task is `active` and `waiting`, the runner
+                is enabled and no run of the task ever started. Such a task can be moved with `rebind`.
             description_locked:
               type: boolean
               description: The description cannot change, because the task stands on a step only a person approves.

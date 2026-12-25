@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -201,4 +202,165 @@ func TestRefusalOfAnotherRunnerOrARunThatIsNotStartingChangesNothing(t *testing.
 	if !e2.refuse(r2, s2.RunID, "once") || e2.refuse(r2, s2.RunID, "twice") {
 		t.Error("the second refusal of one run was accepted, or the first was not")
 	}
+}
+
+func (e *schedEnv) noReadAccess(runner uuid.UUID) {
+	e.t.Helper()
+	e.exec("UPDATE runners SET read_access = false WHERE id = $1", runner)
+}
+
+// keptTask lets a runner without read access refuse the first start of a task
+// while no other runner exists.
+func keptTask(t *testing.T) (e *schedEnv, narrow, task uuid.UUID) {
+	t.Helper()
+	e = newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	narrow = e.runnerOf("narrow", "a", 1, true)
+	e.noReadAccess(narrow)
+	task = e.started(project.Id).Id
+	e.tickOnly()
+	if !e.refuse(narrow, e.hub.lastStart(t).RunID, "mise install failed") {
+		t.Fatal("the refusal was not accepted")
+	}
+	return e, narrow, task
+}
+
+// wantKept checks that the task stays with the runner after the next pass, that
+// its session has ended and that no other run started.
+func (e *schedEnv) wantKept(task, runner uuid.UUID) {
+	e.t.Helper()
+	e.tickOnly()
+	if bound := e.runnerOfTask(task); bound == nil || *bound != runner {
+		e.t.Errorf("task bound to %v, want %v", bound, runner)
+	}
+	if n := e.count("SELECT count(*) FROM sessions WHERE NOT ended"); n != 0 {
+		e.t.Errorf("open sessions = %d", n)
+	}
+	if n := e.count("SELECT count(*) FROM runs"); n != 1 {
+		e.t.Errorf("runs = %d, want only the one that did not start", n)
+	}
+}
+
+func TestARefusedStartKeepsATaskOnARunnerWithoutReadAccess(t *testing.T) {
+	t.Parallel()
+	for name, refuse := range map[string]func(e *schedEnv, runner, run uuid.UUID){
+		"refusal":    func(e *schedEnv, runner, run uuid.UUID) { e.refuse(runner, run, "mise install failed") },
+		"host cause": (*schedEnv).refuseHost,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newSchedEnv(t)
+			w := e.workflow("flow", "build")
+			project := e.project("shop", w.Id)
+			narrow := e.runnerOf("narrow", "a", 1, true)
+			e.noReadAccess(narrow)
+			task := e.started(project.Id)
+			e.tickOnly()
+			run := e.hub.lastStart(t).RunID
+			e.runnerOf("wide", "b", 1, true)
+			refuse(e, narrow, run)
+			e.wantKept(task.Id, narrow)
+		})
+	}
+}
+
+func TestAnUnsentStartKeepsATaskOnARunnerWithoutReadAccess(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	narrow := e.runnerOf("narrow", "a", 1, true)
+	e.noReadAccess(narrow)
+	task := e.started(project.Id)
+
+	e.hub.failStart = engine.ErrRunnerGone
+	e.tickOnly()
+	e.hub.failStart = nil
+	e.hub.disconnect(narrow)
+	e.runnerOf("wide", "b", 1, true)
+	e.wantKept(task.Id, narrow)
+}
+
+func TestAKeptTaskMovesToAnotherRunnerWithoutReadAccess(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	w := e.workflow("flow", "build")
+	project := e.project("shop", w.Id)
+	broken := e.runnerOf("broken", "a", 1, true)
+	e.noReadAccess(broken)
+	task := e.started(project.Id)
+	e.tickOnly()
+	e.refuseHost(broken, e.hub.lastStart(t).RunID)
+	other := e.runnerOf("other", "b", 1, true)
+	e.noReadAccess(other)
+	e.tickOnly()
+	if bound := e.runnerOfTask(task.Id); bound == nil || *bound != other {
+		t.Errorf("task bound to %v, want %v", bound, other)
+	}
+}
+
+func TestAPersonMovesAKeptTaskToARunnerWithReadAccess(t *testing.T) {
+	t.Parallel()
+	e, _, task := keptTask(t)
+	got := e.getTask(task)
+	if !slices.Contains(got.Actions, gen.Rebind) {
+		t.Errorf("actions = %v, want rebind", got.Actions)
+	}
+	if want := "Refused by the runner: mise install failed"; got.KeptOnRunnerReason == nil || *got.KeptOnRunnerReason != want {
+		t.Errorf("kept on runner reason = %v, want %q", got.KeptOnRunnerReason, want)
+	}
+
+	wide := e.runnerOf("wide", "b", 1, true)
+	moved := decode[gen.Task](t, e.rebind(task, wide), http.StatusOK)
+	if moved.RunnerId == nil || *moved.RunnerId != wide || moved.KeptOnRunnerReason != nil {
+		t.Errorf("moved task: runner %v, reason %v", moved.RunnerId, moved.KeptOnRunnerReason)
+	}
+	e.tick()
+	if st, status := e.state(task); st != "active" || status != "running" {
+		t.Errorf("task = %s/%s", st, status)
+	}
+	if got := e.getTask(task); got.KeptOnRunnerReason != nil {
+		t.Errorf("reason = %q after the start", *got.KeptOnRunnerReason)
+	}
+}
+
+func TestOnlyATaskThatNeverRanIsKeptAfterALostStart(t *testing.T) {
+	t.Parallel()
+	notKept := func(t *testing.T, e *schedEnv, task uuid.UUID) {
+		t.Helper()
+		got := e.getTask(task)
+		if slices.Contains(got.Actions, gen.Rebind) || got.KeptOnRunnerReason != nil {
+			t.Errorf("actions = %v, reason %v", got.Actions, got.KeptOnRunnerReason)
+		}
+	}
+	t.Run("ran before", func(t *testing.T) {
+		t.Parallel()
+		e := newSchedEnv(t)
+		w := e.workflow("flow", "build")
+		project := e.project("shop", w.Id)
+		runner := e.runnerOf("narrow", "a", 1, true)
+		e.noReadAccess(runner)
+		task := e.started(project.Id)
+		e.tick()
+		one := 1
+		if err := e.run(engine.RunFinished{ExitCode: &one}, e.hub.lastStart(t).RunID); err != nil {
+			t.Fatal(err)
+		}
+		e.tickOnly()
+		e.refuse(runner, e.hub.lastStart(t).RunID, "mise install failed")
+		notKept(t, e, task.Id)
+	})
+	t.Run("never got a start", func(t *testing.T) {
+		t.Parallel()
+		e := newSchedEnv(t)
+		w := e.workflow("flow", "build")
+		project := e.project("shop", w.Id)
+		runner := e.runnerOf("narrow", "a", 1, false)
+		e.noReadAccess(runner)
+		task := e.started(project.Id)
+		e.exec("UPDATE tasks SET runner_id = $1 WHERE id = $2", runner, task.Id)
+		e.tickOnly()
+		notKept(t, e, task.Id)
+	})
 }

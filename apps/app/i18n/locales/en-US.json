@@ -407,6 +407,7 @@
     "mergeHeld": "Merge held since {time}: the default branch is red.",
     "mergeHeldProject": "Show the project",
     "createdBySystem": "Created by windkraft",
+    "keptOnRunner": "{runner} did not start the last run and gives its agents no read access. The task does not move by itself to a runner with read access. You can move it to another runner.",
     "runnerPaused": {
       "text": "Waits for a paused runner. It continues when the runner is resumed.",
       "link": "Open Runners"

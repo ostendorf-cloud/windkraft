@@ -81,8 +81,9 @@ func summary(t sqlcgen.Task) gen.TaskSummary {
 
 // full converts a task row to the full form. pending is the open request, held
 // says whether a dependency holds the task, paused whether a person may move it
-// off its paused runner.
-func full(t sqlcgen.Task, pending *gen.HumanRequest, hold *gen.TaskHold, held, paused bool) gen.Task {
+// off its paused runner, kept is why the runner it stays with did not start its
+// run, or nil.
+func full(t sqlcgen.Task, pending *gen.HumanRequest, hold *gen.TaskHold, held, paused bool, kept *string) gen.Task {
 	out := gen.Task{
 		Id: t.ID, Number: int(t.Number), ProjectId: t.ProjectID, Title: t.Title, Description: t.Description, AskLevel: gen.AskLevel(t.AskLevel),
 		Priority: gen.Priority(t.Priority), State: gen.TaskState(t.State), StepKey: t.StepKey,
@@ -92,12 +93,13 @@ func full(t sqlcgen.Task, pending *gen.HumanRequest, hold *gen.TaskHold, held, p
 		TargetRelease: t.TargetRelease, ReleasedIn: t.ReleasedIn,
 		EntryStepKey: t.EntryStepKey, StepEnteredAt: t.StepEnteredAt, PullRequestUrl: t.PullRequestUrl,
 		ParentTaskId: t.ParentTaskID, PendingRequest: pending, Branch: t.Branch, BranchPushed: t.BranchPushed,
-		AttentionAudience: audienceOf(t.State, t.StepStatus, t.AttentionAudience),
-		RunnersNotReady:   []gen.TaskRunnerNotReady{},
-		CancelReason:      (*gen.CancelReason)(t.CancelReason),
-		Hold:              hold,
+		AttentionAudience:  audienceOf(t.State, t.StepStatus, t.AttentionAudience),
+		RunnersNotReady:    []gen.TaskRunnerNotReady{},
+		CancelReason:       (*gen.CancelReason)(t.CancelReason),
+		Hold:               hold,
+		KeptOnRunnerReason: kept,
 		Actions: engine.Actions(engine.Task{
-			State: t.State, StepStatus: t.StepStatus, Held: held, OnPausedRunner: paused, OnHold: hold != nil,
+			State: t.State, StepStatus: t.StepStatus, Held: held, OnPausedRunner: paused, KeptOnRunner: kept != nil, OnHold: hold != nil,
 			AttentionReason: t.AttentionReason, AttentionAudience: gen.AttentionAudience(t.AttentionAudience),
 		}),
 	}
@@ -185,7 +187,13 @@ func load(ctx context.Context, svc *engine.Service, q *sqlcgen.Queries, id uuid.
 	if err != nil {
 		return gen.Task{}, err
 	}
-	out := full(t, pending, holds[t.ID], held, paused)
+	var kept *string
+	if reason, err := q.TaskKeptOnRunner(ctx, t.ID); err == nil {
+		kept = &reason
+	} else if !db.IsNoRows(err) {
+		return gen.Task{}, fmt.Errorf("read whether the task is kept on its runner: %w", err)
+	}
+	out := full(t, pending, holds[t.ID], held, paused, kept)
 	if u := svc.TaskURL(t.ID); u != "" {
 		out.WebUrl = &u
 	}
