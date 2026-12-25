@@ -207,7 +207,7 @@ func TestDefaultWorkflowOfAPerson(t *testing.T) {
 	ev := w.watchEvents()
 	w.script(
 		ok(questionsResult), ok(namedPlanResult),
-		ok(result("implemented", "Built it.")), ok(result("changes_requested", "Fix the cursor.")),
+		ok(result("implemented", "Built it.")), ok(`{"outcome":"changes_requested","comment":"Fix the cursor.","return_reason":"finding"}`),
 		ok(result("implemented", "Fixed it.")), ok(result("approved", "Fine.")),
 		ok(result("approved", "No findings.")), ok(openedResult),
 	)

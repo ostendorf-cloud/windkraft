@@ -97,7 +97,7 @@ func ParseResult(raw string) (gen.AgentResult, error) {
 		}
 		raw = string(b)
 	}
-	// Dropped before every check: a run never fails because of this field.
+	// Dropped before every check: an unknown value counts as a missing one.
 	dropped := dropUnknownReturnReason(generic)
 	if hasNUL(generic) {
 		return gen.AgentResult{}, &errInvalidResult{"The result holds a NUL character, which no text may hold."}
@@ -181,8 +181,9 @@ func normalizeOptions(v any) bool {
 }
 
 // dropUnknownReturnReason removes a return_reason that is not one of the
-// contract. It is a note for the statistics, so it is left out and not refused.
-// It reports whether it changed anything.
+// contract, so the schema does not refuse the result for it. checkReturnReason
+// refuses the result afterwards when the outcome needs the field. It reports
+// whether it changed anything.
 func dropUnknownReturnReason(v any) bool {
 	root, ok := v.(map[string]any)
 	if !ok {

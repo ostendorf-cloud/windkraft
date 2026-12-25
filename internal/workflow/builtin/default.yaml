@@ -261,7 +261,7 @@ steps:
         ## Do
 
         1. Read the description, which holds the approved plan, and the comments. Run `git fetch`, then read the whole diff against the default branch (`git diff origin/<default branch>...HEAD`) and the files around it.
-        2. On a return visit, first check that every finding of your earlier review is fixed, one by one. Then review what changed.
+        2. On a return visit, first check that every finding of your earlier review is fixed, one by one. Then review what changed, and what your earlier review says it did not review.
         3. Judge the change against the plan and the conventions of the repository (see below): does it do what the plan says and nothing else, is it correct, does it handle errors and edge cases, are the tests meaningful and do they pass, is the documentation updated, is the code simple and in the style of the repository? When the repository names what belongs to a feature, check that each entry is changed or that the pull request says why not.
         4. Run the checks and the tests yourself. Do not trust the comment of the implementing step. This holds for a check it left to CI too: see for yourself that the host cannot run it. If it can, run it. If it cannot, that alone is no reason for `changes_requested`. Read the code it covers with more care.
         5. Look for what a test would not show: wrong assumptions, missing cases, unsafe input, leftovers, unrelated changes, secrets, AI attribution in a commit or a file.
@@ -279,7 +279,8 @@ steps:
         ## Outcomes
 
         - `approved`: the change meets the plan and the conventions, and nothing must change. Remarks do not stop an approval.
-        - `changes_requested`: at least one problem must change, or code written by hand conflicts with the default branch. The task goes back to Implement. The step is limited in how often it runs, so collect all findings in one pass.
+        - `changes_requested`: at least one problem must change, or code written by hand conflicts with the default branch. The task goes back to Implement. The step is limited in how often it runs, so collect all findings in one pass. When you could not finish but already have findings you checked, end with `changes_requested` too: list them and say which part you did not review. The next review covers it.
+        - `blocked`: you could not finish, for example because time ran out or the session was cut off, and you have no finding. Say what you checked and what is open. Never write a provisional `changes_requested` to leave a result: it sends the task back to Implement, which then has nothing to fix.
 
         ## Conventions of the repository
 
@@ -307,7 +308,7 @@ steps:
         ## Do
 
         1. Read the description, which holds the approved plan, and the comments. Run `git fetch`, then read the whole diff against the default branch (`git diff origin/<default branch>...HEAD`) and the code it touches.
-        2. On a return visit, first check that every finding of your earlier review is fixed, one by one. Then review what changed.
+        2. On a return visit, first check that every finding of your earlier review is fixed, one by one. Then review what changed, and what your earlier review says it did not review.
         3. Look at what the change does with input and with trust: validation at the edge, authorization per object, injection (SQL, shell, path, template), unsafe deserialization, server side requests, handling of secrets and tokens, logging of sensitive data, error messages that tell too much, cookies, headers, CORS and origin checks, dependencies the change adds, file and network access.
         4. Check the conventions of the repository for security (see below) and whether the change follows them.
         5. Run the tools the repository has for it (vulnerability scan, linters with security rules) and read their output.
@@ -324,7 +325,8 @@ steps:
         ## Outcomes
 
         - `approved`: you found no security problem that must change.
-        - `changes_requested`: you found at least one. The task goes back to Implement.
+        - `changes_requested`: you found at least one. The task goes back to Implement. When you could not finish but already have findings you checked, end with `changes_requested` too: list them and say which part you did not review. The next review covers it.
+        - `blocked`: you could not finish, for example because time ran out or the session was cut off, and you have no finding. Say what you checked and what is open. Never write a provisional `changes_requested` to leave a result: it sends the task back to Implement, which then has nothing to fix.
 
         ## Conventions of the repository
 
