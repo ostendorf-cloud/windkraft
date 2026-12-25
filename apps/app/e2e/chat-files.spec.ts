@@ -42,6 +42,23 @@ async function give(page: Page, how: 'drop' | 'paste', name: string) {
   )
 }
 
+test('a paste with text and a picture of it goes into the field as text', async ({ page, request }) => {
+  await fill(request)
+  await page.goto('/en-US/chat')
+  await expect(page.getByRole('button', { name: 'Attach files' })).toBeVisible()
+  const prevented = await page.getByRole('textbox', { name: 'What should happen?' }).evaluate((field) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'a cell of a table')
+    data.items.add(new File(['picture'], 'image.png', { type: 'image/png' }))
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data })
+    field.dispatchEvent(event)
+    return event.defaultPrevented
+  })
+  // Not prevented: the browser inserts the text itself.
+  expect(prevented).toBe(false)
+  await expect(page.getByRole('list', { name: 'Files' })).toHaveCount(0)
+})
+
 test('a person attaches files, sends them, shows a picture and deletes a file', async ({ page, request }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await fill(request)
