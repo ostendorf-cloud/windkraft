@@ -303,6 +303,7 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		var f wire.CleanupFinished
 		_ = json.Unmarshal(raw, &f)
 		s.cleanupFinished = append(s.cleanupFinished, f.TaskID)
+		s.frames = append(s.frames, "cleanup_finished "+f.TaskID.String())
 	case wire.TypeSignInStatus:
 		var f wire.SignInStatus
 		_ = json.Unmarshal(raw, &f)

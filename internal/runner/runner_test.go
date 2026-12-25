@@ -1259,37 +1259,66 @@ func TestUnknownPromptAtStartEndsTheRun(t *testing.T) {
 	}
 }
 
-func TestStartForATaskUnderCleanupIsRefusedAndNotKept(t *testing.T) {
-	t.Parallel()
-	g := newRig(t)
-	g.start()
+// startUnderCleanup sends a cleanup that waits for a run that ignores SIGTERM,
+// and then a start for the same task.
+func startUnderCleanup(t *testing.T, g *rig) wire.Start {
+	t.Helper()
 	first := newStart("mode=stubborn\n")
 	g.srv.send(first)
 	g.srv.waitFor("output", func() bool { return strings.Contains(string(g.srv.received[first.RunID]), "cwd=") })
-	// The cleanup waits for the run that ignores SIGTERM. The next frame already sees the task under cleanup.
 	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: first.TaskID, TaskNumber: first.TaskNumber, Branch: first.Branch})
-	second := newStart("mode=noresult\n", func(s *wire.Start) { s.TaskID = first.TaskID })
+	second := newStart("mode=ok\n", func(s *wire.Start) { s.TaskID, s.Lease = first.TaskID, 2 })
 	g.srv.send(second)
+	return second
+}
+
+func TestStartForATaskUnderCleanupWaitsForIt(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	g.start()
+	second := startUnderCleanup(t, g)
 	fin := g.srv.waitFinished(second.RunID, 1)
-	if fin.Error == nil || !strings.Contains(*fin.Error, "being cleaned up") {
+	if fin.Error != nil || fin.Stopped || fin.Result == nil {
 		t.Fatalf("got %+v", fin)
 	}
-	g.srv.waitFor("cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, first.TaskID) })
-	g.srv.mu.Lock()
-	n := len(g.srv.conns)
-	started := g.srv.started[second.RunID]
-	g.srv.mu.Unlock()
-	if started != 0 {
-		t.Fatal("the refused run started")
+	// The cleanup would remove a recording that the run had opened before it.
+	if out := g.srv.output(second.RunID); !strings.Contains(out, "agent start mode=ok") {
+		t.Errorf("output %q", out)
 	}
-	g.srv.dropCurrent()
-	g.srv.waitConns(n + 1)
 	g.srv.mu.Lock()
 	defer g.srv.mu.Unlock()
-	for _, r := range g.srv.conns[len(g.srv.conns)-1].hello.Runs {
-		if r.RunID == second.RunID {
-			t.Fatal("the refused run is still in the run map")
-		}
+	cleaned := slices.Index(g.srv.frames, "cleanup_finished "+second.TaskID.String())
+	started := slices.Index(g.srv.frames, "started "+second.RunID.String())
+	if cleaned < 0 || started < cleaned {
+		t.Fatalf("cleanup_finished at %d, started at %d in %v", cleaned, started, g.srv.frames)
+	}
+}
+
+func TestStopEndsAStartThatWaitsForACleanup(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	g.start()
+	second := startUnderCleanup(t, g)
+	g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: second.RunID})
+	if fin := g.srv.waitFinished(second.RunID, 1); !fin.Stopped || fin.Error != nil {
+		t.Fatalf("got %+v", fin)
+	}
+}
+
+func TestShutdownInterruptsAStartThatWaitsForACleanup(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	g.start()
+	second := startUnderCleanup(t, g)
+	// The runner takes frames in order: the answer to this cleanup says that it has the start.
+	other := uuid.New()
+	g.srv.send(wire.Cleanup{Type: wire.TypeCleanup, TaskID: other, TaskNumber: 99, Branch: "windkraft/99"})
+	g.srv.waitFor("the other cleanup_finished", func() bool { return slices.Contains(g.srv.cleanupFinished, other) })
+	if err := g.stop(); err != nil {
+		t.Fatal(err)
+	}
+	if fin := g.srv.waitFinished(second.RunID, 1); !fin.Interrupted {
+		t.Fatalf("got %+v", fin)
 	}
 }
 

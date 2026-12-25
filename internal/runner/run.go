@@ -726,14 +726,6 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		r.log.Info("ignored a start with a known run_id", "run_id", f.RunID)
 		return
 	}
-	if f.TaskID != uuid.Nil && r.cleaning[f.TaskID] {
-		// The run is not kept: the answer is a frame that waits for a connection when needed.
-		r.mu.Unlock()
-		msg := "the task is being cleaned up"
-		r.log.Warn("refused a start for a task under cleanup", "run_id", f.RunID, "task_id", f.TaskID)
-		r.emit(wire.Finished{Type: wire.TypeFinished, RunID: f.RunID, Lease: f.Lease, Error: &msg}, uuid.Nil)
-		return
-	}
 	run := newRun(f.RunID, f.TaskID, f.SessionID, f.TaskNumber, r.o.SpoolLimit, r.log)
 	run.initiativeID = f.InitiativeID
 	r.reportCatches(run)
@@ -746,6 +738,9 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 			if other.taskID == f.TaskID {
 				earlier = append(earlier, other.wait())
 			}
+		}
+		if cleaned := r.cleaning[f.TaskID]; cleaned != nil {
+			earlier = append(earlier, cleaned)
 		}
 	}
 	run.lease = f.Lease
@@ -771,6 +766,19 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		r.finishWithoutResult(ctx, run, wire.Finished{Error: &msg})
 	}
 	run.useSecrets(r.secretSet(ctx, f.ReadToken))
+	// An earlier run of the task may still be ending, for example one the server
+	// gave up after a long absence: two runs never share the worktree.
+	// A cleanup of the task may still run: it would remove the directory made below.
+	for _, done := range earlier {
+		select {
+		case <-done:
+		case <-run.stopCh:
+		case <-ctx.Done():
+		}
+	}
+	if r.finishStopped(run) {
+		return
+	}
 	var dir string
 	var err error
 	if f.InitiativeID != uuid.Nil {
@@ -797,18 +805,6 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	adapter, err := r.adapterFor(f.AgentType, f.Login)
 	if err != nil {
 		fail("%v", err)
-		return
-	}
-	// An earlier run of the task may still be ending, for example one the server
-	// gave up after a long absence: two runs never share the worktree.
-	for _, done := range earlier {
-		select {
-		case <-done:
-		case <-run.stopCh:
-		case <-ctx.Done():
-		}
-	}
-	if r.finishStopped(run) {
 		return
 	}
 	// A stop during the preflight and the preparation ends them.
