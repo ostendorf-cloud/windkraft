@@ -109,6 +109,7 @@ function message(id: string, created_at: string): Schemas['OrchestratorMessage']
     created_at,
     actions: [],
     questions: [],
+    files: [],
   }
 }
 

@@ -32,6 +32,44 @@ export function createChat(user: Schemas['User']) {
   // The next write that can be refused is refused, with this sentence or the one of the server for it.
   let refusal: { detail: string | null } | null = null
   let next = 100
+  let uploads = new Map<string, { file: Schemas['OrchestratorFile']; content: Buffer }>()
+
+  /** The type from the content, as the server takes it. */
+  function mediaType(content: Buffer): string | null {
+    if (content.subarray(0, 4).toString('latin1') === '\x89PNG') return 'image/png'
+    if (content.subarray(0, 5).toString('latin1') === '%PDF-') return 'application/pdf'
+    return content.includes(0) ? null : 'text/plain'
+  }
+
+  function upload(name: string, content: Buffer): Answer {
+    const media = mediaType(content)
+    if (!media)
+      return {
+        status: 400,
+        body: {
+          type: 'about:blank',
+          title: 'validation_failed',
+          status: 400,
+          code: 'validation_failed',
+          errors: [{ field: 'body', code: 'unsupported_file_type' }],
+        },
+      }
+    const file: Schemas['OrchestratorFile'] = {
+      id: mid(next++),
+      name,
+      media_type: media,
+      size: content.length,
+      created_at: at(11),
+      removed_at: null,
+      removed_reason: null,
+    }
+    uploads.set(file.id, { file, content })
+    return { status: 201, body: file }
+  }
+
+  function content(id: string): Buffer | null {
+    return uploads.get(id)?.content ?? null
+  }
 
   function message(extra: Partial<Message>): Message {
     const body = extra.body ?? 'Hello'
@@ -46,6 +84,7 @@ export function createChat(user: Schemas['User']) {
       created_at: at(9),
       actions: [],
       questions: [],
+      files: [],
       ...extra,
       body,
     }
@@ -74,6 +113,7 @@ export function createChat(user: Schemas['User']) {
     pageSize = 30
     refusal = null
     next = 100
+    uploads = new Map()
   }
 
   /** `entry` is a performed entry of the log that a person can take back. */
@@ -298,10 +338,17 @@ export function createChat(user: Schemas['User']) {
       const created = message({
         body: String(input.body),
         corrects_id: (input.corrects_id as string | undefined) ?? null,
+        files: ((input.file_ids as string[] | undefined) ?? []).flatMap((id) => uploads.get(id)?.file ?? []),
         created_at: at(12),
       })
       messages.push(created)
       return { status: 201, body: created }
+    }
+    const file = /^\/v1\/orchestrator\/files\/([^/]+)$/.exec(path)
+    if (file && method === 'DELETE') {
+      const found = uploads.get(file[1]!)
+      if (found) Object.assign(found.file, { removed_at: at(13), removed_reason: 'deleted' })
+      return { status: 204 }
     }
     const one = /^\/v1\/orchestrator\/messages\/([^/]+)$/.exec(path)
     if (one && method === 'GET') {
@@ -371,5 +418,5 @@ export function createChat(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, older, discuss, long, interrupted, refuse, addRules, route }
+  return { upload, content, reset, fill, older, discuss, long, interrupted, refuse, addRules, route }
 }

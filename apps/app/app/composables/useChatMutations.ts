@@ -25,6 +25,13 @@ export function useChatMutations() {
     onSettled: conversation,
   })
 
+  const deleteFile = useMutation({
+    mutation: async (id: string) => {
+      await $api.DELETE('/orchestrator/files/{file_id}', { params: { path: { file_id: id } } })
+    },
+    onSettled: () => refresh('orchestrator-messages', 'orchestrator-message'),
+  })
+
   const answer = useMutation({
     mutation: async (input: { id: string; answer: Schemas['OrchestratorQuestionAnswer'] }) =>
       body(
@@ -72,5 +79,5 @@ export function useChatMutations() {
     onSettled: rules,
   })
 
-  return { post, answer, retry, addRule, changeRule, deleteRule }
+  return { post, deleteFile, answer, retry, addRule, changeRule, deleteRule }
 }
