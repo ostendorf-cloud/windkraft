@@ -124,6 +124,8 @@ const sideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 test('the title stands at the same place on every page without a back link', async ({ page }) => {
+  // It walks through many pages in one test.
+  test.slow()
   await page.setViewportSize({ width: 1280, height: 800 })
   const places: Record<string, { x: number; top: number }> = {}
   for (const [name, entry] of Object.entries(pages)) {
@@ -136,6 +138,8 @@ test('the title stands at the same place on every page without a back link', asy
 })
 
 test('the parts follow one another from the back link to the filters', async ({ page }) => {
+  // It walks through many pages in one test.
+  test.slow()
   await page.setViewportSize({ width: 1280, height: 800 })
   for (const [name, entry] of Object.entries(pages)) {
     const found = await open(page, entry)
@@ -159,6 +163,8 @@ async function expectBeside(page: Page, entry: Parts, name: string) {
 }
 
 test('the primary button stands beside the title, also on a phone', async ({ page }) => {
+  // It walks through many pages in one test.
+  test.slow()
   await page.setViewportSize({ width: 1280, height: 800 })
   for (const [name, entry] of Object.entries(pages)) {
     if (entry.action) await expectBeside(page, entry, name)
@@ -168,6 +174,8 @@ test('the primary button stands beside the title, also on a phone', async ({ pag
 })
 
 test('reading pages are narrow and start at the left edge of the lists', async ({ page }) => {
+  // It walks through many pages in one test.
+  test.slow()
   await page.setViewportSize({ width: 1600, height: 900 })
   await open(page, pages.tasks!)
   const list = (await page.getByTestId('page-frame').boundingBox())!
@@ -194,6 +202,7 @@ test('reading pages are narrow and start at the left edge of the lists', async (
 
 for (const locale of ['en-US', 'de-DE']) {
   test(`no page scrolls sideways on a phone in ${locale}`, async ({ context, page }) => {
+    test.slow()
     await page.setViewportSize({ width: 360, height: 800 })
     const paths = [...Object.values(pages).map((entry) => entry.path), `/tasks/${taskId(1)}`]
     for (const path of paths) {
