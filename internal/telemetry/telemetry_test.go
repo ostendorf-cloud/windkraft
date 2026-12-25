@@ -3,11 +3,13 @@
 package telemetry
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -79,21 +81,23 @@ func newReceiver(t *testing.T, answer func(*http.Request) int) *receiver {
 	t.Helper()
 	r := &receiver{}
 	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		var body io.Reader = req.Body
+		raw, err := io.ReadAll(req.Body)
+		if err != nil {
+			return // The client cut the request off, as the stop does with a running export.
+		}
 		if req.Header.Get("Content-Encoding") == "gzip" {
-			zr, err := gzip.NewReader(req.Body)
+			zr, err := gzip.NewReader(bytes.NewReader(raw))
 			if err != nil {
 				t.Errorf("gzip: %v", err)
 				return
 			}
-			body = zr
+			if raw, err = io.ReadAll(zr); err != nil {
+				t.Errorf("gzip: %v", err)
+				return
+			}
 		}
-		raw, err := io.ReadAll(body)
 		data := &metricspb.MetricsData{}
-		if err == nil {
-			err = proto.Unmarshal(raw, data)
-		}
-		if err != nil {
+		if err := proto.Unmarshal(raw, data); err != nil {
 			t.Errorf("read the request: %v", err)
 		}
 		r.mu.Lock()
@@ -233,6 +237,31 @@ func (s *snapshot) Gather() ([]*dto.MetricFamily, error) {
 	families, err := s.gatherer.Gather()
 	s.families = families
 	return families, err
+}
+
+// A stop cuts off a running export. The collector does not count that request
+// and does not fail the test.
+func TestReceiverSkipsACutOffRequest(t *testing.T) {
+	r := newReceiver(t, nil)
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", r.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := io.WriteString(conn, "POST / HTTP/1.1\r\nHost: collector\r\nContent-Length: 10\r\n\r\ncut"); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	// The answer comes after the handler is over.
+	answer, err := io.ReadAll(conn)
+	if err != nil || len(answer) == 0 {
+		t.Fatalf("answer = %q, %v, want one", answer, err)
+	}
+	if n := len(r.received()); n != 0 {
+		t.Errorf("%d requests, want 0", n)
+	}
 }
 
 func TestEverythingArrivesUnchanged(t *testing.T) {
