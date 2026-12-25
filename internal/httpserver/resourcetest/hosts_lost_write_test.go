@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -144,7 +146,7 @@ func TestAnOperationEndsWhenTheDatabaseIsBack(t *testing.T) {
 
 	proxy.setDown(true)
 	p.send(hostwire.HostFinished{Type: hostwire.TypeHostFinished, ID: op.ID, OK: true})
-	for deadline := time.Now().Add(15 * time.Second); !strings.Contains(e.logs.String(), "update host operation"); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); !strings.Contains(e.logs.String(), "save the end of a host operation"); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("no write failed")
 		}
@@ -172,6 +174,48 @@ func TestAMessageTheDatabaseRefusesDoesNotBlockTheHost(t *testing.T) {
 	done := e.waitOperation(created.Id, started.Id)
 	if last := done.Steps[len(done.Steps)-1]; done.State != gen.HostOperationStateFailed || last.Message != "a\uFFFDb" {
 		t.Errorf("operation = %+v", done)
+	}
+}
+
+// Go reads a time with the offset +24:00 from JSON and cannot write it, so the frame is raw JSON.
+func TestATimeThatCannotBeSavedDoesNotBlockTheHost(t *testing.T) {
+	t.Parallel()
+	for name, finished := range map[string]bool{"the machine ends the operation": true, "the connection breaks": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newCommandEnv(t)
+			created, token := e.commandHost()
+			p := e.hello(created.Id, token, "1.2.3")
+			started := e.check(created.Id)
+			op := next[*hostwire.HostOperation](p)
+			frame := fmt.Sprintf(`{"type":%q,"id":%q,"steps":[{"key":"os","state":"failed","message":"no",`+
+				`"started_at":"2026-01-01T00:00:00+24:00","ended_at":"2026-01-01T00:00:00-24:00"}]}`, hostwire.TypeHostSteps, op.ID)
+			if err := p.ws.Write(t.Context(), websocket.MessageText, []byte(frame)); err != nil {
+				t.Fatal(err)
+			}
+			if finished {
+				p.send(hostwire.HostFinished{Type: hostwire.TypeHostFinished, ID: op.ID})
+			} else {
+				e.until(created.Id, "at the step os", func(h gen.Host) bool {
+					return h.LastOperation != nil && len(h.LastOperation.Steps) == 3
+				})
+				_ = p.ws.CloseNow()
+			}
+			done := e.waitOperation(created.Id, started.Id)
+			if done.State != gen.HostOperationStateFailed || len(done.Steps) != 3 {
+				t.Fatalf("operation = %+v", done)
+			}
+			want := "no"
+			if !finished {
+				want = connectionLost
+			}
+			if last := done.Steps[2]; last.Key != "os" || last.Message != want || last.StartedAt != nil {
+				t.Errorf("step = %+v", last)
+			}
+			again := e.hello(created.Id, token, "1.2.3")
+			e.check(created.Id)
+			next[*hostwire.HostOperation](again)
+		})
 	}
 }
 

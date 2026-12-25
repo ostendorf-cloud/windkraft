@@ -524,7 +524,13 @@ func (h *Handlers) execute(opID, hostID uuid.UUID, run func(context.Context, fun
 	save := func(state string, list []gen.HostStep, ended *time.Time) error {
 		data, err := json.Marshal(storable(list))
 		if err != nil {
-			return fmt.Errorf("encode host steps: %w", err)
+			err = fmt.Errorf("encode host steps: %w", err)
+			if ended == nil {
+				return err
+			}
+			// The same list never encodes, so the operation ends without it.
+			h.logger.Error("end a host operation without its steps", slog.String("host_id", hostID.String()), slog.Any("error", err))
+			state, data = "failed", []byte("[]")
 		}
 		// A write that ends the operation must survive the end of ctx.
 		wctx, wcancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -565,13 +571,26 @@ func (h *Handlers) execute(opID, hostID uuid.UUID, run func(context.Context, fun
 	}
 }
 
-// storable returns the steps without the NUL character, which jsonb refuses. The messages come from
-// the machine, and a list that is refused would never be saved.
+// storable returns the steps without what can never be saved: the NUL character, which jsonb refuses,
+// and a time that Go reads from JSON and cannot write, such as one with the offset +24:00. The steps
+// come from the machine.
 func storable(list []gen.HostStep) []gen.HostStep {
 	out := slices.Clone(list)
 	for i := range out {
 		out[i].Key = strings.ReplaceAll(out[i].Key, "\x00", "\uFFFD")
 		out[i].Message = strings.ReplaceAll(out[i].Message, "\x00", "\uFFFD")
+		out[i].StartedAt, out[i].EndedAt = encodable(out[i].StartedAt), encodable(out[i].EndedAt)
 	}
 	return out
+}
+
+// encodable returns t, or nil when JSON cannot hold it.
+func encodable(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	if _, err := t.MarshalJSON(); err != nil {
+		return nil
+	}
+	return t
 }

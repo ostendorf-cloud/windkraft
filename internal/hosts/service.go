@@ -462,7 +462,7 @@ func (h *Handlers) runOnService(ctx context.Context, op serviceOperation, save f
 				if f.ID != op.frame.ID || !validSteps(f.Steps) {
 					continue
 				}
-				remote = f.Steps
+				remote = storable(f.Steps)
 				save(append(slices.Clone(local), remote...))
 			case *hostwire.HostCall:
 				if f.ID != op.frame.ID {
