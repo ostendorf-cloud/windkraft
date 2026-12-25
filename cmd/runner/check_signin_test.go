@@ -6,7 +6,11 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+)
 
 // The warning of check follows the sign-in state of Codex, so a key in CODEX_API_KEY counts.
 func TestCheckWarnsThatCodexIsSignedOut(t *testing.T) {
@@ -23,7 +27,7 @@ func TestCheckWarnsThatCodexIsSignedOut(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			h := newSmokeHost(t, map[string]any{})
+			h := newSmokeHost(t, testutil.GHScript{})
 			// The fake agent is started by check itself here, with the environment of this process.
 			h.signIns(t, `{"login status": {`+tt.status+`}}`)
 			t.Setenv("CODEX_API_KEY", tt.key)

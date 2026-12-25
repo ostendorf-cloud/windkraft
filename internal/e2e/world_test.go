@@ -617,30 +617,7 @@ func (w *world) brief(n int) string {
 }
 
 // ghStep is one answer of the fake gh.
-type ghStep struct {
-	Stdout string `json:"stdout"`
-	Stderr string `json:"stderr,omitempty"`
-	Exit   int    `json:"exit,omitempty"`
-}
-
-type ghScriptT struct {
-	View   []ghStep `json:"view"`
-	Checks []ghStep `json:"checks"`
-	Merge  []ghStep `json:"merge"`
-	// Graphql answers the merge queue query, Compare the behind_by of the head.
-	Graphql []ghStep `json:"graphql"`
-	Compare []ghStep `json:"compare"`
-	// Runs and Jobs also answer the reads after a removal from the merge queue.
-	Runs  []ghStep `json:"runs,omitempty"`
-	Rerun []ghStep `json:"rerun,omitempty"`
-	Jobs  []ghStep `json:"jobs,omitempty"`
-	// Repo answers the read of the merge settings before a pull request is queued.
-	Repo []ghStep `json:"repo,omitempty"`
-	// MergeState, Rules and Alerts answer the reads after a refused merge.
-	MergeState []ghStep `json:"merge_state,omitempty"`
-	Rules      []ghStep `json:"rules,omitempty"`
-	Alerts     []ghStep `json:"alerts,omitempty"`
-}
+type ghStep = testutil.GHStep
 
 func prState(state string) ghStep {
 	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": "abc123", "body": "Why.", "title": "feat: x"})
@@ -650,11 +627,9 @@ func prState(state string) ghStep {
 func openPR() ghStep   { return prState("OPEN") }
 func mergedPR() ghStep { return prState("MERGED") }
 
-func ghScript(view ...ghStep) ghScriptT {
+func ghScript(view ...ghStep) testutil.GHScript {
 	green := ghStep{Stdout: `[{"name":"build","bucket":"pass"}]`}
-	// No merge queue on the base branch, and the head is not behind it.
-	noQueue := ghStep{Stdout: `{"data":{"repository":{"mergeQueue":null,"pullRequest":{"state":"OPEN","mergeQueueEntry":null,"timelineItems":{"filteredCount":0,"nodes":[]}}}}}`}
-	return ghScriptT{View: view, Checks: []ghStep{green}, Merge: []ghStep{{}}, Graphql: []ghStep{noQueue}, Compare: []ghStep{{Stdout: "0\n"}}}
+	return testutil.WithGHDefaults(testutil.GHScript{View: view, Checks: []ghStep{green}, Merge: []ghStep{{}}})
 }
 
 func (w *world) ghCalls() string {

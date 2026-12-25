@@ -22,7 +22,7 @@ type titleAnswer struct {
 
 func titleRun(t *testing.T, result, title string) (fin titleAnswer, calls int) {
 	t.Helper()
-	dir := testutil.FakeGH(t, ghScript{View: []ghStep{{Stdout: mustJSON(map[string]string{"title": title})}}}, true)
+	dir := testutil.FakeGH(t, titleScript(title), true)
 	agentDir := t.TempDir()
 	queue := mustJSON([]map[string]string{{"mode": "ok", "result": result}})
 	if err := os.WriteFile(filepath.Join(agentDir, "queue.json"), []byte(queue), 0o600); err != nil {

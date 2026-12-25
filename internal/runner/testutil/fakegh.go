@@ -4,35 +4,29 @@ package testutil
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
-// FakeGH puts the fake gh of internal/runner/testdata/fakegh first on PATH. The
-// script is JSON with the lists view, required, checks, merge, auth, runs,
-// statuses, repo, edit, graphql, compare, rules, branch, run_list, run_jobs and run_log,
-// and the strings head_repo and
-// head_ref whose commit replaces @HEAD@ in an answer: gh api with PATCH answers
-// from edit, gh api graphql from graphql, gh api with a path that contains
-// /compare/ from compare, a path that contains /rules/branches/ from rules (no
-// rule without one), a path that ends in /code-scanning/alerts from alerts (no
-// alert without one), another with /branches/ from branch (no protection without
-// one), a path with /actions/runs from runs (no run without
-// one), one workflow run from run, a path that ends in /jobs from jobs or in
-// /rerun-failed-jobs from rerun, a path that ends in /status from statuses and
-// any other path from repo. gh run list answers from run_list, gh run view with
-// --log-failed from run_log and any other gh run view from run_jobs. Each
-// call of that kind answers with the first step and drops it, except the last step of a
-// list. FAKE_GH_DIR points at the returned directory, whose calls.log holds one
-// JSON array of arguments per call. identity sets a git user in the global git
+// FakeGH puts the fake gh of internal/runner/testdata/fakegh first on PATH. It
+// answers from script, see GHScript. The test fails at its end when the script
+// had no answer for a call, also when the code under test went on after it.
+// FAKE_GH_DIR points at the returned directory, whose calls.log holds one JSON
+// array of arguments per call. identity sets a git user in the global git
 // configuration. Git looks for a repository in no folder above the temporary
 // one, so a command that runs there reads no identity of a repository around it.
 // The test must not run in parallel, because it sets the environment.
-func FakeGH(t *testing.T, script any, identity bool) string {
+func FakeGH(t *testing.T, script GHScript, identity bool) string {
 	t.Helper()
 	dir := t.TempDir()
 	WriteGHScript(t, dir, script)
+	t.Cleanup(func() {
+		if calls := unscriptedCalls(t, dir); calls != "" {
+			t.Errorf("the script of the fake gh has no answer for these calls:\n%s", calls)
+		}
+	})
 	bin := filepath.Join(dir, "bin")
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatal(err)
@@ -59,7 +53,7 @@ func FakeGH(t *testing.T, script any, identity bool) string {
 }
 
 // WriteGHScript replaces the script of a fake gh while it runs.
-func WriteGHScript(t *testing.T, dir string, script any) {
+func WriteGHScript(t *testing.T, dir string, script GHScript) {
 	t.Helper()
 	data, err := json.Marshal(script)
 	if err != nil {
@@ -68,4 +62,18 @@ func WriteGHScript(t *testing.T, dir string, script any) {
 	if err := ReplaceGHScript(dir, "state.json.tmp", data); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// UnscriptedLog is the file in the directory of the fake gh that lists the calls
+// its script does not answer.
+const UnscriptedLog = "unscripted.log"
+
+// unscriptedCalls returns the calls the script did not answer, one in each line.
+func unscriptedCalls(t *testing.T, dir string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, UnscriptedLog)) //nolint:gosec // a path of the test
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return string(data)
 }

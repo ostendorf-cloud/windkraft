@@ -24,7 +24,7 @@ func TestCheckMergeRebasesAndSigns(t *testing.T) {
 	// The fake gh brings a git configuration of its own: the one of the remote
 	// goes back in place for the whole process, with a signing key, because gh
 	// and the helpers of this test run git too.
-	dir := testutil.FakeGH(t, map[string]any{}, false)
+	dir := testutil.FakeGH(t, ghScript{}, false)
 	g.setGitEnv()
 	testutil.SignWith(t, testutil.SigningKey(t, t.TempDir()))
 
@@ -55,15 +55,15 @@ func TestCheckMergeRebasesAndSigns(t *testing.T) {
 		b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": head, "baseRefName": "main", "headRefName": "windkraft/7", "title": "feat: x"})
 		return ghStep{Stdout: string(b)}
 	}
-	testutil.WriteGHScript(t, dir, map[string]any{
-		"view":      []ghStep{view("OPEN", old), view("OPEN", "@HEAD@"), view("OPEN", "@HEAD@"), view("OPEN", "@HEAD@"), view("MERGED", "@HEAD@")},
-		"checks":    []ghStep{{Stdout: `[{"name":"c","bucket":"pass"}]`}},
-		"merge":     []ghStep{{}},
-		"compare":   []ghStep{{Stdout: "1\n"}},
-		"graphql":   []ghStep{{Stdout: `{"data":{"repository":{"mergeQueue":null,"pullRequest":{"state":"OPEN"}}}}`}},
-		"head_repo": g.remote,
-		"head_ref":  "refs/heads/windkraft/7",
-	})
+	testutil.WriteGHScript(t, dir, testutil.WithGHDefaults(ghScript{
+		View:     []ghStep{view("OPEN", old), view("OPEN", "@HEAD@"), view("OPEN", "@HEAD@"), view("OPEN", "@HEAD@"), view("MERGED", "@HEAD@")},
+		Checks:   []ghStep{{Stdout: `[{"name":"c","bucket":"pass"}]`}},
+		Merge:    []ghStep{{}},
+		Compare:  []ghStep{{Stdout: "1\n"}},
+		Graphql:  []ghStep{{Stdout: `{"data":{"repository":{"mergeQueue":null,"pullRequest":{"state":"OPEN"}}}}`}},
+		HeadRepo: g.remote,
+		HeadRef:  "refs/heads/windkraft/7",
+	}))
 	g.start()
 	g.srv.waitConns(1)
 	check := newCheck(gen.MergePullRequest, "https://github.com/example/shop/pull/5")

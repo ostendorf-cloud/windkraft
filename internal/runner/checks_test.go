@@ -19,21 +19,14 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
-type ghStep struct {
-	Stdout string `json:"stdout"`
-	Stderr string `json:"stderr,omitempty"`
-	Exit   int    `json:"exit,omitempty"`
-}
-
-type ghScript struct {
-	View   []ghStep `json:"view"`
-	Checks []ghStep `json:"checks"`
-	Merge  []ghStep `json:"merge"`
-}
+type (
+	ghStep   = testutil.GHStep
+	ghScript = testutil.GHScript
+)
 
 func prState(state string) ghScript {
 	b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": "abc", "body": ""})
-	return ghScript{View: []ghStep{{Stdout: string(b)}}}
+	return testutil.WithGHDefaults(ghScript{View: []ghStep{{Stdout: string(b)}}, Checks: []ghStep{{Stdout: "[]"}}})
 }
 
 func newCheck(action gen.CheckAction, pr string) wire.Check {
@@ -120,12 +113,12 @@ func TestCheckSendsTheNamesOfRepeatedChecks(t *testing.T) {
 	runs := func(attempt int, conclusion string) ghStep {
 		return ghStep{Stdout: mustJSON(map[string]any{"workflow_runs": []map[string]any{{"id": 11, "run_attempt": attempt, "status": "completed", "conclusion": conclusion}}})}
 	}
-	testutil.FakeGH(t, map[string][]ghStep{
-		"view":   {{Stdout: mustJSON(map[string]string{"state": "OPEN", "headRefOid": sha})}},
-		"checks": {list("fail"), list("pass")},
-		"runs":   {runs(1, "failure"), runs(2, "success")},
-		"rerun":  {{}},
-	}, true)
+	testutil.FakeGH(t, testutil.WithGHDefaults(ghScript{
+		View:   []ghStep{{Stdout: mustJSON(map[string]string{"state": "OPEN", "headRefOid": sha})}},
+		Checks: []ghStep{list("fail"), list("pass")},
+		Runs:   []ghStep{runs(1, "failure"), runs(2, "success")},
+		Rerun:  []ghStep{{}},
+	}), true)
 	g.start()
 	check := newCheck(gen.WaitForCi, "https://github.com/example/shop/pull/5")
 	g.srv.send(check)
@@ -292,7 +285,10 @@ func TestCheckRefusedByPolicyOrTaskRepository(t *testing.T) {
 
 func TestCheckMarksAConflictingPullRequest(t *testing.T) {
 	g := newRig(t)
-	testutil.FakeGH(t, ghScript{View: []ghStep{{Stdout: mustJSON(map[string]string{"state": "OPEN", "headRefOid": "abc", "mergeable": "CONFLICTING"})}}}, true)
+	testutil.FakeGH(t, testutil.WithGHDefaults(ghScript{
+		View:   []ghStep{{Stdout: mustJSON(map[string]string{"state": "OPEN", "headRefOid": "abc", "mergeable": "CONFLICTING"})}},
+		Checks: []ghStep{{Stdout: "[]"}},
+	}), true)
 	g.start()
 	check := newCheck(gen.WaitForCi, "https://github.com/example/shop/pull/5")
 	g.srv.send(check)

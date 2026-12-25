@@ -16,10 +16,10 @@ import (
 func TestHeartbeatListsAWaitingCheck(t *testing.T) {
 	g := newRig(t, func(o *runner.Options) { o.Checker.Opts.LimitBackoff = time.Hour })
 	reset := time.Now().Add(time.Hour)
-	testutil.FakeGH(t, map[string]any{
-		"view":       []ghStep{{Stderr: "GraphQL: API rate limit already exceeded for user ID 1", Exit: 1}},
-		"rate_limit": []ghStep{{Stdout: fmt.Sprintf(`{"resources":{"graphql":{"remaining":0,"reset":%d}}}`, reset.Unix())}},
-	}, false)
+	testutil.FakeGH(t, testutil.WithGHDefaults(ghScript{
+		View:      []ghStep{{Stderr: "GraphQL: API rate limit already exceeded for user ID 1", Exit: 1}},
+		RateLimit: []ghStep{{Stdout: fmt.Sprintf(`{"resources":{"graphql":{"remaining":0,"reset":%d}}}`, reset.Unix())}},
+	}), false)
 	g.start()
 	g.srv.waitConns(1)
 	check := newCheck(gen.WaitForCi, "https://github.com/example/shop/pull/5")
