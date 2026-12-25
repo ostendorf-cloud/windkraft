@@ -77,6 +77,8 @@ A new check needs its job, the `if` of the other jobs with its own name and its 
 
 `check:gitignore` fails when the `.gitignore` differs from the stacks in its managed region. `task gitignore:sync` renders the region again after a tool update. Add own lines below the region, with a comment that says why.
 
+`check:chart-kubeconform` compares the rendered charts with the schemas in `charts/schemas` and needs no network. When a chart gets a new kind, the check fails with `could not find schema`. Add the file to `fetch:chart-schemas`, run `task fetch:chart-schemas` and commit the result. When the Kubernetes version moves, change it in both tasks, run the download and delete the folder of the old version.
+
 `check:runner-chart-install` builds the runner image, installs `charts/windkraft-runner` into k3s and looks inside the pod. It needs a container engine that may run a privileged container and downloads the agent programs from their vendors.
 
 `check:go-e2e` runs the real server, the real runner and a fake agent from a new task to done in one test binary (`internal/e2e`, build tag `e2e`). It needs PostgreSQL and `git`. The agent and `gh` are fakes. Run it alone with `task check:go-e2e`.

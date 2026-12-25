@@ -25,3 +25,8 @@ apps/app/public/push-texts.json    windkraft-generated
 # A number starts the name: a running number or a timestamp.
 internal/db/migrations/*.sql       windkraft-numbered
 decisions/*.md                     windkraft-numbered
+
+# Copies of schemas from other projects, written by task fetch:chart-schemas. GitHub folds
+# them in a diff and leaves them out of the language statistics. Not windkraft-generated:
+# no CI check compares them with their source.
+charts/schemas/**                  linguist-generated

@@ -17,5 +17,18 @@ class TemporaryFolderTest(unittest.TestCase):
         self.assertCountEqual(commands, set(commands))
 
 
+class ChartSchemasTest(unittest.TestCase):
+    def test_kubeconform_reads_only_committed_schemas(self) -> None:
+        # A schema location that is a URL, or the word default, is a download on every run.
+        taskfile = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
+        locations = re.findall(r"-schema-location +(\"[^\"]*\"|\S+)", taskfile)
+        self.assertTrue(locations)
+        for location in locations:
+            with self.subTest(location=location):
+                path = location.strip('"')
+                self.assertTrue(path.startswith("charts/schemas/"))
+                self.assertTrue((ROOT / path.split("{{")[0]).is_dir())
+
+
 if __name__ == "__main__":
     unittest.main()
