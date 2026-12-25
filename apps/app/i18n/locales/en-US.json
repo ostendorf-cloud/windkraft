@@ -3336,6 +3336,17 @@
       "submit": "Create task",
       "done": "Task #{number} was created"
     },
-    "lastAttempt": "The last attempt did not finish: {detail}"
+    "lastAttempt": "The last attempt did not finish: {detail}",
+    "personWait": {
+      "title": "Waiting for answers and approvals",
+      "total": "Waiting time",
+      "done": "Tasks done",
+      "longest": "Longest waits",
+      "none": "No task was done in this range.",
+      "notRecorded": "Not recorded",
+      "unknown": "Done tasks with an unknown wait: {count}. They are not in the waiting time.",
+      "difference": "Counts the tasks done in this range with all their waits. Waits for you in Activity also counts tasks that need attention and tasks that are not done.",
+      "holdUps": "Open Hold-ups in Activity"
+    }
   }
 }

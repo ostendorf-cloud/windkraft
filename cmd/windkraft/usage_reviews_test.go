@@ -21,9 +21,16 @@ func TestUsageReviewCommands(t *testing.T) {
 	t.Parallel()
 	id := uuid.New()
 	count := int64(3)
+	waited := 5430.0
 	review := gen.UsageReview{
 		Id: id, State: gen.ReviewDone, From: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 1, 8, 0, 0, 0, 0, time.UTC),
-		Numbers: &gen.UsageReviewNumbers{MissingSignals: 3, Totals: gen.UsageReviewRow{Runs: &count, TotalTokens: &count}},
+		Numbers: &gen.UsageReviewNumbers{
+			MissingSignals: 3, Totals: gen.UsageReviewRow{Runs: &count, TotalTokens: &count},
+			PersonWait: &gen.UsageReviewPersonWait{
+				Seconds: &waited, DoneTasks: 4, UnknownTasks: 1,
+				Tasks: []gen.UsageReviewTaskWait{{TaskId: uuid.New(), TaskNumber: 12, Name: "Slow\x1b[2J answer", Seconds: 20}},
+			},
+		},
 		Findings: []gen.UsageReviewFinding{{
 			Number: 1, Title: "Repeated\x1b[2J checks", Cause: "A flaky check.",
 			Refs:     []gen.UsageReviewRow{{Id: "check:test", Count: &count}},
@@ -75,7 +82,7 @@ func TestUsageReviewCommands(t *testing.T) {
 		want []string
 	}{
 		{[]string{"usage-reviews", "list"}, []string{id.String(), "done", "2026-01-01 00:00Z"}},
-		{[]string{"usage-reviews", "show"}, []string{"1. Repeated", "3 signals with the fewest tokens were left out", "check:test: 3 times", "proposal (check): Fix the check"}},
+		{[]string{"usage-reviews", "show"}, []string{"1. Repeated", "3 signals with the fewest tokens were left out", "waiting for answers and approvals: 91 minutes, done tasks: 4", "done tasks with an unknown wait: 1", "#12 Slow [2J answer: 1 minute", "check:test: 3 times", "proposal (check): Fix the check"}},
 		{[]string{"usage-reviews", "show", id.String(), "-o", "json"}, []string{`"state": "done"`}},
 		{[]string{"usage-reviews", "run"}, []string{"waits for its run"}},
 		{[]string{"usage-reviews", "create-task", id.String(), "1", "--project", "shop"}, []string{"task #7"}},

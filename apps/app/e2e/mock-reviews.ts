@@ -62,6 +62,15 @@ function seed(): Schemas['UsageReview'] {
       signals: [signal],
       counts: [],
       missing_signals: 3,
+      person_wait: {
+        seconds: 5430,
+        done_tasks: 4,
+        unknown_tasks: 1,
+        tasks: [
+          { task_id: id(101), task_number: 1, name: longName.slice(0, 80), seconds: 5400 },
+          { task_id: id(102), task_number: 2, name: 'Use a smaller model', seconds: 30 },
+        ],
+      },
     },
     findings: [
       {

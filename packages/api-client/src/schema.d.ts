@@ -5965,6 +5965,41 @@ export interface components {
             counts: components["schemas"]["UsageReviewRow"][];
             /** @description How many signals were left out to stay within the bounds. */
             missing_signals: number;
+            person_wait?: components["schemas"]["UsageReviewPersonWait"];
+        };
+        /**
+         * @description How long the tasks done in the range waited for an answer or an approval of a person, with all their
+         *     waits, also those before the range. Time where the orchestrator had to act does not count. Absent in a
+         *     review from before windkraft counted it.
+         */
+        UsageReviewPersonWait: {
+            /**
+             * Format: double
+             * @description Sum over the done tasks with a known wait. `null` when there are done tasks and none is known.
+             */
+            seconds: number | null;
+            /**
+             * Format: int64
+             * @description Tasks done in the range.
+             */
+            done_tasks: number;
+            /**
+             * Format: int64
+             * @description Those of them whose waits are not recorded in full.
+             */
+            unknown_tasks: number;
+            /** @description The 10 done tasks with the longest known wait above 0, longest first. */
+            tasks: components["schemas"]["UsageReviewTaskWait"][];
+        };
+        UsageReviewTaskWait: {
+            /** Format: uuid */
+            task_id: string;
+            /** Format: int64 */
+            task_number: number;
+            /** @description The title of the task. */
+            name: string;
+            /** Format: double */
+            seconds: number;
         };
         UsageReviewProposal: {
             kind: components["schemas"]["UsageReviewProposalKind"];

@@ -486,6 +486,66 @@ func (q *Queries) DayOf(ctx context.Context, arg DayOfParams) (DayOfRow, error) 
 	return i, err
 }
 
+const listDoneTaskWaits = `-- name: ListDoneTaskWaits :many
+SELECT t.id, t.number, t.title,
+       COALESCE((SELECT sum(extract(epoch FROM s.ended_at - s.started_at)) FROM task_stays s
+                 WHERE s.task_id = t.id AND s.state = 'active' AND s.step_status = 'waiting_for_person'
+                   AND s.audience = 'person'), 0)::float8 AS seconds,
+       (NOT EXISTS (SELECT 1 FROM human_requests h
+                    WHERE h.task_id = t.id
+                      AND ($1::timestamptz IS NULL OR h.created_at < $1::timestamptz))
+        AND NOT EXISTS (SELECT 1 FROM task_stays e
+                        WHERE e.task_id = t.id AND e.step_status = 'waiting_for_person' AND e.audience = ''))::boolean AS known
+FROM tasks t
+WHERE t.state = 'done'
+  AND t.state_changed_at >= $2::timestamptz AND t.state_changed_at < $3::timestamptz
+ORDER BY t.number
+`
+
+type ListDoneTaskWaitsParams struct {
+	RecordedFrom *time.Time
+	RangeStart   time.Time
+	RangeEnd     time.Time
+}
+
+type ListDoneTaskWaitsRow struct {
+	ID      uuid.UUID
+	Number  int64
+	Title   string
+	Seconds float64
+	Known   bool
+}
+
+// The tasks done in a half open range with all their waits for a person, also
+// those before the range. A wait is not known in full when a request of the
+// task is older than the recorded history, which starts at recorded_from, or
+// when a stay at a person step does not say who it waited for.
+func (q *Queries) ListDoneTaskWaits(ctx context.Context, arg ListDoneTaskWaitsParams) ([]ListDoneTaskWaitsRow, error) {
+	rows, err := q.db.Query(ctx, listDoneTaskWaits, arg.RecordedFrom, arg.RangeStart, arg.RangeEnd)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDoneTaskWaitsRow{}
+	for rows.Next() {
+		var i ListDoneTaskWaitsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.Seconds,
+			&i.Known,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLimitReadings = `-- name: ListLimitReadings :many
 SELECT a.name AS account, r."window", r.left_percent, r.resets_at, r.first_observed_at, r.last_observed_at
 FROM provider_limit_readings r

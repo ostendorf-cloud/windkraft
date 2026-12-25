@@ -89,6 +89,46 @@ test.describe('refusals', () => {
   })
 })
 
+test('the report shows how long the done tasks waited for a person', async ({ page }) => {
+  await page.goto(`/en-US/usage/reviews/${reviewId}`)
+  const card = page.getByTestId('review-person-wait')
+  await expect(card.getByRole('heading', { name: 'Waiting for answers and approvals' })).toBeVisible()
+  await expect(card).toContainText('91 minutes')
+  await expect(card).toContainText('90 minutes')
+  // A wait below one minute does not show as none.
+  await expect(card.getByRole('listitem').last()).toContainText('1 minute')
+  await expect(card.getByRole('link', { name: '#2 Use a smaller model' })).toBeVisible()
+  await expect(card).toContainText('Done tasks with an unknown wait: 1.')
+  await card.getByRole('link', { name: 'Open Hold-ups in Activity' }).click()
+  await expect(page).toHaveURL(/\/en-US\/activity\?view=hold-ups$/)
+})
+
+test('the card says when no task was done and when no wait is recorded', async ({ page }) => {
+  let wait = { seconds: 0 as number | null, done_tasks: 0, unknown_tasks: 0, tasks: [] as unknown[] }
+  let keep = true
+  await page.route(`**/v1/usage/reviews/${reviewId}`, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    if (keep) body.numbers.person_wait = wait
+    else delete body.numbers.person_wait
+    await route.fulfill({ response, json: body })
+  })
+  const card = page.getByTestId('review-person-wait')
+  await page.goto(`/en-US/usage/reviews/${reviewId}`)
+  await expect(card).toContainText('No task was done in this range.')
+
+  wait = { seconds: null, done_tasks: 2, unknown_tasks: 2, tasks: [] }
+  await page.reload()
+  await expect(card).toContainText('Not recorded')
+  await expect(card).not.toContainText('0 minutes')
+
+  // A review from before windkraft counted the wait has no card.
+  keep = false
+  await page.reload()
+  await expect(page.getByTestId('review-totals')).toBeVisible()
+  await expect(card).toHaveCount(0)
+})
+
 test('the settings switch the weekly review on', async ({ page }) => {
   await page.goto('/en-US/settings')
   const card = page.getByTestId('settings-usage-review')

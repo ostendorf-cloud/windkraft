@@ -144,6 +144,35 @@ func (s *Store) Review(ctx context.Context, from, to time.Time, extra []uuid.UUI
 	return out, nil
 }
 
+// DoneWait is a task done in a range with the time it waited for a person.
+type DoneWait struct {
+	ID     uuid.UUID
+	Number int64
+	Title  string
+	// Seconds is the sum of all waits of the task. It means nothing when Known
+	// is false: then the waits are not recorded in full.
+	Seconds float64
+	Known   bool
+}
+
+// DoneWaits returns the tasks done in the range [from, to), in the order of
+// their numbers, with how long each waited for an answer or an approval.
+func (s *Store) DoneWaits(ctx context.Context, from, to, now time.Time) ([]DoneWait, error) {
+	recorded, err := s.recordedFrom(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListDoneTaskWaits(ctx, sqlcgen.ListDoneTaskWaitsParams{RecordedFrom: recorded, RangeStart: from, RangeEnd: to})
+	if err != nil {
+		return nil, fmt.Errorf("list the waits of the done tasks: %w", err)
+	}
+	out := make([]DoneWait, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, DoneWait{ID: r.ID, Number: r.Number, Title: r.Title, Seconds: r.Seconds, Known: r.Known})
+	}
+	return out, nil
+}
+
 // signalsOf are the ids of the signals a run of a task is in.
 func signalsOf(c statisticsCase, atVisitLimit bool) []string {
 	var out []string

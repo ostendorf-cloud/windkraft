@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +114,9 @@ func (a *app) printUsageReview(r gen.UsageReview) {
 			_, _ = fmt.Fprintf(a.stdout, "%d signals with the fewest tokens were left out of the input\n", n.MissingSignals)
 		}
 	}
+	if r.Numbers != nil && r.Numbers.PersonWait != nil {
+		a.printPersonWait(*r.Numbers.PersonWait)
+	}
 	// The texts of the run are shown plain: they come from a model.
 	if r.Comment != nil && *r.Comment != "" {
 		_, _ = fmt.Fprintf(a.stdout, "\n%s\n", oneLine(*r.Comment))
@@ -134,6 +138,38 @@ func (a *app) printUsageReview(r gen.UsageReview) {
 	if u.Runs > 0 {
 		_, _ = fmt.Fprintf(a.stdout, "\nthe review itself: %d runs, %d tokens\n", u.Runs, u.InputTokens+u.OutputTokens+u.CacheReadTokens+u.CacheCreationTokens)
 	}
+}
+
+// printPersonWait writes how long the done tasks of the range waited for a person.
+func (a *app) printPersonWait(w gen.UsageReviewPersonWait) {
+	if w.DoneTasks == 0 {
+		_, _ = fmt.Fprintln(a.stdout, "waiting for answers and approvals: no task was done in this range")
+		return
+	}
+	total := "not recorded"
+	if w.Seconds != nil {
+		total = minutes(*w.Seconds)
+	}
+	_, _ = fmt.Fprintf(a.stdout, "waiting for answers and approvals: %s, done tasks: %d\n", total, w.DoneTasks)
+	if w.UnknownTasks > 0 {
+		_, _ = fmt.Fprintf(a.stdout, "done tasks with an unknown wait: %d\n", w.UnknownTasks)
+	}
+	for _, t := range w.Tasks {
+		_, _ = fmt.Fprintf(a.stdout, "   #%d %s: %s\n", t.TaskNumber, oneLine(t.Name), minutes(t.Seconds))
+	}
+}
+
+// minutes writes seconds as whole minutes, rounded as the web app does: a wait
+// above 0 is never shown as none.
+func minutes(seconds float64) string {
+	n := int64(math.Round(seconds / 60))
+	if seconds > 0 {
+		n = max(n, 1)
+	}
+	if n == 1 {
+		return "1 minute"
+	}
+	return strconv.FormatInt(n, 10) + " minutes"
 }
 
 // reviewRow writes one row of the numbers a finding names.

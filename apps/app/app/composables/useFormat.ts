@@ -92,6 +92,15 @@ export function useFormat() {
     }).format(Math.floor(seconds / size))
   }
 
+  /** A number of whole minutes with the unit in full. */
+  function minutes(value: number): string {
+    return new Intl.NumberFormat(locale.value, {
+      style: 'unit',
+      unit: 'minute',
+      unitDisplay: 'long',
+    }).format(value)
+  }
+
   /** A size in gigabytes with one digit after the point when it is small. */
   function gigabytes(value: number): string {
     return new Intl.NumberFormat(locale.value, {
@@ -136,6 +145,7 @@ export function useFormat() {
     bytes,
     cost,
     duration,
+    minutes,
     gigabytes,
     percent,
     compact,

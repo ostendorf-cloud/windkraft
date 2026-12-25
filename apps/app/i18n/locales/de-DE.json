@@ -3336,6 +3336,17 @@
       "submit": "Aufgabe erstellen",
       "done": "Aufgabe #{number} wurde erstellt"
     },
-    "lastAttempt": "Der letzte Versuch wurde nicht fertig: {detail}"
+    "lastAttempt": "Der letzte Versuch wurde nicht fertig: {detail}",
+    "personWait": {
+      "title": "Warten auf Antworten und Freigaben",
+      "total": "Wartezeit",
+      "done": "Erledigte Aufgaben",
+      "longest": "Längste Wartezeiten",
+      "none": "In diesem Zeitraum wurde keine Aufgabe erledigt.",
+      "notRecorded": "Nicht erfasst",
+      "unknown": "Erledigte Aufgaben mit unbekannter Wartezeit: {count}. Sie fehlen in der Wartezeit.",
+      "difference": "Zählt die in diesem Zeitraum erledigten Aufgaben mit all ihren Wartezeiten. „Wartet auf dich“ in der Aktivität zählt auch Aufgaben, die Aufmerksamkeit brauchen, und Aufgaben, die nicht erledigt sind.",
+      "holdUps": "Engpässe in der Aktivität öffnen"
+    }
   }
 }

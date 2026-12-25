@@ -7780,6 +7780,35 @@ components:
         signals: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 30 with the most tokens. }
         counts: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: Numbers without tokens. }
         missing_signals: { type: integer, description: How many signals were left out to stay within the bounds. }
+        person_wait: { $ref: "#/components/schemas/UsageReviewPersonWait" }
+    UsageReviewPersonWait:
+      type: object
+      required: [seconds, done_tasks, unknown_tasks, tasks]
+      description: |
+        How long the tasks done in the range waited for an answer or an approval of a person, with all their
+        waits, also those before the range. Time where the orchestrator had to act does not count. Absent in a
+        review from before windkraft counted it.
+      properties:
+        seconds:
+          type: number
+          format: double
+          nullable: true
+          description: Sum over the done tasks with a known wait. `null` when there are done tasks and none is known.
+        done_tasks: { type: integer, format: int64, description: Tasks done in the range. }
+        unknown_tasks: { type: integer, format: int64, description: Those of them whose waits are not recorded in full. }
+        tasks:
+          type: array
+          maxItems: 10
+          items: { $ref: "#/components/schemas/UsageReviewTaskWait" }
+          description: The 10 done tasks with the longest known wait above 0, longest first.
+    UsageReviewTaskWait:
+      type: object
+      required: [task_id, task_number, name, seconds]
+      properties:
+        task_id: { type: string, format: uuid }
+        task_number: { type: integer, format: int64 }
+        name: { type: string, maxLength: 80, description: The title of the task. }
+        seconds: { type: number, format: double }
     UsageReviewProposal:
       type: object
       required: [kind, title, text]

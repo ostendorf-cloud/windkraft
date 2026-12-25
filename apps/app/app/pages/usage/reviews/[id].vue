@@ -19,6 +19,8 @@ useHead({ title: () => t('usageReview.title') })
 const totals = computed(() => review.value?.numbers?.totals ?? null)
 const accounts = computed(() => review.value?.numbers?.accounts ?? [])
 
+const personWait = computed(() => review.value?.numbers?.person_wait ?? null)
+
 const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
 </script>
 
@@ -97,6 +99,66 @@ const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
               })
             }}
           </p>
+        </UiCardContent>
+      </UiCard>
+
+      <UiCard v-if="personWait" class="min-w-0" data-testid="review-person-wait">
+        <UiCardHeader>
+          <h2 class="leading-none font-semibold">{{ t('usageReview.personWait.title') }}</h2>
+        </UiCardHeader>
+        <UiCardContent class="flex min-w-0 flex-col gap-4 text-sm">
+          <p v-if="personWait.done_tasks === 0">{{ t('usageReview.personWait.none') }}</p>
+          <template v-else>
+            <dl class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div>
+                <dt class="text-muted-foreground">{{ t('usageReview.personWait.total') }}</dt>
+                <dd class="text-2xl font-semibold tabular-nums">
+                  {{
+                    personWait.seconds === null
+                      ? t('usageReview.personWait.notRecorded')
+                      : format.minutes(waitMinutes(personWait.seconds))
+                  }}
+                </dd>
+              </div>
+              <div>
+                <dt class="text-muted-foreground">{{ t('usageReview.personWait.done') }}</dt>
+                <dd class="text-2xl font-semibold tabular-nums">
+                  {{ format.number(personWait.done_tasks) }}
+                </dd>
+              </div>
+            </dl>
+            <template v-if="personWait.tasks.length">
+              <h3 class="font-medium">{{ t('usageReview.personWait.longest') }}</h3>
+              <ul class="flex min-w-0 flex-col gap-1">
+                <li
+                  v-for="task in personWait.tasks"
+                  :key="task.task_id"
+                  class="flex min-w-0 flex-wrap gap-x-2"
+                >
+                  <NuxtLink
+                    :to="localePath(`/tasks/${task.task_id}`)"
+                    class="min-w-0 underline wrap-anywhere"
+                  >
+                    #{{ task.task_number }} {{ task.name }}
+                  </NuxtLink>
+                  <span class="text-muted-foreground tabular-nums">{{
+                    format.minutes(waitMinutes(task.seconds))
+                  }}</span>
+                </li>
+              </ul>
+            </template>
+            <p v-if="personWait.unknown_tasks > 0" class="text-muted-foreground">
+              {{ t('usageReview.personWait.unknown', { count: format.number(personWait.unknown_tasks) }) }}
+            </p>
+          </template>
+          <p class="text-muted-foreground">{{ t('usageReview.personWait.difference') }}</p>
+          <div>
+            <UiButton as-child variant="outline" size="sm">
+              <NuxtLink :to="localePath({ path: '/activity', query: { view: 'hold-ups' } })">{{
+                t('usageReview.personWait.holdUps')
+              }}</NuxtLink>
+            </UiButton>
+          </div>
         </UiCardContent>
       </UiCard>
 

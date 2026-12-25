@@ -8,6 +8,7 @@ import {
   reviewTokens,
   rowNumbers,
   rowSubject,
+  waitMinutes,
 } from '../app/utils/usage-review'
 
 describe('usage review', () => {
@@ -17,6 +18,10 @@ describe('usage review', () => {
     expect(reviewRequest('30d', now).from).toBe('2026-02-08T12:00:00.000Z')
     expect(isReviewRange('7d')).toBe(true)
     expect(isReviewRange('1y')).toBe(false)
+  })
+
+  it('shows a wait in whole minutes and never as none when there is one', () => {
+    expect([0, 0.2, 59, 60, 89, 90, 3600].map(waitMinutes)).toEqual([0, 1, 1, 1, 1, 2, 60])
   })
 
   it('knows the open states', () => {
