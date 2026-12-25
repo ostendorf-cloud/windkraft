@@ -88,6 +88,8 @@ type API struct {
 	// enrollLimit counts the failed enrollments of an address, with the failed runner sign-ins.
 	enrollLimit    *auth.Limiter
 	clientIPHeader string
+	// usageRetention is how long the history of the tasks is kept.
+	usageRetention time.Duration
 }
 
 var _ gen.StrictServerInterface = (*API)(nil)
@@ -122,11 +124,10 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 		blockerHandlers:  blockers.NewHandlers(pool),
 		incomingHandlers: incoming.NewHandlers(pool, incoming.New(incoming.Options{Engine: svc, Logger: logger})),
 		Server:           Server{Auth: authService},
+		usageRetention:   config.DefaultUsageRetention,
 
 		usageReviewHandlers: usagereview.NewHandlers(pool, svc, nil),
 	}
-	// The engine computes the numbers of a review through the report and the statistics.
-	svc.SetUsageInput(usagereview.NewInput(pool))
 	// The gate reads runs and budgets through the API, so it follows the options.
 	api.gate = orchestrator.NewGate(svc, workflows, api, api, logger)
 	api.orchestratorHandlers = orchestrator.NewHandlers(api.gate)
@@ -140,6 +141,8 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 	for _, o := range opts {
 		o(api)
 	}
+	// The engine computes the numbers of a review through the report and the statistics.
+	svc.SetUsageInput(usagereview.NewInput(pool, api.usageRetention))
 	return api, nil
 }
 
@@ -189,7 +192,10 @@ func (a *API) RunnerLogin() *runnerlogin.Handlers { return a.loginHandlers }
 
 // WithUsageRetention sets how long the history the reports read is kept.
 func WithUsageRetention(d time.Duration) APIOption {
-	return func(a *API) { a.activityHandlers = activity.NewHandlers(activity.New(a.pool, d), nil) }
+	return func(a *API) {
+		a.activityHandlers = activity.NewHandlers(activity.New(a.pool, d), nil)
+		a.usageRetention = d
+	}
 }
 
 // WithPush replaces the push handlers, which are off by default, with a

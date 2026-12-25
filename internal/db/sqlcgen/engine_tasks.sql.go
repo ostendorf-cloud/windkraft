@@ -2688,6 +2688,36 @@ func (q *Queries) SetTaskPushedCommit(ctx context.Context, arg SetTaskPushedComm
 	return err
 }
 
+const sumPersonStays = `-- name: SumPersonStays :one
+SELECT count(*) AS stays,
+       COALESCE(sum(extract(epoch FROM LEAST(ended_at, $1::timestamptz) - GREATEST(started_at, $2::timestamptz))), 0)::float8 AS seconds
+FROM task_stays
+WHERE task_id = $3 AND state = 'active' AND step_status = 'waiting_for_person' AND audience = 'person'
+  AND started_at < $1::timestamptz AND (ended_at IS NULL OR ended_at > $2::timestamptz)
+`
+
+type SumPersonStaysParams struct {
+	ClosedAt time.Time
+	OpenedAt time.Time
+	TaskID   uuid.UUID
+}
+
+type SumPersonStaysRow struct {
+	Stays   int64
+	Seconds float64
+}
+
+// The time a request waited for a person: the stays of its task that wait for a
+// person, cut to the creation and the closing of the request. An open stay ends
+// with the request. stays is 0 when the request never was a person's, which is
+// not the same as a wait of 0 seconds.
+func (q *Queries) SumPersonStays(ctx context.Context, arg SumPersonStaysParams) (SumPersonStaysRow, error) {
+	row := q.db.QueryRow(ctx, sumPersonStays, arg.ClosedAt, arg.OpenedAt, arg.TaskID)
+	var i SumPersonStaysRow
+	err := row.Scan(&i.Stays, &i.Seconds)
+	return i, err
+}
+
 const taskBranchTaken = `-- name: TaskBranchTaken :one
 SELECT EXISTS (
     SELECT 1 FROM tasks WHERE project_id = $1 AND branch = $2 AND id <> $3

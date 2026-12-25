@@ -232,6 +232,17 @@ SET closed_at = now(), resolution = @resolution, outcome = @outcome, answered_by
 WHERE id = @id AND closed_at IS NULL
 RETURNING resolution, created_at, closed_at;
 
+-- The time a request waited for a person: the stays of its task that wait for a
+-- person, cut to the creation and the closing of the request. An open stay ends
+-- with the request. stays is 0 when the request never was a person's, which is
+-- not the same as a wait of 0 seconds.
+-- name: SumPersonStays :one
+SELECT count(*) AS stays,
+       COALESCE(sum(extract(epoch FROM LEAST(ended_at, @closed_at::timestamptz) - GREATEST(started_at, @opened_at::timestamptz))), 0)::float8 AS seconds
+FROM task_stays
+WHERE task_id = @task_id AND state = 'active' AND step_status = 'waiting_for_person' AND audience = 'person'
+  AND started_at < @closed_at::timestamptz AND (ended_at IS NULL OR ended_at > @opened_at::timestamptz);
+
 -- name: InsertCheck :exec
 INSERT INTO checks (id, task_id, runner_id, step_key, action, timeout_seconds)
 VALUES (@id, @task_id, @runner_id, @step_key, @action, @timeout_seconds);

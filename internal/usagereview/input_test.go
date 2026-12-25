@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/activity"
@@ -45,6 +46,16 @@ func TestTheInputStaysWithinItsBound(t *testing.T) {
 		full[i] = gen.UsageReviewRow{Id: fmt.Sprintf("step:%d", i), Name: ptr(cut(long)), TotalTokens: ptr(int64(1e12))}
 	}
 	n.Accounts, n.Steps, n.Projects, n.Tasks = full[:maxAccounts], full, full[:maxProjects], full[:maxTasks]
+	waits := []activity.DoneWait{{ID: uuid.New(), Number: 100, Title: long}}
+	for i := range maxTasks + 2 {
+		waits = append(waits, activity.DoneWait{ID: uuid.New(), Number: int64(i), Title: long, Seconds: 1e9, Known: true})
+	}
+	waited := personWait(waits)
+	if len(waited.Tasks) != maxTasks || waited.UnknownTasks != 1 || waited.DoneTasks != int64(len(waits)) ||
+		waited.Tasks[0].TaskNumber != 0 || waited.Tasks[1].TaskNumber != 1 || len([]rune(waited.Tasks[0].Name)) != maxName {
+		t.Fatalf("person wait = %+v", waited)
+	}
+	n.PersonWait = &waited
 	if err := bound(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -66,5 +77,25 @@ func TestTheInputStaysWithinItsBound(t *testing.T) {
 	}
 	if checks > maxChecks {
 		t.Errorf("%d checks", checks)
+	}
+}
+
+func TestTheWaitOfARange(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		waits []activity.DoneWait
+		want  *float64
+	}{
+		"no done task":    {nil, ptr(0.0)},
+		"all unknown":     {[]activity.DoneWait{{Seconds: 60}}, nil},
+		"known and waits": {[]activity.DoneWait{{Seconds: 60}, {Seconds: 90, Known: true}, {Known: true}}, ptr(90.0)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got := personWait(c.waits)
+			if diff := cmp.Diff(c.want, got.Seconds); diff != "" {
+				t.Errorf("seconds (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

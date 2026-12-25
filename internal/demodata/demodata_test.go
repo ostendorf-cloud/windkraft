@@ -103,6 +103,16 @@ func TestLoadFillsTheDatabase(t *testing.T) {
 	}
 }
 
+// The demo review shows the card of the waits for a person.
+func TestLoadGivesTheReviewItsWaits(t *testing.T) {
+	t.Parallel()
+	pool := newPool(t)
+	mustLoad(t, pool)
+	if n := count(t, pool, `usage_reviews WHERE jsonb_array_length(numbers::jsonb -> 'person_wait' -> 'tasks') = 3`); n != 1 {
+		t.Errorf("reviews with the waits of three tasks = %d, want 1", n)
+	}
+}
+
 func TestLoadCoversEveryState(t *testing.T) {
 	t.Parallel()
 	pool := newPool(t)

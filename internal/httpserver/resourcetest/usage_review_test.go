@@ -788,3 +788,30 @@ func TestUsageReviewIsPushedAndNotSentToTheWebhook(t *testing.T) {
 		t.Errorf("deliveries: %d push, %d webhook", p, w)
 	}
 }
+
+// The review holds how long its done tasks waited for a person. A review stored
+// before windkraft counted it can still be read.
+func TestUsageReviewHoldsTheWaitForAPerson(t *testing.T) {
+	t.Parallel()
+	e := newReviewEnv(t)
+	task := e.work()
+	e.exec(`UPDATE tasks SET state = 'done', step_key = NULL, step_status = NULL, state_changed_at = now() WHERE id = $1`, task.Id)
+	e.exec(`INSERT INTO task_stays (task_id, state, step_key, step_status, audience, started_at, ended_at)
+		VALUES ($1, 'active', 'build', 'waiting_for_person', 'person', now(), now() + interval '2 minutes')`, task.Id)
+
+	asked := e.request()
+	e.finishRun(e.next().RunID, report())
+	got := e.review(asked.Id)
+	if got.Numbers == nil || got.Numbers.PersonWait == nil {
+		t.Fatalf("numbers = %+v", got.Numbers)
+	}
+	wait := got.Numbers.PersonWait
+	if wait.DoneTasks != 1 || wait.UnknownTasks != 0 || wait.Seconds == nil || *wait.Seconds != 120 || len(wait.Tasks) != 1 || wait.Tasks[0].TaskId != task.Id {
+		t.Errorf("person wait = %+v", wait)
+	}
+
+	e.exec(`UPDATE usage_reviews SET numbers = (numbers::jsonb - 'person_wait')::json WHERE id = $1`, asked.Id)
+	if old := e.review(asked.Id); old.Numbers == nil || old.Numbers.PersonWait != nil {
+		t.Errorf("an old review = %+v", old.Numbers)
+	}
+}

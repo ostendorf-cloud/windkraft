@@ -20,7 +20,11 @@ import (
 func TestUsageReviewTools(t *testing.T) {
 	t.Parallel()
 	id, projectID := uuid.New(), uuid.New()
-	review := gen.UsageReview{Id: id, State: gen.ReviewDone, Findings: []gen.UsageReviewFinding{}}
+	waited := 90.0
+	review := gen.UsageReview{
+		Id: id, State: gen.ReviewDone, Findings: []gen.UsageReviewFinding{},
+		Numbers: &gen.UsageReviewNumbers{PersonWait: &gen.UsageReviewPersonWait{Seconds: &waited, DoneTasks: 1, Tasks: []gen.UsageReviewTaskWait{}}},
+	}
 	var (
 		mu     sync.Mutex
 		bodies = map[string]string{}
@@ -65,6 +69,7 @@ func TestUsageReviewTools(t *testing.T) {
 	}{
 		{"usage_reviews_list", map[string]any{}, id.String()},
 		{"usage_review_show", map[string]any{}, id.String()},
+		{"usage_review_show", map[string]any{}, `"person_wait":{"done_tasks":1,"seconds":90`},
 		{"usage_review_run", map[string]any{"from": from.Format(time.RFC3339), "to": from.AddDate(0, 0, 7).Format(time.RFC3339)}, id.String()},
 		{"usage_review_create_task", map[string]any{"id": id.String(), "finding": 1, "project": "shop"}, "Fix the check"},
 		{"usage_review_settings_set", map[string]any{"weekly": true}, `"weekly":true`},

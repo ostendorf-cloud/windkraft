@@ -7,6 +7,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/brief"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -49,6 +50,20 @@ func EarlierTarget(steps []gen.Step, from, outcome string) (string, bool) {
 		return "", false
 	}
 	return target, true
+}
+
+// ReturnReasonOf says why a result of the step stepKey sent a task back, and
+// names the red checks. A check says it in its text, an agent step in the
+// reason of its result.
+func ReturnReasonOf(steps []gen.Step, stepKey, reason, body string) (gen.ReturnReason, []string) {
+	if slices.ContainsFunc(steps, func(s gen.Step) bool { return s.Key == stepKey && s.Type == gen.StepTypeCheck }) {
+		detail := wire.ParseCheckDetail(body)
+		return gen.ReturnReason(detail.Reason), detail.Red
+	}
+	if reason != "" {
+		return gen.ReturnReason(reason), nil
+	}
+	return gen.ReturnReasonNotRecorded, nil
 }
 
 // returnOf finds why the step stepKey runs again. It reads only the outcome

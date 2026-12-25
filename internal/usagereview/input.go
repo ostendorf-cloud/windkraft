@@ -18,7 +18,6 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/activity"
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
-	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
@@ -45,11 +44,13 @@ type Input struct {
 	q        *sqlcgen.Queries
 	usage    *usagestore.Store
 	activity *activity.Store
+	now      func() time.Time
 }
 
-// NewInput returns the input on a pool.
-func NewInput(pool *pgxpool.Pool) *Input {
-	return &Input{q: sqlcgen.New(pool), usage: usagestore.New(pool), activity: activity.New(pool, config.DefaultUsageRetention)}
+// NewInput returns the input on a pool. retention is how long the history of
+// the tasks is kept: a wait before it is not known.
+func NewInput(pool *pgxpool.Pool, retention time.Duration) *Input {
+	return &Input{q: sqlcgen.New(pool), usage: usagestore.New(pool), activity: activity.New(pool, retention), now: time.Now}
 }
 
 var _ engine.UsageInput = (*Input)(nil)
@@ -209,6 +210,11 @@ func (in *Input) Numbers(ctx context.Context, from, to time.Time) (gen.UsageRevi
 	}
 	out.Signals, out.MissingSignals = signals(review, total(all.Totals), stepNames)
 	out.Counts = counts(review)
+	waits, err := in.activity.DoneWaits(ctx, from, to, in.now())
+	if err != nil {
+		return out, fmt.Errorf("read the waits for a person: %w", err)
+	}
+	out.PersonWait = ptr(personWait(waits))
 	if err := bound(&out); err != nil {
 		return out, err
 	}
@@ -300,6 +306,34 @@ func counts(review activity.Review) []gen.UsageReviewRow {
 		Id: "filed_by_agents", Count: ptr(f.Filed), Done: ptr(f.Done), Backlog: ptr(review.FiledBacklog),
 		Rejected: &gen.UsageReviewRejected{Duplicate: f.Rejected.Duplicate, NotWanted: f.Rejected.NotWanted, NotRecorded: f.Rejected.NotRecorded},
 	})
+}
+
+// personWait sums the waits of the done tasks and lists the longest ones. A
+// task with an unknown wait is counted and is in no sum.
+func personWait(waits []activity.DoneWait) gen.UsageReviewPersonWait {
+	out := gen.UsageReviewPersonWait{DoneTasks: int64(len(waits)), Tasks: []gen.UsageReviewTaskWait{}}
+	var known []activity.DoneWait
+	sum := 0.0
+	for _, w := range waits {
+		if !w.Known {
+			out.UnknownTasks++
+			continue
+		}
+		sum += w.Seconds
+		if w.Seconds > 0 {
+			known = append(known, w)
+		}
+	}
+	if out.DoneTasks == 0 || out.UnknownTasks < out.DoneTasks {
+		out.Seconds = &sum
+	}
+	slices.SortFunc(known, func(a, b activity.DoneWait) int {
+		return cmp.Or(cmp.Compare(b.Seconds, a.Seconds), cmp.Compare(a.Number, b.Number))
+	})
+	for _, w := range first(known, maxTasks) {
+		out.Tasks = append(out.Tasks, gen.UsageReviewTaskWait{TaskId: w.ID, TaskNumber: w.Number, Name: cut(w.Title), Seconds: w.Seconds})
+	}
+	return out
 }
 
 // bound drops the signals with the fewest tokens until the input fits.

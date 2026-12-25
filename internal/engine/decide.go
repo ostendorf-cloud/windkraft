@@ -364,6 +364,9 @@ type Effects struct {
 	WaiveDependencies bool
 	// Comments are written on the task, in order.
 	Comments []NewComment
+	// Returned is the reason of the return when a result sends the task back
+	// to an earlier step, empty otherwise.
+	Returned string
 	// Inbox is set when the task has a new item for the inbox.
 	Inbox bool
 }
@@ -1562,8 +1565,12 @@ func (d *decision) outcome() error {
 		result := NewComment{
 			Kind: "result", StepKey: str(s.Key), StepName: str(s.Name), Outcome: str(key), RunID: d.c.RunID, Body: d.c.Comment,
 		}
-		if _, back := EarlierTarget(d.steps, s.Key, key); back && s.Type == gen.StepTypeAgent && d.c.ReturnReason != "" {
-			result.ReturnReason = str(d.c.ReturnReason)
+		if _, back := EarlierTarget(d.steps, s.Key, key); back {
+			if s.Type == gen.StepTypeAgent && d.c.ReturnReason != "" {
+				result.ReturnReason = str(d.c.ReturnReason)
+			}
+			why, _ := ReturnReasonOf(d.steps, s.Key, deref(result.ReturnReason), d.c.Comment)
+			d.fx.Returned = string(why)
 		}
 		d.fx.Comments = append(d.fx.Comments, result)
 	}

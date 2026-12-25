@@ -23,9 +23,18 @@ type Observer interface {
 	// RunStarted is called when a run was created for a waiting task. queueWait
 	// is the time the task waited.
 	RunStarted(agentType string, queueWait time.Duration)
-	// PersonWaitEnded is called when a request for a person was closed.
-	// resolution is answered or canceled.
+	// PersonWaitEnded is called when a request that waited for a person was
+	// closed. resolution is answered or canceled and d the time it waited for a
+	// person, without the time it waited for the orchestrator. A request that
+	// never was a person's is not reported.
 	PersonWaitEnded(resolution string, d time.Duration)
+}
+
+// ReturnObserver is the part of an Observer that counts the rework rounds.
+type ReturnObserver interface {
+	// TaskReturned is called for a result that sends a task back to an earlier
+	// step. reason is one of the values of gen.ReturnReason.
+	TaskReturned(reason string)
 }
 
 // Alert events.

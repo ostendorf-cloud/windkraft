@@ -116,6 +116,14 @@ export function rowNumbers(row: Row): RowNumber[] {
   return out
 }
 
+/**
+ * Seconds as whole minutes. A wait above 0 and below one minute is 1 minute, so that it does not show as no
+ * wait. The command line tool rounds the same way.
+ */
+export function waitMinutes(seconds: number): number {
+  return seconds > 0 ? Math.max(1, Math.round(seconds / 60)) : 0
+}
+
 /** The tokens the runs of the review itself used. */
 export function reviewTokens(usage: Schemas['UsageReviewUsage']): number {
   return usage.input_tokens + usage.output_tokens + usage.cache_read_tokens + usage.cache_creation_tokens

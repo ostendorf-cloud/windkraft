@@ -9278,6 +9278,11 @@ type UsageReviewNumbers struct {
 	// MissingSignals How many signals were left out to stay within the bounds.
 	MissingSignals int `json:"missing_signals"`
 
+	// PersonWait How long the tasks done in the range waited for an answer or an approval of a person, with all their
+	// waits, also those before the range. Time where the orchestrator had to act does not count. Absent in a
+	// review from before windkraft counted it.
+	PersonWait *UsageReviewPersonWait `json:"person_wait,omitempty"`
+
 	// Projects The 10 with the most tokens.
 	Projects []UsageReviewRow `json:"projects"`
 
@@ -9297,6 +9302,23 @@ type UsageReviewNumbers struct {
 	// `returns:<reason>`, `check:<name>` and `filed_by_agents`. A field that does not apply is absent.
 	// One run can be in several signals, so signals do not add up.
 	Totals UsageReviewRow `json:"totals"`
+}
+
+// UsageReviewPersonWait How long the tasks done in the range waited for an answer or an approval of a person, with all their
+// waits, also those before the range. Time where the orchestrator had to act does not count. Absent in a
+// review from before windkraft counted it.
+type UsageReviewPersonWait struct {
+	// DoneTasks Tasks done in the range.
+	DoneTasks int64 `json:"done_tasks"`
+
+	// Seconds Sum over the done tasks with a known wait. `null` when there are done tasks and none is known.
+	Seconds *float64 `json:"seconds"`
+
+	// Tasks The 10 done tasks with the longest known wait above 0, longest first.
+	Tasks []UsageReviewTaskWait `json:"tasks"`
+
+	// UnknownTasks Those of them whose waits are not recorded in full.
+	UnknownTasks int64 `json:"unknown_tasks"`
 }
 
 // UsageReviewProposal defines model for UsageReviewProposal.
@@ -9455,6 +9477,15 @@ type UsageReviewTaskRequest struct {
 
 // UsageReviewTaskRequestState `new`, the default, starts the task like one from "New task". `backlog` parks it.
 type UsageReviewTaskRequestState string
+
+// UsageReviewTaskWait defines model for UsageReviewTaskWait.
+type UsageReviewTaskWait struct {
+	// Name The title of the task.
+	Name       string             `json:"name"`
+	Seconds    float64            `json:"seconds"`
+	TaskId     openapi_types.UUID `json:"task_id"`
+	TaskNumber int64              `json:"task_number"`
+}
 
 // UsageReviewUsage What the runs of the review itself used, repeats included.
 type UsageReviewUsage struct {

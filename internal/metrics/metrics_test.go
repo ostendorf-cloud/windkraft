@@ -338,3 +338,30 @@ func TestOldestWaitLeavesOutPausedTasksAndCountsFromTheResume(t *testing.T) {
 		t.Errorf("age after the resume = %v, want about 300", a)
 	}
 }
+
+func TestReworkRoundsHaveFiveSeriesFromTheStart(t *testing.T) {
+	t.Parallel()
+	d := metrics.NewDomain(slog.New(slog.DiscardHandler))
+	want := func(finding, other int) string {
+		return fmt.Sprintf(`
+# HELP windkraft_rework_rounds_total Results that sent a task back to an earlier step, by reason: finding, red_check, conflict, other or not_recorded. Per process.
+# TYPE windkraft_rework_rounds_total counter
+windkraft_rework_rounds_total{reason="conflict"} 0
+windkraft_rework_rounds_total{reason="finding"} %d
+windkraft_rework_rounds_total{reason="not_recorded"} 0
+windkraft_rework_rounds_total{reason="other"} %d
+windkraft_rework_rounds_total{reason="red_check"} 0
+`, finding, other)
+	}
+	compare := func(expected string) {
+		t.Helper()
+		if err := testutil.CollectAndCompare(histogramsOnly{d}, strings.NewReader(expected), "windkraft_rework_rounds_total"); err != nil {
+			t.Error(err)
+		}
+	}
+	compare(want(0, 0))
+	d.TaskReturned("finding")
+	// A reason the list lacks makes no series of its own.
+	d.TaskReturned("0199c0de-0000-7000-8000-000000000000")
+	compare(want(1, 1))
+}

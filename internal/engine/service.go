@@ -546,13 +546,17 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) (bool, error)
 		case err != nil:
 			return false, fmt.Errorf("close request: %w", err)
 		case t.s.observer != nil && closed.ClosedAt != nil && closed.Resolution != nil:
-			resolution, d := *closed.Resolution, max(closed.ClosedAt.Sub(closed.CreatedAt), 0)
-			obs := t.s.observer
-			t.After(func(context.Context) { obs.PersonWaitEnded(resolution, d) })
+			if err := t.observePersonWait(ctx, task.ID, *closed.Resolution, closed.CreatedAt, *closed.ClosedAt); err != nil {
+				return false, err
+			}
 		}
 		if err := t.s.endApprovalRound(ctx, t, task.ID); err != nil {
 			return false, err
 		}
+	}
+	if obs, ok := t.s.observer.(ReturnObserver); ok && fx.Returned != "" {
+		reason := fx.Returned
+		t.After(func(context.Context) { obs.TaskReturned(reason) })
 	}
 	if fx.WaiveDependencies {
 		if err := t.q.WaiveDependencies(ctx, task.ID); err != nil {
@@ -606,6 +610,23 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) (bool, error)
 		return t.s.startApprovalRound(ctx, t, task.ID, opinionRuns)
 	}
 	return false, nil
+}
+
+// observePersonWait queues the observation of the time a closed request waited
+// for a person. A request that only waited for the orchestrator has none.
+// RecordStay wrote the stays in this transaction.
+func (t *Tx) observePersonWait(ctx context.Context, taskID uuid.UUID, resolution string, opened, closed time.Time) error {
+	wait, err := t.q.SumPersonStays(ctx, sqlcgen.SumPersonStaysParams{TaskID: taskID, OpenedAt: opened, ClosedAt: closed})
+	if err != nil {
+		return fmt.Errorf("sum the wait for a person: %w", err)
+	}
+	if wait.Stays == 0 {
+		return nil
+	}
+	d := max(time.Duration(wait.Seconds*float64(time.Second)), 0)
+	obs := t.s.observer
+	t.After(func(context.Context) { obs.PersonWaitEnded(resolution, d) })
+	return nil
 }
 
 func (t *Tx) saveCounters(ctx context.Context, task Task) error {

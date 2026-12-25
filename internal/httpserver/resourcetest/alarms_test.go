@@ -51,6 +51,15 @@ type fakeObserver struct {
 	ended   []string
 	started []string
 	persons []string
+	// waits are the durations of persons, returns the reasons of the returns.
+	waits   []time.Duration
+	returns []string
+}
+
+func (f *fakeObserver) TaskReturned(reason string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.returns = append(f.returns, reason)
 }
 
 func (f *fakeObserver) RunEnded(agentType, state string, d time.Duration) {
@@ -68,10 +77,17 @@ func (f *fakeObserver) RunStarted(agentType string, wait time.Duration) {
 	f.started = append(f.started, agentType+"/"+wait.String())
 }
 
-func (f *fakeObserver) PersonWaitEnded(resolution string, _ time.Duration) {
+func (f *fakeObserver) PersonWaitEnded(resolution string, d time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.persons = append(f.persons, resolution)
+	f.waits = append(f.waits, d)
+}
+
+func (f *fakeObserver) observed() (waits []time.Duration, returns []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.waits), slices.Clone(f.returns)
 }
 
 func (f *fakeObserver) snapshot() (ended, started, persons []string) {
