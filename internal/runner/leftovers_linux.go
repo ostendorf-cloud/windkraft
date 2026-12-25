@@ -113,30 +113,8 @@ type leftoverEnd struct {
 // scan returns the live processes that carry a marker of the call and are no shared service.
 // A shared service is noted once. A zombie counts as gone.
 func (e *leftoverEnd) scan() []leftover {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
-	}
 	var out []leftover
-	for _, ent := range entries {
-		pid, err := strconv.Atoi(ent.Name())
-		if err != nil || pid == e.self {
-			continue
-		}
-		dir := filepath.Join("/proc", ent.Name())
-		environ, err := os.ReadFile(filepath.Join(dir, "environ")) //nolint:gosec // /proc of a process id
-		if err != nil {
-			continue // another user, or a process that made itself non-dumpable
-		}
-		id, ok := markerMatch(environ, e.ids)
-		if !ok {
-			continue
-		}
-		p, ok := readStat(dir)
-		if !ok || p.state == 'Z' {
-			continue
-		}
-		p.pid, p.runID = pid, id
+	for _, p := range markedProcesses(e.ids, e.self) {
 		key := leftoverKey{p.pid, p.start}
 		if isSharedService(p.comm) {
 			if !e.kept[key] {
@@ -150,14 +128,47 @@ func (e *leftoverEnd) scan() []leftover {
 	return out
 }
 
+// markedProcesses returns the live processes but self that carry the marker of one of the runs.
+func markedProcesses(ids []string, self int) []statInfo {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	var out []statInfo
+	for _, ent := range entries {
+		pid, err := strconv.Atoi(ent.Name())
+		if err != nil || pid == self {
+			continue
+		}
+		dir := filepath.Join("/proc", ent.Name())
+		environ, err := os.ReadFile(filepath.Join(dir, "environ")) //nolint:gosec // /proc of a process id
+		if err != nil {
+			continue // another user, or a process that made itself non-dumpable
+		}
+		id, ok := markerMatch(environ, ids)
+		if !ok {
+			continue
+		}
+		p, ok := readStat(dir)
+		if !ok || p.state == 'Z' {
+			continue
+		}
+		p.pid, p.runID = pid, id
+		out = append(out, p)
+	}
+	return out
+}
+
 // statInfo is what a process shows in /proc/<pid>/stat and comm.
 type statInfo struct {
 	leftover
 	state byte
+	// cpu is the processor time of the process and of the children it waited for.
+	cpu time.Duration
 }
 
-// readStat reads the name, the state and the start time of a process. The start time is field
-// 22 of stat, counted after the last ")" because the name in the first fields can hold spaces
+// readStat reads the name, the state, the processor time and the start time of a process. They are
+// the fields 14 to 17 (utime, stime, cutime, cstime) and 22 of stat, counted after the last ")" because the name in the first fields can hold spaces
 // and brackets.
 func readStat(dir string) (statInfo, bool) {
 	data, err := os.ReadFile(filepath.Join(dir, "stat")) //nolint:gosec // /proc of a process id
@@ -177,11 +188,19 @@ func readStat(dir string) (statInfo, bool) {
 	if err != nil {
 		return statInfo{}, false
 	}
+	var ticks int64
+	for _, field := range fields[11:15] {
+		n, err := strconv.ParseInt(field, 10, 64)
+		if err != nil {
+			return statInfo{}, false
+		}
+		ticks += n
+	}
 	comm, err := os.ReadFile(filepath.Join(dir, "comm")) //nolint:gosec // /proc of a process id
 	if err != nil {
 		return statInfo{}, false
 	}
-	return statInfo{leftover: leftover{start: start, comm: strings.TrimSpace(string(comm))}, state: fields[0][0]}, true
+	return statInfo{leftover: leftover{start: start, comm: strings.TrimSpace(string(comm))}, state: fields[0][0], cpu: time.Duration(ticks) * time.Second / clockTicks}, true
 }
 
 // signal sends sig to the process, if it is still the one that was found: the start time is read

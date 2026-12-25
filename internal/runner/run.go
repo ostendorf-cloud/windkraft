@@ -962,10 +962,14 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	run.oomKills, run.oomKnown = r.o.OOMKills()
 	began := r.o.Now()
 	out, ps, err := r.launch(ctx, run, f, adapter, prep, box, spec, prior)
-	if err == nil && spec.Resume && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
+	if err == nil && spec.Resume && !out.stood && out.tell == nil && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
 		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
 		spec = agent.Spec{Model: f.Model, Thinking: f.Thinking, SessionID: uuid.NewString(), AddDirs: addDirs}
-		out, ps, err = r.launch(ctx, run, f, adapter, prep, box, spec, nil)
+		began, prior = r.o.Now(), nil
+		out, ps, err = r.launch(ctx, run, f, adapter, prep, box, spec, prior)
+	}
+	if err == nil && out.tell != nil {
+		out, ps, err = r.tellHeadless(ctx, run, f, adapter, headless, prep, box, spec, prior, began, out, ps)
 	}
 	if err != nil {
 		fail("%v", err)
@@ -1211,11 +1215,23 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 	defer r.removeTemp(run)
 	defer r.endLeftovers(run.log, run.id)
 	defer run.flushOutput() // the agent ended, and with it its output
-	if h, ok := adapter.(agent.Headless); ok {
+	h, headless := adapter.(agent.Headless)
+	var turn *turnFiles
+	if reporter, ok := adapter.(agent.TurnReporter); ok && !headless {
+		hostEnv := lookupEnv(r.o.Workspace.BaseEnv())(reporter.EnvFileVar())
+		files, with, env, err := newTurnFiles(tmp, prep.TempDir, hostEnv, reporter)
+		if err != nil {
+			run.log.Warn("the runner cannot tell whether the agent stands still", "error", err)
+		} else {
+			turn, adapter = files, with
+			prep.EnvFileVar, prep.EnvFile = reporter.EnvFileVar(), env
+		}
+	}
+	if headless {
 		return r.runHeadless(ctx, run, f, adapter, h, prep, inBox, spec, prior)
 	}
 	if t, ok := adapter.(agent.Terminal); ok {
-		return r.runAgent(ctx, run, f, adapter, t, prep, inBox, spec)
+		return r.runAgent(ctx, run, f, adapter, t, prep, inBox, spec, turn)
 	}
 	return outcome{}, nil, fmt.Errorf("the adapter of %s names no way to run its program", adapter.Type())
 }
@@ -1276,7 +1292,7 @@ func (r *Runner) announceStart(run *run, f *wire.Start, cmd *boundary.Command, s
 // runAgent starts the agent in a pseudo terminal, copies its output to the spool
 // and waits for its end. The first call of a run announces the start. The
 // context ends only after the runs ended, so the monitor stops the agent first.
-func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, terminal agent.Terminal, prep workspace.Prepared, box *runBox, spec agent.Spec) (outcome, *os.ProcessState, error) {
+func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, terminal agent.Terminal, prep workspace.Prepared, box *runBox, spec agent.Spec, turn *turnFiles) (outcome, *os.ProcessState, error) {
 	command, err := terminal.Command(spec)
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
@@ -1340,7 +1356,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 			}
 		}()
 	}
-	out := r.monitor(run, f, terminal, cmd, exitCh, prep, send)
+	out := r.monitor(run, f, terminal, cmd, exitCh, prep, send, turn)
 	close(stopKeys) // before the terminal is closed: no key is written to a closed terminal
 
 	cmd.Close()     // stragglers of the process group, or of the box
@@ -1446,20 +1462,26 @@ type outcome struct {
 	stopped    bool
 	shutdown   bool
 	usageLimit agent.UsageLimit
+	// exitNote says that the agent ended without a valid result file, with the last line of its
+	// error output, or that the runner ended it because it stood still. A valid result file
+	// outweighs it.
+	exitNote string
+	// stood is set when the runner ended the agent because it stood still.
+	stood bool
 	// The rest is set by a headless run only.
+	// tell is set when the runner ended an agent that stood still, to start its session again
+	// with a message.
+	tell *stillHang
 	// sessionID is the session ID the agent reported in its event stream.
 	sessionID string
 	// usageTotal is the token total of the agent session the agent reported last.
 	usageTotal *workspace.UsageTotal
 	// failure is why the agent reported that the run cannot succeed.
 	failure string
-	// exitNote says that the agent ended without a valid result file,
-	// with the last line of its error output. A valid result file outweighs it.
-	exitNote string
 }
 
 // monitor waits for the end of the agent and ends it when it must.
-func (r *Runner) monitor(run *run, f *wire.Start, terminal agent.Terminal, cmd *boundary.Command, exitCh <-chan struct{}, prep workspace.Prepared, send func([]agent.KeyStep)) outcome {
+func (r *Runner) monitor(run *run, f *wire.Start, terminal agent.Terminal, cmd *boundary.Command, exitCh <-chan struct{}, prep workspace.Prepared, send func([]agent.KeyStep), turn *turnFiles) outcome {
 	var out outcome
 	sw := startupWatch{active: true, began: r.o.Now(), answered: map[string]bool{}}
 	timeout := time.NewTimer(time.Duration(f.TimeoutSecs) * time.Second)
@@ -1468,6 +1490,7 @@ func (r *Runner) monitor(run *run, f *wire.Start, terminal agent.Terminal, cmd *
 	defer tick.Stop()
 
 	watch := resultWatch{path: prep.ResultFile}
+	still := r.newStillWatch(stillBusyTerminal, false)
 
 	for {
 		select {
@@ -1506,6 +1529,24 @@ func (r *Runner) monitor(run *run, f *wire.Start, terminal agent.Terminal, cmd *
 					r.terminate(cmd, exitCh)
 					return out
 				}
+			}
+			if turn == nil || !still.due(now) {
+				continue
+			}
+			sample := stillSampleOf(run)
+			turn.sample(&sample)
+			switch still.check(now, sample) {
+			case stillTell:
+				run.log.Warn("the agent stands still, telling it")
+				message := stillMessage("Your turn ended and nothing has happened for "+stillFor(r.o.StillLimit)+".", stillLines(run, still.hang.commands), false)
+				// A bracketed paste arrives whole, and the Enter after it sends it.
+				send([]agent.KeyStep{{Keys: []byte("\x1b[200~" + message + "\x1b[201~"), Pause: 500 * time.Millisecond}, {Keys: []byte("\r")}})
+			case stillEnd:
+				run.log.Warn("the agent still stands still, ending it")
+				out.stood, out.exitNote = true, stillReason(still.hang.since, "did not go on after a message", stillLines(run, still.hang.commands))
+				r.terminate(cmd, exitCh)
+				return out
+			case stillNothing:
 			}
 			continue
 		}
@@ -1750,6 +1791,9 @@ func agentEnv(base []string, allow envAllow, prep workspace.Prepared, serverURL,
 		}
 		kept = append(kept, kv)
 	}
+	if prep.EnvFileVar != "" {
+		kept = slices.DeleteFunc(kept, func(kv string) bool { return strings.HasPrefix(kv, prep.EnvFileVar+"=") })
+	}
 	extra := []string{
 		"TERM=xterm-256color",
 		agent.EnvBriefFile + "=" + prep.BriefFile,
@@ -1766,6 +1810,9 @@ func agentEnv(base []string, allow envAllow, prep workspace.Prepared, serverURL,
 	}
 	if readToken != "" {
 		extra = append(extra, agent.EnvServerURL+"="+serverURL, agent.EnvServer+"="+serverURL, agent.EnvToken+"="+readToken)
+	}
+	if prep.EnvFileVar != "" {
+		extra = append(extra, prep.EnvFileVar+"="+prep.EnvFile)
 	}
 	if prep.ReadonlyDir != "" {
 		extra = append(extra, agent.EnvReadonlyDir+"="+prep.ReadonlyDir)

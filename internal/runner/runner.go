@@ -137,6 +137,12 @@ type Options struct {
 	StartupQuiet time.Duration
 	// QuietLimit is the silence of the terminal after which a usage limit message counts. Default 10 s.
 	QuietLimit time.Duration
+	// StillLimit is how long an agent may stand still before it is told. Default 10 min.
+	StillLimit time.Duration
+	// StillEnd is how long it may stand still after the message. Default 5 min.
+	StillEnd time.Duration
+	// StillSample is the time between two looks whether it stands still. Default 1 min.
+	StillSample time.Duration
 	// BackoffMin and BackoffMax bound the pause between two connection attempts. Default 1 s and 60 s.
 	BackoffMin, BackoffMax time.Duration
 	// DisabledRetry is the pause before a disabled runner asks the server again. Default 5 minutes.
@@ -208,6 +214,15 @@ func (o *Options) defaults() {
 	}
 	if o.QuietLimit <= 0 {
 		o.QuietLimit = 10 * time.Second
+	}
+	if o.StillLimit <= 0 {
+		o.StillLimit = 10 * time.Minute
+	}
+	if o.StillEnd <= 0 {
+		o.StillEnd = 5 * time.Minute
+	}
+	if o.StillSample <= 0 {
+		o.StillSample = time.Minute
 	}
 	if o.BackoffMin <= 0 {
 		o.BackoffMin = time.Second

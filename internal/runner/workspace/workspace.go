@@ -275,6 +275,9 @@ type Prepared struct {
 	ResultFile string
 	// TempDir is the temporary folder of the agent, made right before it starts.
 	TempDir string
+	// EnvFile is the shell file the agent runs before each of its commands, and EnvFileVar the
+	// variable that names it. Both are empty for a program without such a file.
+	EnvFileVar, EnvFile string
 	// Mirror is the mirror of the repository of the task and Ref the branch of
 	// the task in it. The runner fetches and pushes there.
 	Mirror, Ref string

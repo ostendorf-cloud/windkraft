@@ -26,13 +26,16 @@ func (fakeHeadless) ResumeWith(id string) bool { return id != "" && !strings.Con
 
 func (a fakeHeadless) HeadlessCommand(spec agent.Spec) (agent.Command, error) {
 	args := []string{"--model", spec.Model, "--agent-session", spec.AgentSessionID, fmt.Sprintf("--resume=%v", spec.Resume)}
+	if spec.Message != "" {
+		args = append(args, "--message", spec.Message)
+	}
 	return agent.Command{Path: a.bin, Args: args}, nil
 }
 
 func (fakeHeadless) ReadEvent(line []byte, now time.Time) agent.Event {
 	var e struct {
-		Fake, ID, Reason string
-		In, Out          int64
+		Fake, ID, Reason, Command string
+		In, Out                   int64
 	}
 	if json.Unmarshal(line, &e) != nil {
 		return agent.Event{}
@@ -40,6 +43,8 @@ func (fakeHeadless) ReadEvent(line []byte, now time.Time) agent.Event {
 	switch e.Fake {
 	case "session":
 		return agent.Event{SessionID: e.ID}
+	case "open":
+		return agent.Event{CommandStarted: &agent.OpenCommand{ID: e.ID, Line: e.Command}}
 	case "final":
 		return agent.Event{Final: true}
 	case "failure":

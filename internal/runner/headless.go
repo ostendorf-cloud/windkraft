@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,7 @@ type stream struct {
 	failure   string
 	limit     agent.UsageLimit
 	stderr    string // the last line of the error output that was not empty
+	open      []agent.OpenCommand
 }
 
 // take merges one event into the state.
@@ -55,6 +57,12 @@ func (s *stream) take(e agent.Event, now time.Time) {
 	if e.UsageLimit.Hit && !s.limit.Hit {
 		s.limit = e.UsageLimit
 	}
+	if e.CommandStarted != nil {
+		s.open = append(s.open, *e.CommandStarted)
+	}
+	if e.CommandEnded != "" {
+		s.open = slices.DeleteFunc(s.open, func(c agent.OpenCommand) bool { return c.ID == e.CommandEnded })
+	}
 }
 
 func (s *stream) setStderr(line string) {
@@ -69,12 +77,14 @@ func (s *stream) snapshot() (c struct {
 	final                      bool
 	finalAt                    time.Time
 	limit                      agent.UsageLimit
+	open                       []agent.OpenCommand
 },
 ) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c.sessionID, c.failure, c.stderr = s.sessionID, s.failure, s.stderr
 	c.final, c.finalAt, c.limit = s.final, s.finalAt, s.limit
+	c.open = slices.Clone(s.open)
 	return c
 }
 
@@ -110,6 +120,54 @@ func (r *Runner) spoolLines(run *run, pipe io.Reader, mu *sync.Mutex, onLine fun
 			return
 		}
 	}
+}
+
+// tellHeadless starts the session of a headless agent that stood still again, once, with a
+// message about it: there is no terminal to type into. out and ps are how the first start ended,
+// began when it began, spec and prior what it was started with.
+func (r *Runner) tellHeadless(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, h agent.Headless, prep workspace.Prepared,
+	box *runBox, spec agent.Spec, prior *workspace.UsageTotal, began time.Time, out outcome, ps *os.ProcessState,
+) (outcome, *os.ProcessState, error) {
+	lines := stillLines(run, out.tell.commands)
+	id := out.sessionID
+	if id == "" && spec.Resume {
+		id = spec.AgentSessionID
+	}
+	if id == "" || !h.ResumeWith(id) {
+		out.exitNote = stillReason(out.tell.since, "its session cannot be resumed", lines)
+		return out, ps, nil
+	}
+	if run.stopRequested() {
+		out.stopped = run.stopReason() == stopServer
+		out.shutdown = run.stopReason() == stopShutdown
+		return out, ps, nil
+	}
+	left := time.Duration(f.TimeoutSecs)*time.Second - r.o.Now().Sub(began)
+	if left < time.Second {
+		out.timedOut = true
+		return out, ps, nil
+	}
+	next := *f
+	next.TimeoutSecs = int64(left / time.Second)
+	// The tokens the first start counted are not counted again. A session that began with it and
+	// reported none so far has all of them still to report.
+	switch {
+	case out.usageTotal != nil:
+		prior = out.usageTotal
+	case !spec.Resume:
+		prior = &workspace.UsageTotal{AgentSession: id}
+	}
+	spec.Resume, spec.AgentSessionID = true, id
+	spec.Message = stillMessage("The runner ended your program because nothing had happened for "+stillFor(r.o.StillLimit)+".", lines, true)
+	run.log.Warn("resuming the session of the agent with a message", "seconds_left", next.TimeoutSecs)
+	again, ps, err := r.launch(ctx, run, &next, adapter, prep, box, spec, prior)
+	if again.usageTotal == nil {
+		again.usageTotal = out.usageTotal
+	}
+	if again.sessionID == "" {
+		again.sessionID = id
+	}
+	return again, ps, err
 }
 
 // usageEvent is a request of the usage report.
@@ -255,7 +313,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 		close(exitCh)
 	}()
 
-	out := r.monitorHeadless(run, f, cmd, exitCh, prep, &st)
+	out := r.monitorHeadless(run, f, cmd, exitCh, prep, &st, spec.Message != "")
 
 	cmd.Close() // stragglers of the process group, or of the box
 	readersDone := make(chan struct{})
@@ -284,14 +342,16 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	return out, cmd.ProcessState, nil
 }
 
-// monitorHeadless waits for the end of a headless agent and ends it when it must.
-func (r *Runner) monitorHeadless(run *run, f *wire.Start, cmd *boundary.Command, exitCh <-chan struct{}, prep workspace.Prepared, st *stream) outcome {
+// monitorHeadless waits for the end of a headless agent and ends it when it must. told is true
+// for a start that carries the message about a standstill.
+func (r *Runner) monitorHeadless(run *run, f *wire.Start, cmd *boundary.Command, exitCh <-chan struct{}, prep workspace.Prepared, st *stream, told bool) outcome {
 	var out outcome
 	timeout := time.NewTimer(time.Duration(f.TimeoutSecs) * time.Second)
 	defer timeout.Stop()
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	watch := resultWatch{path: prep.ResultFile}
+	still := r.newStillWatch(stillBusyHeadless, told)
 
 	for {
 		select {
@@ -323,7 +383,26 @@ func (r *Runner) monitorHeadless(run *run, f *wire.Start, cmd *boundary.Command,
 				case resultPresent:
 					continue
 				case resultAbsent:
-					if !snap.final || now.Sub(snap.finalAt) < r.o.Settle {
+					if !snap.final {
+						if !still.due(now) {
+							continue
+						}
+						sample := stillSampleOf(run)
+						sample.waiting, sample.commands = len(snap.open) > 0, snap.open
+						switch still.check(now, sample) {
+						case stillTell:
+							// There is no terminal to type into: the caller starts the session again.
+							run.log.Warn("the agent stands still, ending it to tell it")
+							out.tell = &still.hang
+						case stillEnd:
+							run.log.Warn("the agent still stands still, ending it")
+							out.exitNote = stillReason(still.hang.since, "did not go on after a message", stillLines(run, still.hang.commands))
+						case stillNothing:
+							continue
+						}
+						break
+					}
+					if now.Sub(snap.finalAt) < r.o.Settle {
 						continue
 					}
 					run.log.Info("the turn ended without a result file, ending the agent")
