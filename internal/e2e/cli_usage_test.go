@@ -6,6 +6,7 @@ package e2e
 
 import (
 	"testing"
+	"time"
 
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
 )
@@ -34,6 +35,24 @@ func TestATokenReadsUsageBudgetsAndScheduler(t *testing.T) {
 	groups := windkraftcli.UsageByGroup(report)
 	if report.Totals.Runs < 2 || len(groups) != 1 || groups[0].Key != task.Id.String() || groups[0].Sums.Runs != report.Totals.Runs {
 		t.Errorf("Usage = %+v, groups %+v", report.Totals, groups)
+	}
+	series, err := c.UsageSeries(t.Context(), windkraftcli.UsageSeriesQuery{By: "task"}, time.Now())
+	if err != nil {
+		t.Fatalf("UsageSeries: %v", err)
+	}
+	var runs int64
+	for _, p := range series.Points {
+		if p.Key == nil || *p.Key != task.Id.String() {
+			t.Errorf("point of another task: %+v", p)
+		}
+		runs += p.Runs
+	}
+	if runs != report.Totals.Runs || series.Totals.Runs != report.Totals.Runs {
+		t.Errorf("UsageSeries counts %d runs, totals %d, the report %d", runs, series.Totals.Runs, report.Totals.Runs)
+	}
+	used, err := c.TaskUsage(t.Context(), task.Id)
+	if err != nil || used.Total.Runs != report.Totals.Runs || len(used.Steps) == 0 {
+		t.Errorf("TaskUsage = %+v, %v; want %d runs", used, err, report.Totals.Runs)
 	}
 	if got, err := c.Budgets(t.Context()); err != nil || got == nil || len(got) != 0 {
 		t.Errorf("Budgets = %+v, %v", got, err)

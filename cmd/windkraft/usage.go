@@ -50,7 +50,101 @@ func (a *app) usageCommand() *cobra.Command {
 	f.StringVar(&query.By, "by", "", "one row per "+strings.Join(cli.UsageGroups(), ", ")+" instead of per day")
 	f.StringVar(&query.Project, "project", "", "only the runs of this project, by ID or name")
 	f.StringVar(&query.Account, "account", "", "only the runs of this provider account")
+	cmd.AddCommand(a.usageSeriesCommand())
 	return cmd
+}
+
+func (a *app) usageSeriesCommand() *cobra.Command {
+	var query cli.UsageSeriesQuery
+	cmd := &cobra.Command{
+		Use:   "series",
+		Short: "Show tokens and estimated cost over time",
+		Long: "Sums the runs that ended in a range of time in buckets, one row per bucket, or with --by one row per bucket and group. Without --to the range ends at the next full hour, without --from it starts 24 hours before --to. --to is exclusive.\n" +
+			"Times are UTC. The buckets start at --from. A bucket without a run has no row, unless a pull request was merged in it. The range is from a minute to 31 days, with at most 1000 buckets.\n" +
+			"The cost is an estimate at list price. It is incomplete when requests report no price. -o json prints what the API returns.",
+		Example: "  windkraft usage series\n  windkraft usage series --by model\n  windkraft usage series --from 2026-12-01T00:00:00Z --to 2026-12-08T00:00:00Z --bucket 1d -o json",
+		Args:    cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if query.By != "" && !slices.Contains(cli.UsageGroups(), query.By) {
+				return usagef("--by is one of %s, not %q", strings.Join(cli.UsageGroups(), ", "), query.By)
+			}
+			if query.Bucket != "" && !slices.Contains(cli.UsageBuckets(), query.Bucket) {
+				return usagef("--bucket is one of %s, not %q", strings.Join(cli.UsageBuckets(), ", "), query.Bucket)
+			}
+			for _, f := range []struct{ name, value string }{{"from", query.From}, {"to", query.To}} {
+				if _, err := time.Parse(time.RFC3339, f.value); f.value != "" && err != nil {
+					return usagef("--%s is a time as RFC 3339, for example 2026-12-01T00:00:00Z, not %q", f.name, f.value)
+				}
+			}
+			return a.usageSeries(cmd.Context(), query)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&query.From, "from", "", "the start of the range, as RFC 3339 (default 24 hours before --to)")
+	f.StringVar(&query.To, "to", "", "the end of the range, exclusive, as RFC 3339 (default the next full hour)")
+	f.StringVar(&query.Bucket, "bucket", "", "the size of a bucket: "+strings.Join(cli.UsageBuckets(), ", ")+" (default 1h)")
+	f.StringVar(&query.By, "by", "", "one row per bucket and "+strings.Join(cli.UsageGroups(), ", "))
+	f.StringVar(&query.Project, "project", "", "only the runs of this project, by ID or name")
+	f.StringVar(&query.Account, "account", "", "only the runs of this provider account")
+	return cmd
+}
+
+func (a *app) usageSeries(ctx context.Context, query cli.UsageSeriesQuery) error {
+	c, err := a.client()
+	if err != nil {
+		return err
+	}
+	series, err := c.UsageSeries(ctx, query, time.Now())
+	if err != nil {
+		return err
+	}
+	if a.output == "json" {
+		return a.json(series)
+	}
+	_, _ = fmt.Fprintf(a.stdout, "Usage from %s to %s in buckets of %s (UTC)\n", bucketTime(series.From), bucketTime(series.To), series.Bucket)
+	w := a.table()
+	// The column of the group is there only with --by.
+	row := func(start, group, numbers string) {
+		if query.By != "" {
+			start += "\t" + group
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\n", start, numbers)
+	}
+	row("START", strings.ToUpper(query.By), usageHead)
+	for _, p := range series.Points {
+		name := "-"
+		if p.Label != nil && *p.Label != "" {
+			name = oneLine(*p.Label)
+		}
+		row(bucketTime(p.Start), name, usageColumns(cli.PointSums(p)))
+	}
+	row("TOTAL", "", usageColumns(series.Totals))
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	a.mergedPullRequests(series.MergedPullRequests)
+	a.costNotes(series.Totals)
+	return nil
+}
+
+// usageHead names the columns that usageColumns writes.
+const usageHead = "RUNS\tRUN TIME\tINPUT\tOUTPUT\tCACHE READ\tCACHE WRITE\tCOST USD"
+
+func usageColumns(s gen.UsageSums) string {
+	return fmt.Sprintf("%d\t%s\t%d\t%d\t%d\t%d\t%.2f", s.Runs, seconds(s.RunSeconds),
+		s.InputTokens, s.OutputTokens, s.CacheReadTokens, s.CacheCreationTokens, s.CostUsd)
+}
+
+func (a *app) mergedPullRequests(n int64) {
+	_, _ = fmt.Fprintf(a.stdout, "\nMerged pull requests: %d\n", n)
+}
+
+// costNotes says how far the cost below a usage table can be trusted.
+func (a *app) costNotes(t gen.UsageSums) {
+	_, _ = fmt.Fprintln(a.stdout, "The cost is an estimate at list price.")
+	if t.CostedRequests < t.Requests {
+		_, _ = fmt.Fprintf(a.stdout, "The cost is incomplete: %d of %d requests report no price.\n", t.Requests-t.CostedRequests, t.Requests)
+	}
 }
 
 func (a *app) usage(ctx context.Context, query cli.UsageQuery) error {
@@ -76,10 +170,9 @@ func (a *app) usage(ctx context.Context, query cli.UsageQuery) error {
 		head = strings.ToUpper(query.By)
 	}
 	w := a.table()
-	_, _ = fmt.Fprintf(w, "%s\tRUNS\tRUN TIME\tINPUT\tOUTPUT\tCACHE READ\tCACHE WRITE\tCOST USD\n", head)
+	_, _ = fmt.Fprintf(w, "%s\t%s\n", head, usageHead)
 	line := func(name string, s gen.UsageSums) {
-		_, _ = fmt.Fprintf(w, "%s\t%d\t%s\t%d\t%d\t%d\t%d\t%.2f\n", name, s.Runs, seconds(s.RunSeconds),
-			s.InputTokens, s.OutputTokens, s.CacheReadTokens, s.CacheCreationTokens, s.CostUsd)
+		_, _ = fmt.Fprintf(w, "%s\t%s\n", name, usageColumns(s))
 	}
 	if query.By == "" {
 		for _, r := range report.Rows {
@@ -101,11 +194,8 @@ func (a *app) usage(ctx context.Context, query cli.UsageQuery) error {
 	if err := w.Flush(); err != nil {
 		return err
 	}
-	_, _ = fmt.Fprintf(a.stdout, "\nMerged pull requests: %d\n", report.MergedPullRequests)
-	_, _ = fmt.Fprintln(a.stdout, "The cost is an estimate at list price.")
-	if t := report.Totals; t.CostedRequests < t.Requests {
-		_, _ = fmt.Fprintf(a.stdout, "The cost is incomplete: %d of %d requests report no price.\n", t.Requests-t.CostedRequests, t.Requests)
-	}
+	a.mergedPullRequests(report.MergedPullRequests)
+	a.costNotes(report.Totals)
 	return a.budgets(budgets)
 }
 

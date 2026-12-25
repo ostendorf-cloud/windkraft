@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
@@ -32,32 +34,129 @@ type UsageQuery struct {
 	Account string
 }
 
+// UsageBuckets are the sizes of a bucket of the usage over time.
+func UsageBuckets() []string { return []string{"1m", "5m", "15m", "1h", "6h", "1d"} }
+
+// UsageSeriesQuery narrows the usage over time. An empty field does not narrow.
+type UsageSeriesQuery struct {
+	// From and To are RFC 3339 times. To is exclusive.
+	From, To string
+	// Bucket is one of UsageBuckets.
+	Bucket string
+	// By is one of UsageGroups.
+	By string
+	// Project is the ID or the name of a project.
+	Project string
+	// Account is the name of a provider account.
+	Account string
+}
+
+// UsageSeries reports the usage of ended runs in buckets of time. The API needs
+// a range: without To it ends at the next full hour after now, and without From
+// it starts 24 hours before To. The server checks the size of the range.
+func (c *Client) UsageSeries(ctx context.Context, u UsageSeriesQuery, now time.Time) (gen.UsageSeries, error) {
+	var out gen.UsageSeries
+	if err := checkUsageGroup(u.By); err != nil {
+		return out, err
+	}
+	if u.Bucket != "" && !slices.Contains(UsageBuckets(), u.Bucket) {
+		return out, fmt.Errorf("the bucket %q is not one of %s", u.Bucket, strings.Join(UsageBuckets(), ", "))
+	}
+	to := now.Truncate(time.Hour).Add(time.Hour)
+	var from time.Time
+	for _, f := range []struct {
+		value string
+		into  *time.Time
+	}{{u.To, &to}, {u.From, &from}} {
+		if f.value == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, f.value)
+		if err != nil {
+			return out, fmt.Errorf("the time %q is not RFC 3339", f.value)
+		}
+		*f.into = t
+	}
+	if u.From == "" {
+		from = to.Add(-24 * time.Hour)
+	}
+	q, err := c.usageFilters(ctx, u.By, u.Project, u.Account)
+	if err != nil {
+		return out, err
+	}
+	q.Set("from", from.UTC().Format(time.RFC3339Nano))
+	q.Set("to", to.UTC().Format(time.RFC3339Nano))
+	if u.Bucket != "" {
+		q.Set("bucket", u.Bucket)
+	}
+	err = c.do(ctx, http.MethodGet, "/usage/series", q, nil, &out)
+	return out, err
+}
+
+// PointSums are the numbers of a point of the usage over time.
+func PointSums(p gen.UsageSeriesPoint) gen.UsageSums {
+	return gen.UsageSums{
+		Runs: p.Runs, RunSeconds: p.RunSeconds, InputTokens: p.InputTokens, OutputTokens: p.OutputTokens,
+		CacheReadTokens: p.CacheReadTokens, CacheCreationTokens: p.CacheCreationTokens, CostUsd: p.CostUsd,
+		Requests: p.Requests, CostedRequests: p.CostedRequests,
+	}
+}
+
+// TaskUsage reports the usage of the ended runs of a task by step.
+func (c *Client) TaskUsage(ctx context.Context, id uuid.UUID) (gen.TaskUsage, error) {
+	var out gen.TaskUsage
+	err := c.do(ctx, http.MethodGet, "/tasks/"+id.String()+"/usage", nil, nil, &out)
+	return out, err
+}
+
+func checkUsageGroup(by string) error {
+	if by != "" && !slices.Contains(UsageGroups(), by) {
+		return fmt.Errorf("the group %q is not one of %s", by, strings.Join(UsageGroups(), ", "))
+	}
+	return nil
+}
+
+// usageFilters are the parameters both usage reports share.
+func (c *Client) usageFilters(ctx context.Context, by, project, account string) (url.Values, error) {
+	q := url.Values{}
+	if by != "" {
+		q.Set("group_by", by)
+	}
+	if account != "" {
+		q.Set("account", account)
+	}
+	if project != "" {
+		p, err := c.FindAnyProject(ctx, project)
+		if err != nil {
+			return nil, err
+		}
+		q.Set("project", p.Id.String())
+	}
+	return q, nil
+}
+
 // Usage reports the usage of ended runs by day. The server has the defaults and
 // checks the range.
 func (c *Client) Usage(ctx context.Context, u UsageQuery) (gen.UsageReport, error) {
 	var out gen.UsageReport
-	if u.By != "" && !slices.Contains(UsageGroups(), u.By) {
-		return out, fmt.Errorf("the group %q is not one of %s", u.By, strings.Join(UsageGroups(), ", "))
+	if err := checkUsageGroup(u.By); err != nil {
+		return out, err
 	}
 	for _, day := range []string{u.From, u.To} {
 		if _, err := time.Parse(time.DateOnly, day); day != "" && err != nil {
 			return out, fmt.Errorf("the day %q is not YYYY-MM-DD", day)
 		}
 	}
-	q := url.Values{}
-	for name, value := range map[string]string{"from": u.From, "to": u.To, "group_by": u.By, "account": u.Account} {
+	q, err := c.usageFilters(ctx, u.By, u.Project, u.Account)
+	if err != nil {
+		return out, err
+	}
+	for name, value := range map[string]string{"from": u.From, "to": u.To} {
 		if value != "" {
 			q.Set(name, value)
 		}
 	}
-	if u.Project != "" {
-		p, err := c.FindAnyProject(ctx, u.Project)
-		if err != nil {
-			return out, err
-		}
-		q.Set("project", p.Id.String())
-	}
-	err := c.do(ctx, http.MethodGet, "/usage", q, nil, &out)
+	err = c.do(ctx, http.MethodGet, "/usage", q, nil, &out)
 	return out, err
 }
 
