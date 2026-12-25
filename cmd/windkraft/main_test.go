@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
@@ -727,7 +729,7 @@ func TestTasksShow(t *testing.T) {
 			t.Errorf("%s = %d %q", name, r.code, r.errOut)
 		}
 	}
-	if r := run(t, envFor(srv), "", "tasks", "show"); r.code != exitUsage && r.code != exitFailed {
+	if r := run(t, envFor(srv), "", "tasks", "show"); r.code != exitUsage {
 		t.Errorf("no argument = %d", r.code)
 	}
 }
@@ -877,6 +879,37 @@ func TestTerminalTextIsCleaned(t *testing.T) {
 	r := run(t, envFor(srv), "", "tasks", "list", "-o", "json")
 	if strings.ContainsAny(r.out, "\x1b\x07") {
 		t.Errorf("json holds a raw control character: %q", r.out)
+	}
+}
+
+func TestWrongArgumentsAreAUsageError(t *testing.T) {
+	t.Parallel()
+	refused := 0
+	var walk func(cmd *cobra.Command)
+	walk = func(cmd *cobra.Command) {
+		for n := range 5 {
+			err := cmd.ValidateArgs(slices.Repeat([]string{"x"}, n))
+			if err == nil {
+				continue
+			}
+			refused++
+			var u usageError
+			if !errors.As(err, &u) {
+				t.Errorf("%s with %d arguments: %v is no usageError", cmd.CommandPath(), n, err)
+			}
+		}
+		for _, sub := range cmd.Commands() {
+			walk(sub)
+		}
+	}
+	walk((&app{}).command())
+	if refused == 0 {
+		t.Error("no command refused its arguments")
+	}
+	for _, args := range [][]string{{"tasks", "show"}, {"tasks", "show", "a", "b"}, {"runners", "show"}, {"tasks", "list", "a", "b"}} {
+		if r := run(t, nil, "", args...); r.code != exitUsage {
+			t.Errorf("%v = %d: %s", args, r.code, r.errOut)
+		}
 	}
 }
 

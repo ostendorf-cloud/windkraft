@@ -121,7 +121,23 @@ func (a *app) command() *cobra.Command {
 			_, _ = fmt.Fprintf(a.stdout, "windkraft %s (%s)\n", version, revision)
 		},
 	})
+	usageArgs(root)
 	return root
+}
+
+// usageArgs makes the error of every argument check in the tree a usageError.
+func usageArgs(cmd *cobra.Command) {
+	if check := cmd.Args; check != nil {
+		cmd.Args = func(cmd *cobra.Command, args []string) error {
+			if err := check(cmd, args); err != nil {
+				return usageError{err}
+			}
+			return nil
+		}
+	}
+	for _, sub := range cmd.Commands() {
+		usageArgs(sub)
+	}
 }
 
 func helpRun(cmd *cobra.Command, _ []string) error { return cmd.Help() }
