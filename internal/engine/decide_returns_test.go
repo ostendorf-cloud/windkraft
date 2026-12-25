@@ -336,6 +336,16 @@ func TestAPersonResetsWhatTheReturnsLeft(t *testing.T) {
 		if _, ok := w.task.Reviewed["review"]; ok || w.task.OpenReturn != "" || w.task.Reviewed["security"].Commit == "" {
 			t.Errorf("reviewed = %v, open = %q", w.task.Reviewed, w.task.OpenReturn)
 		}
+		if w.task.ConflictRound != "" {
+			t.Errorf("round = %q, want none", w.task.ConflictRound)
+		}
+		// The repair may have changed the code: Security counts its visit.
+		before := w.task.Visits["security"]
+		w.run("review", "approved", diffB)
+		w.at("security", "waiting")
+		if got := w.task.Visits["security"]; got != before+1 {
+			t.Errorf("visits of security = %d, want %d", got, before+1)
+		}
 	})
 	t.Run("take back", func(t *testing.T) {
 		t.Parallel()

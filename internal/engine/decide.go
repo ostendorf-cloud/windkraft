@@ -1245,8 +1245,8 @@ func (d *decision) takeBack() error {
 
 // resetCounters drops the failure, interruption and visit count of a step, what
 // it reviewed and the returns without visits of the task, so a judging step
-// reviews the whole change again. An open round stays open: without it the task
-// would stop again at a step whose visits are used up.
+// reviews the whole change again. It leaves an open round as it is: without it
+// the task would stop again at a step whose visits are used up.
 func (d *decision) resetCounters(key string) {
 	delete(d.t.Visits, key)
 	delete(d.t.Failures, key)
@@ -1289,8 +1289,10 @@ func (d *decision) move() error {
 	}
 	d.leaveStep()
 	d.resetCounters(d.c.StepKey)
-	if judges(d.steps[idx]) {
-		d.t.OpenReturn = "" // The person asks for this review: it counts as usual.
+	if judges(d.steps[idx]) && d.t.OpenReturn != "" {
+		// The person asks for this review before the return is settled: the
+		// repair may have changed the code, so what follows counts as usual.
+		d.t.ConflictRound, d.t.OpenReturn = "", ""
 	}
 	d.stepNote(d.steps[idx], CodeMoved, d.actor())
 	d.enter(idx, true)
