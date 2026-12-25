@@ -194,3 +194,41 @@ func TestATokenCannotMovePastAPersonOnlyStepListedLast(t *testing.T) {
 		t.Errorf("a session moved to %s", stepOf(moved))
 	}
 }
+
+func TestATokenCannotMovePastARejectedPersonOnlyStep(t *testing.T) {
+	t.Parallel()
+	for name, order := range map[string][]string{
+		"fix listed before the approval": {"draft", "fix", "sign", "build"},
+		"fix listed behind the approval": {"draft", "sign", "fix", "build"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			draft, fix, build := agentStep("draft"), agentStep("fix"), agentStep("build")
+			draft["outcomes"] = []map[string]any{{"key": "done", "to": "sign"}}
+			fix["outcomes"] = []map[string]any{{"key": "done", "to": "sign"}}
+			build["outcomes"] = []map[string]any{{"key": "done", "to": "done"}}
+			byKey := map[string]map[string]any{"draft": draft, "fix": fix, "build": build, "sign": {
+				"key": "sign", "name": "Sign", "type": "human",
+				"human":    map[string]any{"kind": "approval", "person_only": true},
+				"outcomes": []map[string]any{{"key": "approve", "to": "build"}, {"key": "reject", "to": "fix"}},
+			}}
+			steps := make([]map[string]any, len(order))
+			for i, key := range order {
+				steps[i] = byKey[key]
+			}
+			flow := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "signed", "steps": steps}), http.StatusCreated)
+			project := e.project("shop", flow.Id)
+			task := e.started(project.Id)
+			e.outcome(task.Id, engine.Command{Kind: engine.CmdOutcome, Outcome: "done"})
+			task = e.getTask(task.Id)
+			rejected := decode[gen.Task](t, e.do(http.MethodPost, respondPath(task), answer(task, "reject")), http.StatusOK)
+			if stepOf(rejected) != "fix" {
+				t.Fatalf("rejected to %s", stepOf(rejected))
+			}
+			e.apply(task.Id, engine.Command{Kind: engine.CmdAttention, Reason: engine.ReasonStopped})
+			path := "/tasks/" + task.Id.String() + "/move"
+			expectProblem(t, e.withToken(http.MethodPost, path, map[string]any{"step_key": "build"}), http.StatusForbidden, gen.SessionRequired)
+		})
+	}
+}

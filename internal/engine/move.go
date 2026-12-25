@@ -99,10 +99,22 @@ func (m Move) PassesPersonOnly(steps []gen.Step) bool {
 	if from >= 0 && (from == to || m.reachable(steps, from, personOnly)[to] || m.passed(steps, start, from, to)) {
 		return false
 	}
-	// A step every way to the task goes past was answered by a person.
+	// The way may go past a step whose approval the task needed to get where
+	// it is. A rejection does not count.
 	return !m.reachable(steps, start, func(i int) bool {
-		return personOnly(i) && (from < 0 || !m.passed(steps, start, from, i))
+		return personOnly(i) && (from < 0 || !m.approved(steps, start, from, i))
 	})[to]
+}
+
+// approved reports whether every way from start to the step at from goes
+// through the approval of the step at i.
+func (m Move) approved(steps []gen.Step, start, from, i int) bool {
+	without := slices.Clone(steps)
+	without[i].Outcomes = slices.DeleteFunc(slices.Clone(steps[i].Outcomes), func(o gen.Outcome) bool {
+		return o.Key == workflow.ApproveOutcome
+	})
+	never := func(int) bool { return false }
+	return m.reachable(steps, start, never)[from] && !m.reachable(without, start, never)[from]
 }
 
 // places returns the first step of the task, the step it stands on and the

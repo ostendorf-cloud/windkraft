@@ -106,6 +106,14 @@ func TestAMovePassesNoPersonOnlyStep(t *testing.T) {
 		sign("second", "done", "draft"),
 		agent("fix", o("ok", "first")),
 	}
+	// A rejection leads to fix, and fix leads back to the approval.
+	fixFirst := []gen.Step{
+		agent("draft", o("ok", "sign")),
+		agent("fix", o("ok", "sign")),
+		sign("sign", "build", "fix"),
+		agent("build", o("ok", "done")),
+	}
+	fixLast := []gen.Step{fixFirst[0], fixFirst[2], fixFirst[1], fixFirst[3]}
 	either := []gen.Step{
 		agent("draft", o("small", "lead"), o("large", "board")),
 		sign("lead", "build", "draft"),
@@ -135,6 +143,12 @@ func TestAMovePassesNoPersonOnlyStep(t *testing.T) {
 		{name: "reordered: back from behind", steps: reordered, from: "build", to: "draft"},
 		{name: "back into the side branch", steps: branch, from: "second", to: "fix"},
 		{name: "into the side branch too early", steps: branch, from: "draft", to: "fix", passes: true},
+		{name: "rejected, fix listed first: past", steps: fixFirst, from: "fix", to: "build", passes: true},
+		{name: "rejected, fix listed first: onto", steps: fixFirst, from: "fix", to: "sign"},
+		{name: "rejected, fix listed first: back", steps: fixFirst, from: "fix", to: "draft"},
+		{name: "rejected, fix listed last: past", steps: fixLast, from: "fix", to: "build", passes: true},
+		{name: "rejected, fix listed last: onto", steps: fixLast, from: "fix", to: "sign"},
+		{name: "rejected, fix listed last: back", steps: fixLast, from: "fix", to: "draft"},
 		{name: "past either of two", steps: either, from: "draft", to: "build", passes: true},
 		{name: "back from either of two", steps: either, from: "build", to: "draft"},
 		{name: "a step without person_only", steps: plain, from: "draft", to: "build"},
