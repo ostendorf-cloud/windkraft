@@ -9535,9 +9535,9 @@ type TimedOutRun struct {
 	TaskTitle  *string `json:"task_title"`
 }
 
-// UsageAverages Per run: the tokens and the cost of the range / the runs that ended in the range, also those that
-// reported no usage. Per merged pull request: the tokens and the cost of the range / the pull requests
-// merged in the range. `null` when there is nothing to divide by. Tokens are those of every kind.
+// UsageAverages Per run: the tokens and the cost of the runs in the range / the runs that ended in the range, also those
+// that reported no usage. Per merged pull request: the tokens and the cost of the runs in the range / the
+// pull requests merged in the range. External sessions count in neither. `null` when there is nothing to divide by. Tokens are those of every kind.
 type UsageAverages struct {
 	CostUsdPerMergedPullRequest *float64 `json:"cost_usd_per_merged_pull_request"`
 	CostUsdPerRun               *float64 `json:"cost_usd_per_run"`
@@ -9568,7 +9568,7 @@ type UsageCostPart struct {
 // Each run counts once, by the rule of the activity statistics. A run without a task can only count as
 // failed.
 type UsageFailedRuns struct {
-	// CostShare The part of the whole cost, 0 to 1. `null` when the cost is 0.
+	// CostShare The part of the cost of the runs, 0 to 1, without external sessions. `null` when that cost is 0.
 	CostShare *float64 `json:"cost_share"`
 	CostUsd   float64  `json:"cost_usd"`
 	Runs      int64    `json:"runs"`
@@ -12104,7 +12104,7 @@ type ServerInterface interface {
 	// GetTaskUsage Get the usage of a task
 	// (GET /tasks/{task_id}/usage)
 	GetTaskUsage(w http.ResponseWriter, r *http.Request, taskId TaskId)
-	// GetUsage Report the usage of runs by day
+	// GetUsage Report the usage of runs and external sessions by day
 	// (GET /usage)
 	GetUsage(w http.ResponseWriter, r *http.Request, params GetUsageParams)
 	// GetExternalUsage Read the usage of sessions outside windkraft
@@ -12134,7 +12134,7 @@ type ServerInterface interface {
 	// CreateUsageReviewTask Make a task of a proposal
 	// (POST /usage/reviews/{review_id}/findings/{number}/task)
 	CreateUsageReviewTask(w http.ResponseWriter, r *http.Request, reviewId openapi_types.UUID, number int)
-	// GetUsageSeries Report the usage of runs over time
+	// GetUsageSeries Report the usage of runs and external sessions over time
 	// (GET /usage/series)
 	GetUsageSeries(w http.ResponseWriter, r *http.Request, params GetUsageSeriesParams)
 	// ListWorkflows List workflows
@@ -27008,7 +27008,7 @@ type StrictServerInterface interface {
 	// GetTaskUsage Get the usage of a task
 	// (GET /tasks/{task_id}/usage)
 	GetTaskUsage(ctx context.Context, request GetTaskUsageRequestObject) (GetTaskUsageResponseObject, error)
-	// GetUsage Report the usage of runs by day
+	// GetUsage Report the usage of runs and external sessions by day
 	// (GET /usage)
 	GetUsage(ctx context.Context, request GetUsageRequestObject) (GetUsageResponseObject, error)
 	// GetExternalUsage Read the usage of sessions outside windkraft
@@ -27038,7 +27038,7 @@ type StrictServerInterface interface {
 	// CreateUsageReviewTask Make a task of a proposal
 	// (POST /usage/reviews/{review_id}/findings/{number}/task)
 	CreateUsageReviewTask(ctx context.Context, request CreateUsageReviewTaskRequestObject) (CreateUsageReviewTaskResponseObject, error)
-	// GetUsageSeries Report the usage of runs over time
+	// GetUsageSeries Report the usage of runs and external sessions over time
 	// (GET /usage/series)
 	GetUsageSeries(ctx context.Context, request GetUsageSeriesRequestObject) (GetUsageSeriesResponseObject, error)
 	// ListWorkflows List workflows

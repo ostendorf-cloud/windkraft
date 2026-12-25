@@ -2383,7 +2383,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Report the usage of runs by day
+         * Report the usage of runs and external sessions by day
          * @description Sums the tokens and the estimated cost of the runs that ended in the range, by UTC day of the end of
          *     the run, alone or with one more dimension. The report reads the sums stored at the runs, so it still
          *     works after the single requests expired. A run that ended without a usage report counts as a run with its
@@ -2593,7 +2593,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Report the usage of runs over time
+         * Report the usage of runs and external sessions over time
          * @description Sums the usage of the runs that ended in the range in buckets of a fixed size, alone or with one more
          *     dimension, for a chart over time such as a burn-down line. The buckets start at `from`. A bucket
          *     without a run has no point, unless a pull request was merged in it. The range may be from a minute to 31
@@ -7365,9 +7365,9 @@ export interface components {
             totals: components["schemas"]["UsageSums"];
         };
         /**
-         * @description Per run: the tokens and the cost of the range / the runs that ended in the range, also those that
-         *     reported no usage. Per merged pull request: the tokens and the cost of the range / the pull requests
-         *     merged in the range. `null` when there is nothing to divide by. Tokens are those of every kind.
+         * @description Per run: the tokens and the cost of the runs in the range / the runs that ended in the range, also those
+         *     that reported no usage. Per merged pull request: the tokens and the cost of the runs in the range / the
+         *     pull requests merged in the range. External sessions count in neither. `null` when there is nothing to divide by. Tokens are those of every kind.
          */
         UsageAverages: {
             /** Format: double */
@@ -7391,7 +7391,7 @@ export interface components {
             cost_usd: number;
             /**
              * Format: double
-             * @description The part of the whole cost, 0 to 1. `null` when the cost is 0.
+             * @description The part of the cost of the runs, 0 to 1, without external sessions. `null` when that cost is 0.
              */
             cost_share: number | null;
         };
