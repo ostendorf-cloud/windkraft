@@ -266,12 +266,15 @@ ORDER BY a.turn_id, a.position;
 -- name: ListRefusedActions :many
 -- What was refused or failed since the last turn that decided, also the
 -- actions that the log holds no entry of.
-SELECT a.position, a.action, a.state, a.detail, l.state AS entry_state, l.detail AS entry_detail, t.number AS task_number
+SELECT a.position, a.action, a.state, a.detail, l.state AS entry_state, l.detail AS entry_detail, t.number AS task_number,
+       p.name AS project_name, r.name AS runner_name
 FROM orchestrator_turn_actions a
 JOIN orchestrator_turns u ON u.id = a.turn_id
 LEFT JOIN orchestrator_log l ON l.id = a.entry_id
 -- A failed action keeps no task of its own: the one it was about is in it.
 LEFT JOIN tasks t ON t.id = COALESCE(a.task_id, (a.action->>'task_id')::uuid)
+LEFT JOIN projects p ON p.id = (a.action->>'project_id')::uuid
+LEFT JOIN runners r ON r.id = (a.action->>'runner_id')::uuid
 WHERE u.write_order >= COALESCE(
           (SELECT max(d.write_order) FROM orchestrator_turns d
            WHERE d.stage = 'decide' AND d.state = 'done' AND d.id <> @turn_id), 0)
@@ -513,9 +516,11 @@ SELECT EXISTS (SELECT 1 FROM orchestrator_events
                WHERE kind = 'free_slots' AND (state = 'open' OR due_at > @since::timestamptz));
 
 -- name: ListBriefProposals :many
-SELECT l.operation, l.reason, t.number AS task_number
+SELECT l.operation, l.reason, t.number AS task_number, p.name AS project_name, r.name AS runner_name
 FROM orchestrator_log l
 LEFT JOIN tasks t ON t.id = l.task_id
+LEFT JOIN projects p ON p.id = l.project_id
+LEFT JOIN runners r ON r.id = l.runner_id
 WHERE l.state = 'proposed'
 ORDER BY l.id
 LIMIT 100;

@@ -91,7 +91,7 @@ func NewDomain(logger *slog.Logger) *Domain {
 		orchestratorBrief: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "windkraft_orchestrator_turn_brief_bytes",
 			Help:    "Size of the input of a turn of the orchestrator, in bytes. Per process.",
-			Buckets: []float64{4000, 8000, 12000, 16000, 24000, 32000, 40000, 48000, 60000, 72000, 80000},
+			Buckets: []float64{4000, 8000, 12000, 16000, 24000, 32000, 40000, 48000, 60000, 72000, 80000, 96000},
 		}),
 		orchestratorTokens: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "windkraft_orchestrator_turn_tokens_total",

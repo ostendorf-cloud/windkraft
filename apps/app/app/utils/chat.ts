@@ -151,6 +151,9 @@ function phraseOf(count: Schemas['OrchestratorDay']['counts'][number]): DayPhras
     case 'startTaskAnyway':
     case 'stopRun':
       return 'runs'
+    case 'updateProject':
+    case 'setProjectPriorityGroup':
+    case 'replaceRunner':
     case 'replaceWorkflow':
     case 'replaceBudgets':
       return 'settings'

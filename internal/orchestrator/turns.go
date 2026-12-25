@@ -188,6 +188,7 @@ func checkShape(stage gen.OrchestratorTurnStage, r gen.OrchestratorTurnResult) e
 func action(a gen.OrchestratorTurnAction, body []byte) (Action, error) {
 	out := Action{
 		Operation: a.Operation, TaskID: a.TaskId, WorkflowID: a.WorkflowId, RunID: a.RunId, RuleID: a.RuleId,
+		ProjectID: a.ProjectId, RunnerID: a.RunnerId,
 		Reason: a.Reason, Source: gen.SourceBuiltIn,
 	}
 	if body != nil {

@@ -100,6 +100,28 @@ UPDATE runners SET enabled = @enabled, updated_at = now(),
     resumed_at = CASE WHEN @enabled AND NOT enabled AND outside_hours_until IS NULL THEN now() ELSE resumed_at END
 WHERE id = @id AND deleted_at IS NULL RETURNING id;
 
+-- name: SetRunnerSlots :execrows
+-- The slots of one capacity the runner has. It adds none and keeps the account.
+UPDATE runner_capacities
+SET slots = @slots, updated_at = now()
+WHERE runner_id = @runner_id AND agent_type = @agent_type AND account IS NOT DISTINCT FROM sqlc.narg('account')::text;
+
+-- name: RunnerHostBusy :one
+-- Whether an operation of the host of the runner runs.
+SELECT EXISTS (SELECT 1 FROM hosts h JOIN host_operations o ON o.host_id = h.id AND o.state = 'running'
+               WHERE h.runner_id = @runner_id::uuid);
+
+-- name: ListBriefRunners :many
+-- The runners as the brief of the orchestrator lists them.
+SELECT r.id, r.name, r.enabled, r.version,
+       EXISTS (SELECT 1 FROM hosts h WHERE h.runner_id = r.id) AS managed,
+       EXISTS (SELECT 1 FROM hosts h JOIN host_operations o ON o.host_id = h.id AND o.state = 'running'
+               WHERE h.runner_id = r.id) AS operation_runs
+FROM runners r
+WHERE r.deleted_at IS NULL
+ORDER BY r.name, r.id
+LIMIT @page_size::int;
+
 -- name: GetRunnerHours :one
 SELECT hours FROM runners WHERE id = @id AND deleted_at IS NULL;
 

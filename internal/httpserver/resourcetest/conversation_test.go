@@ -485,3 +485,46 @@ func TestWhoReadsAndWritesTheConversation(t *testing.T) {
 		}
 	}
 }
+
+func TestATurnSteersProjectsAndRunners(t *testing.T) {
+	t.Parallel()
+	e := newConversationEnv(t)
+	flow := e.flowOf(nil)
+	group := decode[gen.PriorityGroup](t, e.do(http.MethodPost, "/priority-groups", map[string]any{"name": "first"}), http.StatusCreated).Id
+	runner := decode[gen.RunnerList](t, e.do(http.MethodGet, "/runners", nil), http.StatusOK).Items[0]
+	_, start := e.decide("Use the small workflow and more slots.")
+	for _, want := range []string{"Runners (ID, name", runner.Id.String(), "Authority: projects ask, runners ask.", "Only one runner is enabled"} {
+		if !strings.Contains(start.Brief, want) {
+			t.Errorf("the brief lacks %q:\n%s", want, start.Brief)
+		}
+	}
+	e.authorityOf(gen.KeyRunners, gen.AuthorityAlone)
+	body := runnerBodyOf(runner)
+	body.Capacity[0].Slots = 7
+	action := func(operation, target string, id uuid.UUID, body any) map[string]any {
+		return map[string]any{"operation": operation, target: id, "reason": "Asked for it.", "body": body}
+	}
+	e.finish(start, done(map[string]any{"actions": []any{
+		action("updateProject", "project_id", e.project.Id, map[string]any{"workflow_id": flow.Id}),
+		action("setProjectPriorityGroup", "project_id", e.project.Id, map[string]any{"priority_group_id": group}),
+		action("replaceRunner", "runner_id", runner.Id, body),
+	}}))
+
+	if got := e.getRunner(runner.Id); got.Capacity[0].Slots != 7 {
+		t.Errorf("slots = %+v", got.Capacity)
+	}
+	log := e.entries("")
+	if len(log) != 3 {
+		t.Fatalf("log = %+v", log)
+	}
+	for _, entry := range log {
+		if entry.Operation == "replaceRunner" {
+			continue
+		}
+		decode[gen.OrchestratorLogEntry](t, e.env.decide(entry.Id, "accept", nil), http.StatusOK)
+	}
+	got := e.getProject(e.project.Id)
+	if got.WorkflowId != flow.Id || got.PriorityGroupId == nil || *got.PriorityGroupId != group {
+		t.Errorf("project = %+v", got)
+	}
+}

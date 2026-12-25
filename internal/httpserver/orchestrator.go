@@ -34,7 +34,7 @@ type Orchestrator interface {
 }
 
 // orchestratorReadRoutes lists the routes the token of the orchestrator reads:
-// those of a run except the priority groups, and a few more. Everything else is closed to it, also a route
+// those of a run, and a few more. Everything else is closed to it, also a route
 // added later.
 var orchestratorReadRoutes = func() map[string]bool {
 	out := maps.Clone(runReadRoutes)
@@ -47,8 +47,6 @@ var orchestratorReadRoutes = func() map[string]bool {
 	} {
 		out["GET "+apiBasePath+path] = true
 	}
-	// The groups of projects stay closed to it. The tasks it reads name their place.
-	delete(out, "GET "+apiBasePath+"/priority-groups")
 	return out
 }()
 
@@ -84,6 +82,10 @@ var orchestratorWriteRoutes = map[string]bool{
 	"POST " + apiBasePath + "/runs/{run_id}/stop":           true,
 	"PUT " + apiBasePath + "/workflows/{workflow_id}":       true,
 	"PUT " + apiBasePath + "/budgets":                       true,
+	// Of a project and a runner the gate takes a few fields only.
+	"PATCH " + apiBasePath + "/projects/{project_id}":              true,
+	"PUT " + apiBasePath + "/projects/{project_id}/priority-group": true,
+	"PUT " + apiBasePath + "/runners/{runner_id}":                  true,
 	// A rule of the orchestrator is a proposal that a person accepts.
 	"POST " + apiBasePath + "/orchestrator/rules":            true,
 	"PATCH " + apiBasePath + "/orchestrator/rules/{rule_id}": true,

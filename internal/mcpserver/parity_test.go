@@ -40,6 +40,7 @@ var tools = map[string]toolCall{
 	"updatePriorityGroup":       {"priority_group_update", args{"ref": apitest.ID, "name": "x"}},
 	"deletePriorityGroup":       {"priority_group_delete", args{"ref": apitest.ID}},
 	"setProjectPriorityGroup":   {"project_set_priority_group", args{"ref": apitest.ID}},
+	"updateProject":             {"project_set_workflow", args{"ref": apitest.ID, "workflow": apitest.ID}},
 	"listDecisions":             {"decisions_list", nil},
 	"getDecision":               {"decision_show", args{"id": apitest.ID}},
 	"getProjectConcept":         {"project_concept", args{"project": apitest.ID}},
@@ -147,7 +148,7 @@ const (
 	tokenToFile    = "the token goes to a file on the machine of the person: `runners create`, `runners rotate-token`"
 	noHostWrite    = "no tool writes to a host: `windkraft hosts` does"
 	loginReadOnly  = "the login is read only in the tools: `windkraft runner-login` changes it"
-	noProjectWrite = "no tool: `windkraft projects` does it; `project_set_priority_group` sets only the group"
+	noProjectWrite = "no tool: `windkraft projects` does it; `project_set_workflow` and `project_set_priority_group` set only the workflow and the group"
 	noSeen         = "no tool marks a finished task as seen: `tasks acknowledge` does"
 	yamlFiles      = "YAML files: `workflows import` and `workflows export`; `workflow_show` and `workflow_replace` read and save the steps"
 	noSourceWrite  = "no tool: `windkraft sources` does it; `sources_list` shows every source with its rule"
@@ -165,7 +166,6 @@ var noTool = map[string]string{
 	"updateRunnerLogin":       loginReadOnly,
 	"deleteRunnerLogin":       loginReadOnly,
 	"createProject":           noProjectWrite,
-	"updateProject":           noProjectWrite,
 	"liftMergeHold":           noProjectWrite,
 	"acknowledgeTask":         noSeen,
 	"acknowledgeAllInboxDone": noSeen,

@@ -1190,18 +1190,22 @@ func (q *Queries) ListBriefHolds(ctx context.Context) ([]ListBriefHoldsRow, erro
 }
 
 const listBriefProposals = `-- name: ListBriefProposals :many
-SELECT l.operation, l.reason, t.number AS task_number
+SELECT l.operation, l.reason, t.number AS task_number, p.name AS project_name, r.name AS runner_name
 FROM orchestrator_log l
 LEFT JOIN tasks t ON t.id = l.task_id
+LEFT JOIN projects p ON p.id = l.project_id
+LEFT JOIN runners r ON r.id = l.runner_id
 WHERE l.state = 'proposed'
 ORDER BY l.id
 LIMIT 100
 `
 
 type ListBriefProposalsRow struct {
-	Operation  string
-	Reason     string
-	TaskNumber *int64
+	Operation   string
+	Reason      string
+	TaskNumber  *int64
+	ProjectName *string
+	RunnerName  *string
 }
 
 func (q *Queries) ListBriefProposals(ctx context.Context) ([]ListBriefProposalsRow, error) {
@@ -1213,7 +1217,13 @@ func (q *Queries) ListBriefProposals(ctx context.Context) ([]ListBriefProposalsR
 	items := []ListBriefProposalsRow{}
 	for rows.Next() {
 		var i ListBriefProposalsRow
-		if err := rows.Scan(&i.Operation, &i.Reason, &i.TaskNumber); err != nil {
+		if err := rows.Scan(
+			&i.Operation,
+			&i.Reason,
+			&i.TaskNumber,
+			&i.ProjectName,
+			&i.RunnerName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1960,11 +1970,14 @@ func (q *Queries) ListRecentOrchestratorMessages(ctx context.Context, arg ListRe
 }
 
 const listRefusedActions = `-- name: ListRefusedActions :many
-SELECT a.position, a.action, a.state, a.detail, l.state AS entry_state, l.detail AS entry_detail, t.number AS task_number
+SELECT a.position, a.action, a.state, a.detail, l.state AS entry_state, l.detail AS entry_detail, t.number AS task_number,
+       p.name AS project_name, r.name AS runner_name
 FROM orchestrator_turn_actions a
 JOIN orchestrator_turns u ON u.id = a.turn_id
 LEFT JOIN orchestrator_log l ON l.id = a.entry_id
 LEFT JOIN tasks t ON t.id = COALESCE(a.task_id, (a.action->>'task_id')::uuid)
+LEFT JOIN projects p ON p.id = (a.action->>'project_id')::uuid
+LEFT JOIN runners r ON r.id = (a.action->>'runner_id')::uuid
 WHERE u.write_order >= COALESCE(
           (SELECT max(d.write_order) FROM orchestrator_turns d
            WHERE d.stage = 'decide' AND d.state = 'done' AND d.id <> $1), 0)
@@ -1981,6 +1994,8 @@ type ListRefusedActionsRow struct {
 	EntryState  *string
 	EntryDetail *string
 	TaskNumber  *int64
+	ProjectName *string
+	RunnerName  *string
 }
 
 // What was refused or failed since the last turn that decided, also the
@@ -2003,6 +2018,8 @@ func (q *Queries) ListRefusedActions(ctx context.Context, turnID uuid.UUID) ([]L
 			&i.EntryState,
 			&i.EntryDetail,
 			&i.TaskNumber,
+			&i.ProjectName,
+			&i.RunnerName,
 		); err != nil {
 			return nil, err
 		}

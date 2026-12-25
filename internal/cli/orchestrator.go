@@ -70,6 +70,9 @@ func PassOnLogReason(text string) string {
 	}, line)
 }
 
+// Orchestrates reports whether the client holds the token of the orchestrator.
+func (c *Client) Orchestrates() bool { return c.orchestrates() }
+
 func (c *Client) orchestrates() bool {
 	return strings.HasPrefix(string(c.token), token.OrchestratorPrefix)
 }

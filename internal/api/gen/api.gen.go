@@ -1286,7 +1286,9 @@ const (
 	KeyOpinions      OrchestratorKey = "opinions"
 	KeyPassOn        OrchestratorKey = "pass_on"
 	KeyPlan          OrchestratorKey = "plan"
+	KeyProjects      OrchestratorKey = "projects"
 	KeyRules         OrchestratorKey = "rules"
+	KeyRunners       OrchestratorKey = "runners"
 	KeyRuns          OrchestratorKey = "runs"
 	KeyStartOthers   OrchestratorKey = "start_others"
 	KeyStepSettings  OrchestratorKey = "step_settings"
@@ -1313,7 +1315,11 @@ func (e OrchestratorKey) Valid() bool {
 		return true
 	case KeyPlan:
 		return true
+	case KeyProjects:
+		return true
 	case KeyRules:
+		return true
+	case KeyRunners:
 		return true
 	case KeyRuns:
 		return true
@@ -5260,7 +5266,7 @@ type OrchestratorActivityDecisions struct {
 	// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 	// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
-	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+	// stop a run. `step_settings`: time limit and account of an agent step. `projects`: the workflow and the priority group of a project. `runners`: pause, resume and slots of a runner. `limits`: raise or remove
 	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 	// ask several models for their view on a task. `rules`: add or change a rule of a person.
 	Key OrchestratorKey `json:"key"`
@@ -5314,7 +5320,7 @@ type OrchestratorAuthority struct {
 	// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 	// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
-	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+	// stop a run. `step_settings`: time limit and account of an agent step. `projects`: the workflow and the priority group of a project. `runners`: pause, resume and slots of a runner. `limits`: raise or remove
 	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 	// ask several models for their view on a task. `rules`: add or change a rule of a person.
 	Key OrchestratorKey `json:"key"`
@@ -5348,7 +5354,7 @@ type OrchestratorDay struct {
 		// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 		// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 		// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
-		// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+		// stop a run. `step_settings`: time limit and account of an agent step. `projects`: the workflow and the priority group of a project. `runners`: pause, resume and slots of a runner. `limits`: raise or remove
 		// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 		// ask several models for their view on a task. `rules`: add or change a rule of a person.
 		Key       OrchestratorKey `json:"key"`
@@ -5430,7 +5436,7 @@ type OrchestratorEntryState string
 // backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 // skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 // pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
-// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+// stop a run. `step_settings`: time limit and account of an agent step. `projects`: the workflow and the priority group of a project. `runners`: pause, resume and slots of a runner. `limits`: raise or remove
 // a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 // ask several models for their view on a task. `rules`: add or change a rule of a person.
 type OrchestratorKey string
@@ -5458,20 +5464,21 @@ type OrchestratorLogEntry struct {
 	// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 	// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 	// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
-	// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+	// stop a run. `step_settings`: time limit and account of an agent step. `projects`: the workflow and the priority group of a project. `runners`: pause, resume and slots of a runner. `limits`: raise or remove
 	// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 	// ask several models for their view on a task. `rules`: add or change a rule of a person.
 	Key OrchestratorKey `json:"key"`
 
-	// Names The name of each task, project, runner and workflow that `workflow_id`, `request` or
-	// `before` mention by ID, by that ID. A task is `#<number> <title>`. What no longer exists
+	// Names The name of each task, project, runner, workflow and priority group that `workflow_id`,
+	// `project_id`, `runner_id`, `request` or `before` mention by ID, by that ID. A task is `#<number> <title>`. What no longer exists
 	// is left out. Untrusted text.
 	Names map[string]string `json:"names"`
 
 	// Operation The operationId of the request.
 	//
 	// Example: respondToTask
-	Operation string `json:"operation"`
+	Operation string              `json:"operation"`
+	ProjectId *openapi_types.UUID `json:"project_id"`
 
 	// Reason Untrusted text of the orchestrator.
 	Reason string `json:"reason"`
@@ -5480,6 +5487,7 @@ type OrchestratorLogEntry struct {
 	Request    map[string]any             `json:"request"`
 	Result     *map[string]any            `json:"result"`
 	RunId      *openapi_types.UUID        `json:"run_id"`
+	RunnerId   *openapi_types.UUID        `json:"runner_id"`
 	Source     OrchestratorLogEntrySource `json:"source"`
 	State      OrchestratorEntryState     `json:"state"`
 	TakeBack   OrchestratorTakeBack       `json:"take_back"`
@@ -5827,9 +5835,11 @@ type OrchestratorTurnAction struct {
 
 	// Operation The operationId of the request.
 	Operation  string              `json:"operation"`
+	ProjectId  *openapi_types.UUID `json:"project_id,omitempty"`
 	Reason     string              `json:"reason"`
 	RuleId     *openapi_types.UUID `json:"rule_id,omitempty"`
 	RunId      *openapi_types.UUID `json:"run_id,omitempty"`
+	RunnerId   *openapi_types.UUID `json:"runner_id,omitempty"`
 	TaskId     *openapi_types.UUID `json:"task_id,omitempty"`
 	WorkflowId *openapi_types.UUID `json:"workflow_id,omitempty"`
 }
@@ -5912,7 +5922,7 @@ type OrchestratorUpdate struct {
 		// backlog. `start_others`: start a task that somebody else put into the backlog. `triage`: approve or reject at the approval a task of a person
 		// skips. `plan`: approve or reject at every other approval. `answers`: answer questions. `pass_on`:
 		// pass an item to a person. `hold`: hold a waiting item or a task in the backlog and end its own hold. `cancel`: cancel a task. `runs`: retry, move, rebind, start anyway,
-		// stop a run. `step_settings`: time limit and account of an agent step. `limits`: raise or remove
+		// stop a run. `step_settings`: time limit and account of an agent step. `projects`: the workflow and the priority group of a project. `runners`: pause, resume and slots of a runner. `limits`: raise or remove
 		// a limit of a task or a budget. `confirm_action`: confirm a step a person has to act on. `opinions`:
 		// ask several models for their view on a task. `rules`: add or change a rule of a person.
 		Key OrchestratorKey `json:"key"`
@@ -10451,6 +10461,18 @@ type ListProjectsParams struct {
 	Archived *bool   `form:"archived,omitempty" json:"archived,omitempty"`
 }
 
+// UpdateProjectParams defines parameters for UpdateProject.
+type UpdateProjectParams struct {
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
+
+	// WindkraftMessage The message of a person this write answers, so that it shows under that message. It was
+	// delivered to a session outside, in this turn or an earlier one. With the token of the
+	// orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+	WindkraftMessage *OrchestratorAnsweredMessage `json:"Windkraft-Message,omitempty"`
+}
+
 // GetProjectBoardParams defines parameters for GetProjectBoard.
 type GetProjectBoardParams struct {
 	// Q Search words, split at white space. Every word must occur in the title or
@@ -10465,6 +10487,18 @@ type GetProjectBoardParams struct {
 	// the `target_release` and the task has no `released_in` or the release
 	// is not published in its project.
 	Release *TargetRelease `form:"release,omitempty" json:"release,omitempty"`
+}
+
+// SetProjectPriorityGroupParams defines parameters for SetProjectPriorityGroup.
+type SetProjectPriorityGroupParams struct {
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
+
+	// WindkraftMessage The message of a person this write answers, so that it shows under that message. It was
+	// delivered to a session outside, in this turn or an earlier one. With the token of the
+	// orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+	WindkraftMessage *OrchestratorAnsweredMessage `json:"Windkraft-Message,omitempty"`
 }
 
 // ListReleasesParams defines parameters for ListReleases.
@@ -10510,6 +10544,18 @@ type ListRunnersParams struct {
 type DeleteRunnerParams struct {
 	// DiscardUnpushed Delete the runner although commits that were never pushed could be lost.
 	DiscardUnpushed *bool `form:"discard_unpushed,omitempty" json:"discard_unpushed,omitempty"`
+}
+
+// ReplaceRunnerParams defines parameters for ReplaceRunner.
+type ReplaceRunnerParams struct {
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
+
+	// WindkraftMessage The message of a person this write answers, so that it shows under that message. It was
+	// delivered to a session outside, in this turn or an earlier one. With the token of the
+	// orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+	WindkraftMessage *OrchestratorAnsweredMessage `json:"Windkraft-Message,omitempty"`
 }
 
 // GetRunnerMetricsParams defines parameters for GetRunnerMetrics.
@@ -11396,7 +11442,7 @@ type ServerInterface interface {
 	GetProject(w http.ResponseWriter, r *http.Request, projectId ProjectId)
 	// UpdateProject Change a project
 	// (PATCH /projects/{project_id})
-	UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId)
+	UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params UpdateProjectParams)
 	// GetProjectBoard The board of a project
 	// (GET /projects/{project_id}/board)
 	GetProjectBoard(w http.ResponseWriter, r *http.Request, projectId ProjectId, params GetProjectBoardParams)
@@ -11408,7 +11454,7 @@ type ServerInterface interface {
 	LiftMergeHold(w http.ResponseWriter, r *http.Request, projectId ProjectId)
 	// SetProjectPriorityGroup Set the priority group of a project
 	// (PUT /projects/{project_id}/priority-group)
-	SetProjectPriorityGroup(w http.ResponseWriter, r *http.Request, projectId ProjectId)
+	SetProjectPriorityGroup(w http.ResponseWriter, r *http.Request, projectId ProjectId, params SetProjectPriorityGroupParams)
 	// ListReleases List the releases of a project
 	// (GET /projects/{project_id}/releases)
 	ListReleases(w http.ResponseWriter, r *http.Request, projectId ProjectId, params ListReleasesParams)
@@ -11477,7 +11523,7 @@ type ServerInterface interface {
 	GetRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
 	// ReplaceRunner Change a runner
 	// (PUT /runners/{runner_id})
-	ReplaceRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId)
+	ReplaceRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId, params ReplaceRunnerParams)
 	// GetRunnerMetrics Get the host metrics of a runner over time
 	// (GET /runners/{runner_id}/metrics)
 	GetRunnerMetrics(w http.ResponseWriter, r *http.Request, runnerId RunnerId, params GetRunnerMetricsParams)
@@ -14198,8 +14244,51 @@ func (siw *ServerInterfaceWrapper) UpdateProject(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateProjectParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
+	// ------------- Optional header parameter "Windkraft-Message" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Message")]; found {
+		var WindkraftMessage OrchestratorAnsweredMessage
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Message", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Message", valueList[0], &WindkraftMessage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Message", Err: err})
+			return
+		}
+
+		params.WindkraftMessage = &WindkraftMessage
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateProject(w, r, projectId)
+		siw.Handler.UpdateProject(w, r, projectId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14331,8 +14420,51 @@ func (siw *ServerInterfaceWrapper) SetProjectPriorityGroup(w http.ResponseWriter
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SetProjectPriorityGroupParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
+	// ------------- Optional header parameter "Windkraft-Message" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Message")]; found {
+		var WindkraftMessage OrchestratorAnsweredMessage
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Message", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Message", valueList[0], &WindkraftMessage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Message", Err: err})
+			return
+		}
+
+		params.WindkraftMessage = &WindkraftMessage
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetProjectPriorityGroup(w, r, projectId)
+		siw.Handler.SetProjectPriorityGroup(w, r, projectId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14983,8 +15115,51 @@ func (siw *ServerInterfaceWrapper) ReplaceRunner(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReplaceRunnerParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
+	// ------------- Optional header parameter "Windkraft-Message" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Message")]; found {
+		var WindkraftMessage OrchestratorAnsweredMessage
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Message", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Message", valueList[0], &WindkraftMessage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Message", Err: err})
+			return
+		}
+
+		params.WindkraftMessage = &WindkraftMessage
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ReplaceRunner(w, r, runnerId)
+		siw.Handler.ReplaceRunner(w, r, runnerId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -21460,6 +21635,7 @@ func (response GetProjectdefaultApplicationProblemPlusJSONResponse) VisitGetProj
 
 type UpdateProjectRequestObject struct {
 	ProjectId ProjectId `json:"project_id"`
+	Params    UpdateProjectParams
 	Body      *UpdateProjectJSONRequestBody
 }
 
@@ -21477,6 +21653,22 @@ func (response UpdateProject200JSONResponse) VisitUpdateProjectResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProject202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response UpdateProject202JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -21618,6 +21810,7 @@ func (response LiftMergeHolddefaultApplicationProblemPlusJSONResponse) VisitLift
 
 type SetProjectPriorityGroupRequestObject struct {
 	ProjectId ProjectId `json:"project_id"`
+	Params    SetProjectPriorityGroupParams
 	Body      *SetProjectPriorityGroupJSONRequestBody
 }
 
@@ -21635,6 +21828,22 @@ func (response SetProjectPriorityGroup200JSONResponse) VisitSetProjectPriorityGr
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProjectPriorityGroup202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response SetProjectPriorityGroup202JSONResponse) VisitSetProjectPriorityGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -22492,6 +22701,7 @@ func (response GetRunnerdefaultApplicationProblemPlusJSONResponse) VisitGetRunne
 
 type ReplaceRunnerRequestObject struct {
 	RunnerId RunnerId `json:"runner_id"`
+	Params   ReplaceRunnerParams
 	Body     *ReplaceRunnerJSONRequestBody
 }
 
@@ -22509,6 +22719,22 @@ func (response ReplaceRunner200JSONResponse) VisitReplaceRunnerResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceRunner202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response ReplaceRunner202JSONResponse) VisitReplaceRunnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -28134,10 +28360,11 @@ func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, proj
 }
 
 // UpdateProject operation middleware
-func (sh *strictHandler) UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId) {
+func (sh *strictHandler) UpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId, params UpdateProjectParams) {
 	var request UpdateProjectRequestObject
 
 	request.ProjectId = projectId
+	request.Params = params
 
 	var body UpdateProjectJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -28246,10 +28473,11 @@ func (sh *strictHandler) LiftMergeHold(w http.ResponseWriter, r *http.Request, p
 }
 
 // SetProjectPriorityGroup operation middleware
-func (sh *strictHandler) SetProjectPriorityGroup(w http.ResponseWriter, r *http.Request, projectId ProjectId) {
+func (sh *strictHandler) SetProjectPriorityGroup(w http.ResponseWriter, r *http.Request, projectId ProjectId, params SetProjectPriorityGroupParams) {
 	var request SetProjectPriorityGroupRequestObject
 
 	request.ProjectId = projectId
+	request.Params = params
 
 	var body SetProjectPriorityGroupJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {
@@ -28887,10 +29115,11 @@ func (sh *strictHandler) GetRunner(w http.ResponseWriter, r *http.Request, runne
 }
 
 // ReplaceRunner operation middleware
-func (sh *strictHandler) ReplaceRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId) {
+func (sh *strictHandler) ReplaceRunner(w http.ResponseWriter, r *http.Request, runnerId RunnerId, params ReplaceRunnerParams) {
 	var request ReplaceRunnerRequestObject
 
 	request.RunnerId = runnerId
+	request.Params = params
 
 	var body ReplaceRunnerJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {

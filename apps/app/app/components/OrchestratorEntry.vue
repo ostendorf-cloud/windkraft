@@ -32,18 +32,19 @@ const operation = computed(() => {
   const key = operationKeys[props.entry.operation]
   return key ? t(key) : props.entry.operation
 })
-// The levels are values of the contract and show as their words.
+// Some values are values of the contract and show as their words.
+const words: Record<string, (value: string | null) => string | null> = {
+  level: (value) => value && label('task.level', value),
+  enabled: (value) => value && t(`orchestrator.value.${value}`),
+  priority_group_id: (value) => value ?? t('orchestrator.value.noGroup'),
+}
 const rows = computed(() =>
-  changeRows(props.entry).map((row) =>
-    row.field === 'level'
-      ? {
-          ...row,
-          from: row.from && label('task.level', row.from),
-          to: row.to && label('task.level', row.to),
-        }
-      : row,
-  ),
+  changeRows(props.entry).map((row) => {
+    const word = words[row.field]
+    return word ? { ...row, from: word(row.from), to: word(row.to) } : row
+  }),
 )
+const target = computed(() => targetName(props.entry))
 const name = computed(() =>
   props.entry.task ? `#${props.entry.task.number} ${props.entry.task.title}` : operation.value,
 )
@@ -69,6 +70,7 @@ const name = computed(() =>
     >
       {{ name }}
     </NuxtLink>
+    <p v-else-if="target" :id="`${id}-task`" class="min-w-0 text-sm wrap-anywhere">{{ target }}</p>
     <p class="text-xs text-muted-foreground">
       {{ label('orchestrator.key', entry.key) }} · {{ format.relative(entry.created_at) }}
     </p>

@@ -16,6 +16,7 @@ Use the skill `windkraft` for the command.
 - Tasks that change the same files do not run side by side: file the later one with `--blocked-by` on the earlier one and say so in both descriptions. Limit parallel runs per repository.
 - Shape every description by `references/task-description.md`.
 - While tasks run, work the inbox by `references/inbox.md`.
+- Workflows, priority groups and runners: `references/steering.md`.
 - Answer for the user only when the answer follows from a decision the user took. Write what it relies on.
 - Scope, cost, a public interface or anything irreversible goes to the user.
 - Before you ask several models, put the question into the task: they read the task, not your conversation. Use the models the user names.

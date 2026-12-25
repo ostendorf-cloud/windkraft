@@ -32,6 +32,8 @@ func TestTheApprovedTable(t *testing.T) {
 		{gen.KeyRuns, alone, any3},
 		{gen.KeyOpinions, ask, any3},
 		{gen.KeyStepSettings, alone, any3},
+		{gen.KeyProjects, ask, any3},
+		{gen.KeyRunners, ask, any3},
 		{gen.KeyLimits, ask, []gen.OrchestratorAuthorityMode{ask, never}},
 		{gen.KeyConfirmAction, ask, []gen.OrchestratorAuthorityMode{ask}},
 		{gen.KeyRules, ask, []gen.OrchestratorAuthorityMode{ask}},

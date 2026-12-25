@@ -41,6 +41,9 @@ export const operationKeys: Record<string, string> = {
   stopRun: 'orchestrator.operation.stopRun',
   deferTask: 'orchestrator.operation.deferTask',
   activateTask: 'orchestrator.operation.activateTask',
+  updateProject: 'orchestrator.operation.updateProject',
+  setProjectPriorityGroup: 'orchestrator.operation.setProjectPriorityGroup',
+  replaceRunner: 'orchestrator.operation.replaceRunner',
   replaceWorkflow: 'orchestrator.operation.replaceWorkflow',
   replaceBudgets: 'orchestrator.operation.replaceBudgets',
   requestTaskOpinions: 'orchestrator.operation.requestTaskOpinions',
@@ -80,7 +83,14 @@ function named(value: unknown, names: Entry['names']): unknown {
 }
 
 /** The fields of a request that hold the ID of something with a name. */
-const references = ['project_id', 'runner_id', 'blocked_by', 'until_task_id']
+const references = [
+  'project_id',
+  'runner_id',
+  'blocked_by',
+  'until_task_id',
+  'workflow_id',
+  'priority_group_id',
+]
 
 const knownFields = [
   'title',
@@ -98,6 +108,8 @@ const knownFields = [
   'step_key',
   'runner_id',
   'until_task_id',
+  'workflow_id',
+  'priority_group_id',
 ]
 
 /** The fields of a request that are no field of the thing it changes. */
@@ -145,6 +157,16 @@ function stepRows(request: Record_, before: Record_, workflow: string | null): C
   return rows
 }
 
+/** Whether the runner takes work and one row per program and account whose slots change. */
+function runnerRows(request: Record_, before: Record_): ChangeRow[] {
+  const rows: ChangeRow[] = []
+  if (typeof request.enabled === 'boolean') rows.push(row('enabled', before.enabled, request.enabled))
+  const of = (c: Record_) => [c.agent_type, c.account].filter(Boolean).join(' · ')
+  const old = new Map(list(before.capacity).map((c) => [of(c), c.slots]))
+  for (const c of list(request.capacity)) rows.push(row('slots', old.get(of(c)), c.slots, of(c)))
+  return rows
+}
+
 /** The models a round would ask, one row each, and the most runs it can take. */
 function opinionRows(request: Record_): ChangeRow[] {
   const models = list(request.models)
@@ -155,6 +177,12 @@ function opinionRows(request: Record_): ChangeRow[] {
   ]
 }
 
+/** The name of the project or runner that an entry is about, or `null`. */
+export function targetName(entry: Entry): string | null {
+  const id = entry.project_id ?? entry.runner_id
+  return id ? (entry.names[id] ?? null) : null
+}
+
 export function changeRows(entry: Entry): ChangeRow[] {
   const request = record(entry.request)
   const before = record(entry.before)
@@ -163,6 +191,23 @@ export function changeRows(entry: Entry): ChangeRow[] {
       return opinionRows(request)
     case 'replaceBudgets':
       return budgetRows(request, before)
+    case 'updateProject': {
+      const steps = text(before.removed_person_steps)
+      const rows = requestRows(request, before, entry.names)
+      return steps ? [...rows, row('removed_person_steps', null, steps)] : rows
+    }
+    case 'setProjectPriorityGroup':
+      // Both sides always show: `null` is no group.
+      return [
+        {
+          field: 'priority_group_id',
+          subject: null,
+          from: text(named(before.priority_group_id, entry.names)),
+          to: text(named(request.priority_group_id, entry.names)),
+        },
+      ]
+    case 'replaceRunner':
+      return runnerRows(request, before)
     case 'replaceWorkflow':
       return stepRows(request, before, entry.workflow_id && (entry.names[entry.workflow_id] ?? null))
     case 'setTargetRelease':

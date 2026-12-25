@@ -80,6 +80,12 @@ func actionOf(request any) (Action, bool) {
 		return Action{Operation: opActivateTask, TaskID: &r.TaskId}, true
 	case gen.StopRunRequestObject:
 		return Action{Operation: opStopRun, RunID: &r.RunId}, true
+	case gen.UpdateProjectRequestObject:
+		return Action{Operation: opUpdateProject, ProjectID: &r.ProjectId, Body: deref(r.Body)}, true
+	case gen.SetProjectPriorityGroupRequestObject:
+		return Action{Operation: opSetPriorityGroup, ProjectID: &r.ProjectId, Body: deref(r.Body)}, true
+	case gen.ReplaceRunnerRequestObject:
+		return Action{Operation: opReplaceRunner, RunnerID: &r.RunnerId, Body: deref(r.Body)}, true
 	case gen.ReplaceWorkflowRequestObject:
 		return Action{Operation: opReplaceWorkflow, WorkflowID: &r.WorkflowId, Body: deref(r.Body)}, true
 	case gen.RequestTaskOpinionsRequestObject:

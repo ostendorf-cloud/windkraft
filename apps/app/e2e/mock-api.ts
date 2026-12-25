@@ -348,6 +348,8 @@ function orchestratorActivityBody(from: string, to: string): Schemas['Orchestrat
     'runs',
     'opinions',
     'step_settings',
+    'projects',
+    'runners',
     'limits',
     'confirm_action',
     'rules',
@@ -1983,6 +1985,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/backlog-entries' && method === 'POST') {
     orchestrator.backlog()
+    response.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/__mock/steering-proposals' && method === 'POST') {
+    orchestrator.steering()
     response.writeHead(204).end()
     return
   }

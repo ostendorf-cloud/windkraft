@@ -23,6 +23,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/project"
+	"github.com/ostendorf-cloud/windkraft/internal/runners"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -40,25 +42,29 @@ type Budgets interface {
 type Gate struct {
 	svc       *engine.Service
 	workflows *workflow.Handlers
+	projects  *project.Handlers
+	runners   *runners.Handlers
 	runs      Runs
 	spent     Budgets
 	logger    *slog.Logger
 }
 
 // NewGate returns the gate on the engine.
-func NewGate(svc *engine.Service, workflows *workflow.Handlers, runs Runs, spent Budgets, logger *slog.Logger) *Gate {
+func NewGate(svc *engine.Service, workflows *workflow.Handlers, projects *project.Handlers, runnerHandlers *runners.Handlers,
+	runs Runs, spent Budgets, logger *slog.Logger,
+) *Gate {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Gate{svc: svc, workflows: workflows, runs: runs, spent: spent, logger: logger}
+	return &Gate{svc: svc, workflows: workflows, projects: projects, runners: runnerHandlers, runs: runs, spent: spent, logger: logger}
 }
 
 func (g *Gate) budgets(ctx context.Context) (any, error) {
 	return g.spent.ListBudgets(ctx, gen.ListBudgetsRequestObject{})
 }
 
-// Action is one request of the orchestrator. TaskID, WorkflowID and RunID are
-// the target the path names; Body is the typed body of the operation.
+// Action is one request of the orchestrator. TaskID, WorkflowID, RunID,
+// ProjectID and RunnerID are the target the path names; Body is the typed body of the operation.
 type Action struct {
 	// Operation is the operationId of the contract.
 	Operation  string
@@ -66,6 +72,8 @@ type Action struct {
 	WorkflowID *uuid.UUID
 	RunID      *uuid.UUID
 	RuleID     *uuid.UUID
+	ProjectID  *uuid.UUID
+	RunnerID   *uuid.UUID
 	Body       any
 	Reason     string
 	// Source is how the orchestrator reached the server.
@@ -171,7 +179,11 @@ func (g *Gate) Perform(ctx context.Context, a Action) (Result, error) {
 		if err != nil {
 			return err
 		}
-		switch modeOf(p.key, stored) {
+		mode := modeOf(p.key, stored)
+		if p.ask && mode == gen.AuthorityAlone {
+			mode = gen.AuthorityAsk
+		}
+		switch mode {
 		case gen.AuthorityNever:
 			detail := errNever.Detail
 			refused = &entry{action: a, plan: p, state: gen.EntryRefused, detail: &detail, taskID: p.taskID}
@@ -290,7 +302,7 @@ func underMessage(ctx context.Context, tx *engine.Tx, turn *uuid.UUID, a Action,
 	}
 	raw, err := json.Marshal(gen.OrchestratorTurnAction{
 		Operation: a.Operation, Reason: a.Reason, MessageId: a.MessageID, TaskId: a.TaskID,
-		WorkflowId: a.WorkflowID, RunId: a.RunID, RuleId: a.RuleID,
+		WorkflowId: a.WorkflowID, RunId: a.RunID, RuleId: a.RuleID, ProjectId: a.ProjectID, RunnerId: a.RunnerID,
 	})
 	if err != nil {
 		return fmt.Errorf("store an action: %w", err)
@@ -410,8 +422,11 @@ func jsonOf(v any) ([]byte, error) {
 func dedupe(a Action, request []byte) []byte {
 	h := sha256.New()
 	parts := []string{a.Operation, idText(a.TaskID), idText(a.WorkflowID), idText(a.RunID), string(request)}
-	if a.RuleID != nil {
-		parts = append(parts, a.RuleID.String())
+	// Only when set, so the hashes of the other operations stay as they are.
+	for _, id := range []*uuid.UUID{a.RuleID, a.ProjectID, a.RunnerID} {
+		if id != nil {
+			parts = append(parts, id.String())
+		}
 	}
 	for _, part := range parts {
 		h.Write([]byte(part))
@@ -454,6 +469,7 @@ func write(ctx context.Context, tx *engine.Tx, e entry) (uuid.UUID, error) {
 		TaskID: e.taskID, WorkflowID: e.action.WorkflowID, RunID: e.action.RunID,
 		Request: request, Dedupe: dedupe(e.action, request), Before: before, Result: result,
 		Reason: e.action.Reason, State: string(e.state), Detail: e.detail, RuleID: e.action.RuleID,
+		ProjectID: e.action.ProjectID, RunnerID: e.action.RunnerID,
 	}
 	id, err := tx.Queries().InsertOrchestratorEntry(ctx, p)
 	if db.IsNoRows(err) {
@@ -638,6 +654,7 @@ func lockProposal(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (sqlcge
 func stored(l sqlcgen.OrchestratorLog) (Action, error) {
 	a := Action{
 		Operation: l.Operation, TaskID: l.TaskID, WorkflowID: l.WorkflowID, RunID: l.RunID, RuleID: l.RuleID, Reason: l.Reason,
+		ProjectID: l.ProjectID, RunnerID: l.RunnerID,
 		Source: gen.OrchestratorLogEntrySource(l.Source),
 	}
 	op, ok := operations[l.Operation]
@@ -649,7 +666,11 @@ func stored(l sqlcgen.OrchestratorLog) (Action, error) {
 	case opCreateTask, opSetTargetRelease, opReplaceBudgets, opStopRun:
 		a.TaskID = nil
 	}
-	body, err := op.decode(l.Request)
+	decode := op.decode
+	if op.restore != nil {
+		decode = op.restore
+	}
+	body, err := decode(l.Request)
 	if err != nil {
 		return a, fmt.Errorf("read the stored request: %w", err)
 	}

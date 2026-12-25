@@ -155,6 +155,12 @@ type (
 	projectPriorityGroupIn struct {
 		Ref   string `json:"ref" jsonschema:"the ID or the name of the project, also an archived one"`
 		Group string `json:"group,omitempty" jsonschema:"the ID or the name of the priority group; leave it out to take the project out of its group"`
+		why
+	}
+	projectWorkflowIn struct {
+		Ref      string `json:"ref" jsonschema:"the ID or the name of the project"`
+		Workflow string `json:"workflow" jsonschema:"the ID or the name of the new workflow"`
+		why
 	}
 	incomingListIn struct {
 		State string `json:"state,omitempty" jsonschema:"waiting, started, ignored or all, default waiting"`
@@ -336,6 +342,10 @@ type (
 	runnerRefIn struct {
 		Ref string `json:"ref" jsonschema:"the ID or the name of the runner"`
 	}
+	runnerSwitchIn struct {
+		Ref string `json:"ref" jsonschema:"the ID or the name of the runner"`
+		why
+	}
 	runnerDeleteIn struct {
 		Ref             string `json:"ref" jsonschema:"the ID or the name of the runner"`
 		DiscardUnpushed bool   `json:"discard_unpushed,omitempty" jsonschema:"delete although commits that were never pushed could be lost"`
@@ -351,6 +361,7 @@ type (
 		Priority    *int     `json:"priority,omitempty" jsonschema:"the runner priority, -100 to 100: of several runners that are free for a task the higher one gets it; left out it stays"`
 		Hours       *hoursIn `json:"hours,omitempty" jsonschema:"the hours in which the runner takes work; they replace the stored ones; left out they stay"`
 		RemoveHours bool     `json:"remove_hours,omitempty" jsonschema:"remove the hours: the runner takes work at any time"`
+		why
 	}
 	hoursIn struct {
 		TimeZone string          `json:"time_zone" jsonschema:"the IANA time zone of the windows, for example Europe/Berlin"`
@@ -498,7 +509,8 @@ func (s *Server) addTools() {
 	add(s, "priority_group_create", "Create a priority group, the last one.", writes, s.priorityGroupCreate)
 	add(s, "priority_group_update", "Rename a priority group or move it to another number. The other groups move up or down.", writes, s.priorityGroupUpdate)
 	add(s, "priority_group_delete", "Delete a priority group. Its projects are then without one and count as in the last group.", destructive, s.priorityGroupDelete)
-	add(s, "project_set_priority_group", "Put a project into a priority group, or take it out.", writes, s.projectSetPriorityGroup)
+	add(s, "project_set_workflow", "Choose the workflow of a project. It applies to every task that has not started: an active one on a step the new workflow lacks moves to needs_attention. With the token of the orchestrator give a log_reason; by default this waits for a person, and a switch that takes away a step of a person always does.", writes, s.projectSetWorkflow)
+	add(s, "project_set_priority_group", "Put a project into a priority group, or take it out. With the token of the orchestrator give a log_reason; by default this waits for a person.", writes, s.projectSetPriorityGroup)
 
 	add(s, "list_provider_accounts", "List the provider accounts with their limits, tokens used and runners. A runner that is not signed in shows the command to run on its host.", readOnly, s.providersList)
 	add(s, "add_provider_account", "Add a provider account, and put it on runners. No login passes through windkraft: a host that is not signed in needs its sign-in command, which the result names.", writes, s.providerAdd)
@@ -583,10 +595,10 @@ func (s *Server) addTools() {
 	add(s, "runners_list", "List the runners with their state, capacities, sign-in state, problems, not_ready (cause, reason and since, while the host of the runner cannot prepare runs), boundary (the box agents run in: state active, off when agents can read the logins of the runner, or unavailable when it refuses runs, with a reason; absent for a runner of an earlier release or one that never connected), hours (null when it takes work at any time), outside_hours_until (when it takes work again, null while inside its hours) and latest sample of the host.", readOnly, s.runnersList)
 	add(s, "runner_show", "Show a runner, why it is not ready when it is (not_ready), the projects it gets no run of for now because the check of their repository failed on it (refused_projects, with reason and end), the box its agents run in (boundary), and the work that runs on it now. A runner takes no new work while it is paused (enabled is false) or outside its hours (outside_hours_until is set). It has work left while live_runs or live_checks is above 0. When both are 0, its machine can be switched off.", readOnly, s.runnerShow)
 	add(s, "runner_metrics", "Read the CPU, memory and disk of a runner over a range: 1h, 24h (default), 7d, 30d or 365d.", readOnly, s.runnerMetrics)
-	add(s, "runner_enable", "Enable a runner: resume it after a pause, so it gets work again and the tasks that waited for it go on. Outside its hours it takes work only from the next window. It reads the runner and writes it back: a change made in the web app at the same moment can be lost.", writes, s.runnerEnable)
-	add(s, "runner_set", "Set the slots of agent types of a runner, or of one account of a type when it has several, its runner priority and the hours in which it takes work. Give slots, priority, hours or remove_hours. What is not named stays. Accounts are put on with attach_provider_account. A new type with 0 slots is not added. A change made in the web app at the same moment can be lost.", writes, s.runnerSet)
+	add(s, "runner_enable", "Enable a runner: resume it after a pause, so it gets work again and the tasks that waited for it go on. Outside its hours it takes work only from the next window. The orchestrator may do this: give a log_reason; by default it waits for a person, and it is refused while an operation of the host runs. It reads the runner and writes it back: a change made in the web app at the same moment can be lost.", writes, s.runnerEnable)
+	add(s, "runner_set", "Set the slots of agent types of a runner, or of one account of a type when it has several, its runner priority and the hours in which it takes work. Give slots, priority, hours or remove_hours. What is not named stays. Accounts are put on with attach_provider_account. A new type with 0 slots is not added. With the token of the orchestrator only the slots of a type or account the runner has can change, with a log_reason. A change made in the web app at the same moment can be lost.", writes, s.runnerSet)
 	add(s, "runner_check_sign_in", "Ask a connected runner to check the sign-in of its agent programs. It does not wait: read the state later with runner_show.", writes, s.runnerCheckSignIn)
-	add(s, "runner_disable", "Disable a runner: pause it, for example before its machine is switched off. It gets no new work, work that runs now finishes, and a task that cannot leave it safely waits until it is enabled. live_runs and live_checks say what is left.", destructive, s.runnerDisable)
+	add(s, "runner_disable", "Disable a runner: pause it, for example before its machine is switched off. It gets no new work, work that runs now finishes, and a task that cannot leave it safely waits until it is enabled. live_runs and live_checks say what is left. The orchestrator may do this: give a log_reason; by default it waits for a person.", destructive, s.runnerDisable)
 	add(s, "runner_delete", "Delete a paused (disabled) runner: its registration, token, capacities and open sessions go, sessions and usage keep its name, and nothing on the machine changes. It cannot be undone. When commits that were never pushed could be lost, the answer lists the tasks: set discard_unpushed only after the person agreed.", destructive, s.runnerDelete)
 	add(s, "hosts_list", "List the hosts with whether the machine is connected and when it was seen last, the version of its service, runner, login state and last operation. No secret is in the result.", readOnly, s.hostsList)
 	add(s, "host_show", "Show a host: whether the machine is connected, the version of its service, runner and the steps of the last operation. No secret is in the result.", readOnly, s.hostShow)
@@ -664,6 +676,21 @@ func (s *Server) projectsList(ctx context.Context, in projectsList) (any, error)
 
 func (s *Server) projectShow(ctx context.Context, in projectShowIn) (any, error) {
 	return s.c.FindAnyProject(ctx, in.Ref)
+}
+
+func (s *Server) projectSetWorkflow(ctx context.Context, in projectWorkflowIn) (any, error) {
+	if strings.TrimSpace(in.Workflow) == "" {
+		return nil, errors.New("workflow is required")
+	}
+	p, err := s.c.FindAnyProject(ctx, in.Ref)
+	if err != nil {
+		return nil, err
+	}
+	id, err := s.c.WorkflowID(ctx, strings.TrimSpace(in.Workflow))
+	if err != nil {
+		return nil, err
+	}
+	return s.c.UpdateProject(ctx, p.Id, gen.ProjectUpdate{WorkflowId: &id})
 }
 
 func (s *Server) priorityGroupsList(ctx context.Context, _ noInput) (any, error) {
@@ -1694,11 +1721,11 @@ func (s *Server) runnerMetrics(ctx context.Context, in runnerMetricsIn) (any, er
 	return s.c.RunnerMetrics(ctx, r.Id, rng)
 }
 
-func (s *Server) runnerEnable(ctx context.Context, in runnerRefIn) (any, error) {
+func (s *Server) runnerEnable(ctx context.Context, in runnerSwitchIn) (any, error) {
 	return s.switchRunner(ctx, in.Ref, true)
 }
 
-func (s *Server) runnerDisable(ctx context.Context, in runnerRefIn) (any, error) {
+func (s *Server) runnerDisable(ctx context.Context, in runnerSwitchIn) (any, error) {
 	return s.switchRunner(ctx, in.Ref, false)
 }
 

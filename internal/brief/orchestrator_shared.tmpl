@@ -6,7 +6,9 @@
 - A decision that binds code becomes a task for a record in `decisions/`.
 - Never merge or publish a release.
 - Ask what only a person can decide with a question, and give what only a person can do as a card with the commands.
-- A refused action says why in the open items. Do not repeat it unchanged.{{end}}
+- A refused action says why in the open items. Do not repeat it unchanged.
+- To update a runner that is `behind`: pause it, set a time to look again, and when it is `empty`, tell the person to press Update on the page Hosts. Without `managed host` only say that it is behind, and name no button. An update leaves a paused runner paused: resume it afterwards.
+- Resume only a runner that you paused or that a person asked for. Do not pause the last enabled runner without telling the person that your turns stop, and that only a person can then resume it.{{end}}
 {{define "releases" -}}
 # Releases
 A line about a release, or a time you set for one, asks for a check. Change nothing on GitHub.
@@ -75,6 +77,13 @@ Projects (ID, name, repository):
 <<<
 {{.Projects}}
 >>>
+{{- if .Runners}}
+
+Runners (ID, name: version, state):
+<<<
+{{.Runners}}
+>>>
+{{- end}}
 
 Models for opinions:
 <<<

@@ -21,6 +21,8 @@ function authority(stored: Map<string, Schemas['OrchestratorAuthorityMode']>) {
     ['plan', 'alone', ['alone', 'ask', 'never']],
     ['hold', 'alone', ['alone', 'ask', 'never']],
     ['opinions', 'ask', ['alone', 'ask', 'never']],
+    ['projects', 'ask', ['alone', 'ask', 'never']],
+    ['runners', 'ask', ['alone', 'ask', 'never']],
     ['limits', 'ask', ['ask', 'never']],
     ['confirm_action', 'ask', ['ask']],
   ]
@@ -41,6 +43,8 @@ function entry(n: number, extra: Partial<Entry>): Entry {
     operation: 'updateTask',
     task: { id: eid(50), number: 7, project_id: eid(60), title: longTitle },
     workflow_id: null,
+    project_id: null,
+    runner_id: null,
     run_id: null,
     request: {},
     before: null,
@@ -218,6 +222,32 @@ export function createOrchestrator(user: Schemas['User']) {
     ]
   }
 
+  /** A proposed switch of a workflow and a proposed change of a runner, both without a task. */
+  function steering() {
+    mode = 'external'
+    const proposal = { task: null, state: 'proposed' as const, take_back: noWayBack('not_done') }
+    entries = [
+      entry(1, {
+        ...proposal,
+        key: 'projects',
+        operation: 'updateProject',
+        project_id: eid(60),
+        request: { workflow_id: eid(61) },
+        before: { workflow_id: eid(62), removed_person_steps: ['Approve plan'] },
+        names: { [eid(60)]: longTitle, [eid(61)]: 'Short', [eid(62)]: 'Default' },
+      }),
+      entry(2, {
+        ...proposal,
+        key: 'runners',
+        operation: 'replaceRunner',
+        runner_id: eid(70),
+        request: { enabled: false, capacity: [{ agent_type: 'claude', account: 'personal', slots: 7 }] },
+        before: { enabled: true, capacity: [{ agent_type: 'claude', account: 'personal', slots: 2 }] },
+        names: { [eid(70)]: longModel },
+      }),
+    ]
+  }
+
   /** A performed park and a performed start. */
   function backlog() {
     mode = 'external'
@@ -283,6 +313,7 @@ export function createOrchestrator(user: Schemas['User']) {
     fill,
     opinions,
     backlog,
+    steering,
     route,
     proposals,
     isOff,

@@ -90,6 +90,12 @@ func (g *Gate) wayBack(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.Orches
 		return g.wayBackRound(ctx, q, l)
 	case opDeferTask, opActivateTask:
 		return wayBackBacklog(ctx, q, l)
+	case opUpdateProject:
+		return back{apply: g.restoreWorkflow}, nil
+	case opSetPriorityGroup:
+		return back{apply: g.restoreGroup}, nil
+	case opReplaceRunner:
+		return g.wayBackRunner(ctx, q, l)
 	case opReplaceWorkflow:
 		v, err := decode[stepValues](l.Result)
 		if err != nil || len(v.Steps) == 0 {
@@ -545,6 +551,99 @@ func (g *Gate) restoreSteps(ctx context.Context, tx *engine.Tx, l sqlcgen.Orches
 	return nil, nil
 }
 
+// restoreWorkflow puts the workflow of before back, while the project still has
+// the one of the action and the old one exists.
+func (g *Gate) restoreWorkflow(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorLog, _ takeBackRequest) (map[string]any, error) {
+	before, err := decode[workflowValue](l.Before)
+	if err != nil {
+		return nil, err
+	}
+	after, err := decode[workflowValue](l.Result)
+	if err != nil {
+		return nil, err
+	}
+	row, err := lockProject(ctx, tx.Queries(), l.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	if row.WorkflowID != after.WorkflowID {
+		return nil, errChanged
+	}
+	if _, err := tx.Queries().GetWorkflowForShare(ctx, before.WorkflowID); db.IsNoRows(err) {
+		return nil, errChanged
+	} else if err != nil {
+		return nil, fmt.Errorf("get workflow: %w", err)
+	}
+	_, err = g.updateProject(ctx, tx, row.ID, gen.ProjectUpdate{WorkflowId: &before.WorkflowID})
+	return nil, err
+}
+
+// restoreGroup puts the project back into the group of before, or out of every
+// group.
+func (g *Gate) restoreGroup(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorLog, _ takeBackRequest) (map[string]any, error) {
+	before, err := decode[groupValue](l.Before)
+	if err != nil {
+		return nil, err
+	}
+	after, err := decode[groupValue](l.Result)
+	if err != nil {
+		return nil, err
+	}
+	current, err := groupOf(ctx, tx.Queries(), l.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	if !sameID(current.PriorityGroupID, after.PriorityGroupID) {
+		return nil, errChanged
+	}
+	if before.PriorityGroupID != nil {
+		if _, err := tx.Queries().GetPriorityGroup(ctx, *before.PriorityGroupID); db.IsNoRows(err) {
+			return nil, errChanged
+		} else if err != nil {
+			return nil, fmt.Errorf("get priority group: %w", err)
+		}
+	}
+	_, err = g.setPriorityGroup(ctx, tx, *l.ProjectID, before.PriorityGroupID)
+	return nil, err
+}
+
+func (g *Gate) wayBackRunner(ctx context.Context, q *sqlcgen.Queries, l sqlcgen.OrchestratorLog) (back, error) {
+	if l.RunnerID == nil {
+		return none(gen.TakeBackNoWayBack), nil
+	}
+	if _, err := q.GetRunner(ctx, *l.RunnerID); db.IsNoRows(err) {
+		return none(gen.TakeBackNoWayBack), nil
+	} else if err != nil {
+		return back{}, fmt.Errorf("get runner: %w", err)
+	}
+	return back{apply: g.restoreRunner}, nil
+}
+
+// restoreRunner puts back what the action changed of a runner, while each of
+// those values is still the one it set.
+func (g *Gate) restoreRunner(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorLog, _ takeBackRequest) (map[string]any, error) {
+	before, err := decode[runnerChange](l.Before)
+	if err != nil {
+		return nil, err
+	}
+	after, err := decode[runnerChange](l.Result)
+	if err != nil {
+		return nil, err
+	}
+	r, err := lockRunner(ctx, tx.Queries(), l.RunnerID)
+	if err != nil {
+		return nil, err
+	}
+	current, ok := r.now(after)
+	if !ok || !reflect.DeepEqual(current, after) {
+		return nil, errChanged
+	}
+	if err := checkHostBusy(ctx, tx.Queries(), *l.RunnerID, before); err != nil {
+		return nil, err
+	}
+	return nil, g.changeRunner(ctx, tx, *l.RunnerID, before)
+}
+
 // TakeBack undoes a performed action for a person.
 func (g *Gate) TakeBack(ctx context.Context, id, person uuid.UUID, comment string, confirm bool) (gen.OrchestratorLogEntry, error) {
 	var out gen.OrchestratorLogEntry
@@ -612,7 +711,7 @@ func (g *Gate) entryOf(ctx context.Context, q *sqlcgen.Queries, r sqlcgen.GetOrc
 	l := r.OrchestratorLog
 	out := gen.OrchestratorLogEntry{
 		Id: l.ID, Source: gen.OrchestratorLogEntrySource(l.Source), Key: gen.OrchestratorKey(l.Key), Operation: l.Operation,
-		WorkflowId: l.WorkflowID, RunId: l.RunID, Reason: l.Reason, State: gen.OrchestratorEntryState(l.State),
+		WorkflowId: l.WorkflowID, RunId: l.RunID, ProjectId: l.ProjectID, RunnerId: l.RunnerID, Reason: l.Reason, State: gen.OrchestratorEntryState(l.State),
 		Detail: l.Detail, DecidedAt: l.DecidedAt, Comment: l.Comment, CreatedAt: l.CreatedAt,
 	}
 	// A list, like the budgets, is kept under its name.

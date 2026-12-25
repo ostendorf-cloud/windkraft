@@ -288,21 +288,41 @@ func (h *Handlers) GetProject(ctx context.Context, req gen.GetProjectRequestObje
 // UpdateProject changes the given fields. Archiving and a new repository need
 // that no task is open, a new workflow applies to every task.
 func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectRequestObject) (gen.UpdateProjectResponseObject, error) {
-	body := req.Body
-	var out gen.Project
-	switched, moved := false, false
+	var change Change
+	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		var err error
+		change, err = h.UpdateIn(ctx, q, req.ProjectId, *req.Body)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	h.Updated(ctx, change)
+	return gen.UpdateProject200JSONResponse(change.Project), nil
+}
+
+// Change is a project after an update, with what has to follow the commit.
+type Change struct {
+	Project         gen.Project
+	switched, moved bool
+}
+
+// UpdateIn changes the given fields inside the transaction of q. The caller
+// runs Updated after the commit.
+func (h *Handlers) UpdateIn(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, body gen.ProjectUpdate) (Change, error) {
+	var change Change
 	var rawRule []byte
 	if body.PushRule != nil {
 		rule, err := checkPushRule(body.PushRule)
 		if err != nil {
-			return nil, err
+			return change, err
 		}
 		if rawRule, err = json.Marshal(rule); err != nil {
-			return nil, fmt.Errorf("encode push rule: %w", err)
+			return change, fmt.Errorf("encode push rule: %w", err)
 		}
 	}
-	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		current, err := q.GetProjectForUpdate(ctx, req.ProjectId)
+	err := func() error {
+		current, err := q.GetProjectForUpdate(ctx, id)
 		if db.IsNoRows(err) {
 			return problem.ErrNotFound
 		}
@@ -362,7 +382,7 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 				return err
 			}
 			params.WorkflowID = *body.WorkflowId
-			switched = true
+			change.switched = true
 		}
 		if body.RunnerIds != nil {
 			if err := checkRunners(ctx, q, *body.RunnerIds); err != nil {
@@ -384,8 +404,8 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 			return err
 		}
 		// What was seen of another branch, or of an archived project, holds nothing.
-		moved = row.RepositoryUrl != current.RepositoryUrl || row.DefaultBranch != current.DefaultBranch || row.Archived != current.Archived
-		if moved {
+		change.moved = row.RepositoryUrl != current.RepositoryUrl || row.DefaultBranch != current.DefaultBranch || row.Archived != current.Archived
+		if change.moved {
 			if _, err := q.DeleteDefaultBranchCheck(ctx, row.ID); err != nil {
 				return fmt.Errorf("forget the default branch: %w", err)
 			}
@@ -403,22 +423,25 @@ func (h *Handlers) UpdateProject(ctx context.Context, req gen.UpdateProjectReque
 		if err := fillDefaultBranch(ctx, q, updated); err != nil {
 			return err
 		}
-		out = updated[0]
+		change.Project = updated[0]
 		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	if switched && h.onSwitched != nil {
-		if err := h.onSwitched(ctx, out.Id); err != nil {
-			h.logger.ErrorContext(ctx, "check the steps of the tasks", "project_id", out.Id, "error", err)
+	}()
+	return change, err
+}
+
+// Updated does what follows a committed update: it checks the tasks after a
+// switch of the workflow, looks at the default branch again and publishes.
+func (h *Handlers) Updated(ctx context.Context, c Change) {
+	id := c.Project.Id
+	if c.switched && h.onSwitched != nil {
+		if err := h.onSwitched(ctx, id); err != nil {
+			h.logger.ErrorContext(ctx, "check the steps of the tasks", "project_id", id, "error", err)
 		}
 	}
-	if moved && h.branchChanged != nil {
-		h.branchChanged(out.Id)
+	if c.moved && h.branchChanged != nil {
+		h.branchChanged(id)
 	}
-	h.bus.Publish(events.Event{Kind: events.KindProject, ID: out.Id, ProjectID: &out.Id})
-	return gen.UpdateProject200JSONResponse(out), nil
+	h.GroupChanged(id)
 }
 
 // namesProject reports whether the settings name the project: for suggestions

@@ -459,8 +459,46 @@ func (r rotatedWithToken) VisitRotateRunnerTokenResponse(w http.ResponseWriter) 
 	return r.RotateRunnerToken200JSONResponse.VisitRotateRunnerTokenResponse(w)
 }
 
-// read loads one runner with its capacities through the view without the hash.
-func (h *Handlers) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Runner, error) {
+// Slots is the number of slots of one capacity a runner has.
+type Slots struct {
+	AgentType gen.AgentType `json:"agent_type"`
+	Account   *string       `json:"account"`
+	Slots     int           `json:"slots"`
+}
+
+// ChangeIn pauses or resumes a runner and sets slots inside the transaction of
+// q. It adds and removes no capacity and gives none an account, unlike a
+// replace. The caller runs Changed after the commit.
+func ChangeIn(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, enabled *bool, slots []Slots) error {
+	if enabled != nil {
+		if _, err := q.SetRunnerEnabled(ctx, sqlcgen.SetRunnerEnabledParams{ID: id, Enabled: *enabled}); db.IsNoRows(err) {
+			return problem.ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("enable or disable runner: %w", err)
+		}
+	}
+	for _, c := range slots {
+		n, err := q.SetRunnerSlots(ctx, sqlcgen.SetRunnerSlotsParams{
+			RunnerID: id, AgentType: string(c.AgentType), Account: c.Account,
+			Slots: int32(c.Slots), //nolint:gosec // The schema limits slots to 50.
+		})
+		if err != nil {
+			return fmt.Errorf("set the slots: %w", err)
+		}
+		if n == 0 {
+			return problem.ErrNotFound
+		}
+	}
+	return nil
+}
+
+// Changed publishes the change of a runner after the commit.
+func (h *Handlers) Changed(id uuid.UUID) {
+	h.bus.Publish(events.Event{Kind: events.KindRunner, ID: id})
+}
+
+// Read loads one runner with its capacities through the view without the hash.
+func (h *Handlers) Read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Runner, error) {
 	row, err := q.GetRunner(ctx, id)
 	if db.IsNoRows(err) {
 		return gen.Runner{}, problem.ErrNotFound
@@ -608,7 +646,7 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 				return err
 			}
 		}
-		out, err = h.read(ctx, q, id)
+		out, err = h.Read(ctx, q, id)
 		return err
 	})
 	if err != nil {
@@ -620,7 +658,7 @@ func (h *Handlers) CreateRunner(ctx context.Context, req gen.CreateRunnerRequest
 
 // GetRunner returns one runner.
 func (h *Handlers) GetRunner(ctx context.Context, req gen.GetRunnerRequestObject) (gen.GetRunnerResponseObject, error) {
-	out, err := h.read(ctx, sqlcgen.New(h.pool), req.RunnerId)
+	out, err := h.Read(ctx, sqlcgen.New(h.pool), req.RunnerId)
 	if err != nil {
 		return nil, err
 	}
@@ -660,7 +698,7 @@ func (h *Handlers) ReplaceRunner(ctx context.Context, req gen.ReplaceRunnerReque
 		if err := writeCapacities(ctx, q, id, req.Body.Capacity, false); err != nil {
 			return err
 		}
-		out, err = h.read(ctx, q, id)
+		out, err = h.Read(ctx, q, id)
 		if err != nil {
 			return err
 		}
@@ -699,7 +737,7 @@ func (h *Handlers) RotateRunnerToken(ctx context.Context, req gen.RotateRunnerTo
 	if err != nil {
 		return nil, fmt.Errorf("set runner token: %w", err)
 	}
-	out, err := h.read(ctx, q, id)
+	out, err := h.Read(ctx, q, id)
 	if err != nil {
 		return nil, err
 	}

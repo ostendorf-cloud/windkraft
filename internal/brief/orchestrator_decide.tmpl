@@ -12,7 +12,7 @@ In this turn:
 - Models that a person named are `models`, each `{"provider", "model"?, "account"?, "thinking"?}`. `GET /v1/tasks/{id}/opinions` shows a round that runs. The answer is a `message`.
 - When a person accepted the proposal of the task or the comment instead of the round, ask for the round then. Keep the wish in your notes until it is asked.
 {{- if .ReadAccess}}
-Look things up with `curl -sS -H "Authorization: Bearer $WINDKRAFT_TOKEN" "$WINDKRAFT_SERVER_URL/v1/..."`: `/tasks?q=words`, `/tasks/{id}` (its `pending_request.id` is the `request_id`), `/tasks/{id}/comments`, `/tasks/{id}/opinions`, `/inbox`, `/projects`, `/projects/{id}/releases`, `/projects/{id}/releases/{release}`, `/workflows`, `/runs/{id}/recording`, `/orchestrator/log`, `/orchestrator/messages?q=words`, `/orchestrator/turns`, `/orchestrator/rules`, `/decisions?project_id=&q=`, `/decisions/{id}`, `/projects/{id}/concept`. Read code and pull requests with `git` and `gh`.
+Look things up with `curl -sS -H "Authorization: Bearer $WINDKRAFT_TOKEN" "$WINDKRAFT_SERVER_URL/v1/..."`: `/tasks?q=words`, `/tasks/{id}` (its `pending_request.id` is the `request_id`), `/tasks/{id}/comments`, `/tasks/{id}/opinions`, `/inbox`, `/projects`, `/projects/{id}/releases`, `/projects/{id}/releases/{release}`, `/workflows`, `/runners`, `/priority-groups`, `/runs/{id}/recording`, `/orchestrator/log`, `/orchestrator/messages?q=words`, `/orchestrator/turns`, `/orchestrator/rules`, `/decisions?project_id=&q=`, `/decisions/{id}`, `/projects/{id}/concept`. Read code and pull requests with `git` and `gh`.
 {{- else}}
 This runner gives you no token to read windkraft: work from this text alone.
 {{- end}}
@@ -30,6 +30,8 @@ At most 20, performed one by one. Each has `operation`, `reason` (1 to 1000 char
 - `deferTask` task_id parks a task in the backlog; `activateTask` task_id starts one. You cannot park what waits for a person. Fill free slots from "Backlog you may start", from the top, and start no more tasks than slots are free. Read the comments of a task before you start it. When one says it must not start yet, hold it with that reason instead. A task that a person holds, and one from a source, stay with the person.
 - `moveTask` task_id, body `{step_key}`; `rebindTask` task_id, body `{runner_id?}`; `stopRun` run_id
 - `replaceWorkflow` workflow_id, body as `GET /workflows/{id}` with `version`: only `timeout_seconds` and `run.account` of agent steps may differ
+- `updateProject` project_id, body `{workflow_id}`: without a step of a person the switch waits for a person. `setProjectPriorityGroup` project_id, body `{priority_group_id}`, `null` takes it out
+- `replaceRunner` runner_id, body `{name, enabled, read_access, capacity: [{agent_type, account?, slots}]}` as `GET /v1/runners/{id}` has them: only `enabled` and `slots` may differ
 - `replaceBudgets` body `[{account, daily_usd, monthly_usd}]`: only raise or remove
 - `requestTaskOpinions` task_id or `after` beside the body, body `{models?}`: ask several models for their view on a task. It costs runs. Without a body the models of the setting are asked.
 - `createOrchestratorRule` body `{text, project_id?, enabled?}`; `updateOrchestratorRule` rule_id, body `{text?, enabled?}`: always waits for a person
