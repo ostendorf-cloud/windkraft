@@ -49,11 +49,6 @@ func NewHandlers(svc *engine.Service) *Handlers { return &Handlers{svc: svc} }
 // actorOf returns the signed-in person of the request.
 func actorOf(ctx context.Context) engine.Actor { return engine.Person(userID(ctx)) }
 
-// Load returns one task in the full form.
-func Load(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (gen.Task, error) {
-	return load(ctx, q, id)
-}
-
 // userID returns the signed-in user of the request.
 func userID(ctx context.Context) *uuid.UUID {
 	u, ok := auth.UserFrom(ctx)
@@ -207,7 +202,7 @@ func CreateAndLoad(ctx context.Context, tx *engine.Tx, actor engine.Actor, body 
 	if err != nil {
 		return gen.Task{}, err
 	}
-	out, err := load(ctx, tx.Queries(), row.ID)
+	out, err := load(ctx, tx.Service(), tx.Queries(), row.ID)
 	if err != nil {
 		return gen.Task{}, err
 	}
@@ -366,7 +361,7 @@ func (h *Handlers) GetTask(ctx context.Context, req gen.GetTaskRequestObject) (g
 	snapshot := pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
 	err := pgx.BeginTxFunc(ctx, h.svc.Pool(), snapshot, func(tx pgx.Tx) error {
 		var err error
-		out, err = load(ctx, sqlcgen.New(tx), req.TaskId)
+		out, err = load(ctx, h.svc, sqlcgen.New(tx), req.TaskId)
 		return err
 	})
 	if db.IsNoRows(err) {
@@ -462,7 +457,7 @@ func Update(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID
 		}
 	}
 	tx.TaskChanged(row)
-	return load(ctx, q, row.ID)
+	return load(ctx, tx.Service(), q, row.ID)
 }
 
 // rename gives the branch of a task another name.
@@ -506,7 +501,7 @@ func Act(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID, p
 	if _, err := tx.TransitionFrom(ctx, row, snap, steps, cmd); err != nil {
 		return gen.Task{}, err
 	}
-	return load(ctx, tx.Queries(), id)
+	return load(ctx, tx.Service(), tx.Queries(), id)
 }
 
 // act is Act in a transaction of its own, for the signed-in person.
@@ -727,7 +722,7 @@ func (h *Handlers) ReopenTask(ctx context.Context, req gen.ReopenTaskRequestObje
 			return err
 		}
 		var err error
-		out, err = load(ctx, tx.Queries(), req.TaskId)
+		out, err = load(ctx, tx.Service(), tx.Queries(), req.TaskId)
 		return err
 	})
 	if err != nil {

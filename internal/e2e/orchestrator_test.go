@@ -293,7 +293,7 @@ func TestTheBuiltInOrchestratorDiscussesASubjectWithSeveralModels(t *testing.T) 
 	id := asked.Actions[1].Task.Id
 	// The turn that answered got the round with the link to the task.
 	got := w.brief(w.starts())
-	for _, want := range []string{"A round of opinions ended", "It needs a setting.", "/en-US/tasks/" + id.String()} {
+	for _, want := range []string{"A round of opinions ended", "It needs a setting.", origin + "/app/tasks/" + id.String()} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the brief lacks %q:\n%s", want, got)
 		}

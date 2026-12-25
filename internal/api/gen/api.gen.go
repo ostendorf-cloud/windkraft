@@ -8321,6 +8321,14 @@ type Task struct {
 	// WaitsForPausedRunner Whether the task waits only for runners that are paused. It goes on when one of them is enabled again.
 	WaitsForPausedRunner bool `json:"waits_for_paused_runner"`
 
+	// WebUrl The address of the task in the web app. It has no language, because the app
+	// opens it in the language of the reader. Missing when the server knows no
+	// address of the web app.
+	//
+	//
+	// Example: https://windkraft.example.com/tasks/01900000-0000-7000-8000-000000000042
+	WebUrl *string `json:"web_url,omitempty"`
+
 	// WorkflowId The workflow the task walks. It is the one of the revision in `workflow_revision`.
 	WorkflowId openapi_types.UUID `json:"workflow_id"`
 

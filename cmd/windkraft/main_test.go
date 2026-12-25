@@ -983,3 +983,25 @@ func TestTasksShowNamesTheHandover(t *testing.T) {
 		}
 	}
 }
+
+func TestTasksPrintTheWebAddress(t *testing.T) {
+	t.Parallel()
+	const address = "https://app.example.com/tasks/1"
+	for name, tt := range map[string]struct {
+		args []string
+		line string
+	}{
+		"create": {[]string{"tasks", "create", "--project", "Blog", "--title", "x"}, "url:   " + address + "\n"},
+		"show":   {[]string{"tasks", "show", "42"}, address + "\n"},
+	} {
+		f, srv := newFake(t)
+		if r := run(t, envFor(srv), "", tt.args...); r.code != 0 || strings.Contains(r.out, "url:") {
+			t.Errorf("%s without an address = %d %q %q", name, r.code, r.out, r.errOut)
+		}
+		f.edit = func(task *gen.Task) { task.WebUrl = new(address) }
+		r := run(t, envFor(srv), "", tt.args...)
+		if r.code != 0 || !strings.Contains(r.out, "url:") || !strings.Contains(r.out, tt.line) {
+			t.Errorf("%s = %d %q %q", name, r.code, r.out, r.errOut)
+		}
+	}
+}

@@ -74,6 +74,8 @@ type fakeAPI struct {
 	repeating []string
 	// recording is the terminal output of the run.
 	recording []byte
+	// webURL is the address of the task in the web app.
+	webURL *string
 }
 
 var workflowID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000d1")
@@ -186,6 +188,7 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		reply(200, gen.SimilarTaskList{Items: []gen.SimilarTask{{Id: taskID, Number: 42, Title: "Plan", State: gen.TaskStateBacklog}}})
 	case p == "/v1/tasks" && r.Method == http.MethodPost:
 		created := task
+		created.WebUrl = f.webURL
 		created.LikelyDuplicate = &gen.SimilarTask{Id: taskID, Number: 7, Title: "Plan the work", State: gen.TaskStateBacklog}
 		reply(201, created)
 	case p == "/v1/tasks" && r.Method == http.MethodGet:
@@ -1557,5 +1560,17 @@ func TestTaskShowCarriesTheHandover(t *testing.T) {
 	res := callTool(t, cs, "task_show", map[string]any{"ref": taskID.String()})
 	if res.IsError || !strings.Contains(text(res), `"handover":{`) {
 		t.Errorf("task_show: %s", text(res))
+	}
+}
+
+func TestTaskCreateAnswersTheWebAddress(t *testing.T) {
+	address := "https://app.example.com/tasks/" + taskID.String()
+	for _, sent := range []*string{&address, nil} {
+		cs := connect(t, &fakeAPI{webURL: sent})
+		res := callTool(t, cs, "task_create", map[string]any{"project": "shop", "title": "Plan"})
+		got := text(res)
+		if res.IsError || (sent != nil) != strings.Contains(got, `"web_url":"`+address+`"`) || (sent == nil && strings.Contains(got, "web_url")) {
+			t.Errorf("task_create with %v = %s", sent != nil, got)
+		}
 	}
 }

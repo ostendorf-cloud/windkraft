@@ -553,10 +553,10 @@ func num(p *int64) int64 {
 func ptr[T any](v T) *T { return &v }
 
 // ReviewURL is the address of a usage review in the web app, empty when the
-// server has no address of the web app.
+// server has no address of the web app. It has no language, like TaskURL.
 func (s *Service) ReviewURL(id uuid.UUID) string {
 	if s.appURL == "" {
 		return ""
 	}
-	return s.appURL + "/" + appLocale + "/usage/reviews/" + id.String()
+	return s.appURL + "/usage/reviews/" + id.String()
 }

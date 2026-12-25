@@ -568,7 +568,7 @@ func TestIncomingStatusCommentIsEditedInPlace(t *testing.T) {
 		}
 	}
 	eventually(t, "the first comment", onlyComment("started work"))
-	if c := e.stub.Comments()[0]; c.Repo != "example/web" || c.Issue != 12 || !strings.Contains(c.Body, origin+"/en-US/tasks/") {
+	if c := e.stub.Comments()[0]; c.Repo != "example/web" || c.Issue != 12 || !strings.Contains(c.Body, origin+"/tasks/") {
 		t.Errorf("comment = %+v", c)
 	}
 
