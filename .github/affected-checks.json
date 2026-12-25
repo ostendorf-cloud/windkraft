@@ -311,7 +311,8 @@
     ".npmrc",
     "apps/landing/**",
     "apps/app/e2e/**",
-    "apps/app/scripts/**"
+    "apps/app/scripts/**",
+    "packages/**"
   ],
   "license-headers": [
     "**"

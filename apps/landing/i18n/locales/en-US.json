@@ -33,7 +33,7 @@
     "label": "Way to run windkraft",
     "helm": "Helm chart",
     "runner": "Runner binary",
-    "brew": "Runner with Homebrew, from 0.1.0",
+    "brew": "Runner with Homebrew",
     "local": "One machine"
   },
   "hero": {
@@ -73,12 +73,10 @@
       "title": "It is checked and merged",
       "text": "A review, a security review and CI run before the merge. A setting keeps both reviews off the model family that wrote the change."
     },
-    "planned": "Release, deployment and a check of the live function are planned. Today the flow ends at the merged pull request."
+    "planned": "Release, deployment and a check of the live function are planned. Today the flow ends at the merged pull request.",
+    "stepsTitle": "What each build task runs through"
   },
   "workflow": {
-    "eyebrow": "The default workflow",
-    "title": "What each build task runs through",
-    "intro": "Each build task, and each single task you create yourself, runs through these steps. The workflow comes with every release. Customize it in the web app to make your own.",
     "research": "Research",
     "answers": "Answers",
     "plan": "Plan",
@@ -97,41 +95,92 @@
     "stopsTitle": "Where it stops for you",
     "stopsText": "At Answers, when the agent has questions, and at Plan approval. After that, review, security review, CI and merge run without you. With the orchestrator on, it answers and approves within your limits.",
     "mergeTitle": "It merges by itself",
-    "mergeText": "The last step merges the pull request after CI passed. Replace it with a step that waits for your merge, or remove it. With a GitHub App, merges wait while the default branch is red.",
-    "triageTitle": "Two more steps for agent tasks",
-    "triageText": "A task that an agent created first goes through Triage and Triage approval. A task you create yourself skips both."
+    "mergeText": "The last step merges the pull request after CI passed. Replace it with a step that waits for your merge, or remove it. With a GitHub App, merges wait while the default branch is red."
+  },
+  "runners": {
+    "eyebrow": "Your machines",
+    "title": "One server, several runners and accounts",
+    "intro": "A runner connects out to the server, so its machine needs no open port. Each task goes to a runner with a free slot and an account that may take it.",
+    "windowTitle": "Runners",
+    "pictureAlt": "The page Runners of the windkraft web app. Three runners are connected: a Linux server, a Windows machine with WSL 2 and a pod in Kubernetes. Each lists its agent programs, accounts and slots.",
+    "linux": {
+      "title": "Linux",
+      "text": "One command adds a machine with Debian or Ubuntu, also behind a router. You then set it up and update it in the web app."
+    },
+    "wsl": {
+      "title": "Windows through WSL 2",
+      "text": "You run the same command in a WSL 2 distribution. Whole runs of all steps are verified there with Claude Code. After a restart of Windows, somebody has to sign in."
+    },
+    "kubernetes": {
+      "title": "A pod in Kubernetes",
+      "text": "The Helm chart windkraft-runner installs a runner as one pod. The pod has no box around the agent."
+    },
+    "accountsTitle": "Several accounts on one runner",
+    "accountsText": "A runner holds several accounts of Claude Code and Codex, each with its own sign-in, slots and limits. When a usage limit is detected, windkraft pauses that account until the reset. A step can name up to three fallbacks with another program, account or model.",
+    "programsTitle": "Four agent programs and what is verified",
+    "claude": "The default. Sign-in, resume and usage are verified. The pause at a usage limit is not checked against a real limit screen.",
+    "codex": "A single run with build and tests on Linux is verified. A whole accepted task and the pause at a usage limit are not.",
+    "antigravity": "Single runs on macOS are recorded. It has no recorded run with build and tests on Linux and detects no usage limit.",
+    "opencode": "You can set it as the program of a runner. No version is verified, and it does not resume a session, detect a usage limit or report tokens.",
+    "hostLink": "Add a host",
+    "programsLink": "Read what is verified"
+  },
+  "usage": {
+    "eyebrow": "Usage",
+    "title": "See what your agents use and what holds them up",
+    "intro": "The page Usage adds up the tokens and the estimated cost by model, project, account and step, for the last 24 hours, up to 90 days or a range you choose.",
+    "windowTitle": "Usage",
+    "pictureAlt": "The page Usage of the windkraft web app with the tokens and the estimated cost of all sessions, one row for each model and a chart of the tokens over time.",
+    "costTitle": "The cost is an estimate",
+    "costText": "It is the API list price, not an invoice. A subscription is not billed per token. Claude Code reports the cost. For Codex and Antigravity windkraft estimates it from the tokens when the model has a known price. OpenCode reports neither tokens nor cost.",
+    "limitsTitle": "What is left of your limits",
+    "limitsText": "Two charts show what is left of the five hour and the weekly limit of each account. A forecast says whether the week lasts. Claude Code, Codex and Antigravity report limits, OpenCode reports none.",
+    "limitsAlt": "The limits on the page Usage: a chart of what is left of the weekly limit of four accounts, with a forecast for each.",
+    "holdUpsTitle": "What holds the work up",
+    "holdUpsText": "The page Activity shows what tasks wait for: a runner, a limit, another task or you. It says when more slots would help and when a host is already busy.",
+    "holdUpsAlt": "The view Hold-ups of the page Activity with the numbers of today, sentences on what holds the work up and a chart of the open tasks by state.",
+    "reviewText": "On request, or weekly once you switch it on, an agent reads these numbers and names at most five wastes with a proposal for each.",
+    "link": "Read about usage and budgets"
   },
   "features": {
     "eyebrow": "Features",
-    "title": "What it does",
-    "intro": "A small core. Everything else is steps in your workflow.",
-    "conversation": {
-      "title": "One conversation",
-      "text": "You write what should happen in one place. An orchestrator, off until you switch it on, starts the work and watches it within limits you set. It says when a release is ready to approve, or what holds it back. Every action it takes in windkraft is logged with its reason. You can ask it to discuss a task with several models, and it answers in the conversation. In windkraft, approving a concept and publishing a release stay with you."
+    "title": "What else it does",
+    "intro": "All of this is in the release. A card says when you have to switch something on.",
+    "orchestrator": {
+      "title": "An orchestrator with limits",
+      "text": "It is off until you switch it on. For most kinds of action you choose Alone, Ask first or Never. The log holds each action with its reason. It cannot approve a concept."
     },
     "workflows": {
       "title": "Your own steps",
-      "text": "A workflow is an ordered list of agent, person, check and queue steps. The default workflow and the rules of its steps come with the release. Your conventions stay in your repository, for example in AGENTS.md, or in agent plugins. Customize the workflow in the web app to change its steps. With each task, an agent gets the titles of the accepted decision records in your repository and is told to read its CONCEPT.md, the concept of the product."
-    },
-    "runners": {
-      "title": "Agents run on your hosts",
-      "text": "A runner connects out to the server from a host or a Kubernetes pod and uses the git, gh and agent logins found there. The server stores no agent logins. One command adds a machine as a host, also behind a router. For the hosts it sets up it can store one GitHub login, encrypted."
+      "text": "A workflow is an ordered list of agent, person, check and queue steps. You change it in the web app. Your conventions stay in your repository, for example in AGENTS.md."
     },
     "inbox": {
       "title": "One inbox for what needs you",
-      "text": "Questions, approvals and tasks that need attention wait there. With the orchestrator on, your list holds only what needs a person. With web push on, a waiting concept approval sends a push to your phone."
+      "text": "Questions, approvals and tasks that need attention wait there. With web push on, a waiting concept approval sends a push to your phone."
+    },
+    "opinions": {
+      "title": "Second opinions",
+      "text": "Ask 2 to 5 models about a task. You read where they disagree, what all of them say and one recommendation. The decision stays with you."
+    },
+    "releases": {
+      "title": "Priorities and releases",
+      "text": "The priority of a task and the priority group of its project set the order. You plan tasks for a release and see how many of them are done."
+    },
+    "incoming": {
+      "title": "Issues from GitHub and Linear",
+      "text": "Once you connect a source, a new issue starts a task by your rule or waits until you start it. windkraft keeps one status comment on the issue."
+    },
+    "box": {
+      "title": "A box around each agent on Linux",
+      "text": "The agent sees the clone of its task, but not your SSH keys or the files of other tasks. It still has the network and the GitHub token of the runner."
     },
     "terminal": {
-      "title": "Watch a session live",
-      "text": "The browser shows the terminal of a running agent session. It is read-only, so you cannot disturb the agent."
+      "title": "Follow a task live",
+      "text": "The browser shows the terminal of a running session, read-only. The handover record of a task names its runner, the last finished step and the pushed commit."
     },
-    "usage": {
-      "title": "Usage and limits",
-      "text": "Tokens in, out and cache for each model, project and account, and what is left of the five hour and weekly limits a program reports. The cost is an estimate at list price. windkraft estimates it for Codex and Antigravity, which report none."
-    },
-    "scheduler": {
-      "title": "Priorities and limits",
-      "text": "The priority of a task and the priority group of its project set the order. Parallelism is fixed for each agent type. After a usage limit, windkraft pauses that account until the reset. A task can carry a target release, and one view shows what is still missing for it. A task can wait for others and starts by itself. The page Activity shows what holds tasks up: slots, limits, hosts or you."
+    "clients": {
+      "title": "Command line and AI clients",
+      "text": "The command windkraft files and steers tasks from a terminal. As an MCP server it gives Claude Code, Codex and Antigravity tools for the same."
     }
   },
   "setup": {
@@ -148,13 +197,13 @@
     "runnerNeeds": "A runner is a program on the host where agents work. The host needs git with an identity, a logged-in gh and a logged-in agent program: Claude Code by default, or Codex. Register the runner in the web app and copy its token. The app shows it once.",
     "runnerToken": "Save the token in a file that only the runner user can read. Run the second command, paste the token, then press Ctrl-D.",
     "runnerStart": "Check the host, then start the runner.",
-    "brewNeeds": "Homebrew installs the runner on Linux and macOS from version 0.1.0 on. The host needs the same things as for the runner binary: git with an identity, a logged-in gh and a logged-in agent program, Claude Code by default. The program is called windkraft-runner.",
+    "brewNeeds": "Homebrew installs the runner on Linux and macOS. The host needs the same things as for the runner binary: git with an identity, a logged-in gh and a logged-in agent program, Claude Code by default. The program is called windkraft-runner.",
     "brewInstall": "Install the runner.",
     "localNeeds": "You need mise and a container engine. The second command builds the images and starts the server with PostgreSQL.",
     "localStart": "Start it.",
     "localSignIn": "Then sign in at",
     "securityTitle": "The security model",
-    "securityText": "An unattended agent can do everything its runner user can do, so run the runner as a dedicated user on a machine of its own. The default workflow merges a pull request after review and CI, so use repositories with required status checks.",
+    "securityText": "On Linux an agent runs in a box without the SSH keys and the runner token of its host. It still has the network and the GitHub token. On macOS and in a Kubernetes pod there is no box, and the agent can do everything its runner user can. Use a machine of its own, and repositories with required status checks, because the default workflow merges after review and CI.",
     "securityLink": "Read the security model"
   },
   "compare": {

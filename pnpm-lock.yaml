@@ -330,6 +330,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@windkraft/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
       eslint:
         specifier: 10.17.0
         version: 10.17.0(jiti@2.7.0)(supports-color@10.2.2)

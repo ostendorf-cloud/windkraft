@@ -28,7 +28,8 @@ useHead(() =>
   <div>
     <HeroSection />
     <FlowSection />
-    <WorkflowSection />
+    <RunnersSection />
+    <UsageSection />
     <FeaturesSection />
     <SetupSection />
     <CompareSection />

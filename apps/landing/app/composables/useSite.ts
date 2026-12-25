@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { docsLink, type Settings } from '../../shared/settings'
-import { shotsFor } from '../../shared/shots'
+import { shotsFor, type View } from '../../shared/shots'
 
 // The settings of the build: shared/settings.ts. They are written into every page. The file server
 // writes the real addresses into the page when it starts, so the page a browser or a crawler gets
@@ -22,6 +22,9 @@ export function useSiteLinks() {
       start: docsLink(settings, locale.value, '/getting-started'),
       comparison: docsLink(settings, locale.value, '/getting-started/comparison'),
       security: docsLink(settings, locale.value, '/concepts/security-model'),
+      hosts: docsLink(settings, locale.value, '/guides/add-a-host-with-one-command'),
+      programs: docsLink(settings, locale.value, '/reference/agent-programs'),
+      usage: docsLink(settings, locale.value, '/guides/usage-and-budgets'),
       repository,
       license: repository ? `${repository}/blob/main/LICENSE` : null,
       // The legal pages have no default: no address, no link.
@@ -31,9 +34,9 @@ export function useSiteLinks() {
   })
 }
 
-export function useShots() {
+export function useShots(view: View) {
   const { locale } = useI18n()
   // The pictures are files of the site: their address starts with the base path.
   const base = useRuntimeConfig().app.baseURL.replace(/\/+$/, '')
-  return computed(() => shotsFor(locale.value, base))
+  return computed(() => shotsFor(view, locale.value, base))
 }

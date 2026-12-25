@@ -1,22 +1,24 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// `task landing:screenshots`: takes the pictures of the hero from the real web app.
+// `task landing:screenshots`: takes the pictures of the landing page from the real web app.
 //
 // It starts the mock API of the browser tests of the app and the static build of the app, opens
-// the inbox in Chromium in both languages and both themes, and writes optimized WebP files into
-// public/screenshots. The files are committed. Run it again when the web app changes its look.
+// every view of shared/shots.ts in Chromium in both languages and both themes, and writes optimized
+// WebP files into public/screenshots. The files are committed. Run it again for each release and
+// when the web app changes its look, then run `task landing:og-images`.
 //
 // The static build of the app must exist: the task builds it first.
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { type BrowserContext, chromium } from '@playwright/test'
+import { type BrowserContext, chromium, type Page } from '@playwright/test'
 import sharp from 'sharp'
 import { ownServer, runId } from '../../app/e2e/own-server.ts'
 import { ports } from '../../app/e2e/ports.ts'
 import { locales } from '../shared/settings.ts'
-import { shotHeight, shotName, shotScales, shotWidth, themes } from '../shared/shots.ts'
+import { shotHeight, shotName, shotScales, shotWidth, themes, type View, views } from '../shared/shots.ts'
 import { servers } from './servers.ts'
+import * as data from './shot-data.ts'
 
 const appDir = fileURLToPath(new URL('../../app', import.meta.url))
 const outDir = fileURLToPath(new URL('../public/screenshots', import.meta.url))
@@ -25,13 +27,7 @@ const outDir = fileURLToPath(new URL('../public/screenshots', import.meta.url))
 const { E2E_API_PORT: apiPort, E2E_APP_PORT: appPort } = ports(['E2E_API_PORT', 'E2E_APP_PORT'])
 const apiOrigin = `http://127.0.0.1:${apiPort}`
 const appOrigin = `http://127.0.0.1:${appPort}`
-// The clock stands still, so a relative time reads the same on every run.
-const now = new Date('2026-12-19T10:00:00Z')
-// The app is laid out in a window that is 1.5 times the picture in each direction and scaled down,
-// so the approval form and the concept below it are both in the picture.
-const layout = 1.5
-
-// The picture shows the inbox with a concept that waits for approval. The mock API holds test
+// The picture of the hero shows the inbox with a concept that waits for approval. The mock API holds test
 // data for the browser tests of the app, and its task in this state is a plan approval. The answers
 // for that task are replaced here by an invented concept of the built-in workflow Concept. Every
 // other answer is the mock as it is.
@@ -107,6 +103,123 @@ async function showcase(context: BrowserContext, locale: string) {
   })
 }
 
+// The other views get all their data from shot-data.ts: the mock computes some answers from the real
+// clock, the page from the fixed one.
+const answers: Record<string, (url: URL) => unknown> = {
+  '/v1/projects': () => ({ items: data.projects, next_cursor: null }),
+  '/v1/runners': () => ({ items: data.runners, next_cursor: null }),
+  '/v1/sessions': () => ({ items: data.sessions, next_cursor: null }),
+  '/v1/provider-accounts': () => ({ items: data.accounts }),
+  '/v1/usage/series': data.usageSeries,
+  '/v1/activity/limits': data.limitActivity,
+  '/v1/activity/today': () => data.activityToday,
+  '/v1/activity/tasks': data.taskActivity,
+  '/v1/activity/reading': data.activityReading,
+  '/v1/activity/resources': data.resourceActivity,
+  '/v1/runs/activity': data.runActivity,
+}
+
+async function fill(context: BrowserContext) {
+  await context.route(`${apiOrigin}/v1/**`, async (route) => {
+    const url = new URL(route.request().url())
+    const answer = answers[url.pathname]
+    if (!answer || route.request().method() !== 'GET') return route.fallback()
+    await route.fulfill({
+      headers: { 'access-control-allow-origin': appOrigin, 'access-control-allow-credentials': 'true' },
+      json: answer(url),
+    })
+  })
+}
+
+interface Scene {
+  path: string
+  /** The app is laid out in a window this many times the picture in each direction, then scaled down. */
+  layout: number
+  /** Only the content of the page, without the sidebar and the status line, so the text is larger. */
+  contentOnly: boolean
+  /** Waits until the data of the view is on the page. */
+  ready: (page: Page, locale: string) => Promise<unknown>
+  /** The element the picture starts at. Without one it starts at the top of the page. */
+  from?: string
+}
+
+const shown = (selector: string) => (page: Page) => page.locator(selector).first().waitFor()
+
+const scenes: Record<View, Scene> = {
+  // The larger layout keeps the approval form and the concept below it both in the picture.
+  task: {
+    path: `inbox?task=${shownTask}`,
+    layout: 1.5,
+    contentOnly: false,
+    ready: (page, locale) => page.getByText(concepts[locale]!.title).first().waitFor(),
+  },
+  // Ends above the card with the start command, which holds the address of this run.
+  runners: { path: 'runners', layout: 1.15, contentOnly: true, ready: shown('text=cluster-pod') },
+  usage: {
+    path: 'usage?range=7d',
+    layout: 1.25,
+    contentOnly: true,
+    ready: shown('[data-testid="usage-model-row"]'),
+  },
+  limits: {
+    path: 'usage?range=7d',
+    layout: 1.15,
+    contentOnly: true,
+    ready: shown('[data-testid="usage-week-forecasts"]'),
+    from: '[data-testid="usage-week"]',
+  },
+  'hold-ups': {
+    // Eight days in buckets of six hours: fewer and wider bars than a day in quarter hours.
+    path: 'activity?view=hold-ups&range=custom&from=2026-12-12&to=2026-12-19',
+    layout: 0.93,
+    contentOnly: true,
+    ready: shown('[data-testid="activity-reading-findings"]'),
+    // Below the filters: the numbers of today, what holds the work up and the open tasks by state.
+    from: '[data-testid="tasks-today"]',
+  },
+}
+
+/** The picture of a view as PNG, at twice the pixels of its layout. */
+async function take(context: BrowserContext, view: View, locale: string) {
+  const { path, layout, contentOnly, ready, from } = scenes[view]
+  const width = Math.round(shotWidth * layout)
+  const height = Math.round(shotHeight * layout)
+  const page = await context.newPage()
+  await page.setViewportSize({ width, height })
+  await page.clock.setFixedTime(data.now)
+  await page.goto(`${appOrigin}/${locale}/${path}`, { waitUntil: 'networkidle' })
+  await ready(page, locale)
+  let clip = { x: 0, y: 0, width, height }
+  if (contentOnly) {
+    // The window grows by what is left of the content and above it, so the content has the size of the
+    // picture. The status line above it counts what the mock of the app holds, so it stays out.
+    const { x } = (await page.locator('main').boundingBox())!
+    const line = (await page.getByTestId('status-line').boundingBox())!
+    const y = Math.ceil(line.y + line.height)
+    await page.setViewportSize({ width: width + x, height: height + y })
+    clip = { x, y, width, height }
+  }
+  if (from) {
+    // No scroll: the window grows downwards and the picture is cut at the element, on a whole pixel.
+    const gap = 16
+    const top = Math.round((await page.locator(from).boundingBox())!.y) - gap
+    await page.setViewportSize({ width: page.viewportSize()!.width, height: top + height })
+    clip = { ...clip, y: top }
+  }
+  await page.waitForLoadState('networkidle')
+  await page.evaluate(() => document.fonts.ready)
+  // A chart measures itself again after the window changed, which can move what is below it: the
+  // picture is taken once two in a row are the same.
+  let picture: Buffer | undefined
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await page.waitForTimeout(500)
+    const next = await page.screenshot({ type: 'png', clip })
+    if (picture && next.equals(picture)) return picture
+    picture = next
+  }
+  throw new Error(`${view} ${locale}: the page does not stand still`)
+}
+
 const { start, stop } = servers(appDir)
 
 // Before the servers start: they inherit it and return it.
@@ -127,8 +240,10 @@ try {
   await mkdir(outDir, { recursive: true })
   // A name that no longer belongs to the set goes away.
   const wanted = new Set(
-    locales.flatMap((locale) =>
-      themes.flatMap((theme) => shotScales.map((scale) => shotName(locale, theme, scale))),
+    views.flatMap((view) =>
+      locales.flatMap((locale) =>
+        themes.flatMap((theme) => shotScales.map((scale) => shotName(view, locale, theme, scale))),
+      ),
     ),
   )
   for (const name of await readdir(outDir)) {
@@ -137,35 +252,31 @@ try {
 
   const browser = await chromium.launch()
   try {
-    for (const locale of locales) {
-      for (const theme of themes) {
-        const context = await browser.newContext({
-          viewport: { width: shotWidth * layout, height: shotHeight * layout },
-          deviceScaleFactor: Math.max(...shotScales),
-          colorScheme: theme,
-          locale,
-          reducedMotion: 'reduce',
-        })
-        await context.addCookies([{ name: 'mock_session', value: '1', url: apiOrigin }])
-        await showcase(context, locale)
-        const page = await context.newPage()
-        await page.clock.setFixedTime(now)
-        await page.goto(`${appOrigin}/${locale}/inbox?task=${shownTask}`, { waitUntil: 'networkidle' })
-        // Wait for the concept in the open task, then for the fonts.
-        await page.getByText(concepts[locale]!.title).first().waitFor()
-        await page.evaluate(() => document.fonts.ready)
-        const picture = await page.screenshot({ type: 'png' })
-        await context.close()
+    for (const view of views) {
+      for (const locale of locales) {
+        for (const theme of themes) {
+          const context = await browser.newContext({
+            deviceScaleFactor: Math.max(...shotScales),
+            colorScheme: theme,
+            locale,
+            reducedMotion: 'reduce',
+            timezoneId: 'UTC',
+          })
+          await context.addCookies([{ name: 'mock_session', value: '1', url: apiOrigin }])
+          if (view === 'task') await showcase(context, locale)
+          else await fill(context)
+          const picture = await take(context, view, locale)
+          await context.close()
 
-        for (const scale of shotScales) {
-          const width = shotWidth * scale
-          const webp = await sharp(picture)
-            .resize({ width })
-            .webp({ quality: 82, effort: 6, smartSubsample: true })
-            .toBuffer()
-          const name = shotName(locale, theme, scale)
-          await writeFile(join(outDir, name), webp)
-          console.log(`${name}: ${(webp.length / 1024).toFixed(0)} KiB`)
+          for (const scale of shotScales) {
+            const webp = await sharp(picture)
+              .resize({ width: shotWidth * scale })
+              .webp({ quality: 82, effort: 6, smartSubsample: true })
+              .toBuffer()
+            const name = shotName(view, locale, theme, scale)
+            await writeFile(join(outDir, name), webp)
+            console.log(`${name}: ${(webp.length / 1024).toFixed(0)} KiB`)
+          }
         }
       }
     }

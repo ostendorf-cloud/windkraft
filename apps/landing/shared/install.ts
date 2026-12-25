@@ -14,7 +14,8 @@ export const installCommands: Record<InstallWay, string> = {
     'helm install windkraft oci://ghcr.io/ostendorf-cloud/charts/windkraft \\\n' +
     '  --version <version> --namespace windkraft --values values.yaml',
   runner:
-    'runner check\n' + 'runner run --server https://api.example.com --token-file /etc/windkraft-runner/token',
+    'windkraft-runner check\n' +
+    'windkraft-runner run --server https://api.example.com --token-file /etc/windkraft-runner/token',
   brew: 'brew install ostendorf-cloud/tap/windkraft-runner',
   local: 'mise install\n' + 'task up',
 }
@@ -96,7 +97,7 @@ export const localSignIn = 'http://localhost:8080/v1/auth/github/login'
 /** Where each snippet comes from, for the test. Paths are relative to the repository root. */
 export const snippetSources: { snippet: string; files: string[] }[] = [
   { snippet: installCommands.helm, files: ['docs/02.guides/2.install-with-helm.md'] },
-  { snippet: 'runner check', files: ['docs/02.guides/3.run-a-runner.md'] },
+  { snippet: 'windkraft-runner check', files: ['docs/02.guides/3.run-a-runner.md'] },
   {
     snippet: installCommands.runner.split('\n')[1] ?? '',
     files: ['docs/02.guides/3.run-a-runner.md'],
