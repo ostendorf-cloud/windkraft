@@ -131,3 +131,25 @@ func TestAStartRefusesFilesItCannotPlace(t *testing.T) {
 		t.Errorf("name of an unknown type = %q", name)
 	}
 }
+
+func TestFetchFilesStaysInItsFolder(t *testing.T) {
+	t.Parallel()
+	id := uuid.New()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("boom")) }))
+	t.Cleanup(srv.Close)
+	dir, outside := t.TempDir(), filepath.Join(t.TempDir(), "outside")
+	if err := os.Mkdir(filepath.Join(dir, wire.FileDir), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, wire.FileDir, wire.FileName(id, wire.MediaText))); err != nil {
+		t.Skipf("no symbolic links: %v", err)
+	}
+	r := &Runner{o: Options{ServerURL: srv.URL, Token: "secret", FileRetry: time.Millisecond}}
+	start := &wire.Start{RunID: uuid.New(), Files: []wire.File{{ID: id, MediaType: wire.MediaText, Size: 4}}}
+	if err := r.fetchFiles(t.Context(), slog.New(slog.DiscardHandler), start, dir); err == nil {
+		t.Error("fetchFiles wrote through a link out of its folder")
+	}
+	if _, err := os.Stat(outside); !os.IsNotExist(err) {
+		t.Errorf("a file outside the folder: %v", err)
+	}
+}

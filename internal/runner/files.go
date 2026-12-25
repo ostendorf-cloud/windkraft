@@ -41,6 +41,12 @@ func (r *Runner) fetchFiles(ctx context.Context, log *slog.Logger, f *wire.Start
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return fmt.Errorf("create the folder of the files: %w", err)
 	}
+	// The files are written through the folder, so none lands outside it.
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return fmt.Errorf("open the folder of the files: %w", err)
+	}
+	defer func() { _ = root.Close() }()
 	base, err := downloadBase(r.o.ServerURL)
 	if err != nil {
 		return err
@@ -56,7 +62,7 @@ func (r *Runner) fetchFiles(ctx context.Context, log *slog.Logger, f *wire.Start
 		if err != nil {
 			return fmt.Errorf("download the file %s: %w", file.ID, err)
 		}
-		if err := os.WriteFile(filepath.Join(folder, wire.FileName(file.ID, file.MediaType)), content, 0o600); err != nil {
+		if err := root.WriteFile(wire.FileName(file.ID, file.MediaType), content, 0o600); err != nil {
 			return fmt.Errorf("write the file %s: %w", file.ID, err)
 		}
 	}
