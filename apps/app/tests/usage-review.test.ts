@@ -79,4 +79,10 @@ describe('usage review', () => {
       }),
     ).toBe(10)
   })
+
+  it('shows the yield per changed line, and no value for a review stored without it', () => {
+    const row = { id: 'totals', merged_tasks_with_lines: 2, tokens_per_changed_line: 40 }
+    expect(rowNumbers(row).map((n) => n.key)).toEqual(['mergedWithLines', 'tokensPerLine'])
+    expect(rowNumbers({ id: 'totals', merged_pull_requests: 2 }).map((n) => n.key)).toEqual(['merged'])
+  })
 })

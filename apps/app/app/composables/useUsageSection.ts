@@ -38,7 +38,9 @@ export function useUsageSection(
   })
   const totals = computed(() => {
     const data = toValue(range)?.kind === 'report' ? report.data.value : series.data.value
-    return data ? { sums: data.totals, merged: data.merged_pull_requests } : null
+    return data
+      ? { sums: data.totals, merged: data.merged_pull_requests, changes: data.merged_changes }
+      : null
   })
   return {
     entries,

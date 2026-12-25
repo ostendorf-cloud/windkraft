@@ -1705,7 +1705,8 @@
       "step": "Step",
       "project": "Project",
       "merged": "Merged",
-      "yield": "Tokens per merge"
+      "yield": "Tokens per merge",
+      "lineYield": "Tokens per line"
     },
     "summary": {
       "title": "All sessions",
@@ -1781,14 +1782,21 @@
     },
     "projects": {
       "title": "Projects",
-      "text": "Runs and tokens by project, with the pull requests that were merged and the tokens for one merge.",
+      "text": "Runs and tokens by project, with the pull requests that were merged, the tokens for one merge and the tokens for one changed line.",
       "caption": "Runs, tokens and merged pull requests by project"
     },
     "yield": {
       "title": "Yield",
       "text": "The tokens of the range divided by the pull requests that were merged in it. A merge is a finished check that merged the pull request or saw it merged.",
       "value": "{tokens} tokens per merged pull request ({merged} merged)",
-      "none": "No merged pull request in this range."
+      "none": "No merged pull request in this range.",
+      "line": {
+        "value": "{tokens} tokens per changed line",
+        "counted": "Changed lines: {lines}. Merged tasks counted: {tasks} of {merged}.",
+        "text": "Counts only merged tasks whose changed lines are known, generated files included. Work without a merge is not in this number. Tokens per merged pull request covers it.",
+        "none": "No merge in this range has line counts.",
+        "noLines": "The counted merges changed no line."
+      }
     },
     "empty": {
       "title": "No usage yet",
@@ -3342,7 +3350,12 @@
       "backlog": "In the backlog",
       "duplicate": "Rejected as duplicate",
       "notWanted": "Rejected as not wanted",
-      "notRecorded": "Rejected without a reason"
+      "notRecorded": "Rejected without a reason",
+      "mergedWithLines": "Merged tasks with line counts",
+      "linesAdded": "Lines added",
+      "linesRemoved": "Lines removed",
+      "tokensOfMerged": "Tokens of those tasks",
+      "tokensPerLine": "Tokens per changed line"
     },
     "topTasks": "Tasks with the most tokens",
     "own": {

@@ -213,9 +213,11 @@ function series(points: { key: string | null; start: string; over?: Partial<Sche
       label: p.key,
       family: null,
       merged_pull_requests: null,
+      merged_changes: null,
     })),
     totals: sums(),
     merged_pull_requests: 0,
+    merged_changes: { tasks: 0, lines_added: 0, lines_removed: 0, tokens: 0 },
   } satisfies Schemas['UsageSeries']
 }
 

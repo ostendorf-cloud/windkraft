@@ -1705,7 +1705,8 @@
       "step": "Schritt",
       "project": "Projekt",
       "merged": "Gemergt",
-      "yield": "Tokens je Merge"
+      "yield": "Tokens je Merge",
+      "lineYield": "Tokens je Zeile"
     },
     "summary": {
       "title": "Alle Sitzungen",
@@ -1781,14 +1782,21 @@
     },
     "projects": {
       "title": "Projekte",
-      "text": "Läufe und Tokens je Projekt, mit den gemergten Pull Requests und den Tokens für einen Merge.",
+      "text": "Läufe und Tokens je Projekt, mit den gemergten Pull Requests, den Tokens für einen Merge und den Tokens für eine geänderte Zeile.",
       "caption": "Läufe, Tokens und gemergte Pull Requests je Projekt"
     },
     "yield": {
       "title": "Ertrag",
       "text": "Die Tokens des Zeitraums geteilt durch die Pull Requests, die darin gemergt wurden. Ein Merge ist eine beendete Prüfung, die den Pull Request gemergt hat oder seinen Merge gesehen hat.",
       "value": "{tokens} Tokens je gemergtem Pull Request ({merged} gemergt)",
-      "none": "Kein Pull Request wurde in diesem Zeitraum gemergt."
+      "none": "Kein Pull Request wurde in diesem Zeitraum gemergt.",
+      "line": {
+        "value": "{tokens} Tokens je geänderter Zeile",
+        "counted": "Geänderte Zeilen: {lines}. Berücksichtigte gemergte Aufgaben: {tasks} von {merged}.",
+        "text": "Zählt nur gemergte Aufgaben, deren geänderte Zeilen bekannt sind, generierte Dateien eingeschlossen. Arbeit ohne Merge steckt nicht in dieser Zahl. Die Tokens je gemergtem Pull Request erfassen sie.",
+        "none": "Kein Merge in diesem Zeitraum hat Zeilenzahlen.",
+        "noLines": "Die berücksichtigten Merges haben keine Zeile geändert."
+      }
     },
     "empty": {
       "title": "Noch kein Verbrauch",
@@ -3342,7 +3350,12 @@
       "backlog": "Im Backlog",
       "duplicate": "Als Duplikat abgelehnt",
       "notWanted": "Als nicht gewünscht abgelehnt",
-      "notRecorded": "Ohne Grund abgelehnt"
+      "notRecorded": "Ohne Grund abgelehnt",
+      "mergedWithLines": "Gemergte Aufgaben mit Zeilenzahlen",
+      "linesAdded": "Hinzugefügte Zeilen",
+      "linesRemoved": "Entfernte Zeilen",
+      "tokensOfMerged": "Tokens dieser Aufgaben",
+      "tokensPerLine": "Tokens je geänderter Zeile"
     },
     "topTasks": "Aufgaben mit den meisten Tokens",
     "own": {

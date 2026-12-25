@@ -48,6 +48,13 @@ test('the summary, the models and the yield of the range', async ({ page }) => {
   await expect(page.getByTestId('usage-yield')).toContainText(
     '65,400 tokens per merged pull request (1 merged)',
   )
+  await expect(page.getByTestId('usage-yield')).toContainText('50 tokens per changed line')
+  await expect(page.getByTestId('usage-yield')).toContainText(
+    'Changed lines: 400. Merged tasks counted: 1 of 1.',
+  )
+  const projects = page.getByRole('table', { name: /by project/ })
+  await expect(projects.getByRole('columnheader', { name: 'Tokens per line' })).toBeVisible()
+  await expect(projects.getByRole('row').nth(1).getByRole('cell').last()).toHaveText('50')
 })
 
 test('the estimate marker wraps inside a phone', async ({ page }) => {
@@ -385,4 +392,17 @@ test.describe('with a failing section', () => {
     )
     await expect(page.getByTestId('usage-total-tokens')).toBeVisible()
   })
+})
+
+test('merges without line counts say so instead of a value', async ({ page }) => {
+  await page.route(/\/v1\/usage(\/series)?\?/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.merged_changes = { tasks: 0, lines_added: 0, lines_removed: 0, tokens: 0 }
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto('/en-US/usage')
+  const card = page.getByTestId('usage-yield')
+  await expect(card).toContainText('No merge in this range has line counts.')
+  await expect(card).not.toContainText('tokens per changed line')
 })

@@ -579,6 +579,14 @@ function runReportBody(url: URL): Schemas['RunActivity'] | Schemas['RunEndings']
   }
 }
 
+/** The changes of the merged tasks: each has 400 changed lines and took 20,000 tokens. */
+const changesOf = (merged: number): Schemas['UsageMergedChanges'] => ({
+  tasks: merged,
+  lines_added: 300 * merged,
+  lines_removed: 100 * merged,
+  tokens: 20_000 * merged,
+})
+
 /** The body of `/v1/usage/series` or `/v1/usage`. */
 function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas['UsageReport'] {
   const group = url.searchParams.get('group_by') ?? ''
@@ -662,6 +670,7 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
       label: group === '' ? null : g.meta.label,
       family: g.meta.family,
       merged_pull_requests: merges ? g.merged : null,
+      merged_changes: merges ? changesOf(g.merged) : null,
     }))
   }
   const entries = slots.flatMap((at, i) => emit(at, i + 1))
@@ -677,6 +686,7 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
       points: entries.map(({ at, ...rest }) => ({ ...rest, start: new Date(at).toISOString() })),
       totals,
       merged_pull_requests: merged,
+      merged_changes: changesOf(merged),
     }
   }
   return {
@@ -687,6 +697,7 @@ function usageBody(url: URL, series: boolean): Schemas['UsageSeries'] | Schemas[
     rows: entries.map(({ at, ...rest }) => ({ ...rest, day: new Date(at).toISOString().slice(0, 10) })),
     totals,
     merged_pull_requests: merged,
+    merged_changes: changesOf(merged),
   }
 }
 
