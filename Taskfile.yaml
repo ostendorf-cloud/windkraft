@@ -668,7 +668,7 @@ tasks:
       - pnpm --filter @windkraft/landing exec nuxt generate
 
   landing:screenshots:
-    desc: Take the pictures of the hero from the real web app with the mock API of its browser tests and write them, optimized, into apps/landing
+    desc: Take the pictures of the landing page from the real web app with the mock API of its browser tests and write them, optimized, into apps/landing
     deps: [build:web, install:web-browsers]
     cmds:
       - pnpm --filter @windkraft/landing exec node ../app/e2e/repeat-start.ts node scripts/screenshots.ts

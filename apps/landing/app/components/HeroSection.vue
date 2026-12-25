@@ -45,7 +45,7 @@ const facts = [
       <p class="mt-8 text-sm text-muted-foreground">{{ t('hero.note') }}</p>
     </div>
     <div class="mx-auto mt-14 max-w-6xl sm:mt-16">
-      <ProductPicture />
+      <ProductPicture view="task" :title="t('hero.windowTitle')" :alt="t('hero.pictureAlt')" />
     </div>
   </section>
 </template>

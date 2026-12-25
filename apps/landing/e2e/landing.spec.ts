@@ -33,11 +33,59 @@ const test = base.extend({
 })
 
 const pages = [
-  { locale: 'en-US', heading: 'State an idea. Approve one concept. Get merged pull requests.' },
-  { locale: 'de-DE', heading: 'Nenne eine Idee. Gib ein Konzept frei. Bekomme gemergte Pull Requests.' },
+  {
+    locale: 'en-US',
+    heading: 'State an idea. Approve one concept. Get merged pull requests.',
+    sections: [
+      'From your idea to merged pull requests',
+      'One server, several runners and accounts',
+      'See what your agents use and what holds them up',
+      'What else it does',
+      'Pick a way and follow it down the page',
+      'windkraft next to other tools',
+      'Send it a first task',
+    ],
+    estimate: 'The cost is an estimate',
+    links: ['Add a host', 'Read what is verified', 'Read about usage and budgets'],
+  },
+  {
+    locale: 'de-DE',
+    heading: 'Nenne eine Idee. Gib ein Konzept frei. Bekomme gemergte Pull Requests.',
+    sections: [
+      'Von deiner Idee zu gemergten Pull Requests',
+      'Ein Server, mehrere Runner und Konten',
+      'Sieh, was deine Agenten verbrauchen und was sie aufhält',
+      'Was es noch tut',
+      'Wähle einen Weg und folge ihm die Seite hinunter',
+      'windkraft neben anderen Tools',
+      'Schick ihm eine erste Aufgabe',
+    ],
+    estimate: 'Die Kosten sind eine Schätzung',
+    links: ['Einen Host hinzufügen', 'Lesen, was verifiziert ist', 'Mehr über Verbrauch und Budgets'],
+  },
 ]
 
-for (const { locale, heading } of pages) {
+// The pictures in the order of the page, one for each theme: the hero, the runners and the usage.
+const pictures = 5
+const requestedPictures = (page: Page) => {
+  const urls: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/screenshots/')) urls.push(request.url())
+  })
+  return urls
+}
+
+// Scrolls the page down step by step, as a reader does, so every lazy picture comes near once.
+async function readToTheEnd(page: Page) {
+  const height = await page.evaluate(() => document.documentElement.scrollHeight)
+  for (let top = 0; top <= height; top += 400) {
+    await page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), top)
+    await page.waitForTimeout(30)
+  }
+  await page.waitForLoadState('networkidle')
+}
+
+for (const { locale, heading, sections, estimate, links } of pages) {
   test.describe(locale, () => {
     test('renders one h1, the landmarks and the sections', async ({ page }) => {
       await page.goto(`/${locale}`)
@@ -47,9 +95,9 @@ for (const { locale, heading } of pages) {
       await expect(page.getByRole('banner')).toBeVisible()
       await expect(page.getByRole('main')).toBeVisible()
       await expect(page.getByRole('contentinfo')).toBeVisible()
-      // How it works, the workflow, the features, the setup, the comparison and the closing call
-      // to action.
-      await expect(page.getByRole('heading', { level: 2 })).toHaveCount(6)
+      // How it works, the runners, the usage, the features, the setup, the comparison and the closing
+      // call to action.
+      await expect(page.getByRole('heading', { level: 2 })).toHaveText(sections)
       await expect(
         page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3 }) }),
       ).not.toHaveCount(0)
@@ -58,7 +106,9 @@ for (const { locale, heading } of pages) {
     test('shows the five steps from an idea and says what is planned', async ({ page }) => {
       await page.goto(`/${locale}`)
       const flow = page.locator('section[aria-labelledby="flow"]')
-      await expect(flow.getByRole('listitem')).toHaveCount(5)
+      await expect(flow.locator('ol').first().getByRole('listitem')).toHaveCount(5)
+      // The steps of the default workflow are part of this section.
+      await expect(flow.locator('ol').nth(1).getByRole('listitem')).toHaveCount(11)
       await expect(flow.getByText(/Release/)).toContainText(locale === 'en-US' ? 'planned' : 'geplant')
     })
 
@@ -69,6 +119,47 @@ for (const { locale, heading } of pages) {
       await expect(hero).toContainText('Codex')
       await expect(hero).not.toContainText('Antigravity')
       await expect(page.locator('body')).not.toContainText(/open source/i)
+    })
+
+    test('names the four programs and says that the cost is an estimate', async ({ page }) => {
+      await page.goto(`/${locale}`)
+      const runners = page.locator('section[aria-labelledby="runners"]')
+      for (const program of ['Claude Code', 'Codex', 'Antigravity', 'OpenCode']) {
+        await expect(runners.getByText(program, { exact: true })).toBeVisible()
+      }
+      await expect(page.locator('section[aria-labelledby="usage"]')).toContainText(estimate)
+    })
+
+    test('links the runners and the usage to the documentation in its language', async ({ page }) => {
+      await page.goto(`/${locale}`)
+      const prefix = locale === 'en-US' ? '' : `/${locale}`
+      const targets = [
+        '/guides/add-a-host-with-one-command',
+        '/reference/agent-programs',
+        '/guides/usage-and-budgets',
+      ]
+      for (const [index, name] of links.entries()) {
+        await expect(page.getByRole('main').getByRole('link', { name })).toHaveAttribute(
+          'href',
+          `${docs}${prefix}${targets[index]}`,
+        )
+      }
+    })
+
+    test('loads only the pictures of the shown theme', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: 'light' })
+      const requested = requestedPictures(page)
+      await page.goto(`/${locale}`)
+      await readToTheEnd(page)
+      expect(requested.filter((url) => !url.includes('-light-'))).toEqual([])
+      expect(new Set(requested).size).toBe(pictures)
+    })
+
+    test('loads the pictures of the usage only near them', async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const requested = requestedPictures(page)
+      await page.goto(`/${locale}`, { waitUntil: 'networkidle' })
+      expect(requested.filter((url) => /\/(usage|limits|hold-ups)-/.test(url))).toEqual([])
     })
 
     test('has the head of a page that search engines read', async ({ page }) => {
@@ -170,7 +261,7 @@ for (const { locale, heading } of pages) {
             image.getAttribute('alt'),
           ]),
         )
-      expect(sizes.length).toBe(2)
+      expect(sizes.length).toBe(2 * pictures)
       for (const [width, height, alt] of sizes) {
         expect(Number(width)).toBeGreaterThan(0)
         expect(Number(height)).toBeGreaterThan(0)
@@ -271,13 +362,14 @@ test('the color mode control updates at once, changes the page and the picture, 
   await page.emulateMedia({ colorScheme: 'light' })
   await openHydrated(page, '/en-US')
   const html = page.locator('html')
+  // The address in the markup: a lazy picture further down has not been loaded yet.
   const visiblePictures = () =>
-    page.locator('img:visible').evaluateAll((images) => images.map((i) => (i as HTMLImageElement).currentSrc))
+    page.locator('img:visible').evaluateAll((images) => images.map((i) => i.getAttribute('src')))
   expect(await shownThemeIcons(page)).toEqual(['system'])
   await expect(html).not.toHaveClass(/dark/)
   const light = await visiblePictures()
-  expect(light).toHaveLength(1)
-  expect(light[0]).toContain('-light-')
+  expect(light).toHaveLength(pictures)
+  expect(light.every((src) => src?.includes('-light-'))).toBe(true)
 
   const choose = async (name: string) => {
     await page
@@ -291,8 +383,8 @@ test('the color mode control updates at once, changes the page and the picture, 
   await expect(html).toHaveClass(/dark/)
   expect(await shownThemeIcons(page)).toEqual(['dark'])
   const dark = await visiblePictures()
-  expect(dark).toHaveLength(1)
-  expect(dark[0]).toContain('-dark-')
+  expect(dark).toHaveLength(pictures)
+  expect(dark.every((src) => src?.includes('-dark-'))).toBe(true)
 
   const run = await holdScripts(page, '/en-US')
   expect(await shownThemeIcons(page)).toEqual(['dark'])
@@ -406,11 +498,11 @@ test('the install switch changes the command and the setup section, and the choi
     'helm install windkraft oci://ghcr.io/ostendorf-cloud/charts/windkraft',
   )
   await hero.getByRole('combobox', { name: 'Way to run windkraft' }).selectOption('runner')
-  await expect(hero.locator('pre')).toContainText('runner check')
+  await expect(hero.locator('pre')).toContainText('windkraft-runner check')
   await expect(page.getByRole('tab', { name: 'Runner binary' })).toHaveAttribute('data-state', 'active')
   await page.reload()
   await expect(hero.getByRole('combobox', { name: 'Way to run windkraft' })).toHaveValue('runner')
-  await expect(hero.locator('pre')).toContainText('runner run --server')
+  await expect(hero.locator('pre')).toContainText('windkraft-runner run --server')
 })
 
 // The choice is stored once, on a page without the application, so a later load does not write it
@@ -433,7 +525,7 @@ for (const stored of [undefined, 'brew']) {
     await select.selectOption('runner')
     await run()
     await expect(select).toHaveValue('runner')
-    await expect(hero.locator('pre')).toContainText('runner check')
+    await expect(hero.locator('pre')).toContainText('windkraft-runner check')
     await expect(page.getByRole('tab', { name: 'Runner binary' })).toHaveAttribute('data-state', 'active')
     expect(await storedWay(page)).toBe('runner')
   })

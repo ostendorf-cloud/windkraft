@@ -33,7 +33,7 @@
     "label": "Weg, windkraft zu betreiben",
     "helm": "Helm-Chart",
     "runner": "Runner-Binary",
-    "brew": "Runner mit Homebrew, ab 0.1.0",
+    "brew": "Runner mit Homebrew",
     "local": "Ein Rechner"
   },
   "hero": {
@@ -73,12 +73,10 @@
       "title": "Es wird geprüft und gemergt",
       "text": "Vor dem Merge laufen ein Review, eine Sicherheitsprüfung und die CI. Eine Einstellung hält beide Prüfungen von der Modellfamilie fern, die die Änderung geschrieben hat."
     },
-    "planned": "Release, Deployment und eine Prüfung der laufenden Funktion sind geplant. Heute endet der Ablauf beim gemergten Pull Request."
+    "planned": "Release, Deployment und eine Prüfung der laufenden Funktion sind geplant. Heute endet der Ablauf beim gemergten Pull Request.",
+    "stepsTitle": "Was jede Bauaufgabe durchläuft"
   },
   "workflow": {
-    "eyebrow": "Der Standard-Workflow",
-    "title": "Was jede Bauaufgabe durchläuft",
-    "intro": "Jede Bauaufgabe und jede einzelne Aufgabe, die du selbst anlegst, durchläuft diese Schritte. Der Workflow kommt mit jedem Release. Passe ihn in der Web-App an und mache daraus deinen eigenen.",
     "research": "Recherche",
     "answers": "Antworten",
     "plan": "Plan",
@@ -97,41 +95,92 @@
     "stopsTitle": "Wo er auf dich wartet",
     "stopsText": "Bei Antworten, wenn der Agent Fragen hat, und bei Plan freigeben. Danach laufen Review, Sicherheitsprüfung, CI und Merge ohne dich. Ist der Orchestrator an, antwortet er und gibt in deinen Grenzen frei.",
     "mergeTitle": "Er mergt selbst",
-    "mergeText": "Der letzte Schritt mergt den Pull Request, sobald die CI grün ist. Ersetze ihn durch einen Schritt, der auf deinen Merge wartet, oder entferne ihn. Mit einer GitHub App warten Merges, solange der Standard-Branch rot ist.",
-    "triageTitle": "Zwei Schritte mehr für Agenten-Aufgaben",
-    "triageText": "Eine Aufgabe, die ein Agent angelegt hat, läuft zuerst durch Triage und Triage-Freigabe. Eine Aufgabe von dir überspringt beide."
+    "mergeText": "Der letzte Schritt mergt den Pull Request, sobald die CI grün ist. Ersetze ihn durch einen Schritt, der auf deinen Merge wartet, oder entferne ihn. Mit einer GitHub App warten Merges, solange der Standard-Branch rot ist."
+  },
+  "runners": {
+    "eyebrow": "Deine Maschinen",
+    "title": "Ein Server, mehrere Runner und Konten",
+    "intro": "Ein Runner verbindet sich nach außen zum Server, seine Maschine braucht also keinen offenen Port. Jede Aufgabe geht an einen Runner mit freiem Slot und einem Konto, das sie übernehmen darf.",
+    "windowTitle": "Runner",
+    "pictureAlt": "Die Seite Runner der windkraft-Web-App. Drei Runner sind verbunden: ein Linux-Server, ein Windows-Rechner mit WSL 2 und ein Pod in Kubernetes. Jeder nennt seine Agentenprogramme, Konten und Slots.",
+    "linux": {
+      "title": "Linux",
+      "text": "Ein Befehl fügt eine Maschine mit Debian oder Ubuntu hinzu, auch hinter einem Router. Danach richtest du sie in der Web-App ein und aktualisierst sie dort."
+    },
+    "wsl": {
+      "title": "Windows über WSL 2",
+      "text": "Du führst denselben Befehl in einer WSL-2-Distribution aus. Ganze Läufe aller Schritte sind dort mit Claude Code verifiziert. Nach einem Neustart von Windows muss sich jemand anmelden."
+    },
+    "kubernetes": {
+      "title": "Ein Pod in Kubernetes",
+      "text": "Das Helm-Chart windkraft-runner installiert einen Runner als einen Pod. Im Pod gibt es keine Box um den Agenten."
+    },
+    "accountsTitle": "Mehrere Konten auf einem Runner",
+    "accountsText": "Ein Runner hält mehrere Konten von Claude Code und Codex, jedes mit eigener Anmeldung, eigenen Slots und Limits. Wird ein Nutzungslimit erkannt, pausiert windkraft das Konto bis zum Zurücksetzen. Ein Schritt kann bis zu drei Ausweichoptionen nennen, mit anderem Programm, Konto oder Modell.",
+    "programsTitle": "Vier Agentenprogramme und was verifiziert ist",
+    "claude": "Der Standard. Anmeldung, Fortsetzen und Verbrauch sind verifiziert. Die Pause beim Nutzungslimit ist nicht an einem echten Limit geprüft.",
+    "codex": "Ein einzelner Lauf mit Build und Tests unter Linux ist verifiziert. Eine ganze abgenommene Aufgabe und die Pause beim Nutzungslimit sind es nicht.",
+    "antigravity": "Einzelne Läufe unter macOS sind aufgezeichnet. Für Linux ist kein Lauf mit Build und Tests aufgezeichnet, und ein Nutzungslimit wird nicht erkannt.",
+    "opencode": "Du kannst es als Programm eines Runners einstellen. Keine Version ist verifiziert, und es setzt keine Sitzung fort, erkennt kein Nutzungslimit und meldet keine Tokens.",
+    "hostLink": "Einen Host hinzufügen",
+    "programsLink": "Lesen, was verifiziert ist"
+  },
+  "usage": {
+    "eyebrow": "Verbrauch",
+    "title": "Sieh, was deine Agenten verbrauchen und was sie aufhält",
+    "intro": "Die Seite Verbrauch summiert Tokens und geschätzte Kosten je Modell, Projekt, Konto und Schritt, für die letzten 24 Stunden, bis zu 90 Tage oder einen Zeitraum deiner Wahl.",
+    "windowTitle": "Verbrauch",
+    "pictureAlt": "Die Seite Verbrauch der windkraft-Web-App mit den Tokens und den geschätzten Kosten aller Sitzungen, einer Zeile je Modell und einem Diagramm der Tokens über die Zeit.",
+    "costTitle": "Die Kosten sind eine Schätzung",
+    "costText": "Sie sind der API-Listenpreis und keine Rechnung. Ein Abo wird nicht je Token abgerechnet. Nur Claude Code meldet Kosten. Codex und Antigravity melden allein Tokens, OpenCode meldet beides nicht.",
+    "limitsTitle": "Was von deinen Limits übrig ist",
+    "limitsText": "Zwei Diagramme zeigen, was vom Fünf-Stunden- und vom Wochenlimit jedes Kontos übrig ist. Eine Prognose sagt, ob die Woche reicht. Claude Code, Codex und Antigravity melden Limits, OpenCode meldet keine.",
+    "limitsAlt": "Die Limits auf der Seite Verbrauch: ein Diagramm, das für vier Konten zeigt, was vom Wochenlimit übrig ist, mit einer Prognose für jedes.",
+    "holdUpsTitle": "Was die Arbeit aufhält",
+    "holdUpsText": "Die Seite Aktivität zeigt, worauf Aufgaben warten: einen Runner, ein Limit, eine andere Aufgabe oder dich. Sie sagt, wann mehr Slots helfen und wann ein Host schon ausgelastet ist.",
+    "holdUpsAlt": "Die Ansicht Engpässe der Seite Aktivität mit den Zahlen von heute, Sätzen dazu, was die Arbeit aufhält, und einem Diagramm der offenen Aufgaben nach Zustand.",
+    "reviewText": "Auf Wunsch, oder wöchentlich, sobald du es einschaltest, liest ein Agent diese Zahlen und nennt höchstens fünf Verschwendungen mit je einem Vorschlag.",
+    "link": "Mehr über Verbrauch und Budgets"
   },
   "features": {
     "eyebrow": "Funktionen",
-    "title": "Was es tut",
-    "intro": "Ein kleiner Kern. Alles andere sind Schritte in deinem Workflow.",
-    "conversation": {
-      "title": "Eine Unterhaltung",
-      "text": "Du schreibst an einer Stelle, was passieren soll. Ein Orchestrator, aus, bis du ihn einschaltest, startet die Arbeit und begleitet sie in den Grenzen, die du setzt. Er sagt, wann ein Release zur Freigabe bereit ist oder was es aufhält. Jede seiner Handlungen in windkraft steht mit Begründung im Protokoll. Du kannst ihn bitten, eine Aufgabe mit mehreren Modellen zu besprechen, und er antwortet in der Unterhaltung. In windkraft bleiben die Freigabe eines Konzepts und das Veröffentlichen eines Releases bei dir."
+    "title": "Was es noch tut",
+    "intro": "All das ist im Release. Eine Karte sagt, wenn du etwas einschalten musst.",
+    "orchestrator": {
+      "title": "Ein Orchestrator mit Grenzen",
+      "text": "Er ist aus, bis du ihn einschaltest. Für die meisten Arten von Aktionen wählst du Allein, Erst fragen oder Nie. Das Protokoll hält jede Aktion mit Begründung fest. Ein Konzept freigeben kann er nicht."
     },
     "workflows": {
       "title": "Eigene Schritte",
-      "text": "Ein Workflow ist eine geordnete Liste aus Agenten-, Personen-, Prüf- und Warteschlangenschritten. Der Standard-Workflow und die Regeln seiner Schritte kommen mit dem Release. Deine Konventionen bleiben in deinem Repository, zum Beispiel in AGENTS.md, oder in Agent-Plugins. Passe den Workflow in der Web-App an, um seine Schritte zu ändern. Mit jeder Aufgabe bekommt ein Agent die Titel der akzeptierten Entscheidungen aus deinem Repository und liest dessen CONCEPT.md, das Konzept des Produkts."
-    },
-    "runners": {
-      "title": "Agenten laufen auf deinen Hosts",
-      "text": "Ein Runner verbindet sich von einem Host oder einem Kubernetes-Pod nach außen zum Server und nutzt die dortigen Logins für git, gh und den Agenten. Der Server speichert keine Anmeldung eines Agenten. Ein Befehl macht eine Maschine zum Host, auch hinter einem Router. Für die Hosts, die er einrichtet, kann er ein GitHub-Login verschlüsselt speichern."
+      "text": "Ein Workflow ist eine geordnete Liste aus Agenten-, Personen-, Prüf- und Warteschlangenschritten. Du änderst ihn in der Web-App. Deine Konventionen bleiben in deinem Repository, zum Beispiel in AGENTS.md."
     },
     "inbox": {
       "title": "Ein Posteingang für alles, was dich braucht",
-      "text": "Fragen, Freigaben und Aufgaben, die Aufmerksamkeit brauchen, warten dort. Ist der Orchestrator an, steht in deiner Liste nur, was eine Person braucht. Mit Web Push schickt eine wartende Konzept-Freigabe eine Benachrichtigung an dein Telefon."
+      "text": "Fragen, Freigaben und Aufgaben, die Aufmerksamkeit brauchen, warten dort. Mit Web Push schickt eine wartende Konzept-Freigabe eine Benachrichtigung an dein Telefon."
+    },
+    "opinions": {
+      "title": "Zweite Meinungen",
+      "text": "Frage 2 bis 5 Modelle zu einer Aufgabe. Du liest, wo sie sich widersprechen, was alle sagen und eine Empfehlung. Die Entscheidung bleibt bei dir."
+    },
+    "releases": {
+      "title": "Prioritäten und Releases",
+      "text": "Die Priorität einer Aufgabe und die Prioritätsgruppe ihres Projekts legen die Reihenfolge fest. Du planst Aufgaben für ein Release und siehst, wie viele davon fertig sind."
+    },
+    "incoming": {
+      "title": "Issues aus GitHub und Linear",
+      "text": "Sobald du eine Quelle verbindest, startet ein neues Issue nach deiner Regel eine Aufgabe oder wartet, bis du sie startest. windkraft pflegt einen Statuskommentar am Issue."
+    },
+    "box": {
+      "title": "Eine Box um jeden Agenten unter Linux",
+      "text": "Der Agent sieht den Klon seiner Aufgabe, aber weder deine SSH-Schlüssel noch die Dateien anderer Aufgaben. Das Netzwerk und den GitHub-Token des Runners hat er weiterhin."
     },
     "terminal": {
-      "title": "Eine Sitzung live ansehen",
-      "text": "Der Browser zeigt das Terminal einer laufenden Agenten-Sitzung. Es ist schreibgeschützt, du kannst den Agenten also nicht stören."
+      "title": "Eine Aufgabe live verfolgen",
+      "text": "Der Browser zeigt das Terminal einer laufenden Sitzung, schreibgeschützt. Die Übergabe einer Aufgabe nennt ihren Runner, den letzten fertigen Schritt und den gepushten Commit."
     },
-    "usage": {
-      "title": "Verbrauch und Limits",
-      "text": "Eingabe-, Ausgabe- und Cache-Tokens je Modell, Projekt und Konto und was von den Fünf-Stunden- und Wochenlimits übrig ist, die ein Programm meldet. Die Kosten sind eine Schätzung zum Listenpreis. windkraft schätzt sie für Codex und Antigravity, die keine melden."
-    },
-    "scheduler": {
-      "title": "Prioritäten und Limits",
-      "text": "Die Priorität einer Aufgabe und die Prioritätsgruppe ihres Projekts legen die Reihenfolge fest. Die Parallelität ist je Agententyp fest. Nach einem Nutzungslimit pausiert windkraft das Konto bis zum Zurücksetzen. Eine Aufgabe kann ein Ziel-Release tragen, und eine Ansicht zeigt, was dafür noch fehlt. Eine Aufgabe kann auf andere warten und startet dann von selbst. Die Seite Aktivität zeigt, was Aufgaben aufhält: Slots, Limits, Hosts oder du."
+    "clients": {
+      "title": "Kommandozeile und KI-Clients",
+      "text": "Der Befehl windkraft legt Aufgaben im Terminal an und steuert sie. Als MCP-Server gibt er Claude Code, Codex und Antigravity Werkzeuge dafür."
     }
   },
   "setup": {
@@ -148,13 +197,13 @@
     "runnerNeeds": "Ein Runner ist ein Programm auf dem Host, auf dem die Agenten arbeiten. Der Host braucht git mit einer Identität, ein angemeldetes gh und ein angemeldetes Agentenprogramm: standardmäßig Claude Code, sonst Codex. Registriere den Runner in der Web-App und kopiere seinen Token. Die App zeigt ihn nur einmal.",
     "runnerToken": "Speichere den Token in einer Datei, die nur der Runner-Benutzer lesen kann. Führe den zweiten Befehl aus, füge den Token ein und drücke Ctrl-D.",
     "runnerStart": "Prüfe den Host und starte dann den Runner.",
-    "brewNeeds": "Homebrew installiert den Runner ab Version 0.1.0 unter Linux und macOS. Der Host braucht dasselbe wie für die Runner-Binary: git mit einer Identität, ein angemeldetes gh und ein angemeldetes Agentenprogramm, standardmäßig Claude Code. Das Programm heißt windkraft-runner.",
+    "brewNeeds": "Homebrew installiert den Runner unter Linux und macOS. Der Host braucht dasselbe wie für die Runner-Binary: git mit einer Identität, ein angemeldetes gh und ein angemeldetes Agentenprogramm, standardmäßig Claude Code. Das Programm heißt windkraft-runner.",
     "brewInstall": "Installiere den Runner.",
     "localNeeds": "Du brauchst mise und eine Container-Engine. Der zweite Befehl baut die Images und startet den Server mit PostgreSQL.",
     "localStart": "Starte es.",
     "localSignIn": "Melde dich danach an unter",
     "securityTitle": "Das Sicherheitsmodell",
-    "securityText": "Ein Agent ohne Aufsicht kann alles, was sein Runner-Benutzer kann. Betreibe den Runner deshalb als eigener Benutzer auf einem eigenen Rechner. Der Standard-Workflow mergt einen Pull Request nach Review und CI, nutze also Repositories mit vorgeschriebenen Statusprüfungen.",
+    "securityText": "Unter Linux läuft ein Agent in einer Box ohne die SSH-Schlüssel und den Runner-Token seines Hosts. Das Netzwerk und den GitHub-Token hat er weiterhin. Unter macOS und in einem Kubernetes-Pod gibt es keine Box, und der Agent kann alles, was sein Runner-Benutzer kann. Nutze einen eigenen Rechner und Repositories mit vorgeschriebenen Statusprüfungen, denn der Standard-Workflow mergt nach Review und CI.",
     "securityLink": "Das Sicherheitsmodell lesen"
   },
   "compare": {

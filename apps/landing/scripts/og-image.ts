@@ -20,7 +20,7 @@ const outDir = fileURLToPath(new URL('../public/og', import.meta.url))
 await mkdir(outDir, { recursive: true })
 const scale = shotScales.at(-1) ?? 1
 for (const locale of locales) {
-  const source = join(shotsDir, shotName(locale, 'light', scale))
+  const source = join(shotsDir, shotName('task', locale, 'light', scale))
   const target = join(outDir, ogName(locale))
   // The screenshot has twice the pixels of the size it shows, so the cut stays sharp.
   await sharp(source)
