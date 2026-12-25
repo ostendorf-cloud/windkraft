@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import affected_checks  # noqa: E402
+import clean_environment  # noqa: E402, F401
 
 CHECKS = {
     "always": ["Taskfile.yaml"],

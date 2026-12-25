@@ -202,9 +202,28 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 			adapters[i] = claude
 		}
 	}
+	r, err := runner.New(runOptions(cfg, url, ws, adapters, logger))
+	if err != nil {
+		return a.fail(err)
+	}
+
+	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	logger.Info("runner starting", "version", version, "server", cfg.ServerURL, "work_dir", cfg.WorkDir)
+	if err := r.Run(ctx); err != nil {
+		logger.Error("runner ended", "error", err.Error())
+		_, _ = fmt.Fprintln(a.stderr, "runner stopped:", err)
+		return exitError{code: 1}
+	}
+	logger.Info("runner stopped")
+	return nil
+}
+
+// runOptions are the options of the runner that run starts.
+func runOptions(cfg config.Config, url string, ws *workspace.Workspace, adapters []agent.Adapter, logger *slog.Logger) runner.Options {
 	exec := checks.OSExec(cfg.WorkDir)
 	pre := preflight{required: cfg.RequiredPlugins, exec: exec, install: checks.OSExecTimeout(cfg.WorkDir, host.MiseTimeout)}
-	r := runner.New(runner.Options{
+	return runner.Options{
 		ConnectURL: url, AgentEnv: cfg.AgentEnv, ServerURL: strings.TrimRight(cfg.ServerURL, "/"), Token: cfg.Token, Policy: cfg.Policy, SpoolLimit: int64(cfg.MaxOutputMiB) << 20, Version: version, Workspace: ws, Adapters: adapters, Usage: cfg.Usage, RequireEnabledPlugins: cfg.RequireEnabledPlugins,
 		Checker: &checks.Checker{Exec: exec, Opts: checksOptions(cfg), Logger: logger},
 		HostProblems: func(ctx context.Context) []string {
@@ -217,18 +236,7 @@ func (a *app) run(cmd *cobra.Command, _ []string) error {
 		HostPreflight:        pre.host,
 		RepositoryPreflight:  pre.repository,
 		Logger:               logger,
-	})
-
-	ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	logger.Info("runner starting", "version", version, "server", cfg.ServerURL, "work_dir", cfg.WorkDir)
-	if err := r.Run(ctx); err != nil {
-		logger.Error("runner ended", "error", err.Error())
-		_, _ = fmt.Fprintln(a.stderr, "runner stopped:", err)
-		return exitError{code: 1}
 	}
-	logger.Info("runner stopped")
-	return nil
 }
 
 func (a *app) check(cmd *cobra.Command, _ []string) error {

@@ -25,6 +25,8 @@ import (
 // configuration of the machine or reach GitHub: where it needs an identity or a
 // remote, it fails.
 func TestMain(m *testing.M) {
+	// Before the variables below, which it would remove.
+	testutil.ClearEnvironment()
 	config, err := filepath.Abs(filepath.Join("testdata", "gitconfig"))
 	if err == nil {
 		err = errors.Join(os.Setenv("GIT_CONFIG_GLOBAL", config), os.Setenv("GIT_CONFIG_NOSYSTEM", "1"))
@@ -32,7 +34,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	testutil.Main(m)
+	code := m.Run()
+	testutil.Cleanup()
+	os.Exit(code)
 }
 
 const repoURL = "https://github.com/example/shop"

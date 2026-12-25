@@ -33,6 +33,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	rconfig "github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
@@ -417,9 +418,10 @@ func (w *world) startRunner(token string) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	r := runner.New(runner.Options{
+	r, err := runner.New(runner.Options{
 		Home:       w.t.TempDir(),
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
+		Boundary: boundary.None{},
 		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
 		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT"},
 		Policy:   wire.Policy{Repositories: w.repositories},
@@ -434,6 +436,9 @@ func (w *world) startRunner(token string) {
 		ReadyInterval: 100 * time.Millisecond,
 		QuietLimit:    300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(w.t.Context()))
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()

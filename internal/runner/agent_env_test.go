@@ -75,7 +75,7 @@ func TestStatusEnvKeepsAgyFromUpdatingItself(t *testing.T) {
 
 func TestWithheldNamesTheVariablesNoAgentGets(t *testing.T) {
 	t.Parallel()
-	r := New(Options{Adapters: []agent.Adapter{agent.Claude{}, agent.Codex{}}, AgentEnv: []string{"NAMED"}})
+	r := newWithoutBox(t, Options{Adapters: []agent.Adapter{agent.Claude{}, agent.Codex{}}, AgentEnv: []string{"NAMED"}})
 	got := r.withheld([]string{"PATH=/bin", "ANTHROPIC_API_KEY=1", "OPENAI_API_KEY=2", "NAMED=3", "AGY_CLI_DISABLE_AUTO_UPDATE=true", "DISABLE_AUTOUPDATER=1", "GOPATH=/go", "MISE_GITHUB_TOKEN=4", "WINDKRAFT_RUNNER_TOKEN=5"})
 	if want := []string{"GOPATH", "MISE_GITHUB_TOKEN"}; !slices.Equal(got, want) {
 		t.Errorf("withheld = %v, want %v", got, want)
@@ -221,7 +221,7 @@ func TestAnUnreadableLoginOfGhIsSaidOncePerChange(t *testing.T) {
 	t.Parallel()
 	var log bytes.Buffer
 	fail := true
-	r := New(Options{Logger: slog.New(slog.NewTextHandler(&log, nil)), GitHubToken: func(context.Context) (string, error) {
+	r := newWithoutBox(t, Options{Logger: slog.New(slog.NewTextHandler(&log, nil)), GitHubToken: func(context.Context) (string, error) {
 		if fail {
 			return "", errors.New("not logged in")
 		}

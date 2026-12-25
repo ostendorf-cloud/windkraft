@@ -115,7 +115,7 @@ func TestAStartingRunnerRemovesTheCopiesACrashLeft(t *testing.T) {
 		}
 	}
 
-	r := New(Options{Workspace: ws})
+	r := newWithoutBox(t, Options{Workspace: ws})
 	r.recoverRuns(t.Context())
 	// The recovery of the turn writes into its run directory in the background.
 	r.jobs.Wait()

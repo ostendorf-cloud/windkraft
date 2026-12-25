@@ -172,7 +172,7 @@ func newTurnRunner(t *testing.T) (*Runner, *workspace.Workspace) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Workspace: ws}), ws
+	return newWithoutBox(t, Options{Workspace: ws}), ws
 }
 
 func newTurnDir(t *testing.T, ws *workspace.Workspace) (initiativeID, runID uuid.UUID, dir string) {
@@ -247,7 +247,11 @@ func TestOnlyARunnerWithoutABoxWarnsOfLongTemporaryFolders(t *testing.T) {
 				t.Fatal(err)
 			}
 			var log bytes.Buffer
-			New(Options{Logger: slog.New(slog.NewTextHandler(&log, nil)), Workspace: ws, Boundary: c.box}).warnLongTempDir()
+			r, err := New(Options{Logger: slog.New(slog.NewTextHandler(&log, nil)), Workspace: ws, Boundary: c.box})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.warnLongTempDir()
 			if n := strings.Count(log.String(), "long paths"); n != c.want {
 				t.Errorf("warned %d times, want %d:\n%s", n, c.want, log.String())
 			}

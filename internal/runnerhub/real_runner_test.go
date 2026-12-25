@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
@@ -80,15 +81,19 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("FAKE_AGENT_ROOT", ws.Root())
-	r := runner.New(runner.Options{
+	r, err := runner.New(runner.Options{
 		AgentEnv:    []string{"FAKE_AGENT_ROOT"},
 		GitHubToken: func(context.Context) (string, error) { return "", nil },
 		ConnectURL:  e.wsURL("/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
+		Boundary: boundary.None{},
 		Adapters: []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},
 		Checker:  &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
 		Settle:   400 * time.Millisecond, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
 		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
@@ -189,12 +194,16 @@ func TestRealRunnerReportsAWaitForTheLimit(t *testing.T) {
 	}, false)
 	// The reset above is over, so LimitMinWait alone sets the length of the wait. It must last several
 	// heartbeats and must not depend on how long the runner takes to start.
-	r := runner.New(runner.Options{
+	r, err := runner.New(runner.Options{
 		ConnectURL: e.wsURL("/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
+		Boundary:   boundary.None{},
 		Adapters:   []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},
 		Checker:    &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, MaxErrors: 3, LimitMinWait: 5 * time.Second}},
 		BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond, ShutdownGrace: 10 * time.Second,
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()

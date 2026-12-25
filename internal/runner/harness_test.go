@@ -21,6 +21,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
@@ -472,6 +473,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote, env: env}
 	o := runner.Options{
 		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
+		Boundary: boundary.None{},
 		Adapters: []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}},
 		// The variables of the fake agent are none of the list every agent gets.
 		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT", "FAKE_GH_DIR", "FAKE_LINGER_IGNORE_TERM", "FAKE_PLUGIN_LIST"},
@@ -486,7 +488,11 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 		opt(&o)
 	}
 	g.options = o
-	g.runner = runner.New(o)
+	r, err := runner.New(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.runner = r
 	return g
 }
 

@@ -15,6 +15,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	testutil.ClearEnvironment()
 	code := dbtest.Run(m)
 	testutil.Cleanup()
 	os.Exit(code)

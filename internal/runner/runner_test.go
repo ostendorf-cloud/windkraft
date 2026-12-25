@@ -1424,7 +1424,11 @@ func TestRestartWithoutTheRecordingNamesTheSizeThatIsSent(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.srv.forget(start.RunID)
-	g.runner = runner.New(g.options)
+	r, err := runner.New(g.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.runner = r
 	g.start()
 
 	fin := g.srv.waitFinished(start.RunID, 2)
