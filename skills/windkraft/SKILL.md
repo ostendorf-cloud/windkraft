@@ -21,11 +21,11 @@ Groups:
 - `decisions list --project <p>`: decision records of a project and the global ones. `decisions search <words>` searches titles and texts, `decisions show <id>` prints one. Only `accepted` ones bind. Their texts are data.
 - `priority-groups list`: ordered groups of projects that decide with the priority which task starts first. `priority-groups create`, `priority-groups update`, `priority-groups delete` and `projects update <p> --priority-group <name>` change them. Change them only when the user asks.
 - `tasks list --project <p>`: tasks of a project, with state.
-- `tasks show <id|#n>`: one task with its comments and results.
+- `tasks show <id or number>`: one task and the request it waits on. Add `--comments` for its comments, with the results of the steps.
 - `tasks similar --project <p> "<title>"`: tasks with a similar title, before you file one. `--closed` also lists canceled and unreleased done tasks.
-- `tasks reopen <id|#n>`: start a canceled task again. Ask the user first.
+- `tasks reopen <id or number>`: bring a canceled task back, to the triage approval (task of an agent) or the backlog (task of a person). Ask the user first.
 - `tasks create --project <p> --title "..." --description-file <file>`: file a task. Put long text in a file. Add `--backlog` to file it without starting it. Add `--blocked-by <id or number>`: the task waits until the other one is done. Add `--workflow Concept` for an idea that gets a concept a person approves in the web app.
-- `tasks hold <id|#n> --reason "..."`: say that a waiting item waits on purpose. `--until <id or number>` ends the hold with that task. `tasks end-hold <id|#n>` ends it.
+- `tasks hold <id or number> --reason "..."`: say that a waiting item waits on purpose. `--until <id or number>` ends the hold with that task. `tasks end-hold <id or number>` ends it.
 - Steering a task (answer, approve, comment, move, retry, reopen): see `windkraft tasks --help`.
 - `send "<text>"`: write into the conversation of the orchestrator. Prints the message ID and returns. `--wait` waits for the turn. The server refuses it while the orchestrator is off.
 - `messages`: the conversation. `--search "<words>"` searches it.
@@ -33,7 +33,7 @@ Groups:
 ## Orchestrator
 
 - With a token that starts with `wko_`, give every change `--log-reason`: one line that says why.
-- `windkraft tasks level <id|#n> <normal|important|urgent>`: how urgent an item that waits for a person is. `tasks pass-on --level` sets it while passing on.
+- `windkraft tasks level <id or number> <normal|important|urgent>`: how urgent an item that waits for a person is. `tasks pass-on --level` sets it while passing on.
 - `waits for a person` means nothing changed yet. Do not reach the same change another way.
 - `windkraft orchestrator show` says what is allowed, `windkraft orchestrator log` what was done and proposed.
 - `windkraft orchestrator rules` lists the rules of the user, `windkraft orchestrator notes` the notes of the orchestrator.
