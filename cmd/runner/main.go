@@ -257,6 +257,7 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 	}
 	// The same reading as in run. The host is checked also with a wrong setting, so that one call names everything.
 	cfg, missing, wrong := config.Read(a.flags, file, a.lookup)
+	config.ScrubEnvironment() // as in run: the token must not reach git, gh or an agent
 	adapters := adaptersFor(cfg.Binaries())
 	smoke := smokeSettings{
 		workDir: cfg.WorkDir, agentEnv: cfg.AgentEnv, signedInOnly: a.signedInOnly,

@@ -6,10 +6,12 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
@@ -82,4 +84,35 @@ func TestCheckWarnsAboutAMissingServerAndToken(t *testing.T) {
 		t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
 	}
 	wantAll(t, stdout, []string{"the host is ready", "warning: server URL is required", "warning: token is required"}, []string{"problem:"})
+}
+
+// check passes the settings of the runner to no program it starts, like run.
+func TestCheckKeepsTheTokenFromTheAgentProgram(t *testing.T) {
+	dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
+	seen := filepath.Join(t.TempDir(), "seen")
+	// A stand-in that notes the token it inherits at each start.
+	script := "#!/bin/sh\n" +
+		`echo "$1 token=$WINDKRAFT_RUNNER_TOKEN" >>'` + seen + "'\n" +
+		"exec '" + testutil.BuildTool(t, "fakeagent") + `' "$@"` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "bin", "claude"), []byte(script), 0o700); err != nil { //nolint:gosec // a program of the test
+		t.Fatal(err)
+	}
+	// The real environment, as in the program: a lookup of the test would not reach a child process.
+	t.Setenv("WINDKRAFT_RUNNER_SERVER", "https://api.example.com")
+	t.Setenv("WINDKRAFT_RUNNER_TOKEN", "made-up")
+	t.Setenv(agent.EnvAgyNoUpdate, "")
+
+	var out, errOut strings.Builder
+	code := execute(t.Context(), []string{"check", "--work-dir", t.TempDir()}, &out, &errOut, os.LookupEnv)
+	if code != 0 {
+		t.Fatalf("code %d\n%s\n%s", code, out.String(), errOut.String())
+	}
+	wantAll(t, out.String(), []string{"the host is ready"}, []string{"warning: server", "warning: token"})
+	starts, err := os.ReadFile(filepath.Clean(seen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(starts), "--version token=") || strings.Contains(string(starts), "made-up") {
+		t.Errorf("starts of the agent program:\n%s", starts)
+	}
 }
