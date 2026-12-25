@@ -818,15 +818,15 @@ type Run struct {
 	WriteOrder                int64
 	NotSent                   bool
 	UsageEstimatedRequests    *int64
+	BriefBytes                *int64
+	Plugins                   []byte
+	Skills                    []string
 	UsageSplitRequests        *int64
 	UsageInputCostMicros      *int64
 	UsageOutputCostMicros     *int64
 	UsageCacheReadCostMicros  *int64
 	UsageCacheWriteCostMicros *int64
 	UsageCacheSavedMicros     *int64
-	BriefBytes                *int64
-	Plugins                   []byte
-	Skills                    []string
 }
 
 type RunRecording struct {

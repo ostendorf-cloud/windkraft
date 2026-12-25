@@ -30,7 +30,7 @@ func TestUsageCostSplitMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const version, before = 20261225130620, 20261225105226
+	const version, before = 20261225182232, 20261225143213
 	if _, err := migrations.UpTo(t.Context(), before); err != nil {
 		t.Fatal(err)
 	}
