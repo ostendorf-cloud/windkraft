@@ -17,7 +17,7 @@ import (
 // as unknown.
 func TestRunContextMigration(t *testing.T) {
 	t.Parallel()
-	const before, after = 20261224234618, 20261225033540
+	const before, after = 20261225050143, 20261225074744
 	conn, err := sql.Open("pgx", dbtest.New(t))
 	if err != nil {
 		t.Fatal(err)
