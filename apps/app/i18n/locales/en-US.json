@@ -2927,6 +2927,8 @@
       "startedTask": "A run of the created task started already. Canceling the task stops it.",
       "canceledTask": "A new task with the same content is created in the backlog. The canceled one stays canceled.",
       "values": "The values from before the action return, unless somebody changed them since.",
+      "parkedTask": "The task starts again, and a new run can begin. A stopped run does not resume.",
+      "activatedTask": "The task goes back to the backlog, and a running run stops. The orchestrator cannot start it again.",
       "round": "The round is canceled. Running runs stop and waiting ones never start. What was spent stays in the usage."
     },
     "notReacting": {

@@ -1926,6 +1926,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(204).end()
     return
   }
+  if (url.pathname === '/__mock/backlog-entries' && method === 'POST') {
+    orchestrator.backlog()
+    response.writeHead(204).end()
+    return
+  }
   if (url.pathname === '/__mock/orchestrator-off' && method === 'POST') {
     orchestrator.off()
     response.writeHead(204).end()

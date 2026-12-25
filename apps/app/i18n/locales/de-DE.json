@@ -2927,6 +2927,8 @@
       "startedTask": "Ein Lauf der angelegten Aufgabe hat schon begonnen. Der Abbruch der Aufgabe stoppt ihn.",
       "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt. Die abgebrochene bleibt abgebrochen.",
       "values": "Die Werte von vor der Handlung kommen zurück, außer jemand hat sie seitdem geändert.",
+      "parkedTask": "Die Aufgabe startet wieder, und ein neuer Lauf kann beginnen. Ein gestoppter Lauf wird nicht fortgesetzt.",
+      "activatedTask": "Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf stoppt. Der Orchestrator kann sie dann nicht starten.",
       "round": "Die Runde wird abgebrochen. Laufende Läufe stoppen, wartende starten nicht mehr. Der bisherige Verbrauch bleibt erfasst."
     },
     "notReacting": {

@@ -112,6 +112,40 @@ test('a person accepts a round of opinions and takes it back while it runs', asy
   expect(await overflow()).toBe(0)
 })
 
+test('the dialog says what taking back a park and a start does', async ({ page, request }) => {
+  await request.post(`${apiOrigin}/__mock/backlog-entries`)
+  for (const [locale, region, button, cancel, park, start] of [
+    [
+      'en-US',
+      'Log',
+      'Take back action',
+      'Cancel',
+      'The task starts again, and a new run can begin.',
+      'The task goes back to the backlog, and a running run stops.',
+    ],
+    [
+      'de-DE',
+      'Protokoll',
+      'Handlung zurücknehmen',
+      'Abbrechen',
+      'Die Aufgabe startet wieder, und ein neuer Lauf kann beginnen.',
+      'Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf stoppt.',
+    ],
+  ] as const) {
+    await page.goto(`/${locale}/orchestrator`)
+    const buttons = page.getByRole('region', { name: region }).getByRole('button', { name: button })
+    await expect(buttons).toHaveCount(2)
+    // The log lists the park first.
+    for (const [index, text] of [park, start].entries()) {
+      await buttons.nth(index).click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toContainText(text)
+      await dialog.getByRole('button', { name: cancel }).click()
+      await expect(dialog).toHaveCount(0)
+    }
+  }
+})
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`the page and its dialog have enough contrast in the ${scheme} theme`, async ({ page, request }) => {
     await request.post(`${apiOrigin}/__mock/orchestrator`)

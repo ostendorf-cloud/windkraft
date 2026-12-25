@@ -217,6 +217,15 @@ export function createOrchestrator(user: Schemas['User']) {
     ]
   }
 
+  /** A performed park and a performed start. */
+  function backlog() {
+    mode = 'external'
+    entries = [
+      entry(1, { operation: 'deferTask', created_at: '2026-12-20T09:01:00Z' }),
+      entry(2, { operation: 'activateTask' }),
+    ]
+  }
+
   function decide(id: string, what: string, comment: string | null) {
     const found = entries.find((e) => e.id === id)
     if (!found) return null
@@ -268,5 +277,5 @@ export function createOrchestrator(user: Schemas['User']) {
     return null
   }
 
-  return { reset, fill, opinions, route, proposals, isOff, off, propose, silent, built, outside, performed }
+  return { reset, fill, opinions, backlog, route, proposals, isOff, off, propose, silent, built, outside, performed }
 }
