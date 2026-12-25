@@ -102,19 +102,19 @@ export const runners: Schemas['Runner'][] = [
   runner(
     1,
     'windows-wsl',
-    { cpu: 34, memory: [9, 16], disk: [96, 250] },
+    { cpu: 58, memory: [9, 16], disk: [96, 250] },
     {
-      live_runs: 1,
+      live_runs: 2,
       boundary: { state: 'active' },
-      capacity: [capacity('codex', 2, 'night'), capacity('antigravity', 1, 'lab')],
+      capacity: [capacity('codex', 1, 'night'), capacity('antigravity', 1, 'lab')],
     },
   ),
   // The chart of the runner lets its agents run without a box: a pod cannot build one.
   runner(
     2,
     'cluster-pod',
-    { cpu: 6, memory: [2, 8], disk: [14, 50] },
-    { live_runs: 0, boundary: { state: 'off' }, capacity: [capacity('claude', 1, 'work')] },
+    { cpu: 47, memory: [5, 8], disk: [14, 50] },
+    { live_runs: 1, boundary: { state: 'off' }, capacity: [capacity('claude', 1, 'work')] },
   ),
 ]
 
@@ -167,6 +167,8 @@ export const sessions: Schemas['Session'][] = [
   session(2, 0, 'work', 'claude', 'Filter the order list by status'),
   session(3, 0, 'team', 'claude', 'Show the delivery date'),
   session(4, 1, 'night', 'codex', 'Cache the product images'),
+  session(5, 1, 'lab', 'antigravity', 'Check the sign-in of the shop'),
+  session(6, 2, 'work', 'claude', 'Describe the order export'),
 ]
 
 // One line of usage for each account, step and project: what it uses in an ordinary stretch of six
@@ -449,57 +451,83 @@ export function limitActivity(url: URL): Schemas['LimitActivity'] {
   }
 }
 
-// The open tasks of this moment, by what they do or wait for.
-export const activityToday: Schemas['ActivityToday'] = {
-  date: '2026-12-19',
-  time_zone: 'UTC',
-  open: 12,
-  backlog: 9,
-  running: 4,
-  waiting: { total: 8, runner: 2, limit: 1, dependency: 2, person: 3, orchestrator: 0, other: 0 },
-  closed: { done: 6, canceled: 1 },
-}
+// The open tasks of the week, oldest first, in stretches of six hours: what they do or wait for. All
+// six slots are taken while a task waits for a runner. The last stretch is the one of `now`.
+const week = (
+  [
+    // buckets, running, runner, limit, dependency, person
+    [4, 6, 3, 1, 2, 5],
+    [4, 3, 0, 0, 1, 3],
+    [4, 6, 2, 1, 2, 4],
+    [4, 6, 4, 0, 1, 5],
+    [4, 4, 0, 1, 2, 4],
+    [4, 6, 2, 2, 2, 4],
+    [2, 6, 3, 1, 1, 4],
+    [4, 6, 2, 1, 1, 4],
+  ] as const
+).flatMap(([buckets, running, runner, limit, dependency, person]) =>
+  Array.from({ length: buckets }, () => ({ running, runner, limit, dependency, person })),
+)
 
 const kinds = ['running', 'runner', 'limit', 'dependency', 'person'] as const
 
+/** The buckets of six hours of a range, each with its tasks and the seconds it has lasted. */
+function history(url: URL) {
+  const sixHours = new URL(url)
+  sixHours.searchParams.set('bucket', '6h')
+  const { starts } = asked(sixHours)
+  return starts.map((start, index) => ({
+    start,
+    tasks: week[Math.max(0, week.length - starts.length + index)]!,
+    seconds: (Math.min(start + sizes['6h'], now.getTime()) - start) / 1000,
+  }))
+}
+
+const today = week.at(-1)!
+const waiting = today.runner + today.limit + today.dependency + today.person
+
+export const activityToday: Schemas['ActivityToday'] = {
+  date: '2026-12-19',
+  time_zone: 'UTC',
+  open: today.running + waiting,
+  backlog: 9,
+  running: today.running,
+  waiting: {
+    total: waiting,
+    runner: today.runner,
+    limit: today.limit,
+    dependency: today.dependency,
+    person: today.person,
+    orchestrator: 0,
+    other: 0,
+  },
+  closed: { done: 6, canceled: 1 },
+}
+
+// The waits that ended in the week: how often, how long half of them and the slowest tenth took.
+const runnerWaits = { count: 84, median_seconds: 660, slowest_tenth_seconds: 2400 }
+const personWaits = { count: 96, median_seconds: 10_800, slowest_tenth_seconds: 50_400 }
+
 /** The answer of `/v1/activity/tasks`. The last stretch holds the numbers of today. */
 export function taskActivity(url: URL): Schemas['TaskActivity'] {
-  const { from, to, bucket, starts } = asked(url)
-  const of = (kind: (typeof kinds)[number]) =>
-    kind === 'running' ? activityToday.running : activityToday.waiting[kind]
+  const { from, to, bucket } = asked(url)
   return {
     from,
     to,
     bucket: bucket as Schemas['TaskActivity']['bucket'],
     time_zone: url.searchParams.get('time_zone') ?? 'UTC',
     recorded_from: from,
-    points: starts.flatMap((start, index) =>
-      kinds.map((kind, k) => ({
+    points: history(url).flatMap(({ start, tasks }) =>
+      kinds.map((kind) => ({
         start: new Date(start).toISOString(),
         kind,
         reason: kind === 'runner' ? 'no_slot' : '',
-        // A change every few hours, back from the numbers of now.
-        average: Math.max(
-          0,
-          of(kind) + Math.round(Math.sin(Math.floor((starts.length - 1 - index) / 4) * (k + 1))),
-        ),
+        average: tasks[kind],
       })),
     ),
     waits: {
-      runner: {
-        count: 14,
-        median_seconds: 660,
-        slowest_tenth_seconds: 2400,
-        open: 2,
-        oldest_open_seconds: 900,
-      },
-      person: {
-        count: 9,
-        median_seconds: 1500,
-        slowest_tenth_seconds: 7200,
-        open: 3,
-        oldest_open_seconds: 5400,
-      },
+      runner: { ...runnerWaits, open: today.runner, oldest_open_seconds: 900 },
+      person: { ...personWaits, open: today.person, oldest_open_seconds: 19_800 },
       orchestrator: { count: 0, open: 0 },
     },
     start_to_done: { count: 6, median_seconds: 5400, slowest_tenth_seconds: 14_400 },
@@ -507,10 +535,16 @@ export function taskActivity(url: URL): Schemas['TaskActivity'] {
   }
 }
 
-/** The answer of `/v1/activity/reading`: what held the work up, and the busy host. */
+/** The answer of `/v1/activity/reading`: what held the work up, computed from the chart, and the busy host. */
 export function activityReading(url: URL): Schemas['ActivityReading'] {
   const { from, to } = asked(url)
   const linux = runners[0]!
+  const stretches = history(url)
+  const sum = (value: (stretch: (typeof stretches)[number]) => number) =>
+    stretches.reduce((total, stretch) => total + value(stretch), 0)
+  const slots = runners.flatMap((on) => on.capacity).reduce((total, item) => total + item.slots, 0)
+  const person = sum((s) => s.tasks.person * s.seconds)
+  const held = sum((s) => (s.tasks.runner + s.tasks.limit + s.tasks.dependency + s.tasks.person) * s.seconds)
   return {
     from,
     to,
@@ -518,14 +552,20 @@ export function activityReading(url: URL): Schemas['ActivityReading'] {
     findings: [
       {
         key: 'slots_full_host_busy',
-        full_share: 0.7,
-        median_seconds: 660,
+        full_share: sum((s) => (s.tasks.running >= slots ? s.seconds : 0)) / sum((s) => s.seconds),
+        median_seconds: runnerWaits.median_seconds,
         runner_id: linux.id,
         runner_name: linux.name,
         cpu_percent: 91,
         memory_percent: 82,
       },
-      { key: 'person', held_seconds: 27_000, share: 0.5, median_seconds: 1500, slowest_tenth_seconds: 7200 },
+      {
+        key: 'person',
+        held_seconds: person,
+        share: person / held,
+        median_seconds: personWaits.median_seconds,
+        slowest_tenth_seconds: personWaits.slowest_tenth_seconds,
+      },
     ],
   }
 }
@@ -559,10 +599,11 @@ export function resourceActivity(url: URL): Schemas['ResourceActivity'] {
   }
 }
 
-/** The answer of `/v1/runs/activity`, by runner: the runs of this moment in every stretch. */
+/** The answer of `/v1/runs/activity`, by runner: the running tasks of the week, shared by the slots in use. */
 export function runActivity(url: URL): Schemas['RunActivity'] {
-  const { from, to, bucket, starts } = asked(url)
+  const { from, to, bucket } = asked(url)
   const size = sizes[bucket]
+  const stretches = history(url)
   const load = (start: number, average: number) => ({
     start: new Date(start).toISOString(),
     run_seconds: (average * size) / 1000,
@@ -574,9 +615,13 @@ export function runActivity(url: URL): Schemas['RunActivity'] {
     to,
     bucket: bucket as Schemas['RunActivity']['bucket'],
     group_by: 'runner',
-    buckets: starts.map((start) => load(start, activityToday.running)),
-    points: starts.flatMap((start) =>
-      runners.map((on) => ({ ...load(start, on.live_runs), key: on.id, label: on.name })),
+    buckets: stretches.map(({ start, tasks }) => load(start, tasks.running)),
+    points: stretches.flatMap(({ start, tasks }) =>
+      runners.map((on) => ({
+        ...load(start, (on.live_runs * tasks.running) / today.running),
+        key: on.id,
+        label: on.name,
+      })),
     ),
   }
 }
