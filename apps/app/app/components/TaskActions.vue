@@ -142,7 +142,7 @@ const cancel = () => {
           <UiDialogTitle>{{ t('task.action.passOn') }}</UiDialogTitle>
           <UiDialogDescription>{{ t('task.action.passOnHint') }}</UiDialogDescription>
         </UiDialogHeader>
-        <p v-if="failure" role="alert" class="text-destructive">{{ failure }}</p>
+        <p v-if="failure" role="alert" class="wrap-anywhere text-destructive">{{ failure }}</p>
         <UiField>
           <UiFieldLabel for="pass-on-reason">{{ t('task.action.reason') }}</UiFieldLabel>
           <UiInput id="pass-on-reason" v-model="reason" maxlength="500" required />
@@ -167,7 +167,7 @@ const cancel = () => {
         </UiDialogHeader>
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <CircleAlert />
-          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <UiField v-if="dialog === 'move'">
           <UiFieldLabel for="move-step">{{ t('task.move.step') }}</UiFieldLabel>

@@ -145,7 +145,7 @@ async function submit() {
           :maxlength="commentMaxLength"
           :aria-invalid="!!fieldError"
         />
-        <UiFieldError :errors="[fieldError ?? undefined]" />
+        <UiFieldError class="wrap-anywhere" :errors="[fieldError ?? undefined]" />
       </UiField>
       <div>
         <UiButton type="submit" size="sm" :disabled="busy">{{ t('task.comment.submit') }}</UiButton>

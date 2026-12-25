@@ -71,7 +71,7 @@ async function save() {
     <UiCardContent>
       <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
         <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <UiField orientation="horizontal">
           <UiSwitch id="default-run-none" v-model="none" :disabled="!settings.data.value" />

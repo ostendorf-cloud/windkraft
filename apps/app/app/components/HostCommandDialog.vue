@@ -57,7 +57,7 @@ async function copy(text: string) {
       </UiDialogHeader>
       <UiAlert v-if="failure" variant="destructive" role="alert">
         <CircleAlert />
-        <UiAlertDescription>{{ failure }}</UiAlertDescription>
+        <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
       </UiAlert>
       <template v-if="command">
         <pre

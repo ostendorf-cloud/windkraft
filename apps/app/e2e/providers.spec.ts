@@ -95,6 +95,38 @@ test('a runner that holds the most accounts says so, not that it is too old', as
   await expect(dialog).not.toContainText('too old')
 })
 
+for (const scheme of ['light', 'dark'] as const) {
+  test(`a long name in a refusal wraps inside the dialog at phone width, ${scheme}`, async ({ page }) => {
+    // A name that cannot break, in the reason of the server.
+    const reason = `The account ${'n'.repeat(120)} exists already`
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto('/en-US/providers')
+    await page.route(`${apiOrigin}/v1/provider-accounts`, (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 409,
+            contentType: 'application/problem+json',
+            headers: {
+              'Access-Control-Allow-Origin': new URL(page.url()).origin,
+              'Access-Control-Allow-Credentials': 'true',
+            },
+            body: JSON.stringify(problem(409, 'conflict', reason).body),
+          })
+        : route.fallback(),
+    )
+    await page
+      .getByTestId('provider-claude')
+      .getByRole('button', { name: /Add account/ })
+      .click()
+    const dialog = page.getByRole('dialog', { name: 'Add an account for Claude Code' })
+    await dialog.getByLabel('Account name').fill('second')
+    await dialog.getByRole('button', { name: 'Add account' }).click()
+    await expect(dialog.getByRole('alert')).toContainText(reason)
+    expect(await dialog.evaluate((box) => box.scrollWidth - box.clientWidth)).toBeLessThanOrEqual(0)
+  })
+}
+
 test.describe('with live events', () => {
   test.use({ liveEvents: true })
 

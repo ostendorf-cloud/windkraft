@@ -50,7 +50,7 @@ defineExpose({ focusInvalid })
       <form :id="formId" novalidate class="flex flex-col gap-4" @submit.prevent="emit('submit')">
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <CircleAlert />
-          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <slot />
       </form>

@@ -58,7 +58,7 @@ async function save() {
     <UiCardContent>
       <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
         <UiAlert v-if="failure" variant="destructive" role="alert">
-          <UiAlertDescription>{{ failure }}</UiAlertDescription>
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <p v-if="settings.data.value && models.length === 0" class="text-sm text-muted-foreground">
           {{ t('settings.opinions.none') }}

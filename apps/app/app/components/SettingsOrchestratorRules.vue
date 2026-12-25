@@ -128,7 +128,7 @@ async function remove() {
     <p class="text-sm text-muted-foreground">{{ t('orchestrator.settings.rules.text') }}</p>
     <UiAlert v-if="failure" variant="destructive" role="alert">
       <CircleAlert />
-      <UiAlertDescription>{{ failure }}</UiAlertDescription>
+      <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
     </UiAlert>
     <div v-if="rules.status.value === 'pending'" role="status">
       <span class="sr-only">{{ t('states.loading') }}</span>
