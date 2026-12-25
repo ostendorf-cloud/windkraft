@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import type { Page } from '@playwright/test'
 import type { Schemas } from '@windkraft/api-client'
 import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
 
@@ -407,6 +408,20 @@ test('a reject that cancels the task of an agent takes a reason', async ({ page 
 })
 
 test.describe('the view Hold-ups', () => {
+  /**
+   * Opens the view and waits for the answers of the named reports. On a busy host an answer can take longer
+   * than `expect` waits.
+   */
+  async function openWithAnswers(page: Page, ...reports: ('tasks' | 'today')[]) {
+    const answers = reports.map((report) =>
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === `/v1/activity/${report}` && response.ok(),
+      ),
+    )
+    await page.goto('/en-US/activity?view=hold-ups')
+    await Promise.all(answers)
+  }
+
   const graphs = ['activity-tasks', 'activity-slots', 'activity-cpu', 'activity-memory', 'activity-quota']
 
   test('says what holds the work up and lives in the address', async ({ page }) => {
@@ -497,7 +512,7 @@ test.describe('the view Hold-ups', () => {
   for (const scheme of ['light', 'dark'] as const) {
     test(`has no accessibility finding in ${scheme} mode`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
-      await page.goto('/en-US/activity?view=hold-ups')
+      await openWithAnswers(page, 'tasks')
       await expect(page.getByTestId('activity-days-chart')).toBeVisible()
       expect(await accessibilityFindings(page)).toEqual([])
     })
@@ -512,7 +527,7 @@ test.describe('the view Hold-ups', () => {
       body.points = body.points.filter((p) => Date.parse(p.start) >= recorded)
       await route.fulfill({ response, json: body })
     })
-    await page.goto('/en-US/activity?view=hold-ups')
+    await openWithAnswers(page, 'tasks')
     const rows = page.getByTestId('activity-tasks').locator('tbody tr')
     await expect(rows.first().locator('td').first()).toHaveText('not known')
     await expect(rows.last().locator('td').first()).toHaveText('0')
@@ -537,7 +552,7 @@ test.describe('the view Hold-ups', () => {
           }),
         })
       })
-      await page.goto('/en-US/activity?view=hold-ups')
+      await openWithAnswers(page, 'today', 'tasks')
       await expect(page.getByTestId('today-open')).toHaveText('7')
       await expect(page.getByTestId('today-utc')).toContainText('The days are in UTC')
       await expect(page.getByTestId('days-utc')).toContainText('The days are in UTC')
