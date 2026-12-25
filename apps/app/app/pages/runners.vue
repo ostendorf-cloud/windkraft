@@ -138,19 +138,8 @@ async function rotate(runner: Runner) {
   }
 }
 
-// The dialogs have no trigger of their own: the page gives the focus back to the button that started the
-// flow, the button of a menu or New runner. Each start sets it, so an earlier one is never used.
-let opener: HTMLElement | null = null
-function openDialog(runner: Runner, kind: 'metrics' | 'edit' | 'rotate' | 'remove', button: HTMLElement) {
-  opener = button
-  const target = { metrics: showingMetrics, edit: editing, rotate: rotating, remove: deleting }[kind]
-  target.value = runner
-}
-function createRunner(event: MouseEvent) {
-  opener = event.currentTarget as HTMLElement
-  creating.value = true
-}
-const dialogOpen = computed(
+// The dialogs that the menu of a card or New runner starts.
+const remember = useOpener(
   () =>
     creating.value ||
     metricsOpen.value ||
@@ -159,9 +148,15 @@ const dialogOpen = computed(
     deleteOpen.value ||
     tokenOpen.value,
 )
-watch(dialogOpen, (open) => {
-  if (!open) setTimeout(() => opener?.isConnected && opener.focus())
-})
+function openDialog(runner: Runner, kind: 'metrics' | 'edit' | 'rotate' | 'remove', button: HTMLElement) {
+  remember(button)
+  const target = { metrics: showingMetrics, edit: editing, rotate: rotating, remove: deleting }[kind]
+  target.value = runner
+}
+function createRunner(event: MouseEvent) {
+  remember(event.currentTarget as HTMLElement)
+  creating.value = true
+}
 
 const startCommand = computed(() => `runner run --server ${$settings.api_url} --token-file /path/to/token`)
 </script>

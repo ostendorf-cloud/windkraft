@@ -13,6 +13,7 @@ const props = defineProps<{
   proposes?: boolean
   /** How urgent the item is, in the inbox. */
   level?: Schemas['NotificationLevel']
+  time?: string
 }>()
 
 const { t } = useI18n()
@@ -37,48 +38,48 @@ const release = computed(() => {
   const value = taskRelease(props.task)
   return value === nextRelease ? t('releases.next') : value
 })
+
+// The short facts come first, so that a long reason cannot push them out of the cut line.
+const line = computed(() => {
+  const { hold } = props.task
+  return [
+    props.projectName,
+    waits.value,
+    hold?.until_task && t('task.hold.row', { number: hold.until_task.number }),
+    props.proposes && t('inbox.proposes'),
+    props.note,
+    hold && t('task.hold.held', { reason: hold.reason }),
+  ]
+})
 </script>
 
 <template>
-  <UiItem as-child variant="outline" size="sm" class="data-[selected=true]:bg-accent">
-    <NuxtLink :to="to" :data-selected="selected" :aria-current="selected ? 'true' : undefined">
-      <UiItemMedia class="w-5">
-        <RotorMark v-if="running" turning />
-      </UiItemMedia>
-      <UiItemContent class="min-w-0 basis-48">
-        <UiItemTitle class="w-full min-w-0 items-start">
-          <span class="shrink-0 tabular-nums text-muted-foreground">#{{ task.number }}</span>
-          <span class="min-w-0 wrap-anywhere">{{ task.title }}</span>
-        </UiItemTitle>
-        <UiItemDescription v-if="projectName || note" class="wrap-anywhere">
-          {{ [projectName, note].filter(Boolean).join(' · ') }}
-        </UiItemDescription>
-        <!-- Plain text: the row is a link already, the links are on the page of the task. -->
-        <UiItemDescription v-if="waits">{{ waits }}</UiItemDescription>
-        <UiItemDescription v-if="task.hold" class="wrap-anywhere">
-          {{ t('task.hold.held', { reason: task.hold.reason }) }}
-        </UiItemDescription>
-        <!-- A line of its own: a long reason is cut and would take the number with it. -->
-        <UiItemDescription v-if="task.hold?.until_task">
-          {{ t('task.hold.row', { number: task.hold.until_task.number }) }}
-        </UiItemDescription>
-        <UiItemDescription v-if="proposes">{{ t('inbox.proposes') }}</UiItemDescription>
-      </UiItemContent>
-      <UiItemActions class="max-w-full flex-wrap justify-end">
-        <ItemLevelBadge v-if="level" :level="level" />
-        <span class="text-sm text-muted-foreground">{{ priority }}</span>
-        <UiBadge v-if="release" variant="outline">
-          <span class="sr-only">{{ t('task.field.release') }}: </span>{{ release }}
-        </UiBadge>
-        <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
-        <UiBadge v-if="task.created_by === 'system'" variant="secondary">
-          {{ t('task.createdBySystem') }}
-        </UiBadge>
-        <UiBadge v-if="task.report_count > 1" variant="secondary">
-          {{ t('reports.count', { count: task.report_count }) }}
-        </UiBadge>
-        <TaskStateBadge :state="task.state" />
-      </UiItemActions>
-    </NuxtLink>
-  </UiItem>
+  <ListRow
+    :to="to"
+    :selected="selected"
+    :number="task.number"
+    :title="task.title"
+    :line="line"
+    :time="time"
+    clamp
+  >
+    <template #media>
+      <RotorMark v-if="running" turning />
+    </template>
+    <template #badges>
+      <ItemLevelBadge v-if="level" :level="level" />
+      <span class="text-sm text-muted-foreground">{{ priority }}</span>
+      <UiBadge v-if="release" variant="outline">
+        <span class="sr-only">{{ t('task.field.release') }}: </span>{{ release }}
+      </UiBadge>
+      <UiBadge v-if="suggestion" variant="secondary">{{ suggestion }}</UiBadge>
+      <UiBadge v-if="task.created_by === 'system'" variant="secondary">
+        {{ t('task.createdBySystem') }}
+      </UiBadge>
+      <UiBadge v-if="task.report_count > 1" variant="secondary">
+        {{ t('reports.count', { count: task.report_count }) }}
+      </UiBadge>
+      <TaskStateBadge :state="task.state" />
+    </template>
+  </ListRow>
 </template>

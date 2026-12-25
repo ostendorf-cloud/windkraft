@@ -66,59 +66,65 @@ async function decide(item: Schemas['IncomingItem'], action: 'accept' | 'ignore'
     </template>
     <ul class="flex flex-col gap-2">
       <li v-for="item in items" :key="item.id">
-        <UiCard>
-          <UiCardContent class="flex min-w-0 flex-col gap-3 wrap-anywhere">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div class="min-w-0">
-                <h2 class="font-medium">{{ item.title }}</h2>
-                <p class="text-sm text-muted-foreground">
-                  {{ item.source_name }} · {{ item.number_label }}
-                  <template v-if="item.author"> · {{ t('incoming.by', { author: item.author }) }}</template>
-                </p>
-              </div>
-              <UiBadge variant="outline">{{ t(`incoming.state.${item.state}`) }}</UiBadge>
-            </div>
-            <p v-if="item.body" class="line-clamp-3 text-sm whitespace-pre-wrap">
-              {{ item.body }}
-            </p>
-            <ul v-if="item.labels.length > 0" :aria-label="t('incoming.labels')" class="flex flex-wrap gap-1">
+        <ListRow
+          :title="item.title"
+          :line="[
+            item.source_name,
+            item.number_label,
+            item.author && t('incoming.by', { author: item.author }),
+          ]"
+        >
+          <!-- What a person decides from, so only while the item waits. -->
+          <template v-if="item.state === 'waiting' && item.body" #details>
+            <p class="line-clamp-3 text-sm whitespace-pre-wrap wrap-anywhere">{{ item.body }}</p>
+          </template>
+          <template #badges>
+            <ul
+              v-if="item.labels.length > 0"
+              :aria-label="t('incoming.labels')"
+              class="flex max-w-full flex-wrap justify-end gap-1 max-sm:justify-start"
+            >
               <li v-for="l in item.labels" :key="l" class="max-w-full">
-                <UiBadge variant="secondary" class="max-w-full shrink whitespace-normal">{{ l }}</UiBadge>
+                <UiBadge variant="secondary" class="max-w-full shrink whitespace-normal wrap-anywhere">{{
+                  l
+                }}</UiBadge>
               </li>
             </ul>
-            <div class="flex flex-wrap items-center gap-2">
-              <UiButton
+            <UiBadge variant="outline">{{ t(`incoming.state.${item.state}`) }}</UiBadge>
+          </template>
+          <template v-if="item.state === 'waiting' || item.task_id" #action>
+            <UiButton
+              v-if="item.state === 'waiting'"
+              size="sm"
+              :disabled="busy === item.id"
+              :aria-label="t('incoming.startLabel', { title: item.title })"
+              @click="decide(item, 'accept')"
+            >
+              {{ t('incoming.start') }}
+            </UiButton>
+            <UiButton v-else as-child size="sm" variant="outline">
+              <NuxtLink :to="localePath(`/tasks/${item.task_id}`)">{{ t('incoming.openTask') }}</NuxtLink>
+            </UiButton>
+          </template>
+          <template v-if="item.state === 'waiting' || safeIssueUrl(item.url)" #menu>
+            <RowMenu :name="item.title">
+              <UiDropdownMenuItem
                 v-if="item.state === 'waiting'"
-                size="sm"
                 :disabled="busy === item.id"
-                :aria-label="t('incoming.startLabel', { title: item.title })"
-                @click="decide(item, 'accept')"
-              >
-                {{ t('incoming.start') }}
-              </UiButton>
-              <UiButton
-                v-if="item.state === 'waiting'"
-                size="sm"
-                variant="outline"
-                :disabled="busy === item.id"
-                :aria-label="t('incoming.ignoreLabel', { title: item.title })"
-                @click="decide(item, 'ignore')"
+                @select="decide(item, 'ignore')"
               >
                 {{ t('incoming.ignore') }}
-              </UiButton>
-              <UiButton v-if="item.task_id" as-child size="sm" variant="outline">
-                <NuxtLink :to="localePath(`/tasks/${item.task_id}`)">{{ t('incoming.openTask') }}</NuxtLink>
-              </UiButton>
-              <UiButton v-if="safeIssueUrl(item.url)" as-child size="sm" variant="ghost">
+              </UiDropdownMenuItem>
+              <UiDropdownMenuItem v-if="safeIssueUrl(item.url)" as-child>
                 <a :href="safeIssueUrl(item.url) ?? undefined" target="_blank" rel="noopener noreferrer">
                   {{ t('incoming.openIssue') }}
                   <ExternalLink />
                   <span class="sr-only">{{ t('incoming.newTab') }}</span>
                 </a>
-              </UiButton>
-            </div>
-          </UiCardContent>
-        </UiCard>
+              </UiDropdownMenuItem>
+            </RowMenu>
+          </template>
+        </ListRow>
       </li>
     </ul>
     <LoadMore

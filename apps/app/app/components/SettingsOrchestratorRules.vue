@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { ApiError, type Schemas } from '@windkraft/api-client'
-import { CircleAlert, Pencil, Plus, Trash2 } from '@lucide/vue'
+import { CircleAlert, Plus } from '@lucide/vue'
 
 // The rules of a person: one sentence each on how the orchestrator acts, for all projects or for one.
 type Rule = Schemas['OrchestratorRule']
@@ -42,6 +42,19 @@ const dialogFailure = ref<string | null>(null)
 const busy = ref(false)
 const form = ref<{ focusInvalid: () => void } | null>(null)
 
+const deleting = ref<Rule | null>(null)
+const deleteOpen = computed({
+  get: () => deleting.value !== null,
+  set: (value: boolean) => {
+    if (!value) deleting.value = null
+  },
+})
+const remember = useOpener(() => open.value || deleteOpen.value)
+function askDelete(rule: Rule, button: HTMLElement) {
+  remember(button)
+  deleting.value = rule
+}
+
 const projectOptions = computed(() => {
   const list = [
     { value: '', label: t('orchestrator.settings.rules.allProjects') },
@@ -54,7 +67,8 @@ const projectOptions = computed(() => {
   return list
 })
 
-function edit(rule: Rule | null) {
+function edit(rule: Rule | null, button: HTMLElement) {
+  remember(button)
   edited.value = rule
   text.value = rule?.text ?? ''
   project.value = rule?.project_id ?? ''
@@ -103,13 +117,6 @@ async function submit() {
   }
 }
 
-const deleting = ref<Rule | null>(null)
-const deleteOpen = computed({
-  get: () => deleting.value !== null,
-  set: (value: boolean) => {
-    if (!value) deleting.value = null
-  },
-})
 async function remove() {
   const rule = deleting.value
   if (!rule) return
@@ -136,44 +143,41 @@ async function remove() {
         :status="items.length === 0 ? 'empty' : 'content'"
         :empty-text="t('orchestrator.settings.rules.empty')"
       >
-        <ul class="flex flex-col divide-y">
-          <li v-for="rule in items" :key="rule.id" class="flex min-w-0 flex-wrap items-center gap-2 py-3">
-            <div class="min-w-0 flex-1 basis-48">
-              <p :id="`${id}-rule-${rule.id}`" class="text-sm wrap-anywhere">{{ rule.text }}</p>
-              <p class="text-xs text-muted-foreground wrap-anywhere">
-                {{ rule.project_name ?? t('orchestrator.settings.rules.allProjects') }}
-              </p>
-            </div>
-            <UiSwitch
-              :model-value="rule.enabled"
-              :aria-label="t('orchestrator.settings.rules.enabled')"
-              :aria-describedby="`${id}-rule-${rule.id}`"
-              @update:model-value="setEnabled(rule, $event)"
-            />
-            <UiButton
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="t('orchestrator.settings.rules.edit')"
-              :aria-describedby="`${id}-rule-${rule.id}`"
-              @click="edit(rule)"
+        <ul class="flex flex-col gap-2">
+          <li v-for="rule in items" :key="rule.id" class="min-w-0">
+            <ListRow
+              :title="rule.text"
+              :title-id="`${id}-rule-${rule.id}`"
+              :line="[rule.project_name ?? t('orchestrator.settings.rules.allProjects')]"
             >
-              <Pencil />
-            </UiButton>
-            <UiButton
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="t('orchestrator.settings.rules.delete')"
-              :aria-describedby="`${id}-rule-${rule.id}`"
-              @click="deleting = rule"
-            >
-              <Trash2 />
-            </UiButton>
+              <template #control>
+                <UiSwitch
+                  :model-value="rule.enabled"
+                  :aria-label="t('orchestrator.settings.rules.enabled')"
+                  :aria-describedby="`${id}-rule-${rule.id}`"
+                  @update:model-value="setEnabled(rule, $event)"
+                />
+              </template>
+              <template #menu>
+                <RowMenu v-slot="{ choose }" :name="rule.text" :aria-describedby="`${id}-rule-${rule.id}`">
+                  <UiDropdownMenuItem @select="choose((button) => edit(rule, button))">
+                    {{ t('orchestrator.settings.rules.edit') }}
+                  </UiDropdownMenuItem>
+                  <UiDropdownMenuItem
+                    variant="destructive"
+                    @select="choose((button) => askDelete(rule, button))"
+                  >
+                    {{ t('orchestrator.settings.rules.delete') }}
+                  </UiDropdownMenuItem>
+                </RowMenu>
+              </template>
+            </ListRow>
           </li>
         </ul>
       </ViewState>
     </ViewState>
     <div>
-      <UiButton variant="outline" size="sm" @click="edit(null)">
+      <UiButton variant="outline" size="sm" @click="edit(null, $event.currentTarget as HTMLElement)">
         <Plus />
         {{ t('orchestrator.settings.rules.add') }}
       </UiButton>

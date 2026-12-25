@@ -56,6 +56,32 @@ const commandOpen = computed({
   },
 })
 
+// The dialogs that a button or the menu of a card starts. The setup of a new host can follow its creation.
+const remember = useOpener(
+  () =>
+    creating.value ||
+    editOpen.value ||
+    setupOpen.value ||
+    removeOpen.value ||
+    removeRunnerOpen.value ||
+    commandOpen.value,
+)
+/** The button that has the focus, for a start that does not say which button it was. */
+const focused = () => remember(document.activeElement as HTMLElement)
+function create() {
+  focused()
+  creating.value = true
+}
+function askSetup(host: Host) {
+  focused()
+  settingUp.value = host
+}
+type HostDialogKind = 'removingRunner' | 'editing' | 'commanding' | 'removing'
+function ask(kind: HostDialogKind, host: Host, button: HTMLElement) {
+  remember(button)
+  ;({ removingRunner, editing, commanding, removing })[kind].value = host
+}
+
 // A host takes an operation only while its machine is connected.
 function unable(host: Host): boolean {
   return running(host) || !host.connected
@@ -140,13 +166,13 @@ async function remove(host: Host) {
       <LoadingSkeleton shape="cards" grid="grid-cols-1" :count="3" />
     </template>
     <template #action>
-      <UiButton :disabled="off" @click="creating = true">
+      <UiButton :disabled="off" @click="create">
         <Plus />
         {{ t('host.create.button') }}
       </UiButton>
     </template>
     <template #empty-action>
-      <UiButton @click="creating = true">
+      <UiButton @click="create">
         <Plus />
         {{ t('host.create.button') }}
       </UiButton>
@@ -161,7 +187,41 @@ async function remove(host: Host) {
       <li v-for="host in items" :key="host.id" :data-testid="`host-${host.name}`">
         <UiCard>
           <UiCardHeader>
-            <h2 class="leading-none font-semibold wrap-anywhere">{{ host.name }}</h2>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h2 class="min-w-0 leading-none font-semibold wrap-anywhere">{{ host.name }}</h2>
+              <div class="ml-auto flex items-center gap-2">
+                <UiButton size="sm" :disabled="unable(host)" @click="askSetup(host)">{{
+                  t('host.setup.button')
+                }}</UiButton>
+                <RowMenu v-slot="{ choose }" :name="host.name">
+                  <UiDropdownMenuItem :disabled="unable(host)" @select="check(host)">{{
+                    t('host.check.button')
+                  }}</UiDropdownMenuItem>
+                  <template v-if="managed(host)">
+                    <UiDropdownMenuItem :disabled="unable(host)" @select="update(host)">{{
+                      t('host.update.button')
+                    }}</UiDropdownMenuItem>
+                    <UiDropdownMenuItem
+                      variant="destructive"
+                      :disabled="unable(host)"
+                      @select="choose((button) => ask('removingRunner', host, button))"
+                      >{{ t('host.removeRunner.button') }}</UiDropdownMenuItem
+                    >
+                  </template>
+                  <UiDropdownMenuItem @select="choose((button) => ask('editing', host, button))">{{
+                    t('host.edit.button')
+                  }}</UiDropdownMenuItem>
+                  <UiDropdownMenuItem @select="choose((button) => ask('commanding', host, button))">{{
+                    t('host.command.new')
+                  }}</UiDropdownMenuItem>
+                  <UiDropdownMenuItem
+                    variant="destructive"
+                    @select="choose((button) => ask('removing', host, button))"
+                    >{{ t('host.remove.button') }}</UiDropdownMenuItem
+                  >
+                </RowMenu>
+              </div>
+            </div>
             <UiCardDescription class="wrap-anywhere" data-testid="host-summary">
               {{ summary(host) }}
             </UiCardDescription>
@@ -180,39 +240,6 @@ async function remove(host: Host) {
             <p v-else class="text-sm text-muted-foreground">{{ t('host.operation.none') }}</p>
             <HostRunner v-if="settledRunner(host)" :runner-id="settledRunner(host)!" />
           </UiCardContent>
-          <UiCardFooter class="flex flex-wrap gap-2">
-            <UiButton size="sm" :disabled="unable(host)" @click="settingUp = host">{{
-              t('host.setup.button')
-            }}</UiButton>
-            <UiButton size="sm" variant="secondary" :disabled="unable(host)" @click="check(host)">{{
-              t('host.check.button')
-            }}</UiButton>
-            <UiButton
-              v-if="managed(host)"
-              size="sm"
-              variant="secondary"
-              :disabled="unable(host)"
-              @click="update(host)"
-              >{{ t('host.update.button') }}</UiButton
-            >
-            <UiButton
-              v-if="managed(host)"
-              size="sm"
-              variant="outline"
-              :disabled="unable(host)"
-              @click="removingRunner = host"
-              >{{ t('host.removeRunner.button') }}</UiButton
-            >
-            <UiButton variant="outline" size="sm" @click="editing = host">{{
-              t('host.edit.button')
-            }}</UiButton>
-            <UiButton variant="outline" size="sm" @click="commanding = host">{{
-              t('host.command.new')
-            }}</UiButton>
-            <UiButton variant="outline" size="sm" @click="removing = host">{{
-              t('host.remove.button')
-            }}</UiButton>
-          </UiCardFooter>
         </UiCard>
       </li>
     </ul>

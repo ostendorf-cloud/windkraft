@@ -11,8 +11,8 @@ defineProps<{
 }>()
 const emit = defineEmits<{
   add: []
-  edit: [account: Schemas['ProviderAccount']]
-  remove: [account: Schemas['ProviderAccount']]
+  edit: [account: Schemas['ProviderAccount'], opener: HTMLElement]
+  remove: [account: Schemas['ProviderAccount'], opener: HTMLElement]
   signIn: [runner: Schemas['Runner'], agentType: Schemas['AgentType'], account: string]
 }>()
 const { t } = useI18n()
@@ -45,8 +45,8 @@ const { t } = useI18n()
         :key="account.name"
         :account="account"
         :runners="runners"
-        @edit="emit('edit', account)"
-        @remove="emit('remove', account)"
+        @edit="emit('edit', account, $event)"
+        @remove="emit('remove', account, $event)"
         @sign-in="(runner, type, name) => emit('signIn', runner, type, name)"
       />
     </UiCardContent>

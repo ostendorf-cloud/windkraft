@@ -74,21 +74,13 @@ const lists = computed(() => [
           <h2 class="font-medium">{{ list.title }} ({{ list.count }})</h2>
           <ul class="flex flex-col gap-2" :aria-label="list.title">
             <li v-for="row in list.rows" :key="row.id">
-              <UiItem as-child variant="outline" size="sm" class="data-[selected=true]:bg-accent">
-                <NuxtLink
-                  :to="to(row.id)"
-                  :data-selected="selected === row.id"
-                  :aria-current="selected === row.id ? 'true' : undefined"
-                >
-                  <UiItemContent class="min-w-0">
-                    <UiItemTitle class="w-full min-w-0 items-start">
-                      <span class="shrink-0 tabular-nums text-muted-foreground">#{{ row.number }}</span>
-                      <span class="min-w-0 wrap-anywhere">{{ row.title }}</span>
-                    </UiItemTitle>
-                    <UiItemDescription>{{ row.text }}</UiItemDescription>
-                  </UiItemContent>
-                </NuxtLink>
-              </UiItem>
+              <ListRow
+                :to="to(row.id)"
+                :selected="selected === row.id"
+                :number="row.number"
+                :title="row.title"
+                :line="[row.text]"
+              />
             </li>
           </ul>
           <p v-if="list.count > list.rows.length" class="text-muted-foreground">

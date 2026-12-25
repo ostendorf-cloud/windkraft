@@ -2,7 +2,7 @@
 
 import type { Page } from '@playwright/test'
 
-import { expect, test, unique } from './fixtures'
+import { chooseFromMenu, expect, test, unique } from './fixtures'
 import { problem } from '../e2e/mock-problem.ts'
 
 /** Creates a runner through the dialog of the Runners page and returns its ID. */
@@ -57,21 +57,22 @@ test.describe('hosts', () => {
 
     const card = page.getByTestId(`host-${name}`)
     await expect(card.getByTestId('host-summary')).toHaveText('Waits for the machine')
-    await expect(card.getByRole('button', { name: 'Run check' })).toBeDisabled()
+    await card.getByRole('button', { name: `Actions for ${name}` }).click()
+    await expect(page.getByRole('menuitem', { name: 'Run check' })).toBeDisabled()
   })
 
   test('a host is renamed and removed', async ({ page }) => {
     const name = unique('edit')
     await addHost(page, name)
 
-    await page.getByTestId(`host-${name}`).getByRole('button', { name: 'Rename' }).click()
+    await chooseFromMenu(page.getByTestId(`host-${name}`), 'Rename')
     const edit = page.getByRole('dialog', { name: 'Rename host' })
     await edit.getByLabel('Name').fill(`${name}-2`)
     await edit.getByRole('button', { name: 'Save' }).click()
     await expect(page.getByText('Host saved')).toBeVisible()
 
     const card = page.getByTestId(`host-${name}-2`)
-    await card.getByRole('button', { name: 'Remove', exact: true }).click()
+    await chooseFromMenu(card, 'Remove')
     await page
       .getByRole('alertdialog', { name: `Remove ${name}-2?` })
       .getByRole('button', { name: 'Remove host' })
@@ -160,7 +161,10 @@ test.describe('hosts', () => {
       const card = page.getByTestId(`host-${name}`)
       await expect(card).toBeVisible()
       // No host of the stack has a machine: the list answers as if this one is connected and set up.
-      await expect(card.getByRole('button', { name: 'Update' })).toHaveCount(0)
+      await card.getByRole('button', { name: `Actions for ${name}` }).click()
+      await expect(page.getByRole('menuitem', { name: 'Run check' })).toBeVisible()
+      await expect(page.getByRole('menuitem', { name: 'Update' })).toHaveCount(0)
+      await page.keyboard.press('Escape')
       const started: unknown[] = []
       await page.route(/\/hosts(\?.*)?$/, async (route) => {
         // The page itself lives at /<locale>/hosts: only the call of the API is changed.
@@ -184,9 +188,10 @@ test.describe('hosts', () => {
       })
       await page.reload()
       const again = page.getByTestId(`host-${name}`)
-      await expect(again.getByRole('button', { name: 'Update' })).toBeVisible()
       await expect(again.getByTestId('host-runner-verdict')).toHaveText('Not ready')
-      await again.getByRole('button', { name: 'Remove runner' }).click()
+      await again.getByRole('button', { name: `Actions for ${name}` }).click()
+      await expect(page.getByRole('menuitem', { name: 'Update' })).toBeVisible()
+      await page.getByRole('menuitem', { name: 'Remove runner' }).click()
       const confirm = page.getByRole('alertdialog', { name: `Remove the runner from ${name}?` })
       await expect(confirm).toContainText('/var/lib/windkraft')
       await expect(confirm).toContainText('/etc/windkraft-runner')

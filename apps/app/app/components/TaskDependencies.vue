@@ -69,18 +69,14 @@ const groups = computed(() => [
       <div v-if="group.links.length" class="flex flex-col gap-2">
         <component :is="level" class="text-sm font-semibold">{{ group.title }}</component>
         <ul class="flex flex-col gap-2" :aria-label="group.title">
-          <li v-for="link in group.links" :key="link.id" class="flex min-w-0 items-start gap-2 text-sm">
-            <div class="flex min-w-0 flex-1 flex-col gap-1">
-              <NuxtLink
-                :to="localePath(`/tasks/${link.id}`)"
-                class="min-w-0 text-primary underline underline-offset-4 wrap-anywhere"
-              >
-                <span class="tabular-nums">#{{ link.number }}</span> {{ link.title }}
-              </NuxtLink>
-              <span class="flex flex-wrap items-center gap-2 text-muted-foreground">
-                <span v-if="projectName(link.project_id)" class="min-w-0 wrap-anywhere">
-                  {{ projectName(link.project_id) }}
-                </span>
+          <li v-for="link in group.links" :key="link.id" class="min-w-0">
+            <ListRow
+              :to="localePath(`/tasks/${link.id}`)"
+              :number="link.number"
+              :title="link.title"
+              :line="[projectName(link.project_id)]"
+            >
+              <template #badges>
                 <TaskStateBadge :state="link.state" />
                 <UiBadge v-if="link.created_by === 'agent'" variant="secondary">
                   {{ t('dependencies.byAgent') }}
@@ -89,18 +85,19 @@ const groups = computed(() => [
                   {{ t('dependencies.byOrchestrator') }}
                 </UiBadge>
                 <UiBadge v-if="link.waived" variant="outline">{{ t('dependencies.waived') }}</UiBadge>
-              </span>
-            </div>
-            <UiButton
-              v-if="group.removable"
-              variant="ghost"
-              size="icon-sm"
-              :disabled="busy"
-              :aria-label="t('dependencies.remove', { number: link.number })"
-              @click="remove(link.id)"
-            >
-              <X />
-            </UiButton>
+              </template>
+              <template v-if="group.removable" #action>
+                <UiButton
+                  variant="ghost"
+                  size="icon-sm"
+                  :disabled="busy"
+                  :aria-label="t('dependencies.remove', { number: link.number })"
+                  @click="remove(link.id)"
+                >
+                  <X />
+                </UiButton>
+              </template>
+            </ListRow>
           </li>
         </ul>
         <p v-if="group.key === 'waitsFor' && task.blocked_by_indirect.length" class="text-sm">

@@ -10,6 +10,15 @@ const id = useId()
 const reviews = useUsageReviewsQuery()
 const review = computed(() => reviews.items.value[0] ?? null)
 const failed = computed(() => !!reviews.query.error.value && !review.value)
+
+const summary = computed(() => {
+  const value = review.value
+  if (!value) return null
+  if (value.findings[0]) return `${t('usageReview.largest')}: ${value.findings[0].title}`
+  if (value.state === 'done') return t('usageReview.wastes.none')
+  if (value.state === 'failed') return value.failure_detail
+  return t(`usageReview.${value.state}`)
+})
 </script>
 
 <template>
@@ -31,27 +40,16 @@ const failed = computed(() => !!reviews.query.error.value && !review.value)
         t('overview.review.all')
       }}</NuxtLink>
     </header>
-    <UiItem as-child variant="outline">
-      <NuxtLink :to="localePath(`/usage/reviews/${review.id}`)">
-        <UiItemContent class="min-w-0">
-          <UiItemTitle class="w-full min-w-0 tabular-nums">
-            {{ t('usageReview.of', { from: format.dateTime(review.from), to: format.dateTime(review.to) }) }}
-          </UiItemTitle>
-          <p v-if="review.findings[0]" class="text-sm wrap-anywhere">
-            <span class="text-muted-foreground">{{ t('usageReview.largest') }}: </span>
-            {{ review.findings[0].title }}
-          </p>
-          <UiItemDescription v-else class="line-clamp-none wrap-anywhere">
-            <template v-if="review.state === 'done'">{{ t('usageReview.wastes.none') }}</template>
-            <template v-else-if="review.state === 'failed'">{{ review.failure_detail }}</template>
-            <template v-else>{{ t(`usageReview.${review.state}`) }}</template>
-          </UiItemDescription>
-          <span class="sr-only">{{ t('overview.review.link') }}</span>
-        </UiItemContent>
-        <UiItemActions class="shrink-0">
-          <UsageReviewStateBadge :state="review.state" />
-        </UiItemActions>
-      </NuxtLink>
-    </UiItem>
+    <ListRow
+      :to="localePath(`/usage/reviews/${review.id}`)"
+      :title="t('usageReview.of', { from: format.dateTime(review.from), to: format.dateTime(review.to) })"
+      :line="[summary]"
+      clamp
+    >
+      <template #badges>
+        <UsageReviewStateBadge :state="review.state" />
+        <span class="sr-only">{{ t('overview.review.link') }}</span>
+      </template>
+    </ListRow>
   </section>
 </template>

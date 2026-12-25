@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { Page, Route } from '@playwright/test'
-import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, chooseFromMenu, expect, signIn, taskId, test } from './fixtures'
 import { ids, longLines, screenRows } from './mock-sessions'
 
 const liveSession = '0192f0a0-0000-7000-8000-000000000600'
@@ -196,12 +196,19 @@ test.describe('sessions', () => {
 
   test('a run is stopped after a question', async ({ page }) => {
     await page.goto(`/en-US/sessions/${liveSession}`)
-    await page.getByRole('button', { name: 'Stop the run' }).click()
+    // Only the running run has a menu.
+    const runs = page.getByRole('region', { name: 'Runs' }).getByRole('listitem')
+    const menu = runs.getByRole('button', { name: /^Actions for / })
+    await expect(menu).toHaveCount(1)
+    await chooseFromMenu(
+      runs.filter({ has: page.getByRole('button', { name: /^Actions for / }) }),
+      'Stop the run',
+    )
     const dialog = page.getByRole('alertdialog', { name: 'Stop the run?' })
     await expect(dialog).toContainText('The task then needs attention')
     await dialog.getByRole('button', { name: 'Stop the run' }).click()
     await expect(page.getByText('Run stopped')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Stop the run' })).toHaveCount(0)
+    await expect(menu).toHaveCount(0)
   })
 
   test('the task detail links to the terminal of the step that runs', async ({ page }) => {

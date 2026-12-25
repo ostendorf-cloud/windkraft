@@ -58,7 +58,7 @@ async function acknowledgeAll() {
             :task="item.task"
             :selected="selected === item.task.id"
             :project-name="item.project_name"
-            :note="t('inbox.done.doneAt', { time: format.relative(item.done_at) })"
+            :time="t('inbox.done.doneAt', { time: format.relative(item.done_at) })"
           />
         </div>
         <UiButton
