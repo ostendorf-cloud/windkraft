@@ -52,3 +52,7 @@ WHERE NOT v.paused AND v.waiting_since < @entered_before::timestamptz
   AND (v.waiting_since, t.id) > (@after_since::timestamptz, @after_id::uuid)
 ORDER BY v.waiting_since, t.id
 LIMIT @page_size;
+
+-- name: WaitingSince :one
+-- When the wait of a waiting task started. No row when the view knows no start.
+SELECT waiting_since::timestamptz FROM waiting_tasks WHERE task_id = @task_id AND waiting_since IS NOT NULL;

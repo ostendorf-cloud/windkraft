@@ -248,3 +248,15 @@ func (q *Queries) OldestWaitingTasks(ctx context.Context) ([]OldestWaitingTasksR
 	}
 	return items, nil
 }
+
+const waitingSince = `-- name: WaitingSince :one
+SELECT waiting_since::timestamptz FROM waiting_tasks WHERE task_id = $1 AND waiting_since IS NOT NULL
+`
+
+// When the wait of a waiting task started. No row when the view knows no start.
+func (q *Queries) WaitingSince(ctx context.Context, taskID uuid.UUID) (time.Time, error) {
+	row := q.db.QueryRow(ctx, waitingSince, taskID)
+	var waiting_since time.Time
+	err := row.Scan(&waiting_since)
+	return waiting_since, err
+}
