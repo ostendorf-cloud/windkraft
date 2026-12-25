@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -47,8 +48,8 @@ type startChoice struct {
 // the task to the runner, writes the brief and, after the commit, sends the
 // start frame. from is the runner the task leaves with this start, nil when it
 // does not move: the task keeps it unless the start is committed. When the
-// runner cannot be reached the task waits again and the failed start counts no
-// failure.
+// runner cannot be reached the task waits again, and when the frame is above the
+// limit the task needs attention. Neither counts a failure.
 func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUID, runnerID uuid.UUID, step gen.Step, choice startChoice, seen sqlcgen.Setting) error {
 	var start RunStart
 	var runID uuid.UUID
@@ -229,10 +230,10 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		s.logger.InfoContext(ctx, "task moved to another runner", "task_id", taskID, "from", *from, "to", runnerID, "account", choice.account)
 	}
 	if s.hub == nil {
-		return s.runNotSent(ctx, taskID, runnerID, runID, madeBinding, from, "No runner hub is connected.")
+		return s.runNotSent(ctx, taskID, runnerID, runID, madeBinding, from, errors.New("no runner hub is connected"))
 	}
 	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
-		return s.runNotSent(ctx, taskID, runnerID, runID, madeBinding, from, err.Error())
+		return s.runNotSent(ctx, taskID, runnerID, runID, madeBinding, from, err)
 	}
 	return nil
 }
@@ -308,6 +309,8 @@ var errSkip = fmt.Errorf("skip")
 
 // runNotSent undoes a run whose start frame could not be sent: the run is lost
 // and the task waits again. No failure is counted, and no run against its limits.
+// A frame above the limit would be above it again, so that task needs attention
+// instead, with the size as the detail of the run and of the task.
 //
 // When the task moved with this start, it goes back to from, also when the new
 // runner gives its agents no read access, and a session no run of which started
@@ -317,8 +320,16 @@ var errSkip = fmt.Errorf("skip")
 // session no run of which started is ended. The binding is undone too when the
 // runner gives its agents read access, so the next start may choose another
 // runner.
-func (s *Service) runNotSent(ctx context.Context, taskID, runnerID, runID uuid.UUID, madeBinding bool, from *uuid.UUID, detail string) error {
-	s.logger.WarnContext(ctx, "start frame not sent", "task_id", taskID, "run_id", runID, "error", detail)
+func (s *Service) runNotSent(ctx context.Context, taskID, runnerID, runID uuid.UUID, madeBinding bool, from *uuid.UUID, cause error) error {
+	s.logger.WarnContext(ctx, "start frame not sent", "task_id", taskID, "run_id", runID, "error", cause)
+	detail, notStarted := unsentDetail, Command{Kind: CmdRunNotStarted, RunID: &runID, RunnerID: from}
+	var tooLarge *wire.FrameTooLargeError
+	if errors.As(cause, &tooLarge) {
+		detail = fmt.Sprintf("The start frame of the run has %d bytes, and at most %d are allowed. "+
+			"Answers of people are never cut, so this task cannot go on as it is. Continue the work in a new task.",
+			tooLarge.Size, tooLarge.Limit)
+		notStarted.Reason, notStarted.Detail = ReasonBriefTooLarge, detail
+	}
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		// Whether this start's binding is taken back: a task that moved only as long
@@ -332,7 +343,7 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runnerID, runID uuid.U
 			}
 			undo = err == nil
 		}
-		if _, err := tx.endUnsentRun(ctx, runID); err != nil {
+		if err := tx.endUnsentRun(ctx, runID, detail); err != nil {
 			return err
 		}
 		if undo {
@@ -351,7 +362,8 @@ func (s *Service) runNotSent(ctx context.Context, taskID, runnerID, runID uuid.U
 		if err != nil {
 			return err
 		}
-		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &runID, Unbind: unbind, RunnerID: from})
+		notStarted.Unbind = unbind
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, notStarted)
 		if isInvalidState(err) {
 			return nil
 		}

@@ -367,8 +367,7 @@ func (s *Service) usageReviewNotSent(ctx context.Context, runID uuid.UUID, detai
 	s.logger.WarnContext(ctx, "start frame of a usage review not sent", "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
-		d, err := tx.endUnsentRun(ctx, runID)
-		if err != nil {
+		if err := tx.endUnsentRun(ctx, runID, unsentDetail); err != nil {
 			return err
 		}
 		review, live, err := lockUsageReviewOfRun(ctx, q, runID)
@@ -382,7 +381,7 @@ func (s *Service) usageReviewNotSent(ctx context.Context, runID uuid.UUID, detai
 			return nil
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
-		return s.requeueUsageReview(ctx, tx, review, d, 1, review.Interruptions)
+		return s.requeueUsageReview(ctx, tx, review, unsentDetail, 1, review.Interruptions)
 	})
 }
 

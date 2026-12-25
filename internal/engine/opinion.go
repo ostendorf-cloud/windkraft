@@ -1020,8 +1020,7 @@ func (s *Service) opinionNotSent(ctx context.Context, runID uuid.UUID, detail st
 	s.logger.WarnContext(ctx, "start frame of an opinion not sent", "run_id", runID, "error", detail)
 	return s.Do(ctx, func(tx *Tx) error {
 		q := tx.Queries()
-		d, err := tx.endUnsentRun(ctx, runID)
-		if err != nil {
+		if err := tx.endUnsentRun(ctx, runID, unsentDetail); err != nil {
 			return err
 		}
 		// The round and the job before the session, in the order
@@ -1037,7 +1036,7 @@ func (s *Service) opinionNotSent(ctx context.Context, runID uuid.UUID, detail st
 			return nil
 		}
 		tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
-		return s.requeueOpinion(ctx, tx, round, job, d, 1, job.Interruptions)
+		return s.requeueOpinion(ctx, tx, round, job, unsentDetail, 1, job.Interruptions)
 	})
 }
 

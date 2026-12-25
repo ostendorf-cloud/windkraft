@@ -172,6 +172,7 @@ func (e AttentionAudience) Valid() bool {
 // Defines values for AttentionReason.
 const (
 	AttentionReasonAgentBlocked       AttentionReason = "agent_blocked"
+	AttentionReasonBriefTooLarge      AttentionReason = "brief_too_large"
 	AttentionReasonCheckError         AttentionReason = "check_error"
 	AttentionReasonCheckTimeout       AttentionReason = "check_timeout"
 	AttentionReasonDependencyCanceled AttentionReason = "dependency_canceled"
@@ -187,6 +188,8 @@ const (
 func (e AttentionReason) Valid() bool {
 	switch e {
 	case AttentionReasonAgentBlocked:
+		return true
+	case AttentionReasonBriefTooLarge:
 		return true
 	case AttentionReasonCheckError:
 		return true
@@ -3921,6 +3924,7 @@ type AttentionAudience string
 // AttentionReason Why a task is in `needs_attention`. `limit_reached`: the task used its cost, run or run time limit, see
 // `limits_effective`. Raise the limit of the task or the default in the settings, then retry.
 // `dependency_canceled`: a task it depends on was canceled. Remove the dependency and retry, or start anyway.
+// `brief_too_large`: the start of a run is above the size limit of the runner protocol, so no run starts.
 type AttentionReason string
 
 // Board defines model for Board.

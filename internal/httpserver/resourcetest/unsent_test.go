@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 func TestAnUnsentStartUsesNoRunOfTheLimit(t *testing.T) {
@@ -66,6 +68,73 @@ func TestAnUnsentStartThatAReconnectEndedUsesNoRunOfTheLimit(t *testing.T) {
 	if got := e.getTask(task.Id); got.LimitsEffective == nil || got.LimitsEffective.UsedRuns != 0 {
 		t.Errorf("limits = %+v, want no used run", got.LimitsEffective)
 	}
+}
+
+// A start frame above the limit stays above it, so the start is not tried again.
+func TestAStartFrameAboveTheLimitNeedsAttention(t *testing.T) {
+	t.Parallel()
+	const detail = "The start frame of the run has 2100378 bytes, and at most 2097152 are allowed. " +
+		"Answers of people are never cut, so this task cannot go on as it is. Continue the work in a new task."
+	tooLarge := fmt.Errorf("send the start: %w", &wire.FrameTooLargeError{Size: 2100378, Limit: wire.MaxTextFrame})
+	needsAttention := func(t *testing.T, e *schedEnv, id uuid.UUID, runs int) {
+		t.Helper()
+		got := e.getTask(id)
+		if got.State != gen.TaskStateNeedsAttention || got.AttentionReason == nil || string(*got.AttentionReason) != "brief_too_large" {
+			t.Fatalf("task = %s %v, want needs_attention brief_too_large", got.State, got.AttentionReason)
+		}
+		if got.AttentionDetail == nil || *got.AttentionDetail != detail {
+			t.Errorf("detail = %v", got.AttentionDetail)
+		}
+		if n := e.count("SELECT count(*) FROM runs"); n != runs {
+			t.Errorf("runs = %d, want %d", n, runs)
+		}
+	}
+
+	t.Run("a new task", func(t *testing.T) {
+		t.Parallel()
+		e := newSchedEnv(t)
+		project := e.project("shop", e.workflow("flow", "build").Id)
+		e.runnerOf("r1", "a", 1, true)
+		task := e.started(project.Id)
+		e.hub.failStart = tooLarge
+		e.tick()
+		needsAttention(t, e, task.Id, 1)
+		if n := e.count("SELECT count(*) FROM runs WHERE state = 'lost' AND not_sent AND failure_detail = $1", detail); n != 1 {
+			t.Errorf("lost unsent runs with the detail = %d, want 1", n)
+		}
+		if n := e.count("SELECT count(*) FROM task_step_counters WHERE task_id = $1 AND failures > 0", task.Id); n != 0 {
+			t.Errorf("counted failures = %d", n)
+		}
+		if n := e.count("SELECT count(*) FROM comments WHERE task_id = $1 AND code = 'needs_attention.brief_too_large' AND body = $2", task.Id, detail); n != 1 {
+			t.Errorf("system comments = %d, want 1", n)
+		}
+		if id := e.runnerOfTask(task.Id); id != nil {
+			t.Errorf("the binding of this start stays: %v", id)
+		}
+		e.tick()
+		needsAttention(t, e, task.Id, 1)
+
+		decode[gen.Task](t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/retry", nil), http.StatusOK)
+		e.tick()
+		e.tick()
+		needsAttention(t, e, task.Id, 2)
+	})
+
+	t.Run("a task that was bound before keeps its runner", func(t *testing.T) {
+		t.Parallel()
+		e := newSchedEnv(t)
+		project := e.project("shop", e.workflow("flow", "build", "review").Id)
+		runner := e.runnerOf("r1", "a", 1, true)
+		task := e.started(project.Id)
+		e.tick()
+		e.hub.failStart = tooLarge
+		e.finishRun(e.hub.lastStart(t).RunID, okResult("ok"))
+		e.tick()
+		needsAttention(t, e, task.Id, 2)
+		if id := e.runnerOfTask(task.Id); id == nil || *id != runner {
+			t.Errorf("runner = %v, want %v", id, runner)
+		}
+	})
 }
 
 // An unsent start says nothing about the work of the task: the run before it decides.

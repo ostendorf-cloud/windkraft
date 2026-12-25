@@ -166,7 +166,8 @@
       "check_error": "Eine Prüfung konnte nicht ausgeführt werden.",
       "agent_blocked": "Der Agent kommt nicht weiter. Eine Person muss handeln.",
       "limit_reached": "Die Aufgabe hat ein Limit erreicht. Erhöhe das Limit und starte dann neu.",
-      "dependency_canceled": "Eine Aufgabe, auf die diese wartet, wurde abgebrochen. Entferne die Abhängigkeit und versuche es erneut, oder starte trotzdem."
+      "dependency_canceled": "Eine Aufgabe, auf die diese wartet, wurde abgebrochen. Entferne die Abhängigkeit und versuche es erneut, oder starte trotzdem.",
+      "brief_too_large": "Der Brief ist zu groß, um einen Lauf zu starten. Führe die Arbeit in einer neuen Aufgabe weiter."
     },
     "comment": {
       "title": "Kommentare",

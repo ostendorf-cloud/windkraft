@@ -166,7 +166,8 @@
       "check_error": "A check could not run.",
       "agent_blocked": "The agent cannot go on. A person must act.",
       "limit_reached": "The task reached a limit. Raise the limit, then retry.",
-      "dependency_canceled": "A task this one waits for was canceled. Remove the dependency and retry, or start anyway."
+      "dependency_canceled": "A task this one waits for was canceled. Remove the dependency and retry, or start anyway.",
+      "brief_too_large": "The brief is too large to start a run. Continue the work in a new task."
     },
     "comment": {
       "title": "Comments",
