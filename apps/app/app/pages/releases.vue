@@ -1,7 +1,5 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowLeft } from '@lucide/vue'
-
 // The releases. Without a project in the URL it lists the open and latest releases of all projects,
 // with one the releases of that project, each with its progress. With a release it shows the groups
 // of its tasks, and in a published release what needs a decision.
@@ -139,13 +137,19 @@ const publishVersion = computed(() =>
         projectId ? t('releases.emptyProject.title', { project: projectName }) : t('releases.empty.title')
       "
       :empty-text="projectId ? t('releases.emptyProject.text') : t('releases.empty.text')"
+      :back="current ? { to: localePath('/releases'), label: t('releases.all') } : undefined"
       @retry="retry"
     >
       <template #filters>
         <FilterSelect v-model="projectModel" :label="t('filters.project')" :options="projectOptions" />
+      </template>
+      <template #action>
         <UiButton v-if="projectId" variant="outline" @click="publishing = true">
           {{ t('releases.publish.open') }}
         </UiButton>
+      </template>
+      <template v-if="!projectId" #intro>
+        <p>{{ t('releases.overview') }}</p>
       </template>
       <template #empty-action>
         <UiButton v-if="projectId" variant="outline" @click="projectModel = ''">
@@ -162,8 +166,7 @@ const publishVersion = computed(() =>
         </UiButton>
       </template>
 
-      <div v-if="!current" class="flex flex-col gap-3">
-        <p v-if="!projectId" class="text-sm text-muted-foreground">{{ t('releases.overview') }}</p>
+      <div v-if="!current">
         <ul class="flex flex-col gap-3">
           <li v-for="item in items" :key="`${item.project} ${item.release}`">
             <UiCard class="gap-2 py-4">
@@ -196,13 +199,6 @@ const publishVersion = computed(() =>
       </div>
 
       <div v-else-if="detail.data.value" class="flex flex-col gap-6">
-        <NuxtLink
-          :to="localePath('/releases')"
-          class="inline-flex min-h-6 items-center gap-1 self-start text-sm text-primary underline underline-offset-4"
-        >
-          <ArrowLeft class="size-3.5" aria-hidden="true" />
-          {{ t('releases.all') }}
-        </NuxtLink>
         <div v-if="detail.data.value.published_at" class="flex flex-col gap-1 text-sm">
           <p>{{ t('releases.publishedAt', { time: format.dateTime(detail.data.value.published_at) }) }}</p>
         </div>

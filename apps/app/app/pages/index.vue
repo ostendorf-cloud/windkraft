@@ -74,17 +74,14 @@ const runsFailed = computed(() => sessions.query.error.value)
 
 <template>
   <SplitView :detail="selected !== null">
-    <div class="flex flex-col gap-8">
-      <header class="flex flex-wrap items-end justify-between gap-4">
-        <h1 tabindex="-1" class="text-xl font-semibold outline-none">{{ t('overview.title') }}</h1>
-        <div class="flex flex-wrap items-end gap-4">
-          <FilterSelect v-model="rangeValue" :label="t('overview.rangeLabel')" :options="rangeOptions" />
-          <div class="flex items-center gap-2 pb-2">
-            <UiSwitch :id="compactId" v-model="compact" />
-            <UiLabel :for="compactId" :title="t('overview.compactHint')">{{ t('overview.compact') }}</UiLabel>
-          </div>
+    <ViewFrame :title="t('overview.title')">
+      <template #filters>
+        <FilterSelect v-model="rangeValue" :label="t('overview.rangeLabel')" :options="rangeOptions" />
+        <div class="flex items-center gap-2 pb-2">
+          <UiSwitch :id="compactId" v-model="compact" />
+          <UiLabel :for="compactId" :title="t('overview.compactHint')">{{ t('overview.compact') }}</UiLabel>
         </div>
-      </header>
+      </template>
 
       <OverviewBlockers />
 
@@ -94,7 +91,7 @@ const runsFailed = computed(() => sessions.query.error.value)
 
       <TasksToday />
 
-      <div class="grid items-start gap-8 md:grid-cols-2">
+      <div class="grid items-start gap-6 md:grid-cols-2">
         <div class="flex min-w-0 flex-col gap-4">
           <OverviewNeedsYou :selected="selected" />
           <InboxOrchestrator :selected="selected" />
@@ -182,7 +179,7 @@ const runsFailed = computed(() => sessions.query.error.value)
       </OverviewSection>
 
       <OverviewUsageReview />
-    </div>
+    </ViewFrame>
     <template #detail>
       <ProposalDetail
         v-if="proposal"

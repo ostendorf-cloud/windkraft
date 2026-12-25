@@ -2,17 +2,32 @@
 <script setup lang="ts">
 import { ApiError } from '@windkraft/api-client'
 import { CircleAlert, RefreshCw } from '@lucide/vue'
+import type { RouteLocationRaw } from 'vue-router'
 
-// The frame every view has: a title and the four states. Loading is a skeleton,
-// empty names the next step, an error offers a retry, content is the slot. An
-// error next to a list that is already there shows above the list.
-const props = defineProps<{
-  title: string
-  status: ViewStatus
-  error?: unknown
-  emptyTitle: string
-  emptyText: string
-}>()
+// The frame every view has: back link (detail pages), title with the primary button beside it, intro,
+// filters and the four states, in one of two widths, both left. Loading is a skeleton, empty names the next
+// step, an error offers a retry, content is the slot. An error next to a list that is already there shows
+// above the list.
+const props = withDefaults(
+  defineProps<{
+    title: string
+    status?: ViewStatus
+    error?: unknown
+    emptyTitle?: string
+    emptyText?: string
+    back?: { to: RouteLocationRaw; label: string }
+    // `reading` is the narrow width of pages to read and of forms.
+    width?: 'full' | 'reading'
+  }>(),
+  {
+    status: 'content',
+    error: undefined,
+    emptyTitle: undefined,
+    emptyText: undefined,
+    back: undefined,
+    width: 'full',
+  },
+)
 
 const emit = defineEmits<{ retry: [] }>()
 const { t } = useI18n()
@@ -23,15 +38,33 @@ const errorText = computed(() =>
 </script>
 
 <template>
-  <section class="flex flex-col gap-6" :aria-busy="status === 'loading'">
-    <header class="flex flex-wrap items-end justify-between gap-4">
-      <h1 tabindex="-1" class="text-xl font-semibold outline-none">{{ title }}</h1>
-      <div class="flex flex-wrap items-end gap-3">
+  <section
+    class="flex flex-col gap-6"
+    :class="{ 'max-w-3xl': width === 'reading' }"
+    :aria-busy="status === 'loading'"
+    data-testid="page-frame"
+  >
+    <header class="flex flex-col gap-3">
+      <BackLink v-if="back" v-bind="back" />
+      <div class="flex flex-wrap items-start gap-3">
+        <!-- As high as a button, so the title stands at the same height with and without one. -->
+        <div class="flex min-h-9 min-w-0 flex-1 basis-24 flex-wrap content-center items-center gap-2">
+          <h1 tabindex="-1" class="min-w-0 text-xl font-semibold wrap-anywhere outline-none">
+            <slot name="title">{{ title }}</slot>
+          </h1>
+          <slot name="badge" />
+        </div>
+        <slot name="action" />
+      </div>
+      <div v-if="$slots.intro" class="max-w-3xl text-sm text-muted-foreground empty:hidden">
+        <slot name="intro" />
+      </div>
+      <div v-if="$slots.filters" class="flex flex-wrap items-end gap-3 empty:hidden">
         <slot name="filters" />
       </div>
     </header>
 
-    <!-- What stays in every state below the filters, such as the way back. -->
+    <!-- What shows in every state below the header, such as a notice. -->
     <slot name="switch" />
 
     <div v-if="status === 'loading'" role="status" class="flex flex-col gap-3">

@@ -144,6 +144,9 @@ function retry() {
     :empty-text="t('usage.empty.text')"
     @retry="retry"
   >
+    <template #intro>
+      <p>{{ t('usage.text') }}</p>
+    </template>
     <template #filters>
       <FilterSelect v-model="presetValue" :label="t('usage.rangeLabel')" :options="presetOptions" />
       <template v-if="preset === 'custom'">
@@ -154,7 +157,6 @@ function retry() {
       <FilterSelect v-model="accountValue" :label="t('usage.accountLabel')" :options="accountOptions" />
     </template>
 
-    <p class="max-w-3xl text-sm text-muted-foreground">{{ t('usage.text') }}</p>
     <div>
       <UiButton as-child variant="outline" size="sm">
         <NuxtLink :to="localePath('/usage/reviews')">{{ t('usage.reviewsLink') }}</NuxtLink>

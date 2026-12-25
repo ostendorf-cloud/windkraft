@@ -130,8 +130,8 @@ const authorityLink = computed(() => ({ path: localePath('/settings'), hash: '#o
     <template #filters>
       <slot name="filters" />
     </template>
-    <template #switch>
-      <p class="max-w-3xl text-sm text-muted-foreground">{{ t('activity.orchestrator.text') }}</p>
+    <template #intro>
+      <p>{{ t('activity.orchestrator.text') }}</p>
     </template>
 
     <UiAlert v-if="!range" variant="destructive" role="alert">

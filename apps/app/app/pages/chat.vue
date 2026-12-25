@@ -62,12 +62,10 @@ function dayLabel(date: string): string {
 
 <template>
   <ViewFrame
-    class="max-w-3xl"
+    width="reading"
     :title="t('chat.title')"
     :status="view === 'notes' ? 'content' : status"
     :error="view === 'notes' ? undefined : list.query.error.value"
-    empty-title=""
-    empty-text=""
     @retry="list.query.refetch()"
   >
     <template #filters>

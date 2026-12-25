@@ -28,7 +28,7 @@ watch(
 </script>
 
 <template>
-  <UiAlert v-if="failed" variant="destructive" role="alert" class="mx-auto w-full max-w-3xl">
+  <UiAlert v-if="failed" variant="destructive" role="alert" class="w-full max-w-3xl">
     <UiAlertTitle>{{ t('states.error.title') }}</UiAlertTitle>
     <UiAlertDescription>
       <UiButton variant="outline" size="sm" class="mt-3" @click="query.refetch()">{{
@@ -36,5 +36,5 @@ watch(
       }}</UiButton>
     </UiAlertDescription>
   </UiAlert>
-  <UiSkeleton v-else class="mx-auto h-24 w-full max-w-3xl" />
+  <UiSkeleton v-else class="h-24 w-full max-w-3xl" />
 </template>

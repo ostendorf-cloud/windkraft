@@ -28,9 +28,10 @@ function signIn() {
 </script>
 
 <template>
-  <section class="flex flex-col gap-6">
-    <h1 tabindex="-1" class="text-xl font-semibold outline-none">{{ t('login.title') }}</h1>
-    <p class="text-muted-foreground">{{ t('login.text') }}</p>
+  <ViewFrame :title="t('login.title')">
+    <template #intro>
+      <p>{{ t('login.text') }}</p>
+    </template>
     <UiAlert v-if="errorCode" variant="destructive" role="alert">
       <CircleAlert />
       <UiAlertDescription>{{ t(errorMessageKey(errorCode)) }}</UiAlertDescription>
@@ -39,5 +40,5 @@ function signIn() {
       <UiButton @click="signIn">{{ t('login.button') }}</UiButton>
     </div>
     <LegalLinks />
-  </section>
+  </ViewFrame>
 </template>

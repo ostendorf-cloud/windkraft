@@ -206,11 +206,12 @@ const dayTick = (at: number) => utcTickLines(locale.value, at, true)
     :empty-title="t('activity.empty.title')"
     :empty-text="t('activity.empty.text')"
   >
+    <template #intro>
+      <p>{{ t('activity.text') }}</p>
+    </template>
     <template #filters>
       <slot name="filters" />
     </template>
-
-    <p class="max-w-3xl text-sm text-muted-foreground">{{ t('activity.text') }}</p>
 
     <UiAlert v-if="!range" variant="destructive" role="alert">
       <UiAlertDescription>{{ t('activity.invalidRange') }}</UiAlertDescription>

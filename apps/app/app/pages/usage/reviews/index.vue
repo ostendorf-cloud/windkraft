@@ -1,7 +1,5 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowLeft } from '@lucide/vue'
-
 const { t } = useI18n()
 const localePath = useLocalePath()
 const format = useFormat()
@@ -37,29 +35,24 @@ async function start() {
 <template>
   <ViewFrame
     :title="t('usageReview.title')"
+    :back="{ to: localePath('/usage'), label: t('usageReview.toUsage') }"
     :status="status"
     :error="reviews.query.error.value"
     :empty-title="t('usageReview.empty.title')"
     :empty-text="t('usageReview.empty.text')"
     @retry="reviews.query.refetch()"
   >
-    <template #filters>
-      <FilterSelect v-model="range" :label="t('usageReview.rangeLabel')" :options="rangeOptions" />
+    <template #action>
       <UiButton :disabled="busy || open" @click="start">{{ t('usageReview.start') }}</UiButton>
     </template>
+    <template #intro>
+      <p>{{ t('usageReview.text') }}</p>
+    </template>
+    <template #filters>
+      <FilterSelect v-model="range" :label="t('usageReview.rangeLabel')" :options="rangeOptions" />
+    </template>
     <template #switch>
-      <div class="flex flex-col gap-2">
-        <div>
-          <UiButton as-child variant="ghost" size="sm">
-            <NuxtLink :to="localePath('/usage')">
-              <ArrowLeft />
-              {{ t('usageReview.toUsage') }}
-            </NuxtLink>
-          </UiButton>
-        </div>
-        <p class="max-w-3xl text-sm text-muted-foreground">{{ t('usageReview.text') }}</p>
-        <p v-if="open" class="text-sm text-muted-foreground" role="status">{{ t('usageReview.open') }}</p>
-      </div>
+      <p v-if="open" class="text-sm text-muted-foreground" role="status">{{ t('usageReview.open') }}</p>
     </template>
     <template #empty-action>
       <UiButton :disabled="busy" @click="start">{{ t('usageReview.start') }}</UiButton>

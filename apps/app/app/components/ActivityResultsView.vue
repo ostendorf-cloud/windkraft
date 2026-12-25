@@ -34,11 +34,13 @@ const status = computed<ViewStatus>(() => {
     :empty-text="t('activity.empty.text')"
     @retry="statistics.refetch()"
   >
+    <template #intro>
+      <p>{{ t('activity.results.text') }}</p>
+    </template>
     <template #filters>
       <slot name="filters" />
     </template>
 
-    <p class="max-w-3xl text-sm text-muted-foreground">{{ t('activity.results.text') }}</p>
     <UiAlert v-if="!range" variant="destructive" role="alert">
       <UiAlertDescription>{{ t('activity.invalidRange') }}</UiAlertDescription>
     </UiAlert>

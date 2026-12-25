@@ -2580,7 +2580,7 @@
     "closed": "Closed as duplicate"
   },
   "incoming": {
-    "titleWithCount": "Incoming ({count} waiting)",
+    "titleWithCount": "Incoming ({count})",
     "by": "by {author}",
     "labels": "Labels of the issue",
     "start": "Start",
