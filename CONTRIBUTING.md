@@ -38,7 +38,7 @@ export WINDKRAFT_GITHUB_APP_ID=1 WINDKRAFT_GITHUB_API_URL=http://localhost:8081 
 task dev
 ```
 
-Add a GitHub source under Settings, Sources, for a repository that has a project, then send a signed delivery. The item shows under Incoming. Start it and the stand-in receives one status comment, and later changes of the task edit it. `curl http://localhost:8081/stub/comments` lists it with the count of its edits.
+Add a GitHub source under Settings, tab Connections, card Sources, for a repository that has a project, then send a signed delivery. The item shows under Incoming. Start it and the stand-in receives one status comment, and later changes of the task edit it. `curl http://localhost:8081/stub/comments` lists it with the count of its edits.
 
 ```sh
 body='{"action":"opened","repository":{"full_name":"owner/repo"},"issue":{"node_id":"I_1","number":1,"html_url":"https://github.com/owner/repo/issues/1","title":"Try it","body":"text","state":"open","user":{"login":"octocat"},"labels":[]}}'
