@@ -12,7 +12,7 @@ func TestDecisionRecordsMigration(t *testing.T) {
 	t.Parallel()
 	conn := open(t, dbtest.New(t))
 	provider := migrations(t, conn)
-	const version = 20261224223702
+	const version = 20261225012920
 	for _, source := range provider.ListSources() {
 		if source.Version < version {
 			if _, err := provider.ApplyVersion(t.Context(), source.Version, true); err != nil {
