@@ -4,12 +4,15 @@ package hosts
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
 )
@@ -64,6 +67,24 @@ func (m *machine) write(t *testing.T, path, content string, mode os.FileMode) {
 	if err := os.WriteFile(path, []byte(content), mode); err != nil {
 		t.Fatal(err)
 	}
+	if mode&0o111 != 0 {
+		waitExecutable(t, path)
+	}
+}
+
+// waitExecutable runs a script until the system stops answering "text file busy": a test beside this
+// one can fork while the script is open for writing. The shell of the script would otherwise pass
+// over a busy stub and run the program of the host.
+func waitExecutable(t *testing.T, path string) {
+	t.Helper()
+	for range 50 {
+		err := exec.CommandContext(t.Context(), path).Run() //nolint:gosec // A script of the test.
+		if !errors.Is(err, syscall.ETXTBSY) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the script stayed busy")
 }
 
 func (m *machine) stub(t *testing.T, name, body string) {
@@ -145,6 +166,22 @@ func TestTheScriptInstallsNothingItCannotVerify(t *testing.T) {
 	out, err := m.run("--token", commandToken, "--yes")
 	if err == nil || !strings.Contains(out, "does not match its pinned checksum") {
 		t.Errorf("%v:\n%s", err, out)
+	}
+}
+
+// A process that a parallel test forks can hold a stub open for writing for a moment.
+func TestAStubThatIsStillOpenForWritingIsNotPassedOver(t *testing.T) {
+	t.Parallel()
+	m := newMachine(t)
+	held, err := os.OpenFile(filepath.Join(m.bin, "id"), os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(200*time.Millisecond, func() { _ = held.Close() })
+	m.stub(t, "id", "echo 0")
+	out, _ := m.run("--token", commandToken, "--yes")
+	if strings.Contains(out, "root:") {
+		t.Errorf("the script did not run the stub:\n%s", out)
 	}
 }
 
