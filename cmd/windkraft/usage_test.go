@@ -276,7 +276,7 @@ func wantNotes(t *testing.T, out string, want ...string) {
 func TestUsageCacheNotes(t *testing.T) {
 	t.Parallel()
 	part := func(usd, share float64) gen.UsageCostPart { return gen.UsageCostPart{CostUsd: usd, Share: &share} }
-	share, saved, small, loss := 0.5, -0.25, 0.000097, -0.000097
+	share, above, saved, small, loss := 0.5, 0.5004, -0.25, 0.000097, -0.000097
 	for name, tt := range map[string]struct {
 		numbers rangeNumbers
 		want    string
@@ -301,6 +301,10 @@ func TestUsageCacheNotes(t *testing.T) {
 		"a loss of less than half a cent": {
 			rangeNumbers{totals: gen.UsageSums{CacheShare: &share, CacheSavedUsd: &loss}},
 			"From the cache: 50.0% of the input.\nThe cache cost $0.0001 more than it saved (an estimate).\n",
+		},
+		"a fall that rounds to zero": {
+			rangeNumbers{totals: gen.UsageSums{CacheShare: &share}, previous: &gen.UsageSums{CacheShare: &above}},
+			"From the cache: 50.0% of the input, period before 50.0% (unchanged).\nSaved by the cache: unknown, no request has a cost by kind.\n",
 		},
 		"nothing": {
 			rangeNumbers{},

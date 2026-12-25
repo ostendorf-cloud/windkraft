@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -149,6 +150,16 @@ func usageColumns(s gen.UsageSums) string {
 // shareText writes a share of 0 to 1 in percent.
 func shareText(share float64) string { return fmt.Sprintf("%.1f%%", share*100) }
 
+// changeText writes the change of a share in percentage points. One that rounds
+// to zero has no sign.
+func changeText(change float64) string {
+	points := math.Round(change*1000) / 10
+	if points == 0 {
+		return "unchanged"
+	}
+	return fmt.Sprintf("%+.1f percentage points", points)
+}
+
 // savingText writes what the cache saved or cost. Less than half a cent has four
 // digits, so it does not read as nothing.
 func savingText(usd float64) string {
@@ -179,7 +190,7 @@ func (a *app) cacheNotes(n rangeNumbers) {
 		// Without a share before there is no change, and no zero either.
 		if n.previous != nil && n.previous.CacheShare != nil {
 			before := *n.previous.CacheShare
-			change = fmt.Sprintf(", period before %s (%+.1f percentage points)", shareText(before), (*t.CacheShare-before)*100)
+			change = fmt.Sprintf(", period before %s (%s)", shareText(before), changeText(*t.CacheShare-before))
 		}
 		line("From the cache: %s of the input%s.", shareText(*t.CacheShare), change)
 	}
