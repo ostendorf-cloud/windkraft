@@ -91,6 +91,9 @@ func NewHandlers(pool *pgxpool.Pool, bus events.Bus, now func() time.Time) *Hand
 	return &Handlers{pool: pool, bus: bus, now: now}
 }
 
+// SetClock replaces the clock. Call it before the handlers serve.
+func (h *Handlers) SetClock(now func() time.Time) { h.now = now }
+
 // weekStart is the Monday 00:00 UTC of the week of a time.
 func weekStart(t time.Time) time.Time {
 	d := usagestore.DayStart(t)

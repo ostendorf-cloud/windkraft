@@ -152,7 +152,7 @@ func TestGetUsage(t *testing.T) {
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, false)
 	task := e.doneTask(project.Id)
-	end := time.Now().UTC().Add(-time.Hour)
+	end := e.clock.Now().Add(-time.Hour)
 	e.endedRunWithCost(runner, task, end, 2_500_000)
 	e.endedRunWithCost(runner, task, end, 500_000)
 
@@ -194,7 +194,7 @@ func TestGetUsageFiltersAndAgentType(t *testing.T) {
 	other := e.project("other", w.Id)
 	mine := e.runnerOf("r1", "personal", 1, false)
 	theirs := e.runnerOf("r2", "team", 1, false)
-	end := time.Now().UTC().Add(-time.Hour)
+	end := e.clock.Now().Add(-time.Hour)
 	e.endedRunWithCost(mine, e.doneTask(shop.Id), end, 2_000_000)
 	e.endedRunWithCost(theirs, e.doneTask(other.Id), end, 1_000_000)
 
@@ -220,6 +220,8 @@ func TestGetUsageFiltersAndAgentType(t *testing.T) {
 func TestSchedulerDailyBudgetBlocksTheAccountUntilMidnight(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
+	// Another day than the system clock has: every part of the server must follow the clock of the test.
+	e.clock.Advance(-24 * time.Hour)
 	w := e.workflow("flow", "build")
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("api", "api-account", 2, true)
@@ -266,7 +268,7 @@ func TestGetUsageNewGroupsAndRunSeconds(t *testing.T) {
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, false)
 	task := e.doneTask(project.Id)
-	end := time.Now().UTC().Add(-time.Hour)
+	end := e.clock.Now().Add(-time.Hour)
 	e.endedRunWithCost(runner, task, end, 1_000_000)
 
 	for group, key := range map[string]string{"task": task.String(), "step": "old", "provider": "personal/claude"} {
@@ -289,7 +291,7 @@ func TestGetUsageSeries(t *testing.T) {
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, false)
 	task := e.doneTask(project.Id)
-	end := time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour).Add(10 * time.Minute)
+	end := e.clock.Now().Truncate(time.Hour).Add(-2 * time.Hour).Add(10 * time.Minute)
 	e.endedRunWithCost(runner, task, end, 2_000_000)
 
 	from, to := end.Truncate(time.Hour), end.Truncate(time.Hour).Add(3*time.Hour)
@@ -316,7 +318,7 @@ func TestGetTaskUsage(t *testing.T) {
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, false)
 	task := e.doneTask(project.Id)
-	e.endedRunWithCost(runner, task, time.Now().UTC().Add(-time.Hour), 2_000_000)
+	e.endedRunWithCost(runner, task, e.clock.Now().Add(-time.Hour), 2_000_000)
 
 	got := decode[gen.TaskUsage](t, e.do(http.MethodGet, "/tasks/"+task.String()+"/usage", nil), http.StatusOK)
 	if len(got.Steps) != 1 || got.Steps[0].StepKey != "old" || got.Steps[0].StepName != "Old" || got.Steps[0].Sums.InputTokens != 100 ||
@@ -336,6 +338,8 @@ func TestGetTaskUsage(t *testing.T) {
 func TestUsageAndBudgetsCountForTheAccountOfTheRun(t *testing.T) {
 	t.Parallel()
 	e := newSchedEnv(t)
+	// Another day than the system clock has: every part of the server must follow the clock of the test.
+	e.clock.Advance(-24 * time.Hour)
 	runner := e.runnerWith("box", true, capacity{"claude", "ultra", 3}, capacity{"codex", "pro", 3})
 	flow := func(name, agent string) gen.Project {
 		steps := []map[string]any{choiceStep("build", map[string]any{"provider": agent})}

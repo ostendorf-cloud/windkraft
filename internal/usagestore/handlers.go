@@ -34,6 +34,9 @@ func NewHandlers(store *Store, now func() time.Time) *Handlers {
 	return &Handlers{store: store, now: now}
 }
 
+// SetClock replaces the clock. Call it before the handlers serve.
+func (h *Handlers) SetClock(now func() time.Time) { h.now = now }
+
 func usd(micros int64) float64 { return float64(micros) / 1e6 }
 
 func toMicros(v float64) int64 { return int64(math.Round(v * 1e6)) }
