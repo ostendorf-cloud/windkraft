@@ -1,6 +1,6 @@
 ---
-status: proposed
-date: 2026-12-24
+status: accepted
+date: 2026-12-25
 ---
 
 # Each kind of element in the web app has one form
@@ -38,7 +38,7 @@ Unify by kind.
 | 4 Buttons | Verb and object (skill `ui-text`): "Create" for what windkraft makes, "Add" for what exists outside it, "Delete" destroys, "Remove" takes out of a list. One filled button per page or form. | `apps/app` |
 | 5 Dialogs and forms | Every dialog is a form or a confirm dialog. Cancel comes before the action, on a phone below it. A destructive action is red in both themes. No description that repeats the title. | footer and red action in `@ostendorf-cloud/ui`, the rest in `apps/app` |
 | 6 Empty, loading, error | The four states of skill `web-app`, also for a section of a page: error with icon, sentence and retry. Empty with the next step. Skeleton in the shape of the content. | `apps/app` with `UiEmpty`, `UiAlert`, `UiSkeleton` |
-| 7 The line at the top | Sketch B: no line. Limits sit above the user menu, "need you" is the badge of Inbox. A phone header shows only a paused or low limit. An orchestrator that does not react shows as a notice on the page. The running count goes. | `apps/app` |
+| 7 The line at the top | Sketch A: one quiet row without a border, small and muted. A phone header shows only the number of items that need a person, so it stays visible, and the worst limit. An orchestrator that does not react stays in the row, on a phone as a notice on the page. | `apps/app` |
 | 8 Charts | Card with title, one sentence, chart, legend. Short numbers, no cut off labels, one height. Drawn with the chart component of the library (skill `ui-components`). | `UiChartContainer` from `@ostendorf-cloud/ui` |
 
 ## Consequences
