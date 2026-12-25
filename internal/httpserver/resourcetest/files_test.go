@@ -297,6 +297,7 @@ func TestARunnerDownloadsOnlyTheFilesOfItsLiveTurn(t *testing.T) {
 	setToken(e.runner, "wkr_mine")
 	setToken(e.runnerOf("r9", "other", 1, false), "wkr_other")
 	e.hub.downloads[e.runner] = true
+	hub.SetHosts(e.api.Hosts())
 
 	past := e.upload("past.log", "past")
 	e.sent("Earlier", past)
@@ -332,10 +333,25 @@ func TestARunnerDownloadsOnlyTheFilesOfItsLiveTurn(t *testing.T) {
 			t.Errorf("%s: %d %s, want 404", name, rec.Code, rec.Body.String())
 		}
 	}
-	for name, value := range map[string]string{"no runner token": "wkr_unknown", "a host token": token.HostPrefix + "x"} {
-		if rec := download(h, value, start.RunID, file.Id); rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s: %d, want 401", name, rec.Code)
-		}
+	// The run of a task of the same runner is live, and still gets no file.
+	_, project := e.taskFlow()
+	task, work := e.running(project.Id)
+	if on := e.runnerOfTask(task.Id); on == nil || *on != e.runner {
+		t.Fatalf("the run of the task is on %v, not on this runner", on)
+	}
+	expectProblem(t, download(h, "wkr_mine", work.RunID, file.Id), http.StatusNotFound, gen.NotFound)
+	// The token of a host is known, so it opens the connection, and it is still
+	// refused here.
+	hostToken := token.HostPrefix + "valid"
+	e.exec("INSERT INTO hosts (name, connection, port, key_version, service_token_hash) VALUES ('h', 'command', NULL, NULL, $1)", token.Hash(hostToken))
+	connect := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/runner/connect", nil)
+	connect.Header.Set("Authorization", "Bearer "+hostToken)
+	if _, err := hub.AuthenticateRunner(connect); err != nil {
+		t.Fatalf("the host token is not known: %v", err)
+	}
+	expectProblem(t, download(h, hostToken, start.RunID, file.Id), http.StatusNotFound, gen.NotFound)
+	if rec := download(h, "wkr_unknown", start.RunID, file.Id); rec.Code != http.StatusUnauthorized {
+		t.Errorf("no runner token: %d, want 401", rec.Code)
 	}
 	e.exec("UPDATE runners SET enabled = false WHERE id = $1", e.runner)
 	expectProblem(t, download(h, "wkr_mine", start.RunID, file.Id), http.StatusNotFound, gen.NotFound)
