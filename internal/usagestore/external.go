@@ -47,6 +47,11 @@ const (
 	// requests stay, and a few hundred reports at that cap would make the sums of
 	// the usage overflow for good.
 	maxExternalTokens = 10_000_000
+	// maxExternalModels is the most different models one computer reports, far
+	// above what one uses. The reports of the usage have a row for each model, so
+	// without a limit a leaked token could make them too large to read, also
+	// after it is revoked.
+	maxExternalModels = 50
 )
 
 // ExternalRequest is one request to a model that a computer reports.
@@ -122,6 +127,26 @@ func (r ExternalRequest) priced() storedRequest {
 	return out
 }
 
+// withinModels keeps the requests of the models a computer has already, and of
+// further ones in their order until it has maxExternalModels.
+func withinModels(rows []storedRequest, known []string) []storedRequest {
+	models := make(map[string]bool, maxExternalModels)
+	for _, m := range known {
+		models[m] = true
+	}
+	out := make([]storedRequest, 0, len(rows))
+	for _, r := range rows {
+		if !models[r.Model] {
+			if len(models) >= maxExternalModels {
+				continue
+			}
+			models[r.Model] = true
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // RecordExternal prices and stores the requests a computer reports and notes
 // that it reported. A request that is stored already, or that a run of windkraft
 // reported, counts as known.
@@ -142,12 +167,21 @@ func (s *Store) RecordExternal(ctx context.Context, reporterID uuid.UUID, now ti
 			last = r.OccurredAt
 		}
 	}
-	data, err := json.Marshal(rows)
-	if err != nil {
-		return ExternalResult{}, fmt.Errorf("encode the requests: %w", err)
-	}
-	err = db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
+	var within []storedRequest
+	err := db.InTx(ctx, s.pool, func(q *sqlcgen.Queries) error {
 		if len(rows) > 0 {
+			if err := q.LockUsageReporter(ctx, reporterID); err != nil {
+				return fmt.Errorf("lock the computer: %w", err)
+			}
+			models, err := q.ListExternalModels(ctx, reporterID)
+			if err != nil {
+				return fmt.Errorf("list the models of the computer: %w", err)
+			}
+			within = withinModels(rows, models)
+			data, err := json.Marshal(within)
+			if err != nil {
+				return fmt.Errorf("encode the requests: %w", err)
+			}
 			n, err := q.InsertExternalRequests(ctx, sqlcgen.InsertExternalRequestsParams{
 				ReporterID: reporterID, Requests: data, RangeStart: first.Add(-runWindow), RangeEnd: last.Add(runWindow),
 			})
@@ -164,7 +198,8 @@ func (s *Store) RecordExternal(ctx context.Context, reporterID uuid.UUID, now ti
 	if err != nil {
 		return ExternalResult{}, err
 	}
-	out.Known = int64(len(rows)) - out.Added
+	out.Refused += int64(len(rows) - len(within))
+	out.Known = int64(len(within)) - out.Added
 	return out, nil
 }
 

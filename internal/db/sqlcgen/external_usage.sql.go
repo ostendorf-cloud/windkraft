@@ -495,6 +495,40 @@ func (q *Queries) InsertUsageReporter(ctx context.Context, arg InsertUsageReport
 	return i, err
 }
 
+const listExternalModels = `-- name: ListExternalModels :many
+WITH RECURSIVE models AS (
+    (SELECT f.model FROM external_requests f WHERE f.reporter_id = $1 ORDER BY f.model LIMIT 1)
+    UNION ALL
+    SELECT n.model FROM models m CROSS JOIN LATERAL (
+        SELECT e.model FROM external_requests e
+        WHERE e.reporter_id = $1 AND e.model > m.model ORDER BY e.model LIMIT 1
+    ) n
+)
+SELECT model FROM models
+`
+
+// The models a computer has requests of, each once. It jumps from one model to
+// the next in the index, so it does not read every request.
+func (q *Queries) ListExternalModels(ctx context.Context, reporterID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, listExternalModels, reporterID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var model string
+		if err := rows.Scan(&model); err != nil {
+			return nil, err
+		}
+		items = append(items, model)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUsageReporters = `-- name: ListUsageReporters :many
 SELECT id, name, account, agent_type, last_report_at, created_at
 FROM usage_reporters
@@ -538,6 +572,17 @@ func (q *Queries) ListUsageReporters(ctx context.Context, userID uuid.UUID) ([]L
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockUsageReporter = `-- name: LockUsageReporter :exec
+SELECT id FROM usage_reporters WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Holds the computer until the transaction ends, so that its reports are stored
+// one after the other and none of them passes the limit of models.
+func (q *Queries) LockUsageReporter(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockUsageReporter, id)
+	return err
 }
 
 const revokeUsageReporter = `-- name: RevokeUsageReporter :execrows

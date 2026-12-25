@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -348,8 +349,6 @@ func (e *externalEnv) taskLimits(id uuid.UUID) usagestore.LimitState {
 	return st
 }
 
-// The token of a computer adds usage and nothing else, and nothing else adds
-// usage.
 // A count above the cap of external requests is refused, so that no report can
 // make the sums of the usage overflow.
 func TestExternalUsageCap(t *testing.T) {
@@ -377,6 +376,92 @@ func TestExternalUsageCap(t *testing.T) {
 	}
 }
 
+// ofModels is one request of each of the models from to until-1, with an ID of
+// its own for each prefix.
+func ofModels(prefix string, from, until int, at time.Time) []gen.ExternalUsageRequest {
+	var out []gen.ExternalUsageRequest
+	for i := from; i < until; i++ {
+		r := sonnet(fmt.Sprintf("%s-%d", prefix, i), at)
+		r.Model = fmt.Sprintf("model-%02d", i)
+		out = append(out, r)
+	}
+	return out
+}
+
+// A computer reports a limited number of models, so that no report of the usage
+// gets too large to read.
+func TestExternalUsageModelLimit(t *testing.T) {
+	t.Parallel()
+	e := newExternalEnv(t, "tester")
+	tok := e.computer().Token
+	now := e.clock.Now().UTC()
+	check := func(step string, got gen.ExternalUsageReceipt, added, known, refused int64) {
+		t.Helper()
+		if got.Added != added || got.Known != known || got.Refused != refused {
+			t.Errorf("%s: %+v, want %d added, %d known and %d refused", step, got, added, known, refused)
+		}
+	}
+	check("below the limit", e.report(tok, ofModels("first", 0, 49, now)...), 49, 0, 0)
+	check("the last one and one above", e.report(tok, ofModels("second", 49, 51, now)...), 1, 0, 1)
+	check("one above", e.report(tok, ofModels("third", 50, 51, now)...), 0, 0, 1)
+	check("known models after it", e.report(tok, append(ofModels("fourth", 0, 1, now), ofModels("fourth", 49, 50, now)...)...), 2, 0, 0)
+	check("a stored request again", e.report(tok, ofModels("first", 0, 1, now)...), 0, 1, 0)
+	// Another computer has a limit of its own.
+	check("another computer", e.report(e.computer().Token, ofModels("other", 50, 51, now)...), 1, 0, 0)
+}
+
+// Two reports of one computer at the same time do not pass the limit together.
+func TestExternalUsageModelLimitAtOnce(t *testing.T) {
+	t.Parallel()
+	e := newExternalEnv(t, "tester")
+	created := e.computer()
+	now := e.clock.Now().UTC()
+
+	// Holding the row of the computer makes both reports run into each other.
+	tx, err := e.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	if _, err := tx.Exec(t.Context(), `SELECT 1 FROM usage_reporters WHERE id = $1 FOR UPDATE`, created.Reporter.Id); err != nil {
+		t.Fatal(err)
+	}
+	answers := make(chan *httptest.ResponseRecorder, 2)
+	for i := range 2 {
+		raw, err := json.Marshal(gen.ExternalUsageSubmission{Requests: ofModels(fmt.Sprint(i), i*30, (i+1)*30, now)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() { answers <- e.asToken(created.Token, http.MethodPost, "/usage/external-requests", string(raw)) }()
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var waiting int
+		if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d reports wait for the computer, want 2", waiting)
+		}
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var added, refused int64
+	for range 2 {
+		got := decode[gen.ExternalUsageReceipt](t, <-answers, http.StatusOK)
+		added, refused = added+got.Added, refused+got.Refused
+	}
+	if added != 50 || refused != 10 {
+		t.Errorf("added %d and refused %d, want 50 and 10", added, refused)
+	}
+}
+
+// The token of a computer adds usage and nothing else, and nothing else adds
+// usage.
 func TestExternalUsageAccess(t *testing.T) {
 	t.Parallel()
 	e := newExternalEnv(t, "tester")

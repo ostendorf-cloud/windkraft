@@ -46,6 +46,8 @@ CREATE TABLE external_requests (
     updated_at              timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX external_requests_reporter_id_occurred_at_idx ON external_requests (reporter_id, occurred_at);
+-- Finds the models of a computer, of which it reports only so many.
+CREATE INDEX external_requests_reporter_id_model_idx ON external_requests (reporter_id, model);
 CREATE INDEX external_requests_occurred_at_idx ON external_requests (occurred_at);
 
 -- +goose Down

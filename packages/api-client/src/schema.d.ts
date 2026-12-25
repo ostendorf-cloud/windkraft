@@ -2476,8 +2476,9 @@ export interface paths {
          *     account come from the token. The server estimates the cost from list prices and stores a request with
          *     the same `request_hash` once, over all computers. A request that a run reported is not added. A
          *     request more than one day ahead or more than 366 days old, or with a count above 10,000,000, is not
-         *     stored and counted in `refused`. These requests count in no budget, task limit or metric. An empty list
-         *     checks the token.
+         *     stored and counted in `refused`. So is a request of a further model once the computer has stored
+         *     requests of 50 different models. These requests count in no budget, task limit or metric. An empty
+         *     list checks the token.
          */
         post: operations["reportExternalUsage"];
         delete?: never;

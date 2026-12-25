@@ -30,6 +30,24 @@ WHERE r.token_hash = @token_hash AND r.revoked_at IS NULL;
 -- name: TouchUsageReporter :exec
 UPDATE usage_reporters SET last_report_at = @now::timestamptz, updated_at = @now::timestamptz WHERE id = @id;
 
+-- Holds the computer until the transaction ends, so that its reports are stored
+-- one after the other and none of them passes the limit of models.
+-- name: LockUsageReporter :exec
+SELECT id FROM usage_reporters WHERE id = @id FOR NO KEY UPDATE;
+
+-- The models a computer has requests of, each once. It jumps from one model to
+-- the next in the index, so it does not read every request.
+-- name: ListExternalModels :many
+WITH RECURSIVE models AS (
+    (SELECT f.model FROM external_requests f WHERE f.reporter_id = @reporter_id ORDER BY f.model LIMIT 1)
+    UNION ALL
+    SELECT n.model FROM models m CROSS JOIN LATERAL (
+        SELECT e.model FROM external_requests e
+        WHERE e.reporter_id = @reporter_id AND e.model > m.model ORDER BY e.model LIMIT 1
+    ) n
+)
+SELECT model FROM models;
+
 -- Stores a batch of requests of one computer, given as a JSON array with the
 -- hashes in hex. A request that is stored already is skipped, and so is one that
 -- a run of windkraft reported: a person who resumes the session of a run by hand
