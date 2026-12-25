@@ -108,6 +108,8 @@ type Host struct {
 	// WSLStale says that the file changed after the start of the distribution.
 	WSLConf, WindowsDrives string
 	WSLStale               bool
+	// LoopbackRoute answers ip route get 127.0.0.1.
+	LoopbackRoute hoststest.Answer
 	// TimesyncLoad and TimesyncActive are what systemd says about systemd-timesyncd, and PTP says
 	// that /dev/ptp0 exists.
 	TimesyncLoad, TimesyncActive string
@@ -186,8 +188,9 @@ func New() *Host {
 		},
 		SshdWins: map[string]bool{}, Passwd: "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n",
 		Keys: map[string]string{}, KeyReads: map[string]hoststest.Answer{}, SudoLists: map[string]hoststest.Answer{}, SudoUsers: map[string]bool{}, Undo: map[string]string{}, backups: map[string]File{}, units: map[string]bool{},
-		Profiles:  map[string]bool{},
-		OSRelease: "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\n",
+		Profiles:      map[string]bool{},
+		LoopbackRoute: hoststest.Answer{Out: "local 127.0.0.1 dev lo table local src 127.0.0.1 uid 0\n"},
+		OSRelease:     "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nID=debian\nVERSION_ID=\"13\"\n",
 	}
 }
 
@@ -907,6 +910,8 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 		mutate()
 		f.TimesyncLoad, f.TimesyncActive = "masked", "inactive"
 		return ok, true
+	case cmd == "ip route get 127.0.0.1":
+		return f.LoopbackRoute, true
 	case cmd == "cat /etc/wsl.conf 2>/dev/null; true":
 		return hoststest.Answer{Out: f.WSLConf}, true
 	case strings.HasPrefix(cmd, "awk '$3 == \"drvfs\""):

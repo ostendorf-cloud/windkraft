@@ -1425,7 +1425,8 @@
       "login": "Nach einem Login suchen",
       "host-service": "Dienst auf der Maschine aktualisieren",
       "wsl": "Windows unerreichbar halten",
-      "wsl-clock": "Uhr Windows überlassen"
+      "wsl-clock": "Uhr Windows überlassen",
+      "wsl-loopback": "Verbindungen zu geschlossenen lokalen Ports prüfen"
     },
     "setup": {
       "button": "Einrichten",

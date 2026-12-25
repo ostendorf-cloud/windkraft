@@ -321,7 +321,7 @@ func (s *Service) steps(f *hostwire.HostOperation, reg ops.Registrar) ([]ops.Ste
 	case gen.HostOperationKindCheck:
 		steps := ops.CheckSteps()
 		if s.WSL {
-			steps = append(steps, setup.WSLStep())
+			steps = append(steps, setup.WSLSteps()...)
 		}
 		return append(steps, built.LoginCheckStep(host)), nil
 	case gen.HostOperationKindSetup:

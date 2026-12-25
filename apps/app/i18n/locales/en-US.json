@@ -1425,7 +1425,8 @@
       "login": "Look for a login",
       "host-service": "Update the service on the machine",
       "wsl": "Keep Windows out of reach",
-      "wsl-clock": "Leave the clock to Windows"
+      "wsl-clock": "Leave the clock to Windows",
+      "wsl-loopback": "Check connections to closed local ports"
     },
     "setup": {
       "button": "Set up",
