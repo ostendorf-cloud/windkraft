@@ -39,6 +39,8 @@ export const operationKeys: Record<string, string> = {
   holdTask: 'orchestrator.operation.holdTask',
   endTaskHold: 'orchestrator.operation.endTaskHold',
   stopRun: 'orchestrator.operation.stopRun',
+  deferTask: 'orchestrator.operation.deferTask',
+  activateTask: 'orchestrator.operation.activateTask',
   replaceWorkflow: 'orchestrator.operation.replaceWorkflow',
   replaceBudgets: 'orchestrator.operation.replaceBudgets',
   requestTaskOpinions: 'orchestrator.operation.requestTaskOpinions',

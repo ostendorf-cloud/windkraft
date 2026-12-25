@@ -2729,7 +2729,7 @@
       "external": "Externe Sitzung"
     },
     "key": {
-      "tasks": "Aufgaben anlegen und ändern, kommentieren und Zielreleases setzen",
+      "tasks": "Aufgaben anlegen, ändern, ins Backlog legen und starten, kommentieren und Zielreleases setzen",
       "triage": "Bei der Sichtung entscheiden",
       "plan": "Pläne freigeben und zurückgeben",
       "answers": "Fragen von Agenten beantworten",
@@ -2764,7 +2764,8 @@
       "merged": "Die Arbeit ist gemergt, deshalb bleibt die Handlung bestehen.",
       "step_not_agent": "Der Workflow hat keinen Agentenschritt, zu dem die Aufgabe zurück kann.",
       "hold_ended": "Die Zurückstellung ist beendet, es gibt nichts zurückzunehmen.",
-      "round_finished": "Die Runde ist beendet und ihre Kosten sind angefallen, deshalb bleibt die Handlung bestehen."
+      "round_finished": "Die Runde ist beendet und ihre Kosten sind angefallen, deshalb bleibt die Handlung bestehen.",
+      "backlog_changed": "Die Aufgabe wurde seitdem ins Backlog gelegt oder gestartet, deshalb bleibt die Handlung bestehen."
     },
     "operation": {
       "createTask": "Aufgabe anlegen",
@@ -2778,6 +2779,8 @@
       "moveTask": "Aufgabe verschieben",
       "rebindTask": "Aufgabe an einen anderen Runner binden",
       "startTaskAnyway": "Aufgabe trotzdem starten",
+      "deferTask": "Aufgabe ins Backlog legen",
+      "activateTask": "Aufgabe aus dem Backlog starten",
       "stopRun": "Lauf stoppen",
       "replaceWorkflow": "Schritte eines Workflows ändern",
       "replaceBudgets": "Budgets ändern",
@@ -2924,6 +2927,8 @@
       "startedTask": "Ein Lauf der angelegten Aufgabe hat schon begonnen. Der Abbruch der Aufgabe stoppt ihn.",
       "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt. Die abgebrochene bleibt abgebrochen.",
       "values": "Die Werte von vor der Handlung kommen zurück, außer jemand hat sie seitdem geändert.",
+      "parkedTask": "Die Aufgabe startet wieder, und ein neuer Lauf kann beginnen. Ein gestoppter Lauf wird nicht fortgesetzt.",
+      "activatedTask": "Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf stoppt. Der Orchestrator kann sie dann nicht starten.",
       "round": "Die Runde wird abgebrochen. Laufende Läufe stoppen, wartende starten nicht mehr. Der bisherige Verbrauch bleibt erfasst."
     },
     "notReacting": {

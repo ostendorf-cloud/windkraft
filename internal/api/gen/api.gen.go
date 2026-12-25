@@ -1458,19 +1458,22 @@ func (e OrchestratorSessionState) Valid() bool {
 
 // Defines values for OrchestratorTakeBackReason.
 const (
-	TakeBackHoldEnded     OrchestratorTakeBackReason = "hold_ended"
-	TakeBackMerged        OrchestratorTakeBackReason = "merged"
-	TakeBackNoWayBack     OrchestratorTakeBackReason = "no_way_back"
-	TakeBackNotDone       OrchestratorTakeBackReason = "not_done"
-	TakeBackRoundFinished OrchestratorTakeBackReason = "round_finished"
-	TakeBackStepNotAgent  OrchestratorTakeBackReason = "step_not_agent"
-	TakeBackTaskFinished  OrchestratorTakeBackReason = "task_finished"
-	TakeBackTaskInBacklog OrchestratorTakeBackReason = "task_in_backlog"
+	TakeBackBacklogChanged OrchestratorTakeBackReason = "backlog_changed"
+	TakeBackHoldEnded      OrchestratorTakeBackReason = "hold_ended"
+	TakeBackMerged         OrchestratorTakeBackReason = "merged"
+	TakeBackNoWayBack      OrchestratorTakeBackReason = "no_way_back"
+	TakeBackNotDone        OrchestratorTakeBackReason = "not_done"
+	TakeBackRoundFinished  OrchestratorTakeBackReason = "round_finished"
+	TakeBackStepNotAgent   OrchestratorTakeBackReason = "step_not_agent"
+	TakeBackTaskFinished   OrchestratorTakeBackReason = "task_finished"
+	TakeBackTaskInBacklog  OrchestratorTakeBackReason = "task_in_backlog"
 )
 
 // Valid indicates whether the value is a known member of the OrchestratorTakeBackReason enum.
 func (e OrchestratorTakeBackReason) Valid() bool {
 	switch e {
+	case TakeBackBacklogChanged:
+		return true
 	case TakeBackHoldEnded:
 		return true
 	case TakeBackMerged:
@@ -5568,7 +5571,7 @@ type OrchestratorTakeBack struct {
 	// `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
 	// `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
 	// no agent step. `hold_ended`: the hold of the action ended already. `round_finished`: the round of
-	// opinions ended.
+	// opinions ended. `backlog_changed`: the task was parked or started since.
 	Reason *OrchestratorTakeBackReason `json:"reason"`
 }
 
@@ -5576,7 +5579,7 @@ type OrchestratorTakeBack struct {
 // `task_finished`: the task is done or canceled. `task_in_backlog`: start the task first.
 // `merged`: the pull request was merged since. `step_not_agent`: the step to go back to is
 // no agent step. `hold_ended`: the hold of the action ended already. `round_finished`: the round of
-// opinions ended.
+// opinions ended. `backlog_changed`: the task was parked or started since.
 type OrchestratorTakeBackReason string
 
 // OrchestratorTakeBackRequest defines model for OrchestratorTakeBackRequest.
@@ -10189,6 +10192,18 @@ type UpdateTaskParams struct {
 	WindkraftMessage *OrchestratorAnsweredMessage `json:"Windkraft-Message,omitempty"`
 }
 
+// ActivateTaskParams defines parameters for ActivateTask.
+type ActivateTaskParams struct {
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
+
+	// WindkraftMessage The message of a person this write answers, so that it shows under that message. It was
+	// delivered to a session outside, in this turn or an earlier one. With the token of the
+	// orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+	WindkraftMessage *OrchestratorAnsweredMessage `json:"Windkraft-Message,omitempty"`
+}
+
 // CancelTaskParams defines parameters for CancelTask.
 type CancelTaskParams struct {
 	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
@@ -10212,6 +10227,18 @@ type ListCommentsParams struct {
 
 // CreateCommentParams defines parameters for CreateComment.
 type CreateCommentParams struct {
+	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
+	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
+	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
+
+	// WindkraftMessage The message of a person this write answers, so that it shows under that message. It was
+	// delivered to a session outside, in this turn or an earlier one. With the token of the
+	// orchestrator another value is answered with 400 and nothing is performed. Ignored otherwise.
+	WindkraftMessage *OrchestratorAnsweredMessage `json:"Windkraft-Message,omitempty"`
+}
+
+// DeferTaskParams defines parameters for DeferTask.
+type DeferTaskParams struct {
 	// WindkraftLogReason Why the orchestrator does this, 1 to 1000 characters of UTF-8. Required with the token of the
 	// orchestrator, where a missing or longer value is answered with 422. Ignored otherwise.
 	WindkraftLogReason *OrchestratorReason `json:"Windkraft-Log-Reason,omitempty"`
@@ -10981,7 +11008,7 @@ type ServerInterface interface {
 	AcknowledgeTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
 	// ActivateTask Take a task out of the backlog
 	// (POST /tasks/{task_id}/activate)
-	ActivateTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	ActivateTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params ActivateTaskParams)
 	// CancelTask Cancel a task
 	// (POST /tasks/{task_id}/cancel)
 	CancelTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params CancelTaskParams)
@@ -10993,7 +11020,7 @@ type ServerInterface interface {
 	CreateComment(w http.ResponseWriter, r *http.Request, taskId TaskId, params CreateCommentParams)
 	// DeferTask Move a task to the backlog
 	// (POST /tasks/{task_id}/defer)
-	DeferTask(w http.ResponseWriter, r *http.Request, taskId TaskId)
+	DeferTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params DeferTaskParams)
 	// EndTaskHold End the hold of a task
 	// (DELETE /tasks/{task_id}/hold)
 	EndTaskHold(w http.ResponseWriter, r *http.Request, taskId TaskId, params EndTaskHoldParams)
@@ -15805,8 +15832,51 @@ func (siw *ServerInterfaceWrapper) ActivateTask(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ActivateTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
+	// ------------- Optional header parameter "Windkraft-Message" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Message")]; found {
+		var WindkraftMessage OrchestratorAnsweredMessage
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Message", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Message", valueList[0], &WindkraftMessage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Message", Err: err})
+			return
+		}
+
+		params.WindkraftMessage = &WindkraftMessage
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ActivateTask(w, r, taskId)
+		siw.Handler.ActivateTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16024,8 +16094,51 @@ func (siw *ServerInterfaceWrapper) DeferTask(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeferTaskParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Windkraft-Log-Reason" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Log-Reason")]; found {
+		var WindkraftLogReason OrchestratorReason
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Log-Reason", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Log-Reason", valueList[0], &WindkraftLogReason, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Log-Reason", Err: err})
+			return
+		}
+
+		params.WindkraftLogReason = &WindkraftLogReason
+
+	}
+
+	// ------------- Optional header parameter "Windkraft-Message" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Windkraft-Message")]; found {
+		var WindkraftMessage OrchestratorAnsweredMessage
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Windkraft-Message", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Windkraft-Message", valueList[0], &WindkraftMessage, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Windkraft-Message", Err: err})
+			return
+		}
+
+		params.WindkraftMessage = &WindkraftMessage
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeferTask(w, r, taskId)
+		siw.Handler.DeferTask(w, r, taskId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -23016,6 +23129,7 @@ func (response AcknowledgeTaskdefaultApplicationProblemPlusJSONResponse) VisitAc
 
 type ActivateTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params ActivateTaskParams
 }
 
 type ActivateTaskResponseObject interface {
@@ -23032,6 +23146,22 @@ func (response ActivateTask200JSONResponse) VisitActivateTaskResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ActivateTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response ActivateTask202JSONResponse) VisitActivateTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -23209,6 +23339,7 @@ func (response CreateCommentdefaultApplicationProblemPlusJSONResponse) VisitCrea
 
 type DeferTaskRequestObject struct {
 	TaskId TaskId `json:"task_id"`
+	Params DeferTaskParams
 }
 
 type DeferTaskResponseObject interface {
@@ -23225,6 +23356,22 @@ func (response DeferTask200JSONResponse) VisitDeferTaskResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeferTask202JSONResponse struct {
+	OrchestratorProposedJSONResponse
+}
+
+func (response DeferTask202JSONResponse) VisitDeferTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.OrchestratorProposedJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -28778,10 +28925,11 @@ func (sh *strictHandler) AcknowledgeTask(w http.ResponseWriter, r *http.Request,
 }
 
 // ActivateTask operation middleware
-func (sh *strictHandler) ActivateTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) ActivateTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params ActivateTaskParams) {
 	var request ActivateTaskRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.ActivateTask(ctx, request.(ActivateTaskRequestObject))
@@ -28902,10 +29050,11 @@ func (sh *strictHandler) CreateComment(w http.ResponseWriter, r *http.Request, t
 }
 
 // DeferTask operation middleware
-func (sh *strictHandler) DeferTask(w http.ResponseWriter, r *http.Request, taskId TaskId) {
+func (sh *strictHandler) DeferTask(w http.ResponseWriter, r *http.Request, taskId TaskId, params DeferTaskParams) {
 	var request DeferTaskRequestObject
 
 	request.TaskId = taskId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.DeferTask(ctx, request.(DeferTaskRequestObject))

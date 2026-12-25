@@ -74,6 +74,10 @@ func actionOf(request any) (Action, bool) {
 		return Action{Operation: opRebindTask, TaskID: &r.TaskId, Body: deref(r.Body)}, true
 	case gen.StartTaskAnywayRequestObject:
 		return Action{Operation: opStartTaskAnyway, TaskID: &r.TaskId}, true
+	case gen.DeferTaskRequestObject:
+		return Action{Operation: opDeferTask, TaskID: &r.TaskId}, true
+	case gen.ActivateTaskRequestObject:
+		return Action{Operation: opActivateTask, TaskID: &r.TaskId}, true
 	case gen.StopRunRequestObject:
 		return Action{Operation: opStopRun, RunID: &r.RunId}, true
 	case gen.ReplaceWorkflowRequestObject:

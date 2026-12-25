@@ -43,6 +43,8 @@ const (
 	opRebindTask       = "rebindTask"
 	opStartTaskAnyway  = "startTaskAnyway"
 	opStopRun          = "stopRun"
+	opDeferTask        = "deferTask"
+	opActivateTask     = "activateTask"
 	opRequestOpinions  = "requestTaskOpinions"
 	opReplaceWorkflow  = "replaceWorkflow"
 	opReplaceBudgets   = "replaceBudgets"
@@ -123,6 +125,8 @@ func init() { //nolint:gochecknoinits // Breaks an initialization cycle; no side
 		opRebindTask:       {decodeAs[gen.TaskRebind], strictAs[gen.TaskRebind], (*Gate).planTask},
 		opStartTaskAnyway:  {noBody, strictAs[struct{}], (*Gate).planTask},
 		opStopRun:          {noBody, strictAs[struct{}], (*Gate).planStop},
+		opDeferTask:        {noBody, strictAs[struct{}], (*Gate).planTask},
+		opActivateTask:     {noBody, strictAs[struct{}], (*Gate).planTask},
 		opRequestOpinions:  {decodeAs[gen.OpinionRoundRequest], strictAs[gen.OpinionRoundRequest], (*Gate).planOpinions},
 		opReplaceWorkflow:  {decodeAs[gen.WorkflowReplace], strictAs[gen.WorkflowReplace], (*Gate).planWorkflow},
 		opReplaceBudgets:   {decodeAs[[]gen.BudgetUpdate], strictAs[[]gen.BudgetUpdate], (*Gate).planBudgets},
@@ -575,6 +579,40 @@ func checkMove(ctx context.Context, tx *engine.Tx, row sqlcgen.Task, to string) 
 	return nil
 }
 
+// errParkWaiting keeps an item of a person with the person: a park and a start
+// would work out anew who acts next.
+var errParkWaiting = problem.InvalidState("The item waits for a person, so the orchestrator cannot park it")
+
+// errStartOfPerson keeps what somebody else put into the backlog for a person.
+var errStartOfPerson = problem.InvalidState("Only a person starts this task: the orchestrator did not put it into the backlog")
+
+// planPark checks that the orchestrator may park the task and returns the key
+// that decides. A park that stops a run is no way around the key of the runs.
+func planPark(ctx context.Context, tx *engine.Tx, row sqlcgen.Task) (gen.OrchestratorKey, error) {
+	_, snap, _, err := tx.Snapshot(ctx, row.ID, false)
+	if err != nil {
+		return "", err
+	}
+	if snap.WaitsForPerson() {
+		return "", errParkWaiting
+	}
+	if snap.CurrentRunID == nil {
+		return gen.KeyTasks, nil
+	}
+	stored, err := storedAuthority(ctx, tx.Queries())
+	if err != nil {
+		return "", err
+	}
+	return stricterKey(gen.KeyTasks, gen.KeyRuns, stored), nil
+}
+
+// backlogResult is what the log keeps of a park or a start: the stay in the
+// backlog the action opened or ended, for the way back.
+type backlogResult struct {
+	State         gen.TaskState `json:"state"`
+	BacklogStayID *uuid.UUID    `json:"backlog_stay_id"`
+}
+
 // planTask plans the actions on one task that change its place.
 func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, error) {
 	row, err := lockTask(ctx, tx.Queries(), a.TaskID)
@@ -626,6 +664,19 @@ func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 		prepare = task.PrepareRebind(ctx, body.RunnerId)
 	case opStartTaskAnyway:
 		prepare = task.PrepareStartAnyway(brief.OrchestratorName)
+	case opDeferTask:
+		if key, err = planPark(ctx, tx, row); err != nil {
+			return plan{}, err
+		}
+		prepare = task.PrepareDefer()
+	case opActivateTask:
+		if row.State != engine.StateBacklog {
+			return plan{}, problem.InvalidState("The task is not in the backlog")
+		}
+		if !row.BacklogByOrchestrator {
+			return plan{}, errStartOfPerson
+		}
+		key, prepare = gen.KeyTasks, task.PrepareActivate()
 	}
 	// The log shows the level from before and after of the actions that set one.
 	levels := a.Operation == opPassOnTask || a.Operation == opSetTaskLevel
@@ -641,6 +692,13 @@ func (g *Gate) planTask(ctx context.Context, tx *engine.Tx, a Action) (plan, err
 		var result any = map[string]gen.TaskState{"state": out.State}
 		if levels {
 			result = levelResult{State: out.State, Level: out.AttentionLevel}
+		}
+		if a.Operation == opDeferTask || a.Operation == opActivateTask {
+			stay, err := tx.Queries().GetNewestBacklogStay(ctx, row.ID)
+			if err != nil {
+				return performed{}, fmt.Errorf("read the stay in the backlog: %w", err)
+			}
+			result = backlogResult{State: out.State, BacklogStayID: &stay.ID}
 		}
 		return performed{status: http.StatusOK, body: out, result: result}, nil
 	}}, nil

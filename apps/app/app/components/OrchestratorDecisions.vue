@@ -110,6 +110,8 @@ const description = computed(() => {
   if (operation === 'requestTaskOpinions') return t('orchestrator.takeBack.round')
   if (operation === 'cancelTask' || operation === 'respondToTask')
     return t('orchestrator.takeBack.canceledTask')
+  if (operation === 'deferTask') return t('orchestrator.takeBack.parkedTask')
+  if (operation === 'activateTask') return t('orchestrator.takeBack.activatedTask')
   return t('orchestrator.takeBack.values')
 })
 

@@ -79,6 +79,8 @@ var orchestratorWriteRoutes = map[string]bool{
 	"POST " + apiBasePath + "/tasks/{task_id}/move":         true,
 	"POST " + apiBasePath + "/tasks/{task_id}/rebind":       true,
 	"POST " + apiBasePath + "/tasks/{task_id}/start-anyway": true,
+	"POST " + apiBasePath + "/tasks/{task_id}/defer":        true,
+	"POST " + apiBasePath + "/tasks/{task_id}/activate":     true,
 	"POST " + apiBasePath + "/runs/{run_id}/stop":           true,
 	"PUT " + apiBasePath + "/workflows/{workflow_id}":       true,
 	"PUT " + apiBasePath + "/budgets":                       true,

@@ -2729,7 +2729,7 @@
       "external": "Outside session"
     },
     "key": {
-      "tasks": "Create and change tasks, comment and set target releases",
+      "tasks": "Create, change, park and start tasks, comment and set target releases",
       "triage": "Decide at triage",
       "plan": "Approve plans and send them back",
       "answers": "Answer questions of agents",
@@ -2764,7 +2764,8 @@
       "merged": "The work is merged, so the action stays.",
       "step_not_agent": "The workflow has no agent step to go back to.",
       "hold_ended": "The hold has ended, so there is nothing to take back.",
-      "round_finished": "The round ended and its cost is spent, so the action stays."
+      "round_finished": "The round ended and its cost is spent, so the action stays.",
+      "backlog_changed": "The task was parked or started since, so the action stays."
     },
     "operation": {
       "createTask": "Create a task",
@@ -2778,6 +2779,8 @@
       "moveTask": "Move a task",
       "rebindTask": "Bind a task to another runner",
       "startTaskAnyway": "Start a task anyway",
+      "deferTask": "Move a task to the backlog",
+      "activateTask": "Start a task from the backlog",
       "stopRun": "Stop a run",
       "replaceWorkflow": "Change steps of a workflow",
       "replaceBudgets": "Change budgets",
@@ -2924,6 +2927,8 @@
       "startedTask": "A run of the created task started already. Canceling the task stops it.",
       "canceledTask": "A new task with the same content is created in the backlog. The canceled one stays canceled.",
       "values": "The values from before the action return, unless somebody changed them since.",
+      "parkedTask": "The task starts again, and a new run can begin. A stopped run does not resume.",
+      "activatedTask": "The task goes back to the backlog, and a running run stops. The orchestrator cannot start it again.",
       "round": "The round is canceled. Running runs stop and waiting ones never start. What was spent stays in the usage."
     },
     "notReacting": {

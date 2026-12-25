@@ -60,7 +60,9 @@ test.describe('orchestrator', () => {
     await page.goto('/en-US/settings')
     await page.getByLabel('Mode', { exact: true }).selectOption('external')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
-    await page.getByLabel('Create and change tasks, comment and set target releases').selectOption('ask')
+    await page
+      .getByLabel('Create, change, park and start tasks, comment and set target releases')
+      .selectOption('ask')
     await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
     const confirm = page.getByRole('alertdialog')
     if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Replace token' }).click()
@@ -276,7 +278,9 @@ test.describe('orchestrator', () => {
     await page.goto('/en-US/settings')
     await page.getByLabel('Mode', { exact: true }).selectOption('external')
     await expect(page.getByText('Orchestrator saved').first()).toBeVisible()
-    await page.getByLabel('Create and change tasks, comment and set target releases').selectOption('alone')
+    await page
+      .getByLabel('Create, change, park and start tasks, comment and set target releases')
+      .selectOption('alone')
     await page.getByRole('button', { name: /^(Create|Replace) token$/ }).click()
     const confirm = page.getByRole('alertdialog')
     if (await confirm.isVisible()) await confirm.getByRole('button', { name: 'Replace token' }).click()

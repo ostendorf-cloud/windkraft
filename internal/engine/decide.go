@@ -93,6 +93,9 @@ type Task struct {
 	Branch    string
 	Priority  string
 	CreatedBy string
+	// BacklogByOrchestrator says that the orchestrator put the task into the
+	// backlog, so it may start it.
+	BacklogByOrchestrator bool
 
 	State        string
 	StepKey      *string
@@ -603,6 +606,11 @@ func (t Task) canPassOn() bool {
 	return inInbox(t) && t.AttentionAudience == gen.AttentionAudienceOrchestrator
 }
 
+// WaitsForPerson reports whether the item of the task waits for a person.
+func (t Task) WaitsForPerson() bool {
+	return inInbox(t) && t.AttentionAudience == gen.AttentionAudiencePerson
+}
+
 func (d *decision) passOn() error {
 	if !d.t.canPassOn() {
 		return d.invalid("Only items that wait with the orchestrator can be passed on")
@@ -708,6 +716,8 @@ func (d *decision) leaveStep() {
 
 func (d *decision) setState(state string) {
 	d.t.State = state
+	// Who put the task into the backlog last decides who may start it.
+	d.t.BacklogByOrchestrator = state == StateBacklog && d.c.Orchestrator
 	// Only a canceled task has a reason: a reopened one forgets it.
 	if state != StateCanceled {
 		d.t.CancelReason = nil

@@ -135,6 +135,8 @@ function phraseOf(count: Schemas['OrchestratorDay']['counts'][number]): DayPhras
     case 'updateTask':
     case 'setTargetRelease':
     case 'setTaskLevel':
+    case 'deferTask':
+    case 'activateTask':
       return 'changed'
     case 'passOnTask':
       return 'passedOn'

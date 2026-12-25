@@ -150,6 +150,15 @@ describe('the conversation', () => {
     ])
   })
 
+  it('counts a park and a start as changes of tasks', () => {
+    expect(
+      dayParts([
+        { key: 'tasks', operation: 'deferTask', outcome: '', count: 2 },
+        { key: 'runs', operation: 'activateTask', outcome: '', count: 1 },
+      ]),
+    ).toEqual([{ phrase: 'changed', count: 3 }])
+  })
+
   it('names the question each answer of an effect is for, and says decide yourself in words', () => {
     const line = (answer: object) =>
       effectAnswerLine({ question_id: 'q1', question_title: '', ...answer }, 'Decide yourself')

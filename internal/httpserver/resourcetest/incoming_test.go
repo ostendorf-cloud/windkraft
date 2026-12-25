@@ -154,7 +154,7 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 	}
 	h, err := httpserver.New(httpserver.Options{
 		Logger: logger, Metrics: httpserver.NewMetrics(), Database: pool, AllowedOrigins: []string{origin}, AllowedHosts: []string{host},
-		API: api, Events: bus, Sessions: allowAll{user: user}, Tokens: tokenAuth{user: user}, Incoming: svc,
+		API: api, Events: bus, Sessions: allowAll{user: user}, Tokens: tokenAuth{user: user}, Incoming: svc, Orchestrator: api.Orchestrator(),
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

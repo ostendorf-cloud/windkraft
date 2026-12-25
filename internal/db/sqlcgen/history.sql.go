@@ -196,6 +196,27 @@ func (q *Queries) FillStayReasons(ctx context.Context, arg FillStayReasonsParams
 	return err
 }
 
+const getNewestBacklogStay = `-- name: GetNewestBacklogStay :one
+SELECT id, ended_at FROM task_stays
+WHERE task_id = $1 AND state = 'backlog'
+ORDER BY started_at DESC, id DESC
+LIMIT 1
+`
+
+type GetNewestBacklogStayRow struct {
+	ID      uuid.UUID
+	EndedAt *time.Time
+}
+
+// The newest stay of a task in the backlog. The way back of a park or a start of
+// the orchestrator holds while it is the one the action left.
+func (q *Queries) GetNewestBacklogStay(ctx context.Context, taskID uuid.UUID) (GetNewestBacklogStayRow, error) {
+	row := q.db.QueryRow(ctx, getNewestBacklogStay, taskID)
+	var i GetNewestBacklogStayRow
+	err := row.Scan(&i.ID, &i.EndedAt)
+	return i, err
+}
+
 const insertLimitReadings = `-- name: InsertLimitReadings :exec
 INSERT INTO provider_limit_readings (account_id, "window", left_percent, resets_at, first_observed_at, last_observed_at)
 SELECT l.account_id, l."window", l.left_percent, l.resets_at, l.observed_at, l.observed_at

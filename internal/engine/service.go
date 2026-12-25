@@ -411,7 +411,8 @@ func (t *Tx) unsavedWork(ctx context.Context, row sqlcgen.Task, steps []gen.Step
 func fromRow(r sqlcgen.Task) Task {
 	t := Task{
 		ID: r.ID, ProjectID: r.ProjectID, Number: r.Number, Branch: r.Branch, Priority: r.Priority, CreatedBy: r.CreatedBy,
-		State: r.State, StepKey: r.StepKey, StepStatus: r.StepStatus, EntryStepKey: r.EntryStepKey,
+		BacklogByOrchestrator: r.BacklogByOrchestrator,
+		State:                 r.State, StepKey: r.StepKey, StepStatus: r.StepStatus, EntryStepKey: r.EntryStepKey,
 		StepEntered: r.StepEnteredAt, RunnerID: r.RunnerID, Lease: r.Lease, PullRequestURL: r.PullRequestUrl,
 		CurrentRunID: r.CurrentRunID, AttentionReason: r.AttentionReason, AttentionDetail: r.AttentionDetail,
 		AttentionAt: r.AttentionAt, DeferredState: r.DeferredState, DeferredStepStatus: r.DeferredStepStatus,
@@ -511,6 +512,7 @@ func (t *Tx) save(ctx context.Context, row sqlcgen.Task, c Change) (bool, error)
 		PersonReason: (*string)(task.PersonReason), NoReactionSince: task.NoReactionSince, AttentionLevel: (*string)(task.AttentionLevel),
 		RunnerID: task.RunnerID, Lease: task.Lease, DeferredState: task.DeferredState, DeferredStepStatus: task.DeferredStepStatus,
 		CurrentRunID: task.CurrentRunID, KeptQuestions: kept, CancelReason: task.CancelReason,
+		BacklogByOrchestrator: task.BacklogByOrchestrator,
 	}); err != nil {
 		return false, fmt.Errorf("save task: %w", err)
 	}

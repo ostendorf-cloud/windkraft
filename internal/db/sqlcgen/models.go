@@ -1002,6 +1002,8 @@ type Task struct {
 	NoReactionSince    *time.Time
 	AttentionLevel     *string
 	PushedCommit       *string
+	// The orchestrator put the task into the backlog, so it may start it.
+	BacklogByOrchestrator bool
 }
 
 type TaskDependency struct {
