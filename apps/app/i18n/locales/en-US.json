@@ -2632,7 +2632,8 @@
     "edit": {
       "open": "Edit",
       "title": "Edit the source",
-      "description": "Change the rule or the project. The kind and the place stay.",
+      "description": "Change the rule or the project. The kind stays, and so does the repository once the source has items.",
+      "repositoryFixed": "This source has items, so its repository cannot change. Add a new source for the other repository.",
       "submit": "Save",
       "done": "Source saved"
     },

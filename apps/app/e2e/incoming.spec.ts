@@ -109,4 +109,75 @@ test.describe('sources', () => {
     await expect(dialog.getByText('This field is required.').first()).toBeVisible()
     await expect(dialog.getByLabel('Linear team ID')).toBeFocused()
   })
+
+  // The server refuses another repository for a source with items. The general text of a conflict says to
+  // reload, which does not help here.
+  for (const { locale, edit, repository, save, message, general } of [
+    {
+      locale: 'en-US',
+      edit: 'Edit Shop issues',
+      repository: 'Repository',
+      save: 'Save',
+      message: 'This source has items, so its repository cannot change.',
+      general: 'Reload and try again',
+    },
+    {
+      locale: 'de-DE',
+      edit: 'Shop issues bearbeiten',
+      repository: 'Repository',
+      save: 'Speichern',
+      message: 'Diese Quelle hat Einträge, deshalb lässt sich ihr Repository nicht ändern.',
+      general: 'Lade die Seite neu',
+    },
+  ]) {
+    test(`a source with items keeps its repository and says why at the field (${locale})`, async ({
+      page,
+    }) => {
+      const source = {
+        id: '01a00000-0000-7000-8000-000000000001',
+        kind: 'github',
+        name: 'Shop issues',
+        repository: 'example/shop-api',
+        project_id: '01a00000-0000-7000-8000-000000000002',
+        start_labels: [],
+        start_authors: [],
+        enabled: true,
+        reconciled_at: null,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      }
+      await page.route(/\/v1\/sources(\?|\/|$)/, async (route) => {
+        if (route.request().method() === 'PATCH') {
+          await route.fulfill({
+            status: 409,
+            contentType: 'application/problem+json',
+            headers: {
+              'access-control-allow-origin': new URL(page.url()).origin,
+              'access-control-allow-credentials': 'true',
+            },
+            json: {
+              status: 409,
+              code: 'conflict',
+              title: 'The source has items, so its repository cannot change. Add a new source instead',
+            },
+          })
+        } else if (route.request().method() === 'GET') {
+          const response = await route.fetch()
+          const body = (await response.json()) as Record<string, unknown>
+          await route.fulfill({ response, json: { ...body, items: [source] } })
+        } else {
+          await route.fallback()
+        }
+      })
+      await page.goto(`/${locale}/settings`)
+      await page.getByRole('button', { name: edit }).click()
+      const dialog = page.getByRole('dialog')
+      const field = dialog.getByLabel(repository, { exact: true })
+      await field.fill('example/other')
+      await dialog.getByRole('button', { name: save, exact: true }).click()
+      await expect(dialog.getByText(message, { exact: false })).toBeVisible()
+      await expect(field).toBeFocused()
+      await expect(dialog.getByText(general, { exact: false })).toHaveCount(0)
+    })
+  }
 })

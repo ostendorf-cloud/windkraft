@@ -19,7 +19,9 @@ FOR UPDATE;
 -- name: FindSource :one
 SELECT id, kind, name, external_key, project_id, start_labels, start_authors, enabled, reconciled_at, created_at, updated_at
 FROM sources
-WHERE kind = @kind AND external_key = @external_key;
+WHERE kind = @kind AND external_key = @external_key
+-- A change of the repository waits until the item of a delivery is stored.
+FOR KEY SHARE;
 
 -- name: ListSources :many
 SELECT id, kind, name, external_key, project_id, start_labels, start_authors, enabled, reconciled_at, created_at, updated_at

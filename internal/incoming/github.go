@@ -172,7 +172,7 @@ func (g *GitHub) List(ctx context.Context, src sqlcgen.Source, since time.Time) 
 	for page := 1; page <= maxListPages; page++ {
 		q := url.Values{"state": {"open"}, "since": {since.UTC().Format(time.RFC3339)}, "per_page": {"100"}, "page": {strconv.Itoa(page)}}
 		var batch []githubIssue
-		if err := g.repoCall(ctx, src.ExternalKey, http.MethodGet, "/issues?"+q.Encode(), nil, &batch); err != nil {
+		if _, err := g.repoCall(ctx, src.ExternalKey, http.MethodGet, "/issues?"+q.Encode(), nil, &batch); err != nil {
 			return nil, err
 		}
 		for _, i := range batch {
@@ -188,7 +188,8 @@ func (g *GitHub) List(ctx context.Context, src sqlcgen.Source, since time.Time) 
 	return out, nil
 }
 
-// Report writes the status comment, or edits it when the item has one.
+// Report writes the status comment, or edits it when the item has one. A
+// comment that was deleted on GitHub is written again.
 func (g *GitHub) Report(ctx context.Context, src sqlcgen.Source, item sqlcgen.IncomingItem, text string) (string, error) {
 	payload := map[string]string{"body": text}
 	var out struct {
@@ -199,47 +200,61 @@ func (g *GitHub) Report(ctx context.Context, src sqlcgen.Source, item sqlcgen.In
 		if err != nil {
 			return "", errors.New("the stored comment ID is not a number")
 		}
-		if err := g.repoCall(ctx, src.ExternalKey, http.MethodPatch, "/issues/comments/"+strconv.FormatInt(id, 10), payload, &out); err != nil {
+		status, err := g.repoCall(ctx, src.ExternalKey, http.MethodPatch, "/issues/comments/"+strconv.FormatInt(id, 10), payload, &out)
+		if err == nil {
+			return *item.StatusCommentID, nil
+		}
+		if status != http.StatusNotFound {
 			return "", err
 		}
-		return *item.StatusCommentID, nil
 	}
 	number := strings.TrimPrefix(item.NumberLabel, "#")
 	if _, err := strconv.ParseInt(number, 10, 64); err != nil {
 		return "", errors.New("the item has no issue number")
 	}
-	if err := g.repoCall(ctx, src.ExternalKey, http.MethodPost, "/issues/"+number+"/comments", payload, &out); err != nil {
+	if _, err := g.repoCall(ctx, src.ExternalKey, http.MethodPost, "/issues/"+number+"/comments", payload, &out); err != nil {
 		return "", err
 	}
 	return strconv.FormatInt(out.ID, 10), nil
 }
 
 // repoCall calls a path below /repos/{owner}/{repo} with an installation token.
-func (g *GitHub) repoCall(ctx context.Context, repo, method, path string, in, out any) error {
+// It returns the status of that call, and 0 when the call was not reached.
+func (g *GitHub) repoCall(ctx context.Context, repo, method, path string, in, out any) (int, error) {
 	if strings.Count(repo, "/") != 1 {
-		return errors.New("the source is not owner/repo")
+		return 0, errors.New("the source is not owner/repo")
 	}
 	base := "/repos/" + repo
 	for attempt := 0; ; attempt++ {
 		id, err := g.installation(ctx, repo)
 		if err != nil {
-			return err
+			return 0, err
 		}
-		token, err := g.token(ctx, id)
-		if err != nil {
-			return err
-		}
-		status, err := g.do(ctx, method, base+path, token, in, out)
-		if status == http.StatusUnauthorized && attempt == 0 {
-			// The token ended early or the installation changed: mint a new one.
-			g.mu.Lock()
-			delete(g.tokens, id)
-			delete(g.installs, repo)
-			g.mu.Unlock()
+		token, status, err := g.token(ctx, id)
+		if status == http.StatusNotFound && attempt == 0 {
+			// The App was installed again: the installation has a new ID.
+			g.forget(repo, id)
 			continue
 		}
-		return err
+		if err != nil {
+			return 0, err
+		}
+		status, err = g.do(ctx, method, base+path, token, in, out)
+		if status == http.StatusUnauthorized && attempt == 0 {
+			// The token ended early or the installation changed: mint a new one.
+			g.forget(repo, id)
+			continue
+		}
+		return status, err
 	}
+}
+
+// forget drops the cached installation of a repository and its token.
+func (g *GitHub) forget(repo string, installation int64) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.tokens, installation)
+	delete(g.installs, repo)
 }
 
 func (g *GitHub) installation(ctx context.Context, repo string) (int64, error) {
@@ -265,31 +280,34 @@ func (g *GitHub) installation(ctx context.Context, repo string) (int64, error) {
 	return out.ID, nil
 }
 
-func (g *GitHub) token(ctx context.Context, installation int64) (string, error) {
+// token returns the token of the installation. The status is the one of the
+// request for a new token, and 0 for a cached one.
+func (g *GitHub) token(ctx context.Context, installation int64) (string, int, error) {
 	g.mu.Lock()
 	t, ok := g.tokens[installation]
 	g.mu.Unlock()
 	if ok && g.now().Add(tokenMargin).Before(t.expires) {
-		return t.token, nil
+		return t.token, 0, nil
 	}
 	jwt, err := g.jwt()
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	var out struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	if _, err := g.do(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(installation, 10)+"/access_tokens", jwt, nil, &out); err != nil {
-		return "", fmt.Errorf("mint an installation token: %w", err)
+	status, err := g.do(ctx, http.MethodPost, "/app/installations/"+strconv.FormatInt(installation, 10)+"/access_tokens", jwt, nil, &out)
+	if err != nil {
+		return "", status, fmt.Errorf("mint an installation token: %w", err)
 	}
 	if out.Token == "" {
-		return "", errors.New("mint an installation token: the answer has no token")
+		return "", status, errors.New("mint an installation token: the answer has no token")
 	}
 	g.mu.Lock()
 	g.tokens[installation] = cachedToken{token: out.Token, expires: out.ExpiresAt}
 	g.mu.Unlock()
-	return out.Token, nil
+	return out.Token, status, nil
 }
 
 // jwt signs the JWT of the App: RS256, issued a minute in the past for clock

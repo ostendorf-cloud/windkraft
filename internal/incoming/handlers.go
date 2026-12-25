@@ -287,6 +287,17 @@ func (h *Handlers) UpdateSource(ctx context.Context, req gen.UpdateSourceRequest
 		if p.ExternalKey, err = h.key(cur.Kind, f); err != nil {
 			return err
 		}
+		// A status comment is addressed by the number of its issue, so another
+		// repository would send it to another issue.
+		if cur.Kind == KindGitHub && p.ExternalKey != cur.ExternalKey {
+			n, err := q.CountItemsOfSource(ctx, cur.ID)
+			if err != nil {
+				return fmt.Errorf("count items: %w", err)
+			}
+			if n > 0 {
+				return problem.Conflict("The source has items, so its repository cannot change. Add a new source instead")
+			}
+		}
 		if b.ProjectId != nil && *b.ProjectId != cur.ProjectID {
 			if err := checkProject(ctx, q, *b.ProjectId); err != nil {
 				return err
