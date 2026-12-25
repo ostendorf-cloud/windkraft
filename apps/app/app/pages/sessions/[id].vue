@@ -141,6 +141,9 @@ async function stop(item: Schemas['Run']) {
                   }}
                 </template>
               </template>
+              <template #details>
+                <RunContext :run="item" />
+              </template>
               <template #badges>
                 <UiBadge
                   :variant="item.state === 'failed' || item.state === 'lost' ? 'destructive' : 'outline'"

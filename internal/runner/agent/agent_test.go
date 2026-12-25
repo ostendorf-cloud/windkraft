@@ -254,13 +254,19 @@ func TestClaudeTelemetryEnv(t *testing.T) {
 		"OTEL_LOGS_EXPORT_INTERVAL=1000",
 		"OTEL_METRICS_EXPORTER=none",
 		"OTEL_TRACES_EXPORTER=none",
+		"OTEL_LOG_TOOL_DETAILS=1",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("TelemetryEnv = %v, want %v", got, want)
 	}
 	for _, kv := range got {
-		if strings.HasPrefix(kv, "OTEL_LOG_USER_PROMPTS") || strings.HasPrefix(kv, "OTEL_LOG_TOOL_DETAILS") {
-			t.Errorf("%q would export prompts or tools", kv)
+		for _, forbidden := range []string{
+			"OTEL_LOG_USER_PROMPTS", "OTEL_LOG_ASSISTANT_RESPONSES", "OTEL_LOG_SYSTEM_PROMPTS",
+			"OTEL_LOG_TOOL_CONTENT", "OTEL_LOG_RAW_API_BODIES",
+		} {
+			if strings.HasPrefix(kv, forbidden) {
+				t.Errorf("%q would export prompts, answers or contents", kv)
+			}
 		}
 	}
 }

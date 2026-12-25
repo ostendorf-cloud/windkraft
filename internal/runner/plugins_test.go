@@ -16,8 +16,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // syncBuffer is a log destination that several goroutines write.
@@ -41,12 +45,18 @@ func (b *syncBuffer) String() string {
 // enablePlugin commits .claude/settings.json to the default branch of the remote.
 func enablePlugin(t *testing.T, g *rig) {
 	t.Helper()
+	commitSettings(t, g, `{"enabledPlugins":{"`+skillsID+`":true}}`)
+}
+
+// commitSettings commits settings as .claude/settings.json to the default branch
+// of the remote.
+func commitSettings(t *testing.T, g *rig, settings string) {
+	t.Helper()
 	clone := filepath.Join(t.TempDir(), "clone")
 	g.git(filepath.Dir(clone), "clone", "--quiet", g.remote, clone)
 	if err := os.MkdirAll(filepath.Join(clone, ".claude"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	settings := `{"enabledPlugins":{"` + skillsID + `":true}}`
 	if err := os.WriteFile(filepath.Join(clone, ".claude", "settings.json"), []byte(settings), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -186,17 +196,115 @@ func TestLoadedPluginIsLoggedAndNamedInTheBrief(t *testing.T) {
 	}
 }
 
-func TestRepositoryWithoutPluginsDoesNotListThem(t *testing.T) {
+func TestRepositoryWithoutPluginsListsThemAndKeepsTheBrief(t *testing.T) {
 	t.Parallel()
-	g, _, calls := pluginRig(t, `[]`, true)
+	g, _, calls := pluginRig(t, `[{"id":"unrelated@market","version":"1","enabled":true},{"id":"own@builtin","enabled":true}]`, true)
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
 		t.Fatalf("unexpected finished frame %+v", fin)
 	}
-	if *calls != 0 {
+	if *calls != 1 {
 		t.Fatalf("plugin list ran %d times", *calls)
 	}
 	if brief, _ := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md")); string(brief) != g.expectedBrief() {
 		t.Fatalf("brief %q", brief)
 	}
+	wantContext(t, fin, len(g.expectedBrief()), []wire.RunPlugin{{ID: "unrelated@market", Version: "1"}})
+}
+
+// A settings file nobody can read enables nothing, so it ends no run, also when
+// the runner requires enabled plugins.
+func TestUnreadablePluginSettingsWarnAndThePluginsAreStillListed(t *testing.T) {
+	t.Parallel()
+	g, logs, calls := pluginRig(t, `[{"id":"`+skillsID+`","version":"abc","enabled":true}]`, true)
+	commitSettings(t, g, `{"enabledPlugins":`)
+	_, fin := runOne(t, g, "mode=ok\n")
+	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("unexpected finished frame %+v", fin)
+	}
+	if !strings.Contains(logs.String(), `"the plugins of the repository cannot be read"`) {
+		t.Fatalf("no warning:\n%s", logs.String())
+	}
+	if *calls != 1 {
+		t.Fatalf("plugin list ran %d times", *calls)
+	}
+	wantContext(t, fin, len(g.expectedBrief()), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
+}
+
+// A run without a repository, such as a turn of the orchestrator, loads plugins too.
+func TestRunWithoutARepositoryListsThePlugins(t *testing.T) {
+	t.Parallel()
+	g, _, calls := pluginRig(t, `[{"id":"`+skillsID+`","version":"abc","enabled":true}]`, true)
+	_, fin := runOne(t, g, "mode=ok\n", func(s *wire.Start) {
+		s.TaskID, s.TaskNumber, s.Branch, s.RepositoryURL, s.DefaultBranch = uuid.Nil, 0, "", "", ""
+		s.InitiativeID, s.StepKey = uuid.New(), "converse"
+	})
+	if fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0 {
+		t.Fatalf("unexpected finished frame %+v", fin)
+	}
+	if *calls != 1 {
+		t.Fatalf("plugin list ran %d times", *calls)
+	}
+	wantContext(t, fin, len(g.expectedBrief()), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
+}
+
+// wantContext checks the size of the brief and the plugins of a finished frame.
+func wantContext(t *testing.T, fin wire.Finished, briefBytes int, plugins []wire.RunPlugin) {
+	t.Helper()
+	c := fin.Context
+	if c == nil || c.BriefBytes == nil {
+		t.Fatalf("the frame has no context: %+v", fin)
+	}
+	if *c.BriefBytes != int64(briefBytes) {
+		t.Errorf("brief_bytes %d, want %d", *c.BriefBytes, briefBytes)
+	}
+	// A nil list is unknown, an empty one is none: cmp tells them apart.
+	if diff := cmp.Diff(plugins, c.Plugins); diff != "" {
+		t.Errorf("plugins (-want +got):\n%s", diff)
+	}
+}
+
+func TestRunContextPlugins(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, list string
+		want       []wire.RunPlugin
+	}{
+		{"none", `[]`, []wire.RunPlugin{}},
+		{"listing fails", "", nil},
+		{"outside the limits", `[{"id":"` + strings.Repeat("p", 201) + `","enabled":true},{"id":"ok@market","version":"","enabled":true}]`, []wire.RunPlugin{{ID: "ok@market"}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			g, _, _ := pluginRig(t, tt.list, true)
+			_, fin := runOne(t, g, "mode=ok\n")
+			if fin.Error != nil {
+				t.Fatalf("the run failed: %s", *fin.Error)
+			}
+			wantContext(t, fin, len(g.expectedBrief()), tt.want)
+		})
+	}
+}
+
+func TestBriefSizeCountsTheSectionSkills(t *testing.T) {
+	t.Parallel()
+	g, _, _ := pluginRig(t, `[{"id":"`+skillsID+`","version":"abc","enabled":true}]`, false)
+	enablePlugin(t, g)
+	start, fin := runOne(t, g, "mode=ok\n")
+	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
+	if err != nil || len(brief) <= len(g.expectedBrief()) {
+		t.Fatalf("brief %q %v", brief, err)
+	}
+	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
+}
+
+func TestMissingRequiredPluginStillSaysWhatWasLoaded(t *testing.T) {
+	t.Parallel()
+	g, _, _ := pluginRig(t, `[]`, true)
+	enablePlugin(t, g)
+	_, fin := runOne(t, g, "mode=ok\n")
+	if fin.Error == nil {
+		t.Fatalf("frame %+v", fin)
+	}
+	wantContext(t, fin, len(g.expectedBrief()), []wire.RunPlugin{})
 }

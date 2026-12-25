@@ -21,7 +21,13 @@ const outcomeReport = "report"
 // UsageReviewRows are the rows of the input of a review by their id.
 func UsageReviewRows(n gen.UsageReviewNumbers) map[string]gen.UsageReviewRow {
 	out := map[string]gen.UsageReviewRow{n.Totals.Id: n.Totals}
-	for _, rows := range [][]gen.UsageReviewRow{n.Accounts, n.Steps, n.Projects, n.Tasks, n.Signals, n.Counts} {
+	lists := [][]gen.UsageReviewRow{n.Accounts, n.Steps, n.Projects, n.Tasks, n.Signals, n.Counts}
+	for _, optional := range []*[]gen.UsageReviewRow{n.Plugins, n.Skills} {
+		if optional != nil {
+			lists = append(lists, *optional)
+		}
+	}
+	for _, rows := range lists {
 		for _, r := range rows {
 			out[r.Id] = r
 		}

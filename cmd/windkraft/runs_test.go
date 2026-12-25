@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -135,6 +136,47 @@ func TestRunsListFiltersAndPrintsJSON(t *testing.T) {
 	}
 	if res := run(t, envFor(srv), "", "runs", "list", "--runner", "nobody"); res.code == 0 || !strings.Contains(res.errOut, "no runner named") {
 		t.Errorf("an unknown runner: %d %q", res.code, res.errOut)
+	}
+}
+
+func TestRunsShowPrintsWhatTheRunStartedWith(t *testing.T) {
+	t.Parallel()
+	size := int64(49152)
+	for _, tt := range []struct {
+		name string
+		with func(*gen.Run)
+		want []string
+	}{
+		{"unknown", func(*gen.Run) {}, []string{"brief unknown", "plugins unknown", "skills used unknown"}},
+		{"none", func(r *gen.Run) { r.Plugins, r.Skills = &[]gen.RunPlugin{}, &[]string{} }, []string{"plugins none", "skills used none"}},
+		{"values", func(r *gen.Run) {
+			r.BriefBytes = &size
+			r.Plugins = &[]gen.RunPlugin{{Id: "a@m", Version: "1.0"}, {Id: "b@m\x1b[31m"}}
+			r.Skills = &[]string{"commit", "go\ntest"}
+		}, []string{"brief 49152 bytes", "plugins a@m 1.0, b@m [31m", "skills used commit, go test"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			f, srv := newFake(t)
+			f.answer = (&runsAPI{session: func() gen.Session {
+				s := fakeSession()
+				for i := range s.Runs {
+					tt.with(&s.Runs[i])
+				}
+				return s
+			}}).answer
+			res := run(t, envFor(srv), "", "runs", "show", runID.String())
+			// The table pads its first column.
+			var rows []string
+			for _, line := range strings.Split(res.out, "\n") {
+				rows = append(rows, strings.Join(strings.Fields(line), " "))
+			}
+			for _, want := range tt.want {
+				if !slices.Contains(rows, strings.Join(strings.Fields(want), " ")) {
+					t.Errorf("output lacks the row %q:\n%s", want, res.out)
+				}
+			}
+		})
 	}
 }
 

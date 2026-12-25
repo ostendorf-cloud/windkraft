@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +107,7 @@ func TestUsageSinkTakesProtobufAndJSON(t *testing.T) {
 	}
 	s.Close(t.Context(), time.Second)
 
-	rep := readUsage(dir)
+	rep, _ := readUsage(dir)
 	if rep == nil || rep.Requests != 3 || rep.CostedRequests != 3 || rep.InputTokens != 21 || rep.OutputTokens != 9 ||
 		rep.CacheReadTokens != 300 || rep.CacheCreationTokens != 3 || rep.CostMicros != 1_500_000 || len(rep.Events) != 3 {
 		t.Fatalf("report %+v", rep)
@@ -131,7 +132,7 @@ func TestUsageSinkCountsARepeatedRequestOnce(t *testing.T) {
 	post(t, s.Endpoint(), "application/json", exportJSON("req_a", "req_b", "req_a"))
 	post(t, s.Endpoint(), "application/json", exportJSON("req_b", "req_c"))
 	s.Close(t.Context(), time.Second)
-	if rep := readUsage(dir); rep == nil || rep.Requests != 3 || len(rep.Events) != 3 {
+	if rep, _ := readUsage(dir); rep == nil || rep.Requests != 3 || len(rep.Events) != 3 {
 		t.Fatalf("report %+v", rep)
 	}
 	// A line twice in the file, as after a restart of the receiver, counts once too.
@@ -142,7 +143,7 @@ func TestUsageSinkCountsARepeatedRequestOnce(t *testing.T) {
 	line, _ := json.Marshal(usage.Event{RequestID: "req_a", Model: "claude-fake-1", OccurredAt: time.Now()})
 	_, _ = f.Write(append(line, '\n'))
 	_ = f.Close()
-	if rep := readUsage(dir); rep.Requests != 3 {
+	if rep, _ := readUsage(dir); rep.Requests != 3 {
 		t.Fatalf("requests %d, want 3", rep.Requests)
 	}
 }
@@ -177,8 +178,56 @@ func TestUsageSinkRefusesWhatIsNotTheExport(t *testing.T) {
 		t.Errorf("GET: %d", getResp.StatusCode)
 	}
 	s.Close(t.Context(), time.Second)
-	if rep := readUsage(dir); rep != nil {
+	if rep, _ := readUsage(dir); rep != nil {
 		t.Errorf("refused requests left usage %+v", rep)
+	}
+}
+
+// An export with the input of tools is large: it must keep its numbers.
+func TestUsageSinkTakesALargeExportAndRefusesOneBeyondTheLimit(t *testing.T) {
+	t.Parallel()
+	s, dir := newTestSink(t)
+	// Space between the values is valid JSON and makes the body as large as wanted.
+	padded := func(id string, size int) []byte {
+		body := exportJSON(id)
+		return append(bytes.Repeat([]byte(" "), size-len(body)), body...)
+	}
+	if resp, _ := post(t, s.Endpoint(), "application/json", padded("req_a", 10<<20)); resp.StatusCode != http.StatusOK {
+		t.Errorf("10 MiB: %d", resp.StatusCode)
+	}
+	if resp, _ := post(t, s.Endpoint(), "application/json", padded("req_b", usageBodyLimit+1)); resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Errorf("over the limit: %d", resp.StatusCode)
+	}
+	s.Close(t.Context(), time.Second)
+	if rep, _ := readUsage(dir); rep == nil || rep.Requests != 1 || rep.InputTokens != 7 {
+		t.Fatalf("report %+v", rep)
+	}
+}
+
+func TestUsageLogKeepsEachSkillOnceAndAtMostOneHundred(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	l, err := openUsageLog(dir, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.addSkills([]string{"twice", "twice", "", "bad\nname", strings.Repeat("x", wire.MaxSkillNameBytes+1)})
+	names := make([]string, wire.MaxRunSkills)
+	for i := range names {
+		names[i] = fmt.Sprintf("s%03d", i)
+	}
+	l.addSkills(names)
+	l.close()
+	data, err := os.ReadFile(filepath.Join(dir, usageName)) //nolint:gosec // a file of the test
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "\n"); n != wire.MaxRunSkills {
+		t.Errorf("%d lines", n)
+	}
+	rep, got := readUsage(dir)
+	if rep != nil || len(got) != wire.MaxRunSkills || got[len(got)-1] != "twice" || slices.Contains(got, "s099") {
+		t.Errorf("usage %+v, skills %v", rep, got)
 	}
 }
 
@@ -196,7 +245,7 @@ func TestUsageSinkAnswersOkWhateverTheBodyHolds(t *testing.T) {
 		}
 	}
 	s.Close(t.Context(), time.Second)
-	if rep := readUsage(dir); rep != nil {
+	if rep, _ := readUsage(dir); rep != nil {
 		t.Errorf("a broken body left usage %+v", rep)
 	}
 }
@@ -212,7 +261,7 @@ func TestUsageSinkReadsGzip(t *testing.T) {
 		t.Fatalf("status %d", resp.StatusCode)
 	}
 	s.Close(t.Context(), time.Second)
-	if rep := readUsage(dir); rep == nil || rep.Requests != 1 {
+	if rep, _ := readUsage(dir); rep == nil || rep.Requests != 1 {
 		t.Fatalf("report %+v", rep)
 	}
 }
@@ -244,7 +293,7 @@ func TestUsageBeyondTheEventLimitCountsInTheSums(t *testing.T) {
 		post(t, s.Endpoint(), "application/json", exportJSON(ids...))
 	}
 	s.Close(t.Context(), time.Second)
-	rep := readUsage(dir)
+	rep, _ := readUsage(dir)
 	if rep == nil || rep.Requests != int64(total) || len(rep.Events) != usage.MaxEvents || rep.InputTokens != int64(7*total) {
 		t.Fatalf("requests %d, events %d", rep.Requests, len(rep.Events))
 	}
@@ -253,7 +302,7 @@ func TestUsageBeyondTheEventLimitCountsInTheSums(t *testing.T) {
 func TestReadUsageSkipsBrokenLinesAndEmptyFiles(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	if readUsage(dir) != nil {
+	if rep, _ := readUsage(dir); rep != nil {
 		t.Error("a missing file gave usage")
 	}
 	good, _ := json.Marshal(usage.Event{RequestID: "a", Model: "m", InputTokens: 4, OccurredAt: time.Now()})
@@ -261,7 +310,7 @@ func TestReadUsageSkipsBrokenLinesAndEmptyFiles(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, usageName), []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if rep := readUsage(dir); rep == nil || rep.Requests != 1 || rep.InputTokens != 4 {
+	if rep, _ := readUsage(dir); rep == nil || rep.Requests != 1 || rep.InputTokens != 4 {
 		t.Fatalf("report %+v", rep)
 	}
 }

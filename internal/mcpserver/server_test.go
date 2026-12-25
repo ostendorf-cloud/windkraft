@@ -106,7 +106,7 @@ func testSession() gen.Session {
 	return gen.Session{
 		Id: uuid.New(), TaskNumber: &number, StepKey: "implement", RunnerId: runnerID, RunnerName: "workstation",
 		Projects: []gen.SessionProject{{Id: uuid.New(), Name: "shop"}},
-		Runs:     []gen.Run{{Id: runID, State: gen.RunStateRunning, CreatedAt: at, StartedAt: &at}},
+		Runs:     []gen.Run{{Id: runID, State: gen.RunStateRunning, CreatedAt: at, StartedAt: &at, Plugins: &[]gen.RunPlugin{{Id: "a@m", Version: "1"}}, Skills: &[]string{}}},
 	}
 }
 
@@ -747,6 +747,12 @@ func TestRunTools(t *testing.T) {
 	}
 	if res := callTool(t, cs, "run_show", map[string]any{"run": runID.String()}); res.IsError || !strings.Contains(text(res), `"state":"running"`) || !strings.Contains(text(res), `"name":"shop"`) {
 		t.Errorf("run_show: %s", text(res))
+	} else {
+		for _, want := range []string{`"brief_bytes":null`, `"plugins":[{"id":"a@m","version":"1"}]`, `"skills":[]`} {
+			if !strings.Contains(text(res), want) {
+				t.Errorf("run_show lacks %s: %s", want, text(res))
+			}
+		}
 	}
 	if res := callTool(t, cs, "run_show", map[string]any{"run": "42"}); !res.IsError {
 		t.Error("a number is no run ID")

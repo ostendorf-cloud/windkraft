@@ -48,6 +48,14 @@ SET usage_requests = @requests, usage_costed_requests = @costed_requests,
     usage_cost_micros = @cost_micros, usage_estimated_requests = @estimated_requests, usage_models = @models::text[]
 WHERE id = @id AND usage_requests IS NULL;
 
+-- Sets the size of the brief, the plugins and the skills of a run once. A
+-- finished frame that arrives again changes nothing. It returns the rows it
+-- changed.
+-- name: SetRunContext :execrows
+UPDATE runs
+SET brief_bytes = sqlc.narg('brief_bytes'), plugins = sqlc.narg('plugins'), skills = sqlc.narg('skills')::text[]
+WHERE id = @id AND brief_bytes IS NULL AND plugins IS NULL AND skills IS NULL;
+
 -- Deletes a page of requests that happened before a time. The sums at the run stay.
 -- name: ExpireUsageEvents :execrows
 DELETE FROM usage_events
@@ -324,7 +332,7 @@ ORDER BY 1, 2;
 
 -- The sums of all ended runs of one task by the step of the session, with the
 -- runs that are live now. A run without usage counts as a run and adds no
--- tokens.
+-- tokens. brief_runs counts the ended runs with a known size of the brief.
 -- name: TaskUsageByStep :many
 SELECT
     COALESCE(s.step_key, '')::text AS step_key,
@@ -339,7 +347,10 @@ SELECT
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
     COALESCE(sum(r.usage_cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
-    COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds
+    COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds,
+    count(r.brief_bytes) FILTER (WHERE r.ended_at IS NOT NULL)::bigint AS brief_runs,
+    COALESCE(sum(r.brief_bytes) FILTER (WHERE r.ended_at IS NOT NULL), 0)::bigint AS brief_bytes,
+    COALESCE(max(r.brief_bytes) FILTER (WHERE r.ended_at IS NOT NULL), 0)::bigint AS largest_brief_bytes
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 -- An array, not a join: both sides of the OR then use an index.
@@ -347,6 +358,101 @@ WHERE s.task_id = @task_id::uuid OR s.opinion_job_id = ANY(ARRAY(
         SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = @task_id::uuid))
 GROUP BY s.step_key, s.step_name
 ORDER BY min(r.created_at), 1;
+
+-- The names of the plugins, without versions, and of the skills of the ended
+-- runs of one task, each once, with the number of runs where the value is known.
+-- name: TaskRunNames :one
+WITH ended AS (
+    SELECT r.plugins, r.skills
+    FROM runs r
+    JOIN sessions s ON s.id = r.session_id
+    WHERE (s.task_id = @task_id::uuid OR s.opinion_job_id = ANY(ARRAY(
+            SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = @task_id::uuid)))
+      AND r.ended_at IS NOT NULL
+)
+SELECT
+    (SELECT count(plugins) FROM ended)::bigint AS plugin_runs,
+    ARRAY(SELECT DISTINCT p.plugin ->> 'id' FROM ended CROSS JOIN LATERAL jsonb_array_elements(ended.plugins) AS p(plugin) ORDER BY 1)::text[] AS plugin_names,
+    (SELECT count(skills) FROM ended)::bigint AS skill_runs,
+    ARRAY(SELECT DISTINCT k.skill FROM ended CROSS JOIN LATERAL unnest(ended.skills) AS k(skill) ORDER BY 1)::text[] AS skill_names;
+
+-- The runs that ended in a half open range by the set of their plugins, without
+-- versions, names cut to 80 characters. kind is 'set', 'none' or 'unknown'.
+-- Of the sets only the ones with the most tokens come back.
+-- name: PluginSetUsage :many
+WITH ended AS (
+    SELECT
+        CASE WHEN r.plugins IS NULL THEN NULL ELSE ARRAY(
+            SELECT DISTINCT left(p.plugin ->> 'id', 80) COLLATE "C"
+            FROM jsonb_array_elements(r.plugins) AS p(plugin) ORDER BY 1
+        ) END AS ids,
+        COALESCE(r.usage_input_tokens, 0) + COALESCE(r.usage_output_tokens, 0)
+            + COALESCE(r.usage_cache_read_tokens, 0) + COALESCE(r.usage_cache_creation_tokens, 0) AS tokens
+    FROM runs r
+    WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
+), sets AS (
+    SELECT
+        CASE WHEN ids IS NULL THEN 'unknown' WHEN cardinality(ids) = 0 THEN 'none' ELSE 'set' END AS kind,
+        COALESCE(ids, '{}')::text[] AS ids,
+        count(*) AS runs,
+        sum(tokens) AS tokens
+    FROM ended
+    GROUP BY 1, 2
+), ranked AS (
+    SELECT kind, ids, runs, tokens, row_number() OVER (PARTITION BY kind ORDER BY tokens DESC, ids) AS place
+    FROM sets
+)
+SELECT kind::text AS kind, ids, runs::bigint AS runs, tokens::bigint AS tokens
+FROM ranked
+WHERE place <= @max_sets::int
+ORDER BY kind, place;
+
+-- The runs that ended in a half open range by used skill, names cut to 80
+-- characters. A run is in the row of each skill it used. kind is 'skill',
+-- 'none' or 'unknown'. Of the skills only the ones with the most tokens come
+-- back.
+-- name: SkillUsage :many
+WITH ended AS (
+    SELECT
+        r.skills,
+        COALESCE(r.usage_input_tokens, 0) + COALESCE(r.usage_output_tokens, 0)
+            + COALESCE(r.usage_cache_read_tokens, 0) + COALESCE(r.usage_cache_creation_tokens, 0) AS tokens
+    FROM runs r
+    WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
+), used AS (
+    SELECT 'skill'::text AS kind, k.name, ended.tokens
+    FROM ended
+    CROSS JOIN LATERAL (SELECT DISTINCT left(u.skill, 80) AS name FROM unnest(ended.skills) AS u(skill)) AS k
+    UNION ALL
+    SELECT CASE WHEN ended.skills IS NULL THEN 'unknown' ELSE 'none' END, '', ended.tokens
+    FROM ended
+    WHERE ended.skills IS NULL OR cardinality(ended.skills) = 0
+), grouped AS (
+    SELECT kind, name, count(*) AS runs, sum(tokens) AS tokens
+    FROM used
+    GROUP BY kind, name
+), ranked AS (
+    SELECT kind, name, runs, tokens, row_number() OVER (PARTITION BY kind ORDER BY tokens DESC, name COLLATE "C") AS place
+    FROM grouped
+)
+SELECT kind::text AS kind, name::text AS name, runs::bigint AS runs, tokens::bigint AS tokens
+FROM ranked
+WHERE place <= @max_skills::int
+ORDER BY kind, place;
+
+-- The size of the briefs of the runs that ended in a half open range, by step.
+-- name: BriefSizeByStep :many
+SELECT
+    s.step_key::text AS step_key,
+    count(r.brief_bytes)::bigint AS runs,
+    COALESCE(sum(r.brief_bytes), 0)::bigint AS bytes,
+    COALESCE(max(r.brief_bytes), 0)::bigint AS largest
+FROM runs r
+JOIN sessions s ON s.id = r.session_id
+WHERE r.ended_at >= @range_start::timestamptz AND r.ended_at < @range_end::timestamptz
+  AND s.step_key IS NOT NULL AND r.brief_bytes IS NOT NULL
+GROUP BY s.step_key
+ORDER BY s.step_key;
 
 -- What a task used against its limits: the runs of any state, without those that
 -- were never sent to a runner, and the cost and the run time of the runs that ended. The runs of opinion rounds

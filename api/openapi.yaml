@@ -7883,8 +7883,11 @@ components:
       description: |
         One row of the input of a review. `id` says what it is: `totals`, `account:<name>`, `step:<key>`,
         `project:<id>`, `task:<number>`, the signals `failed:<reason>`, `after_failure:<step>`,
-        `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, and the counts
-        `returns:<reason>`, `check:<name>` and `filed_by_agents`. A field that does not apply is absent.
+        `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, the counts
+        `returns:<reason>`, `check:<name>` and `filed_by_agents`, the plugin sets `plugins:<n>`,
+        `plugins:none` and `plugins:unknown`, and the skills `skill:<name>`, `skills:none` and
+        `skills:unknown`. The tokens of a skill row are those of the whole runs that used the skill, and one
+        run can be in several skill rows. A field that does not apply is absent.
         One run can be in several signals, so signals do not add up.
       properties:
         id: { type: string }
@@ -7905,6 +7908,12 @@ components:
         run_seconds: { type: number, format: double }
         tasks: { type: integer, format: int64, description: "Of a step: the tasks that ran on it." }
         tokens_per_task: { type: integer, format: int64 }
+        brief_runs: { type: integer, format: int64, description: "Of a step: the runs with a known size of the brief." }
+        average_brief_bytes: { type: integer, format: int64, description: Of a step. }
+        largest_brief_bytes: { type: integer, format: int64, description: Of a step. }
+        plugins: { type: array, items: { type: string }, description: "Of a plugin set: at most 10 plugin ids, without versions, each at most 80 characters." }
+        further_plugins: { type: integer, format: int64, description: "Of a plugin set: the plugins beyond those in `plugins`." }
+        tokens_per_run: { type: integer, format: int64, description: "Of a plugin set or a skill row." }
         rounds: { type: integer, description: "Of a task: 1 plus its returns." }
         merged_pull_requests: { type: integer, format: int64 }
         tokens_per_merged_pull_request: { type: integer, format: int64 }
@@ -7934,6 +7943,8 @@ components:
         accounts: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 10 with the most tokens. }
         steps: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 15 with the most tokens. }
         projects: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 10 with the most tokens. }
+        plugins: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: "The 5 plugin sets with the most tokens, then the runs with none and with unknown plugins. Absent in an older review." }
+        skills: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: "The 15 skills with the most tokens, then the runs that used none and those where it is unknown. Absent in an older review. When the input is too large without signals, the skills and then the plugin sets with the fewest tokens are left out." }
         tasks: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 10 with the most tokens. }
         signals: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 30 with the most tokens. }
         counts: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: Numbers without tokens. }
@@ -8383,7 +8394,7 @@ components:
       enum: [exit_code, no_result, invalid_result, timeout, usage_limit, runner_error]
     Run:
       type: object
-      required: [id, session_id, attempt, state, cols, rows, recording_size, created_at]
+      required: [id, session_id, attempt, state, cols, rows, recording_size, created_at, brief_bytes, plugins, skills]
       properties:
         id: { type: string, format: uuid }
         session_id: { type: string, format: uuid }
@@ -8416,6 +8427,32 @@ components:
           nullable: true
           description: The commit of the skills repository an older run used, 40 hexadecimal characters. `null` for every run of a release after 0.8.
           example: 3f2a9c1d8e7b6a5f4c3d2e1f0a9b8c7d6e5f4a3b
+        brief_bytes:
+          type: integer
+          format: int64
+          nullable: true
+          description: >-
+            The size of the brief file as the agent got it, in bytes. It does not hold what the agent program
+            loads itself. `null` when the run ended before the brief was complete, for a run of an older
+            runner and for older runs.
+          example: 49152
+        plugins:
+          type: array
+          nullable: true
+          items: { $ref: "#/components/schemas/RunPlugin" }
+          description: >-
+            The plugins the session loaded, without built-in ones, also those the repository does not enable.
+            An empty list is none. `null` is unknown: the agent program is not Claude Code, the plugins could
+            not be listed, or the runner or the run is older.
+        skills:
+          type: array
+          nullable: true
+          items: { type: string }
+          example: [skills:go, commit]
+          description: >-
+            The names of the skills the run used, each once, sorted. An empty list is none. `null` is unknown:
+            the agent program is not Claude Code, the runner collects no usage, the run reported no request,
+            or the runner or the run is older.
         state: { $ref: "#/components/schemas/RunState" }
         outcome:
           type: string
@@ -8439,6 +8476,31 @@ components:
             - { $ref: "#/components/schemas/RunUsage" }
           nullable: true
           description: What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it.
+    RunPlugin:
+      type: object
+      description: One plugin a session loads. Built-in plugins are left out.
+      required: [id, version]
+      properties:
+        id: { type: string, maxLength: 200, description: "`name@marketplace`.", example: skills@example-market }
+        version: { type: string, maxLength: 100, description: "The version, or empty when the plugin has none.", example: 1.4.0 }
+    RunContext:
+      type: object
+      description: What a run started with and what of it the agent used. `null` is unknown, an empty list is none.
+      required: [brief_bytes, plugins, skills]
+      properties:
+        brief_bytes: { type: integer, format: int64, minimum: 0, nullable: true, description: The size of the brief file as the agent gets it., example: 49152 }
+        plugins:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { $ref: "#/components/schemas/RunPlugin" }
+          description: The plugins the session loads.
+        skills:
+          type: array
+          nullable: true
+          maxItems: 100
+          items: { type: string, maxLength: 200 }
+          description: The names of the used skills, each once, sorted.
     RunUsage:
       type: object
       description: |
@@ -9452,6 +9514,25 @@ components:
         step_name: { type: string }
         live_runs: { type: integer, format: int64, description: The runs of the step that are alive now. They add nothing to the sums yet. }
         sums: { $ref: "#/components/schemas/UsageSums" }
+        brief:
+          allOf:
+            - { $ref: "#/components/schemas/StepBrief" }
+          type: object
+          nullable: true
+          description: The size of the briefs of the ended runs. `null` when no run has a known size.
+    StepBrief:
+      type: object
+      required: [runs, average_bytes, largest_bytes]
+      properties:
+        runs: { type: integer, format: int64, description: The ended runs with a known size., example: 3 }
+        average_bytes: { type: integer, format: int64, example: 40960 }
+        largest_bytes: { type: integer, format: int64, example: 49152 }
+    TaskRunNames:
+      type: object
+      required: [runs, names]
+      properties:
+        runs: { type: integer, format: int64, description: The ended runs with a known value., example: 4 }
+        names: { type: array, items: { type: string }, description: "Every name of these runs once, sorted.", example: [skills@example-market] }
     TaskUsage:
       type: object
       description: The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage.
@@ -9462,6 +9543,18 @@ components:
           type: array
           description: In the order of the first run.
           items: { $ref: "#/components/schemas/StepUsage" }
+        plugins:
+          allOf:
+            - { $ref: "#/components/schemas/TaskRunNames" }
+          type: object
+          nullable: true
+          description: The plugins of the ended runs, without versions. `null` when no run has a known value.
+        skills:
+          allOf:
+            - { $ref: "#/components/schemas/TaskRunNames" }
+          type: object
+          nullable: true
+          description: The skills the ended runs used. `null` when no run has a known value.
     TaskLimits:
       type: object
       description: |
@@ -10632,6 +10725,13 @@ components:
             when the run ended. Absent when the branch is not on the remote or
             the runner could not read it. An older runner does not send it, an
             older server ignores it.
+        context:
+          allOf:
+            - { $ref: "#/components/schemas/RunContext" }
+          description: >-
+            The size of the brief, the loaded plugins and the names of the used skills. Absent when all are
+            unknown. An older runner does not send it, an older server ignores it. The server stores a value
+            outside its limits as unknown.
         error:
           type: string
           nullable: true

@@ -102,11 +102,11 @@ func TestAgentEnvReplacesTheTelemetrySettingsWithUsageCollection(t *testing.T) {
 	t.Parallel()
 	base := []string{
 		"PATH=/bin", "OTEL_SERVICE_NAME=mine", "OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example", "OTEL_LOG_USER_PROMPTS=1",
-		"OTEL_LOG_TOOL_DETAILS=1", "CLAUDE_CODE_ENABLE_TELEMETRY=0", "HOME=/home/x",
+		"OTEL_LOG_TOOL_DETAILS=0", "CLAUDE_CODE_ENABLE_TELEMETRY=0", "HOME=/home/x",
 	}
 	env := agentEnv(base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil, agent.Claude{}.TelemetryEnv("http://127.0.0.1:1/t/v1/logs")...)
 	for _, kv := range env {
-		for _, gone := range []string{"OTEL_SERVICE_NAME", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS", "CLAUDE_CODE_ENABLE_TELEMETRY=0"} {
+		for _, gone := range []string{"OTEL_SERVICE_NAME", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS=0", "CLAUDE_CODE_ENABLE_TELEMETRY=0"} {
 			if strings.HasPrefix(kv, gone) {
 				t.Errorf("%q was inherited", kv)
 			}

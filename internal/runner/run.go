@@ -322,8 +322,16 @@ func (u *run) finish(f wire.Finished) {
 	}
 	f.Lease = u.lease
 	f.OutputSize = u.size
-	if f.Usage == nil && u.dir != "" {
-		f.Usage = readUsage(u.dir)
+	var skills []string
+	if u.dir != "" {
+		usage, names := readUsage(u.dir)
+		if f.Usage == nil {
+			f.Usage = usage
+		}
+		skills = names
+	}
+	if f.Context == nil {
+		f.Context = u.contextLocked(f.Usage != nil, skills)
 	}
 	if _, err := wire.Marshal(f); err != nil && f.Usage != nil && len(f.Usage.Events) > 0 {
 		// The single requests go first: the sums are what the run needs.
@@ -351,6 +359,45 @@ func (u *run) finish(f wire.Finished) {
 	u.finished = &f
 	close(u.doneCh)
 	u.broadcastLocked()
+}
+
+// contextLocked builds the context of the final frame, or nil when nothing of
+// it is known. The skills are known only when they are collected and the agent
+// reported at least one request: without one, nothing says the export arrived.
+func (u *run) contextLocked(reported bool, skills []string) *wire.RunContext {
+	c := wire.RunContext{BriefBytes: u.meta.BriefBytes, Plugins: u.meta.Plugins}
+	if u.meta.SkillsCollected && reported {
+		c.Skills = append([]string{}, skills...)
+	}
+	if c.BriefBytes == nil && c.Plugins == nil && c.Skills == nil {
+		return nil
+	}
+	return &c
+}
+
+// keepStart stores the size of the brief file and the loaded plugins for the
+// end of the run, also on disk for a restarted runner. A failure is a warning
+// and never ends the run.
+func (u *run) keepStart(briefFile string, loaded []wire.RunPlugin) {
+	var size *int64
+	if st, err := os.Stat(briefFile); err != nil {
+		u.log.Warn("measure the brief", "error", err)
+	} else {
+		n := st.Size()
+		size = &n
+	}
+	u.keepMeta(func(m *runMeta) { m.BriefBytes, m.Plugins = size, loaded })
+}
+
+// keepMeta changes the settings of the run and writes them into its directory.
+func (u *run) keepMeta(change func(*runMeta)) {
+	u.mu.Lock()
+	change(&u.meta)
+	m, dir := u.meta, u.dir
+	u.mu.Unlock()
+	if err := writeRunMeta(dir, m); err != nil {
+		u.log.Warn("keep what the run started with", "error", err)
+	}
 }
 
 // refuse ends a run the runner will not start. It leaves no finished frame and
@@ -539,6 +586,9 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	}
 	meta, haveMeta := readRunMeta(run.log, ref.Dir)
 	run.lease = meta.Lease
+	run.mu.Lock()
+	run.meta = meta // the final frame says what the run started with
+	run.mu.Unlock()
 	fin := wire.Finished{TimedOut: meta.TimedOut, Stopped: meta.Stopped}
 	if valid {
 		redacted := run.redact(wire.PlaceResult, *result)
@@ -930,7 +980,10 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	if prep.StaleBase != "" {
 		run.log.Warn("the empty task branch stays on an old commit of the default branch", "reason", prep.StaleBase)
 	}
-	if err := r.checkPlugins(ctx, run, adapter, prep, box); err != nil {
+	loaded, err := r.checkPlugins(ctx, run, adapter, prep, box)
+	// The brief is complete now, also when a missing plugin ends the run.
+	run.keepStart(prep.BriefFile, loaded)
+	if err != nil {
 		fail("%v", err)
 		return
 	}
@@ -1070,22 +1123,20 @@ func (r *Runner) refuse(run *run, problems []string, f failure) {
 // pluginLister is implemented by an adapter whose agent loads plugins.
 type pluginLister interface{ PluginBinary() string }
 
-// checkPlugins compares the plugins the repository enables with the plugins
-// the host has, logs both, and adds one line to the brief when a plugin of the
-// repository is loaded. A missing plugin is a warning, or an error when the
-// runner requires enabled plugins.
-func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapter, prep workspace.Prepared, box *runBox) error {
+// checkPlugins lists the plugins the session loads and compares them with the
+// plugins the repository enables: it logs both and adds one line to the brief
+// when a plugin of the repository is loaded. A missing plugin is a warning, or
+// an error when the runner requires enabled plugins. It returns every loaded
+// plugin: nil when they are unknown, an empty list when there are none.
+func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapter, prep workspace.Prepared, box *runBox) ([]wire.RunPlugin, error) {
 	lister, ok := adapter.(pluginLister)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	enabled, err := plugins.Enabled(prep.Worktree)
 	if err != nil {
 		run.log.Warn("the plugins of the repository cannot be read", "error", err)
-		return nil
-	}
-	if len(enabled) == 0 {
-		return nil
+		enabled = nil
 	}
 	newExec := r.o.PluginExec
 	if newExec == nil {
@@ -1099,10 +1150,14 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 	loaded, err := plugins.Loaded(ctx, exec, lister.PluginBinary(), prep.Worktree)
 	if err != nil {
 		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
-		if r.o.RequireEnabledPlugins {
-			return fmt.Errorf("enabled plugin %s is not loaded on this runner: %w", enabled[0], err)
+		if r.o.RequireEnabledPlugins && len(enabled) > 0 {
+			return nil, fmt.Errorf("enabled plugin %s is not loaded on this runner: %w", enabled[0], err)
 		}
-		return nil
+		return nil, nil
+	}
+	all := reportedPlugins(loaded)
+	if len(enabled) == 0 {
+		return all, nil
 	}
 	own := plugins.Enabling(enabled, loaded)
 	versions, pluginSkills := make([]string, len(own)), []string{}
@@ -1116,7 +1171,7 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		run.log.Warn("enabled plugin is not loaded", "plugin", id)
 	}
 	if len(missing) > 0 && r.o.RequireEnabledPlugins {
-		return fmt.Errorf("enabled plugin %s is not loaded on this runner", missing[0])
+		return all, fmt.Errorf("enabled plugin %s is not loaded on this runner", missing[0])
 	}
 	if line := plugins.Line(own); line != "" {
 		f, err := os.OpenFile(prep.BriefFile, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // the brief file of the run
@@ -1128,7 +1183,20 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 			run.log.Warn("the plugin line cannot be added to the brief", "error", err)
 		}
 	}
-	return nil
+	return all, nil
+}
+
+// reportedPlugins are the loaded plugins as the server is told them. An entry
+// outside the limits is left out.
+func reportedPlugins(loaded []plugins.Plugin) []wire.RunPlugin {
+	out := []wire.RunPlugin{}
+	for _, p := range loaded {
+		rp := wire.RunPlugin{ID: p.ID, Version: p.Version}
+		if len(out) < wire.MaxRunPlugins && rp.Valid() {
+			out = append(out, rp)
+		}
+	}
+	return out
 }
 
 // allowedReadonly keeps the read-only repositories of a start frame that the
@@ -1255,6 +1323,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
 			if telemetry := adapter.TelemetryEnv(sink.Endpoint()); len(telemetry) > 0 {
+				run.keepMeta(func(m *runMeta) { m.SkillsCollected = true })
 				env = loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, telemetry...))
 			}
 		}

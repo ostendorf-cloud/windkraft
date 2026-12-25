@@ -382,14 +382,21 @@
         "runs": "Runs",
         "runTime": "Run time",
         "tokens": "Tokens",
-        "cost": "Cost"
+        "cost": "Cost",
+        "brief": "Brief"
       },
       "tokens": "{input} in · {output} out · {cacheWrite} cache write · {cacheRead} cache read",
       "limit": {
         "runs": "Runs: {used} of {allowed}",
         "cost": "Cost: {used} of {allowed}",
         "time": "Run time: {used} of {allowed}"
-      }
+      },
+      "brief": "{average} average · {largest} largest",
+      "unknown": "unknown",
+      "noNames": "none",
+      "knownFor": "{text} (known for {known} of {ended} runs)",
+      "pluginsLine": "Plugins: {names}",
+      "skillsLine": "Used skills: {names}"
     },
     "runnerNotReady": {
       "title": "Runner {name} is not ready",
@@ -1589,7 +1596,17 @@
     "rules": "Rules: {repository} at {commit}",
     "workflow": "Workflow revision {version}",
     "release": "Release {release}",
-    "usageReview": "Usage review"
+    "usageReview": "Usage review",
+    "context": {
+      "brief": "Brief {size}",
+      "briefUnknown": "Brief size unknown",
+      "pluginsUnknown": "Plugins unknown",
+      "pluginCount": "No plugins | 1 plugin | {count} plugins",
+      "skillsUnknown": "Skills unknown",
+      "skillCount": "No skills used | 1 skill used | {count} skills used",
+      "plugins": "Plugins",
+      "skills": "Used skills"
+    }
   },
   "terminal": {
     "title": "Terminal of attempt {attempt}",
@@ -3374,7 +3391,13 @@
       "returns": "Returned tasks: {name}",
       "check": "Red check {name}",
       "filed_by_agents": "Tasks filed by agents",
-      "other": "{name}"
+      "other": "{name}",
+      "skill": "Runs that used the skill {name}",
+      "pluginSet": "Runs with the plugins {name}",
+      "pluginsNone": "Runs without plugins",
+      "pluginsUnknown": "Runs with unknown plugins",
+      "skillsNone": "Runs that used no skill",
+      "skillsUnknown": "Runs with unknown skills"
     },
     "number": {
       "tokens": "Tokens",
@@ -3397,7 +3420,11 @@
       "linesAdded": "Lines added",
       "linesRemoved": "Lines removed",
       "tokensOfMerged": "Tokens of those tasks",
-      "tokensPerLine": "Tokens per changed line"
+      "tokensPerLine": "Tokens per changed line",
+      "tokensPerRun": "Tokens per run",
+      "briefRuns": "Runs with a known brief size",
+      "averageBrief": "Average brief",
+      "largestBrief": "Largest brief"
     },
     "topTasks": "Tasks with the most tokens",
     "own": {
@@ -3429,7 +3456,8 @@
       "unknown": "Done tasks with an unknown wait: {count}. They are not in the waiting time.",
       "difference": "Counts the tasks done in this range with all their waits. Waits for you in Activity also counts tasks that need attention and tasks that are not done.",
       "holdUps": "Open Hold-ups in Activity"
-    }
+    },
+    "furtherPlugins": "and 1 more | and {count} more"
   },
   "row": {
     "actions": "Actions for {name}"

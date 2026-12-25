@@ -6724,6 +6724,11 @@ type Run struct {
 	// Attempt Example: 1
 	Attempt int `json:"attempt"`
 
+	// BriefBytes The size of the brief file as the agent got it, in bytes. It does not hold what the agent program loads itself. `null` when the run ended before the brief was complete, for a run of an older runner and for older runs.
+	//
+	// Example: 49152
+	BriefBytes *int64 `json:"brief_bytes"`
+
 	// Cols Example: 200
 	Cols          int                `json:"cols"`
 	CreatedAt     time.Time          `json:"created_at"`
@@ -6735,6 +6740,9 @@ type Run struct {
 
 	// Outcome The outcome key the agent returned.
 	Outcome *string `json:"outcome"`
+
+	// Plugins The plugins the session loaded, without built-in ones, also those the repository does not enable. An empty list is none. `null` is unknown: the agent program is not Claude Code, the plugins could not be listed, or the runner or the run is older.
+	Plugins *[]RunPlugin `json:"plugins"`
 
 	// RecordingSize The number of bytes of terminal output the server holds, at most 50 MiB. Later output is not kept.
 	//
@@ -6752,6 +6760,11 @@ type Run struct {
 	// RulesHash The SHA-256 of the rules and the instruction in the brief, 64 hexadecimal characters. `null` for older runs.
 	RulesHash *string            `json:"rules_hash"`
 	SessionId openapi_types.UUID `json:"session_id"`
+
+	// Skills The names of the skills the run used, each once, sorted. An empty list is none. `null` is unknown: the agent program is not Claude Code, the runner collects no usage, the run reported no request, or the runner or the run is older.
+	//
+	// Example: ["skills:go","commit"]
+	Skills *[]string `json:"skills"`
 
 	// SkillsCommit The commit of the skills repository an older run used, 40 hexadecimal characters. `null` for every run of a release after 0.8.
 	//
@@ -6897,6 +6910,20 @@ type RunChoice struct {
 	Thinking *ThinkingLevel `json:"thinking,omitempty"`
 }
 
+// RunContext What a run started with and what of it the agent used. `null` is unknown, an empty list is none.
+type RunContext struct {
+	// BriefBytes The size of the brief file as the agent gets it.
+	//
+	// Example: 49152
+	BriefBytes *int64 `json:"brief_bytes"`
+
+	// Plugins The plugins the session loads.
+	Plugins *[]RunPlugin `json:"plugins"`
+
+	// Skills The names of the used skills, each once, sorted.
+	Skills *[]string `json:"skills"`
+}
+
 // RunEndingCounts defines model for RunEndingCounts.
 type RunEndingCounts struct {
 	// Done Succeeded, and the task or the conversation went on.
@@ -6973,6 +7000,19 @@ type RunLoad struct {
 
 	// Start The start of the bucket.
 	Start time.Time `json:"start"`
+}
+
+// RunPlugin One plugin a session loads. Built-in plugins are left out.
+type RunPlugin struct {
+	// Id `name@marketplace`.
+	//
+	// Example: skills@example-market
+	Id string `json:"id"`
+
+	// Version The version, or empty when the plugin has none.
+	//
+	// Example: 1.4.0
+	Version string `json:"version"`
 }
 
 // RunState `lost`: the runner stayed away and did not report the run again.
@@ -7334,6 +7374,9 @@ type RunnerConfirmedType string
 
 // RunnerFinished defines model for RunnerFinished.
 type RunnerFinished struct {
+	// Context The size of the brief, the loaded plugins and the names of the used skills. Absent when all are unknown. An older runner does not send it, an older server ignores it. The server stores a value outside its limits as unknown.
+	Context *RunContext `json:"context,omitempty"`
+
 	// Error Why the runner could not start or run the agent. A frame with an `error` and no result is the failure `runner_error`. A non-empty result wins over a non-zero exit code and over an error of the runner.
 	Error *string `json:"error"`
 
@@ -8437,6 +8480,20 @@ type Step struct {
 	Type StepType `json:"type"`
 }
 
+// StepBrief defines model for StepBrief.
+type StepBrief struct {
+	// AverageBytes Example: 40960
+	AverageBytes int64 `json:"average_bytes"`
+
+	// LargestBytes Example: 49152
+	LargestBytes int64 `json:"largest_bytes"`
+
+	// Runs The ended runs with a known size.
+	//
+	// Example: 3
+	Runs int64 `json:"runs"`
+}
+
 // StepFirstPass The first result of each task at each step that can send back, without results `blocked`. It passed
 // when it was no return.
 type StepFirstPass struct {
@@ -8462,6 +8519,9 @@ type StepType string
 
 // StepUsage defines model for StepUsage.
 type StepUsage struct {
+	// Brief The size of the briefs of the ended runs. `null` when no run has a known size.
+	Brief *StepBrief `json:"brief"`
+
 	// LiveRuns The runs of the step that are alive now. They add nothing to the sums yet.
 	LiveRuns int64     `json:"live_runs"`
 	StepKey  string    `json:"step_key"`
@@ -9092,6 +9152,19 @@ type TaskRounds struct {
 	Rounds int64 `json:"rounds"`
 }
 
+// TaskRunNames defines model for TaskRunNames.
+type TaskRunNames struct {
+	// Names Every name of these runs once, sorted.
+	//
+	// Example: ["skills@example-market"]
+	Names []string `json:"names"`
+
+	// Runs The ended runs with a known value.
+	//
+	// Example: 4
+	Runs int64 `json:"runs"`
+}
+
 // TaskRunnerNotReady A runner that is not ready and that a task waits for.
 type TaskRunnerNotReady struct {
 	// Cause Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
@@ -9227,6 +9300,12 @@ type TaskUpdate struct {
 
 // TaskUsage The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage.
 type TaskUsage struct {
+	// Plugins The plugins of the ended runs, without versions. `null` when no run has a known value.
+	Plugins *TaskRunNames `json:"plugins"`
+
+	// Skills The skills the ended runs used. `null` when no run has a known value.
+	Skills *TaskRunNames `json:"skills"`
+
 	// Steps In the order of the first run.
 	Steps []StepUsage `json:"steps"`
 	Total UsageSums   `json:"total"`
@@ -9440,11 +9519,17 @@ type UsageReviewNumbers struct {
 	// review from before windkraft counted it.
 	PersonWait *UsageReviewPersonWait `json:"person_wait,omitempty"`
 
+	// Plugins The 5 plugin sets with the most tokens, then the runs with none and with unknown plugins. Absent in an older review.
+	Plugins *[]UsageReviewRow `json:"plugins,omitempty"`
+
 	// Projects The 10 with the most tokens.
 	Projects []UsageReviewRow `json:"projects"`
 
 	// Signals The 30 with the most tokens.
 	Signals []UsageReviewRow `json:"signals"`
+
+	// Skills The 15 skills with the most tokens, then the runs that used none and those where it is unknown. Absent in an older review. When the input is too large without signals, the skills and then the plugin sets with the fewest tokens are left out.
+	Skills *[]UsageReviewRow `json:"skills,omitempty"`
 
 	// Steps The 15 with the most tokens.
 	Steps []UsageReviewRow `json:"steps"`
@@ -9455,8 +9540,11 @@ type UsageReviewNumbers struct {
 
 	// Totals One row of the input of a review. `id` says what it is: `totals`, `account:<name>`, `step:<key>`,
 	// `project:<id>`, `task:<number>`, the signals `failed:<reason>`, `after_failure:<step>`,
-	// `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, and the counts
-	// `returns:<reason>`, `check:<name>` and `filed_by_agents`. A field that does not apply is absent.
+	// `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, the counts
+	// `returns:<reason>`, `check:<name>` and `filed_by_agents`, the plugin sets `plugins:<n>`,
+	// `plugins:none` and `plugins:unknown`, and the skills `skill:<name>`, `skills:none` and
+	// `skills:unknown`. The tokens of a skill row are those of the whole runs that used the skill, and one
+	// run can be in several skill rows. A field that does not apply is absent.
 	// One run can be in several signals, so signals do not add up.
 	Totals UsageReviewRow `json:"totals"`
 }
@@ -9523,12 +9611,21 @@ type UsageReviewResultFinding struct {
 
 // UsageReviewRow One row of the input of a review. `id` says what it is: `totals`, `account:<name>`, `step:<key>`,
 // `project:<id>`, `task:<number>`, the signals `failed:<reason>`, `after_failure:<step>`,
-// `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, and the counts
-// `returns:<reason>`, `check:<name>` and `filed_by_agents`. A field that does not apply is absent.
+// `another_round:<step>`, `blocked:<step>`, `canceled:<reason>` and `visit_limit`, the counts
+// `returns:<reason>`, `check:<name>` and `filed_by_agents`, the plugin sets `plugins:<n>`,
+// `plugins:none` and `plugins:unknown`, and the skills `skill:<name>`, `skills:none` and
+// `skills:unknown`. The tokens of a skill row are those of the whole runs that used the skill, and one
+// run can be in several skill rows. A field that does not apply is absent.
 // One run can be in several signals, so signals do not add up.
 type UsageReviewRow struct {
+	// AverageBriefBytes Of a step.
+	AverageBriefBytes *int64 `json:"average_brief_bytes,omitempty"`
+
 	// Backlog Of the tasks filed by agents.
-	Backlog             *int64 `json:"backlog,omitempty"`
+	Backlog *int64 `json:"backlog,omitempty"`
+
+	// BriefRuns Of a step: the runs with a known size of the brief.
+	BriefRuns           *int64 `json:"brief_runs,omitempty"`
 	CacheCreationTokens *int64 `json:"cache_creation_tokens,omitempty"`
 	CacheReadTokens     *int64 `json:"cache_read_tokens,omitempty"`
 
@@ -9542,9 +9639,15 @@ type UsageReviewRow struct {
 	Count *int64 `json:"count,omitempty"`
 
 	// Done Of the tasks filed by agents.
-	Done        *int64 `json:"done,omitempty"`
-	Id          string `json:"id"`
-	InputTokens *int64 `json:"input_tokens,omitempty"`
+	Done *int64 `json:"done,omitempty"`
+
+	// FurtherPlugins Of a plugin set: the plugins beyond those in `plugins`.
+	FurtherPlugins *int64 `json:"further_plugins,omitempty"`
+	Id             string `json:"id"`
+	InputTokens    *int64 `json:"input_tokens,omitempty"`
+
+	// LargestBriefBytes Of a step.
+	LargestBriefBytes *int64 `json:"largest_brief_bytes,omitempty"`
 
 	// LinesAdded Added lines of those tasks. Absent without such a task.
 	LinesAdded *int64 `json:"lines_added,omitempty"`
@@ -9561,8 +9664,11 @@ type UsageReviewRow struct {
 	OutputTokens *int64  `json:"output_tokens,omitempty"`
 
 	// PassedOnRepeat Of a check.
-	PassedOnRepeat *int64               `json:"passed_on_repeat,omitempty"`
-	Rejected       *UsageReviewRejected `json:"rejected,omitempty"`
+	PassedOnRepeat *int64 `json:"passed_on_repeat,omitempty"`
+
+	// Plugins Of a plugin set: at most 10 plugin ids, without versions, each at most 80 characters.
+	Plugins  *[]string            `json:"plugins,omitempty"`
+	Rejected *UsageReviewRejected `json:"rejected,omitempty"`
 
 	// Requests Of the totals.
 	Requests *int64 `json:"requests,omitempty"`
@@ -9590,11 +9696,14 @@ type UsageReviewRow struct {
 	TokensOfMergedTasks *int64 `json:"tokens_of_merged_tasks,omitempty"`
 
 	// TokensPerChangedLine `tokens_of_merged_tasks` divided by the added and removed lines. Absent without a changed line.
-	TokensPerChangedLine       *int64              `json:"tokens_per_changed_line,omitempty"`
-	TokensPerMergedPullRequest *int64              `json:"tokens_per_merged_pull_request,omitempty"`
-	TokensPerTask              *int64              `json:"tokens_per_task,omitempty"`
-	TopAccounts                *[]UsageReviewShare `json:"top_accounts,omitempty"`
-	TopTasks                   *[]UsageReviewShare `json:"top_tasks,omitempty"`
+	TokensPerChangedLine       *int64 `json:"tokens_per_changed_line,omitempty"`
+	TokensPerMergedPullRequest *int64 `json:"tokens_per_merged_pull_request,omitempty"`
+
+	// TokensPerRun Of a plugin set or a skill row.
+	TokensPerRun  *int64              `json:"tokens_per_run,omitempty"`
+	TokensPerTask *int64              `json:"tokens_per_task,omitempty"`
+	TopAccounts   *[]UsageReviewShare `json:"top_accounts,omitempty"`
+	TopTasks      *[]UsageReviewShare `json:"top_tasks,omitempty"`
 
 	// TotalTokens The sum of the four token kinds.
 	TotalTokens *int64 `json:"total_tokens,omitempty"`

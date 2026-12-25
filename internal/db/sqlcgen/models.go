@@ -817,6 +817,9 @@ type Run struct {
 	WriteOrder               int64
 	NotSent                  bool
 	UsageEstimatedRequests   *int64
+	BriefBytes               *int64
+	Plugins                  []byte
+	Skills                   []string
 }
 
 type RunRecording struct {

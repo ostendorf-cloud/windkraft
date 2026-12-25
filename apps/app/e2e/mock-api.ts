@@ -23,7 +23,7 @@ import {
   tagCheck,
 } from './mock-releases.ts'
 import { createMockReviews } from './mock-reviews.ts'
-import { createSessions, ids as sessionIds } from './mock-sessions.ts'
+import { createSessions, longSkill, ids as sessionIds } from './mock-sessions.ts'
 import { runHeader } from './own-server.ts'
 
 type Schemas = components['schemas']
@@ -1526,6 +1526,27 @@ function route(
       cache_creation_tokens: 0,
       cost_usd: 0,
       run_seconds: 0,
+    }
+    // Task 2 has runs, so its block shows the briefs, the plugins and the skills.
+    if (path.includes(id(102))) {
+      const sums = { ...none, runs: 6 }
+      return {
+        status: 200,
+        body: {
+          total: sums,
+          steps: [
+            {
+              step_key: 'implement',
+              step_name: 'Implement',
+              live_runs: 0,
+              sums,
+              brief: { runs: 4, average_bytes: 40960, largest_bytes: 49152 },
+            },
+          ],
+          plugins: { runs: 4, names: ['conventions@example', longSkill] },
+          skills: { runs: 6, names: [] },
+        } satisfies Schemas['TaskUsage'],
+      }
     }
     return { status: 200, body: { total: none, steps: [] } satisfies Schemas['TaskUsage'] }
   }

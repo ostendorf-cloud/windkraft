@@ -382,14 +382,21 @@
         "runs": "Läufe",
         "runTime": "Laufzeit",
         "tokens": "Tokens",
-        "cost": "Kosten"
+        "cost": "Kosten",
+        "brief": "Brief"
       },
       "tokens": "{input} Eingabe · {output} Ausgabe · {cacheWrite} Cache geschrieben · {cacheRead} Cache gelesen",
       "limit": {
         "runs": "Läufe: {used} von {allowed}",
         "cost": "Kosten: {used} von {allowed}",
         "time": "Laufzeit: {used} von {allowed}"
-      }
+      },
+      "brief": "{average} im Schnitt · {largest} höchstens",
+      "unknown": "unbekannt",
+      "noNames": "keine",
+      "knownFor": "{text} (bekannt für {known} von {ended} Läufen)",
+      "pluginsLine": "Plugins: {names}",
+      "skillsLine": "Genutzte Skills: {names}"
     },
     "runnerNotReady": {
       "title": "Runner {name} ist nicht bereit",
@@ -1589,7 +1596,17 @@
     "rules": "Regeln: {repository} bei {commit}",
     "workflow": "Workflow-Revision {version}",
     "release": "Version {release}",
-    "usageReview": "Verbrauchsprüfung"
+    "usageReview": "Verbrauchsprüfung",
+    "context": {
+      "brief": "Brief {size}",
+      "briefUnknown": "Größe des Briefs unbekannt",
+      "pluginsUnknown": "Plugins unbekannt",
+      "pluginCount": "Keine Plugins | 1 Plugin | {count} Plugins",
+      "skillsUnknown": "Skills unbekannt",
+      "skillCount": "Keine Skills genutzt | 1 Skill genutzt | {count} Skills genutzt",
+      "plugins": "Plugins",
+      "skills": "Genutzte Skills"
+    }
   },
   "terminal": {
     "title": "Terminal von Versuch {attempt}",
@@ -3374,7 +3391,13 @@
       "returns": "Zurückgegebene Aufgaben: {name}",
       "check": "Rote Prüfung {name}",
       "filed_by_agents": "Von Agenten angelegte Aufgaben",
-      "other": "{name}"
+      "other": "{name}",
+      "skill": "Läufe mit dem Skill {name}",
+      "pluginSet": "Läufe mit den Plugins {name}",
+      "pluginsNone": "Läufe ohne Plugins",
+      "pluginsUnknown": "Läufe mit unbekannten Plugins",
+      "skillsNone": "Läufe ohne genutzten Skill",
+      "skillsUnknown": "Läufe mit unbekannten Skills"
     },
     "number": {
       "tokens": "Tokens",
@@ -3397,7 +3420,11 @@
       "linesAdded": "Hinzugefügte Zeilen",
       "linesRemoved": "Entfernte Zeilen",
       "tokensOfMerged": "Tokens dieser Aufgaben",
-      "tokensPerLine": "Tokens je geänderter Zeile"
+      "tokensPerLine": "Tokens je geänderter Zeile",
+      "tokensPerRun": "Tokens je Lauf",
+      "briefRuns": "Läufe mit bekannter Größe des Briefs",
+      "averageBrief": "Brief im Schnitt",
+      "largestBrief": "Größter Brief"
     },
     "topTasks": "Aufgaben mit den meisten Tokens",
     "own": {
@@ -3429,7 +3456,8 @@
       "unknown": "Erledigte Aufgaben mit unbekannter Wartezeit: {count}. Sie fehlen in der Wartezeit.",
       "difference": "Zählt die in diesem Zeitraum erledigten Aufgaben mit all ihren Wartezeiten. „Wartet auf dich“ in der Aktivität zählt auch Aufgaben, die Aufmerksamkeit brauchen, und Aufgaben, die nicht erledigt sind.",
       "holdUps": "Engpässe in der Aktivität öffnen"
-    }
+    },
+    "furtherPlugins": "und 1 weiteres | und {count} weitere"
   },
   "row": {
     "actions": "Aktionen für {name}"

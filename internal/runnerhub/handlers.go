@@ -4,6 +4,7 @@ package runnerhub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -88,8 +89,28 @@ func runToAPI(r sqlcgen.Run) gen.Run {
 		StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
 		SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
 		WorkflowId: r.WorkflowID, WorkflowRevision: int32Of(r.WorkflowRevision), Release: r.Release, RulesHash: r.RulesHash,
-		Usage: runUsage(r),
+		Usage:      runUsage(r),
+		BriefBytes: r.BriefBytes, Plugins: runPlugins(r.Plugins), Skills: runSkills(r.Skills),
 	}
+}
+
+// runPlugins maps the stored plugins of a run: nil is unknown, an empty list is none.
+func runPlugins(data []byte) *[]gen.RunPlugin {
+	if data == nil {
+		return nil
+	}
+	out := []gen.RunPlugin{}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil // Only the server writes the column.
+	}
+	return &out
+}
+
+func runSkills(names []string) *[]string {
+	if names == nil {
+		return nil
+	}
+	return &names
 }
 
 // int32Of returns a nullable number of the database as one of the contract.
@@ -187,6 +208,7 @@ func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][
 			UsageRequests: r.UsageRequests, UsageCostedRequests: r.UsageCostedRequests, UsageInputTokens: r.UsageInputTokens,
 			UsageOutputTokens: r.UsageOutputTokens, UsageCacheReadTokens: r.UsageCacheReadTokens,
 			UsageCacheCreationTokens: r.UsageCacheCreationTokens, UsageCostMicros: r.UsageCostMicros, UsageEstimatedRequests: r.UsageEstimatedRequests, UsageModels: r.UsageModels,
+			BriefBytes: r.BriefBytes, Plugins: r.Plugins, Skills: r.Skills,
 			SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
 			WorkflowID: r.WorkflowID, WorkflowRevision: r.WorkflowRevision, Release: r.Release, RulesHash: r.RulesHash,
 		}))
@@ -299,6 +321,7 @@ func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
 		UsageRequests: row.UsageRequests, UsageCostedRequests: row.UsageCostedRequests, UsageInputTokens: row.UsageInputTokens,
 		UsageOutputTokens: row.UsageOutputTokens, UsageCacheReadTokens: row.UsageCacheReadTokens,
 		UsageCacheCreationTokens: row.UsageCacheCreationTokens, UsageCostMicros: row.UsageCostMicros, UsageEstimatedRequests: row.UsageEstimatedRequests, UsageModels: row.UsageModels,
+		BriefBytes: row.BriefBytes, Plugins: row.Plugins, Skills: row.Skills,
 		SkillsRepositoryUrl: row.SkillsRepositoryUrl, SkillsCommit: row.SkillsCommit,
 		WorkflowID: row.WorkflowID, WorkflowRevision: row.WorkflowRevision, Release: row.Release, RulesHash: row.RulesHash,
 	}), nil

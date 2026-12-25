@@ -256,6 +256,9 @@ func (a *app) printRun(s gen.Session, r gen.Run, runner string) {
 	if r.SkillsCommit != nil {
 		row("skills", oneLine(*r.SkillsCommit))
 	}
+	row("brief", briefSize(r.BriefBytes))
+	row("plugins", oneLine(pluginNames(r.Plugins)))
+	row("skills used", oneLine(skillNames(r.Skills)))
 	if u := r.Usage; u != nil {
 		estimated := ""
 		if u.EstimatedRequests > 0 {
@@ -434,4 +437,42 @@ func agentLine(s gen.Session) string {
 		parts = append(parts, s.Thinking+" thinking")
 	}
 	return strings.Join(parts, ", ")
+}
+
+// The words for a value a run does not have: nil is unknown, an empty list is none.
+const (
+	unknownValue = "unknown"
+	noValue      = "none"
+)
+
+func briefSize(n *int64) string {
+	if n == nil {
+		return unknownValue
+	}
+	return fmt.Sprintf("%d bytes", *n)
+}
+
+func pluginNames(plugins *[]gen.RunPlugin) string {
+	if plugins == nil {
+		return unknownValue
+	}
+	names := make([]string, len(*plugins))
+	for i, p := range *plugins {
+		names[i] = strings.TrimSpace(p.Id + " " + p.Version)
+	}
+	return listOrNone(names)
+}
+
+func skillNames(names *[]string) string {
+	if names == nil {
+		return unknownValue
+	}
+	return listOrNone(*names)
+}
+
+func listOrNone(names []string) string {
+	if len(names) == 0 {
+		return noValue
+	}
+	return strings.Join(names, ", ")
 }

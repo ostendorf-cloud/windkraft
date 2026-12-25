@@ -465,6 +465,17 @@ INSERT INTO runs (id, session_id, attempt, state, outcome, failure, failure_deta
 (pg_temp.u(619), pg_temp.u(511), 1, 'lost', NULL, NULL, NULL, NULL, pg_temp.ago(60*24*3 + 20), pg_temp.ago(60*24*3), pg_temp.ago(60*24*3 + 20), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'team-openai', 'openai', NULL, NULL),
 (pg_temp.u(620), pg_temp.u(512), 1, 'succeeded', 'blocked', NULL, NULL, 0, pg_temp.ago(60*4), pg_temp.ago(60*3 + 50), pg_temp.ago(60*4), pg_temp.ago(60*3 + 50), 6, 6, 21000, 2800, 90000, 9000, 150000, '{claude-sonnet-5-5}', 'team-anthropic', 'anthropic', NULL, NULL);
 
+-- What the runs of the task that is done started with: values, none, and a program that reports
+-- neither plugins nor skills.
+UPDATE runs SET brief_bytes = v.brief, plugins = v.plugins::jsonb, skills = v.skills::text[] FROM (VALUES
+  (pg_temp.u(603), 38400, '[{"id":"conventions@example-org","version":"1.4.0"}]', '{conventions:writing}'),
+  (pg_temp.u(604), 45100, '[]', '{}'),
+  (pg_temp.u(605), 49152, '[{"id":"conventions@example-org","version":"1.4.0"},{"id":"release-notes@example-org","version":""}]',
+    '{commit,conventions:go,conventions:writing}'),
+  (pg_temp.u(606), 31700, NULL, NULL),
+  (pg_temp.u(608), 41200, '[{"id":"conventions@example-org","version":"1.4.0"}]', '{conventions:go}')
+) AS v (run_id, brief, plugins, skills) WHERE runs.id = v.run_id;
+
 UPDATE tasks SET current_run_id = pg_temp.u(601) WHERE id = pg_temp.u(306);
 UPDATE tasks SET current_run_id = pg_temp.u(602) WHERE id = pg_temp.u(307);
 UPDATE tasks SET current_run_id = pg_temp.u(615) WHERE id = pg_temp.u(331);
