@@ -56,7 +56,7 @@ const pages = [
       'Ein Server, mehrere Runner und Konten',
       'Sieh, was deine Agenten verbrauchen und was sie aufhält',
       'Was es noch tut',
-      'Wähle einen Weg und folge ihm die Seite hinunter',
+      'So richtest du windkraft ein',
       'windkraft neben anderen Tools',
       'Schick ihm eine erste Aufgabe',
     ],
@@ -153,6 +153,28 @@ for (const { locale, heading, sections, estimate, links } of pages) {
       await readToTheEnd(page)
       expect(requested.filter((url) => !url.includes('-light-'))).toEqual([])
       expect(new Set(requested).size).toBe(pictures)
+    })
+
+    test('loads pictures that fit their place on a screen with twice the pixels', async ({ browser }) => {
+      const context = await browser.newContext({
+        baseURL: test.info().project.use.baseURL,
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: 2,
+        colorScheme: 'light',
+      })
+      const page = await context.newPage()
+      const requested = requestedPictures(page)
+      await page.goto(`/${locale}`)
+      await readToTheEnd(page)
+      const widths = Object.fromEntries(
+        requested.map((url) => {
+          const [, view, width] = /\/screenshots\/(.+?)-(?:en-US|de-DE)-light-(\d+)\.webp/.exec(url)!
+          return [view, Number(width)]
+        }),
+      )
+      // Two pictures side by side are half as wide, so the normal size is enough for them.
+      expect(widths).toEqual({ task: 2560, runners: 2560, usage: 2560, limits: 1280, 'hold-ups': 1280 })
+      await context.close()
     })
 
     test('loads the pictures of the usage only near them', async ({ page }) => {

@@ -185,7 +185,7 @@
   },
   "setup": {
     "eyebrow": "Einrichten",
-    "title": "Wähle einen Weg und folge ihm die Seite hinunter",
+    "title": "So richtest du windkraft ein",
     "intro": "Deine Wahl vom Seitenanfang gilt hier weiter. Der Server braucht PostgreSQL 18 oder neuer und ein GitHub-Konto für die Anmeldung.",
     "variantLabel": "Aufteilung der Hosts",
     "variantHosts": "Ein Host je Komponente",

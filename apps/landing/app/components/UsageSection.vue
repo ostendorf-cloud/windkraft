@@ -35,7 +35,7 @@ const parts = [
           <h3 class="font-semibold">{{ t(part.title) }}</h3>
           <p class="mt-2 text-muted-foreground">{{ t(part.text) }}</p>
         </div>
-        <ProductPicture class="mt-auto" :view="part.view" :title="t(part.title)" :alt="t(part.alt)" />
+        <ProductPicture class="mt-auto" half :view="part.view" :title="t(part.title)" :alt="t(part.alt)" />
       </div>
     </div>
     <p class="mx-auto mt-12 max-w-3xl text-center text-muted-foreground">{{ t('usage.reviewText') }}</p>
