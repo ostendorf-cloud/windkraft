@@ -209,6 +209,10 @@ func (unimplemented) GetRelease(context.Context, gen.GetReleaseRequestObject) (g
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) CheckRelease(context.Context, gen.CheckReleaseRequestObject) (gen.CheckReleaseResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) PublishRelease(context.Context, gen.PublishReleaseRequestObject) (gen.PublishReleaseResponseObject, error) {
 	return nil, ErrNotImplemented
 }

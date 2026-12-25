@@ -308,7 +308,7 @@ func (h *Handlers) ListReleases(ctx context.Context, req gen.ListReleasesRequest
 
 // releaseDetail returns one release with the first tasks of each group. A
 // release nothing names is empty.
-func releaseDetail(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, name string) (gen.ReleaseDetail, error) {
+func (h *Handlers) releaseDetail(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, name string) (gen.ReleaseDetail, error) {
 	all, err := releases(ctx, q, project)
 	if err != nil {
 		return gen.ReleaseDetail{}, err
@@ -343,6 +343,9 @@ func releaseDetail(ctx context.Context, q *sqlcgen.Queries, project uuid.UUID, n
 		return gen.ReleaseDetail{}, err
 	}
 	if out.MovedOut, err = movedOut(ctx, q, project, name); err != nil {
+		return gen.ReleaseDetail{}, err
+	}
+	if out.TagCheck, err = h.tagCheck(ctx, q, project, name); err != nil {
 		return gen.ReleaseDetail{}, err
 	}
 	return out, nil
@@ -398,7 +401,7 @@ func (h *Handlers) GetRelease(ctx context.Context, req gen.GetReleaseRequestObje
 	if err := projectMustExist(ctx, q, req.ProjectId); err != nil {
 		return nil, err
 	}
-	out, err := releaseDetail(ctx, q, req.ProjectId, req.Release)
+	out, err := h.releaseDetail(ctx, q, req.ProjectId, req.Release)
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +409,7 @@ func (h *Handlers) GetRelease(ctx context.Context, req gen.GetReleaseRequestObje
 }
 
 // PublishRelease records that a version is published and which finished tasks
-// it contains.
+// it contains. It asks for the comparison with the tags and does not wait for it.
 func (h *Handlers) PublishRelease(ctx context.Context, req gen.PublishReleaseRequestObject) (gen.PublishReleaseResponseObject, error) {
 	var given *time.Time
 	if req.Body != nil && req.Body.PublishedAt != nil {
@@ -426,12 +429,21 @@ func (h *Handlers) PublishRelease(ctx context.Context, req gen.PublishReleaseReq
 			}
 		}
 		pid := req.ProjectId
+		// A repeat can assign further tasks, so a running check starts again.
+		if h.wakeTagCheck != nil {
+			if _, err := tx.Queries().RequestTagCheck(ctx, sqlcgen.RequestTagCheckParams{ProjectID: pid, Version: req.Release, Renew: true}); err != nil {
+				return fmt.Errorf("ask for the tag check: %w", err)
+			}
+		}
 		tx.Publish(events.Event{Kind: events.KindProject, ID: pid, ProjectID: &pid})
-		out, err = releaseDetail(ctx, tx.Queries(), pid, req.Release)
+		out, err = h.releaseDetail(ctx, tx.Queries(), pid, req.Release)
 		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	if h.wakeTagCheck != nil {
+		h.wakeTagCheck()
 	}
 	return gen.PublishRelease200JSONResponse(out), nil
 }

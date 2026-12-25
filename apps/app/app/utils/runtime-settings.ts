@@ -39,6 +39,15 @@ export function upgradeGuideUrl(docsUrl: string | null): string {
   return docsUrl === null ? sourceUpgradeGuideUrl : `${docsUrl}/operations/upgrade`
 }
 
+/** The guide to the GitHub App that reads branches and tags, in the documentation source. */
+export const sourceTagCheckGuideUrl =
+  'https://github.com/ostendorf-cloud/windkraft/blob/main/docs/02.guides/14.watch-the-default-branch.md'
+
+/** The address of the guide that sets up the comparison of releases with the Git tags. */
+export function tagCheckGuideUrl(docsUrl: string | null): string {
+  return docsUrl === null ? sourceTagCheckGuideUrl : `${docsUrl}/guides/watch-the-default-branch`
+}
+
 export class SettingsError extends Error {
   constructor(message: string) {
     super(message)

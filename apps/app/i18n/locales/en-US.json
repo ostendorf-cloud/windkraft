@@ -2104,6 +2104,35 @@
     "version": "Release {version}",
     "all": "All releases",
     "note": "Assigned by merge time, not checked against the tag.",
+    "tagCheck": {
+      "label": "Comparison with the Git tags",
+      "start": "Check against the tags",
+      "again": "Check again",
+      "pending": "The tags are being read.",
+      "summary": "{matching} matching, {different} different, {skipped} not checked. Checked {time}.",
+      "limit": "A fix that was cherry-picked to a release branch is not found.",
+      "differ": "Tag and assignment differ",
+      "notChecked": "Not checked",
+      "difference": {
+        "otherTag": "Released in {released}, first tag {tag}",
+        "noTag": "Released in {released}, in no version tag",
+        "notContained": "Finished, not contained, first tag {tag}"
+      },
+      "skipped": {
+        "no_pull_request": "No pull request",
+        "other_repository": "Pull request of another repository",
+        "not_merged": "Pull request not merged",
+        "unreadable": "GitHub cannot read the pull request or its commit"
+      },
+      "failed": {
+        "not_installed": "Not checked: the GitHub App is not installed on the repository. Install it on GitHub, then check again.",
+        "no_permission": "Not checked: the GitHub App lacks the permission Pull requests: read. Add it to the App, accept it for the installation, then check again.",
+        "no_tag": "Not checked: the repository has no tag {version} or v{version}. Create the tag, then check again.",
+        "too_large": "Not checked: this release needs more requests to GitHub than one check may make. Compare it with the tags on GitHub.",
+        "unreadable": "Not checked: GitHub could not be read. Check again later."
+      },
+      "guide": "How to set up the check"
+    },
     "publishedAt": "Published {time}",
     "releasedIn": "Released in {version}",
     "openRelease": "Open the release",

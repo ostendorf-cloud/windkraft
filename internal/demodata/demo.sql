@@ -348,6 +348,14 @@ INSERT INTO task_release_moves (task_id, from_release, to_release, user_id, by_o
 (pg_temp.u(304), '0.9.0', 'next', pg_temp.u(101), false, NULL, pg_temp.ago(60*30)),
 (pg_temp.u(307), '0.9.0', 'next', NULL, true, 'The research is not finished, and it held the release back.', pg_temp.ago(60*20));
 
+-- 0.8.0 was compared with the tags: one task is first in the next tag and one was not checked.
+UPDATE project_releases SET tag_check_state = 'done', tag_check_requested_at = pg_temp.ago(60*59), tag_checked_at = pg_temp.ago(60*59)
+WHERE project_id = pg_temp.u(201) AND version = '0.8.0';
+INSERT INTO task_tag_checks (task_id, merge_commit_sha, tag_version, reason, checked_at) VALUES
+(pg_temp.u(321), '1111111111111111111111111111111111111111', '0.8.0', '', pg_temp.ago(60*59)),
+(pg_temp.u(324), '2222222222222222222222222222222222222222', '0.8.1', '', pg_temp.ago(60*59)),
+(pg_temp.u(332), NULL, NULL, 'no_pull_request', pg_temp.ago(60*59));
+
 -- The orchestrator is off, so every waiting task needs a person. One was passed on before it was switched off.
 UPDATE tasks SET passed_on_reason = 'The agent cannot read the repository of the map data. Only a person can grant the access.', person_reason = 'passed_on' WHERE id = pg_temp.u(319);
 UPDATE users SET notify_orchestrator = true WHERE id = pg_temp.u(102);

@@ -124,6 +124,65 @@ func (q *Queries) CountReleaseGroups(ctx context.Context, projectIds []uuid.UUID
 	return items, nil
 }
 
+const deleteTaskTagChecks = `-- name: DeleteTaskTagChecks :exec
+DELETE FROM task_tag_checks WHERE task_id IN (SELECT id FROM tasks WHERE project_id = $1)
+`
+
+// The stored merge commits and results belong to the repository of the project.
+func (q *Queries) DeleteTaskTagChecks(ctx context.Context, projectID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteTaskTagChecks, projectID)
+	return err
+}
+
+const finishTagCheck = `-- name: FinishTagCheck :exec
+UPDATE project_releases
+SET tag_check_state = $1, tag_check_reason = $2, tag_checked_at = $3, updated_at = now()
+WHERE project_id = $4 AND version = $5
+`
+
+type FinishTagCheckParams struct {
+	State     string
+	Reason    string
+	CheckedAt *time.Time
+	ProjectID uuid.UUID
+	Version   string
+}
+
+func (q *Queries) FinishTagCheck(ctx context.Context, arg FinishTagCheckParams) error {
+	_, err := q.db.Exec(ctx, finishTagCheck,
+		arg.State,
+		arg.Reason,
+		arg.CheckedAt,
+		arg.ProjectID,
+		arg.Version,
+	)
+	return err
+}
+
+const getReleaseTagCheck = `-- name: GetReleaseTagCheck :one
+SELECT tag_check_state, tag_check_reason, tag_checked_at
+FROM project_releases
+WHERE project_id = $1 AND version = $2
+`
+
+type GetReleaseTagCheckParams struct {
+	ProjectID uuid.UUID
+	Version   string
+}
+
+type GetReleaseTagCheckRow struct {
+	TagCheckState  string
+	TagCheckReason string
+	TagCheckedAt   *time.Time
+}
+
+func (q *Queries) GetReleaseTagCheck(ctx context.Context, arg GetReleaseTagCheckParams) (GetReleaseTagCheckRow, error) {
+	row := q.db.QueryRow(ctx, getReleaseTagCheck, arg.ProjectID, arg.Version)
+	var i GetReleaseTagCheckRow
+	err := row.Scan(&i.TagCheckState, &i.TagCheckReason, &i.TagCheckedAt)
+	return i, err
+}
+
 const insertProjectRelease = `-- name: InsertProjectRelease :exec
 INSERT INTO project_releases (project_id, version, published_at)
 VALUES ($1, $2, $3)
@@ -235,6 +294,46 @@ func (q *Queries) ListMovedOut(ctx context.Context, arg ListMovedOutParams) ([]L
 	return items, nil
 }
 
+const listPendingTagChecks = `-- name: ListPendingTagChecks :many
+SELECT r.project_id, r.version, r.tag_check_requested_at::timestamptz AS requested_at, p.repository_url
+FROM project_releases r
+JOIN projects p ON p.id = r.project_id
+WHERE r.tag_check_state = 'pending'
+ORDER BY r.tag_check_requested_at, r.id
+`
+
+type ListPendingTagChecksRow struct {
+	ProjectID     uuid.UUID
+	Version       string
+	RequestedAt   time.Time
+	RepositoryUrl string
+}
+
+func (q *Queries) ListPendingTagChecks(ctx context.Context) ([]ListPendingTagChecksRow, error) {
+	rows, err := q.db.Query(ctx, listPendingTagChecks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingTagChecksRow{}
+	for rows.Next() {
+		var i ListPendingTagChecksRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.Version,
+			&i.RequestedAt,
+			&i.RepositoryUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPublishedReleases = `-- name: ListPublishedReleases :many
 SELECT version, published_at FROM project_releases WHERE project_id = $1
 `
@@ -254,6 +353,100 @@ func (q *Queries) ListPublishedReleases(ctx context.Context, projectID uuid.UUID
 	for rows.Next() {
 		var i ListPublishedReleasesRow
 		if err := rows.Scan(&i.Version, &i.PublishedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTagCheckResults = `-- name: ListTagCheckResults :many
+SELECT t.id, t.number, t.title, t.released_in, c.tag_version, c.reason
+FROM tasks t
+JOIN task_tag_checks c ON c.task_id = t.id
+WHERE t.project_id = $1 AND t.state = 'done'
+  AND (t.released_in = $2::text OR (t.target_release = $2::text AND t.released_in IS NULL))
+ORDER BY t.number
+`
+
+type ListTagCheckResultsParams struct {
+	ProjectID uuid.UUID
+	Version   string
+}
+
+type ListTagCheckResultsRow struct {
+	ID         uuid.UUID
+	Number     int64
+	Title      string
+	ReleasedIn *string
+	TagVersion *string
+	Reason     string
+}
+
+// The same tasks with what the last check saw of them. A task no check has seen
+// yet is left out.
+func (q *Queries) ListTagCheckResults(ctx context.Context, arg ListTagCheckResultsParams) ([]ListTagCheckResultsRow, error) {
+	rows, err := q.db.Query(ctx, listTagCheckResults, arg.ProjectID, arg.Version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTagCheckResultsRow{}
+	for rows.Next() {
+		var i ListTagCheckResultsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.ReleasedIn,
+			&i.TagVersion,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTagCheckTasks = `-- name: ListTagCheckTasks :many
+SELECT t.id, t.pull_request_url, c.merge_commit_sha
+FROM tasks t
+LEFT JOIN task_tag_checks c ON c.task_id = t.id
+WHERE t.project_id = $1 AND t.state = 'done'
+  AND (t.released_in = $2::text OR (t.target_release = $2::text AND t.released_in IS NULL))
+ORDER BY t.number
+`
+
+type ListTagCheckTasksParams struct {
+	ProjectID uuid.UUID
+	Version   string
+}
+
+type ListTagCheckTasksRow struct {
+	ID             uuid.UUID
+	PullRequestUrl *string
+	MergeCommitSha *string
+}
+
+// The tasks a check of a version looks at: those released in it, and the
+// finished ones planned for it that are released in none.
+func (q *Queries) ListTagCheckTasks(ctx context.Context, arg ListTagCheckTasksParams) ([]ListTagCheckTasksRow, error) {
+	rows, err := q.db.Query(ctx, listTagCheckTasks, arg.ProjectID, arg.Version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTagCheckTasksRow{}
+	for rows.Next() {
+		var i ListTagCheckTasksRow
+		if err := rows.Scan(&i.ID, &i.PullRequestUrl, &i.MergeCommitSha); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -397,6 +590,36 @@ func (q *Queries) ListTasksToPlanAgain(ctx context.Context, arg ListTasksToPlanA
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockPendingTagCheck = `-- name: LockPendingTagCheck :one
+SELECT tag_check_requested_at::timestamptz AS requested_at
+FROM project_releases
+WHERE project_id = $1 AND version = $2 AND tag_check_state = 'pending'
+FOR NO KEY UPDATE
+`
+
+type LockPendingTagCheckParams struct {
+	ProjectID uuid.UUID
+	Version   string
+}
+
+func (q *Queries) LockPendingTagCheck(ctx context.Context, arg LockPendingTagCheckParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, lockPendingTagCheck, arg.ProjectID, arg.Version)
+	var requested_at time.Time
+	err := row.Scan(&requested_at)
+	return requested_at, err
+}
+
+const lockProjectForTagCheck = `-- name: LockProjectForTagCheck :one
+SELECT repository_url FROM projects WHERE id = $1 FOR SHARE
+`
+
+func (q *Queries) LockProjectForTagCheck(ctx context.Context, projectID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, lockProjectForTagCheck, projectID)
+	var repository_url string
+	err := row.Scan(&repository_url)
+	return repository_url, err
 }
 
 const lockReleasePublication = `-- name: LockReleasePublication :exec
@@ -625,6 +848,69 @@ type RenameNextInReleaseMovesParams struct {
 // "next" became a version: the moves stay with the release they belong to.
 func (q *Queries) RenameNextInReleaseMoves(ctx context.Context, arg RenameNextInReleaseMovesParams) error {
 	_, err := q.db.Exec(ctx, renameNextInReleaseMoves, arg.Version, arg.ProjectID)
+	return err
+}
+
+const requestTagCheck = `-- name: RequestTagCheck :execrows
+UPDATE project_releases
+SET tag_check_state = 'pending', tag_check_reason = '', tag_check_requested_at = clock_timestamp(),
+    tag_checked_at = NULL, updated_at = now()
+WHERE project_id = $1 AND version = $2 AND ($3::boolean OR tag_check_state <> 'pending')
+`
+
+type RequestTagCheckParams struct {
+	ProjectID uuid.UUID
+	Version   string
+	Renew     bool
+}
+
+// Asks for a comparison of a published version with the tags. renew replaces a
+// pending request, so a running check runs again.
+func (q *Queries) RequestTagCheck(ctx context.Context, arg RequestTagCheckParams) (int64, error) {
+	result, err := q.db.Exec(ctx, requestTagCheck, arg.ProjectID, arg.Version, arg.Renew)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const resetTagChecks = `-- name: ResetTagChecks :exec
+UPDATE project_releases
+SET tag_check_state = 'none', tag_check_reason = '', tag_check_requested_at = NULL, tag_checked_at = NULL, updated_at = now()
+WHERE project_id = $1
+`
+
+func (q *Queries) ResetTagChecks(ctx context.Context, projectID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, resetTagChecks, projectID)
+	return err
+}
+
+const saveTaskTagCheck = `-- name: SaveTaskTagCheck :exec
+INSERT INTO task_tag_checks (task_id, merge_commit_sha, tag_version, reason, checked_at)
+SELECT t.id, $1, $2, $3, $4
+FROM tasks t WHERE t.id = $5
+ON CONFLICT (task_id) DO UPDATE
+SET merge_commit_sha = excluded.merge_commit_sha, tag_version = excluded.tag_version,
+    reason = excluded.reason, checked_at = excluded.checked_at, updated_at = now()
+`
+
+type SaveTaskTagCheckParams struct {
+	MergeCommitSha *string
+	TagVersion     *string
+	Reason         string
+	CheckedAt      time.Time
+	TaskID         uuid.UUID
+}
+
+// A task that was deleted during the check is skipped.
+func (q *Queries) SaveTaskTagCheck(ctx context.Context, arg SaveTaskTagCheckParams) error {
+	_, err := q.db.Exec(ctx, saveTaskTagCheck,
+		arg.MergeCommitSha,
+		arg.TagVersion,
+		arg.Reason,
+		arg.CheckedAt,
+		arg.TaskID,
+	)
 	return err
 }
 

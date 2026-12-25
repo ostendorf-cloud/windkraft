@@ -19,11 +19,39 @@ const group = (t: Task, published: boolean, release: string): keyof Schemas['Rel
 export const inRelease = (t: Task, published: Map<string, string>, release: string): boolean =>
   t.released_in === release || (t.target_release === release && (!t.released_in || !published.has(release)))
 
+export const noTagCheck = (available = true): Schemas['ReleaseTagCheck'] => ({
+  available,
+  state: 'none',
+  reason: null,
+  checked_at: null,
+  counts: { matching: 0, different: 0, not_checked: 0 },
+  differences: [],
+  not_checked: [],
+})
+
+/** A check that `/__mock/tag-check?kind=` puts on the published releases, about the first tasks. */
+export function tagCheck(kind: string, tasks: Task[]): Schemas['ReleaseTagCheck'] {
+  if (kind === 'no-app') return noTagCheck(false)
+  if (kind === 'failed') return { ...noTagCheck(), state: 'failed', reason: 'no_permission' }
+  if (kind !== 'done') return noTagCheck()
+  const [first, second] = tasks
+  const row = (t: Task | undefined) => ({ task_id: t!.id, number: t!.number, title: t!.title })
+  return {
+    ...noTagCheck(),
+    state: 'done',
+    checked_at: new Date().toISOString(),
+    counts: { matching: 3, different: 1, not_checked: 1 },
+    differences: [{ ...row(first), title: 'x'.repeat(200), released_in: '0.9.0', tag_version: '0.9.1' }],
+    not_checked: [{ ...row(second), reason: 'no_pull_request' }],
+  }
+}
+
 export function releaseDetail(
   tasks: Task[],
   published: Map<string, string>,
   release: string,
   summary: (t: Task) => Schemas['TaskSummary'],
+  check: Schemas['ReleaseTagCheck'] = noTagCheck(),
 ): Schemas['ReleaseDetail'] {
   const at = published.get(release) ?? null
   const groups: Schemas['ReleaseGroups'] = { done: [], late: [], running: [], waiting: [], not_started: [] }
@@ -38,7 +66,14 @@ export function releaseDetail(
     waiting: groups.waiting.length,
     not_started: groups.not_started.length,
   }
-  return { release, published_at: at, counts, groups, moved_out: [] }
+  return {
+    release,
+    published_at: at,
+    counts,
+    groups,
+    moved_out: [],
+    tag_check: at ? check : noTagCheck(check.available),
+  }
 }
 
 export function releaseList(
@@ -57,6 +92,7 @@ export function releaseList(
     const {
       groups: _groups,
       moved_out: _movedOut,
+      tag_check: _check,
       ...release
     } = releaseDetail(tasks, published, name, summary)
     return release

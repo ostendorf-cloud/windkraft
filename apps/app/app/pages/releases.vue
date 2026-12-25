@@ -108,6 +108,21 @@ function mark(id: string, on: boolean) {
     : picked.value.filter((other) => other !== id)
 }
 
+const notify = useNotify()
+const mutations = useTaskMutations()
+const checking = ref(false)
+async function checkTags() {
+  if (!projectId.value || !current.value) return
+  checking.value = true
+  try {
+    await mutations.checkRelease.mutateAsync({ projectId: projectId.value, version: current.value })
+  } catch (error) {
+    notify.failure(error)
+  } finally {
+    checking.value = false
+  }
+}
+
 const publishing = ref(false)
 const publishVersion = computed(() =>
   current.value && current.value !== nextRelease && !published.value ? current.value : '',
@@ -190,8 +205,15 @@ const publishVersion = computed(() =>
         </NuxtLink>
         <div v-if="detail.data.value.published_at" class="flex flex-col gap-1 text-sm">
           <p>{{ t('releases.publishedAt', { time: format.dateTime(detail.data.value.published_at) }) }}</p>
-          <p class="text-muted-foreground">{{ t('releases.note') }}</p>
         </div>
+        <ReleaseTagCheck
+          v-if="detail.data.value.published_at"
+          :check="detail.data.value.tag_check"
+          :version="detail.data.value.release"
+          :selected="selected"
+          :busy="checking"
+          @check="checkTags"
+        />
         <ReleaseProgress :counts="detail.data.value.counts" />
         <p v-if="groups.length === 0" class="text-muted-foreground">{{ t('releases.noTasks') }}</p>
 

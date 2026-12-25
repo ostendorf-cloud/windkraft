@@ -35,6 +35,8 @@ type Proposals interface {
 type Handlers struct {
 	svc       *engine.Service
 	proposals Proposals
+	// wakeTagCheck is nil without a GitHub App.
+	wakeTagCheck func()
 }
 
 // SetProposals sets where the inbox reads proposals. Without it the inbox lists

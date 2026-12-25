@@ -134,6 +134,7 @@ var commands = map[string]string{
 	"listAllReleases":           "releases list",
 	"getRelease":                "releases show",
 	"publishRelease":            "releases publish",
+	"checkRelease":              "releases check",
 	"listSources":               "sources list",
 	"getSource":                 "sources show",
 	"createSource":              "sources add",

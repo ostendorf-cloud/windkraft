@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package githubapp reads the head of a branch and its check runs from GitHub
-// as a GitHub App. It asks for read access to checks and contents only and
-// keeps its tokens in memory. No error holds a token or the key.
+// Package githubapp reads from GitHub as a GitHub App: the head of a branch and
+// its check runs, and the version tags and merge commits of a release. It asks
+// for read access only, in a token of its own for each use, and keeps its tokens
+// in memory. No error holds a token or the key.
 package githubapp
 
 import (
@@ -40,6 +41,22 @@ const (
 
 // ErrNotInstalled says that the App is not installed on the repository.
 var ErrNotInstalled = errors.New("the GitHub App is not installed on the repository")
+
+// ErrNoPermission says that the installation lacks a permission a call needs.
+var ErrNoPermission = errors.New("the GitHub App lacks a permission on the repository")
+
+// The permissions of the two tokens. They stay apart: GitHub refuses a token
+// that asks for a permission the installation does not have, and an App without
+// Pull requests: read must keep its watch of the default branch.
+var (
+	branchPermissions = permissions{name: "branch", access: map[string]string{"checks": "read", "contents": "read"}}
+	tagPermissions    = permissions{name: "tags", access: map[string]string{"contents": "read", "pull_requests": "read"}}
+)
+
+type permissions struct {
+	name   string
+	access map[string]string
+}
 
 // LimitError says that GitHub limits the requests until a time.
 type LimitError struct{ Until time.Time }
@@ -91,7 +108,7 @@ type Client struct {
 	http   *http.Client
 	now    func() time.Time
 	mu     sync.Mutex
-	tokens map[string]installationToken // by "owner/repo" in lower case
+	tokens map[string]installationToken // by "owner/repo" in lower case and the permissions
 	until  map[string]time.Time         // the API limit, by owner in lower case
 }
 
@@ -118,25 +135,36 @@ func New(o Options) *Client {
 
 // Look returns the head commit of the branch and all its latest check runs.
 func (c *Client) Look(ctx context.Context, owner, repo, branch string) (Head, error) {
+	var head Head
+	err := c.limitedByOwner(owner, func() (err error) {
+		head, err = c.look(ctx, owner, repo, branch)
+		return err
+	})
+	return head, err
+}
+
+// limitedByOwner runs a call unless the API limit of the owner is still on, and
+// stores the limit the call met.
+func (c *Client) limitedByOwner(owner string, call func() error) error {
 	limitKey := strings.ToLower(owner)
 	c.mu.Lock()
 	until := c.until[limitKey]
 	c.mu.Unlock()
 	if c.now().Before(until) {
-		return Head{}, &LimitError{Until: until}
+		return &LimitError{Until: until}
 	}
-	head, err := c.look(ctx, owner, repo, branch)
+	err := call()
 	var limit *LimitError
 	if errors.As(err, &limit) {
 		c.mu.Lock()
 		c.until[limitKey] = limit.Until
 		c.mu.Unlock()
 	}
-	return head, err
+	return err
 }
 
 func (c *Client) look(ctx context.Context, owner, repo, branch string) (Head, error) {
-	token, err := c.token(ctx, owner, repo)
+	token, err := c.token(ctx, owner, repo, branchPermissions)
 	if err != nil {
 		return Head{}, err
 	}
@@ -212,52 +240,43 @@ func (c *Client) forgetRefused(owner, repo string, err error) {
 func (c *Client) forget(owner, repo string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.tokens, strings.ToLower(owner+"/"+repo))
+	for _, p := range []permissions{branchPermissions, tagPermissions} {
+		delete(c.tokens, tokenKey(owner, repo, p))
+	}
+}
+
+func tokenKey(owner, repo string, p permissions) string {
+	return strings.ToLower(owner+"/"+repo) + " " + p.name
 }
 
 // token returns a token of the installation on the repository, limited to the
-// repository and to read access to checks and contents.
-func (c *Client) token(ctx context.Context, owner, repo string) (string, error) {
-	key := strings.ToLower(owner + "/" + repo)
+// repository and to the permissions.
+func (c *Client) token(ctx context.Context, owner, repo string, p permissions) (string, error) {
+	key := tokenKey(owner, repo, p)
 	c.mu.Lock()
 	t, ok := c.tokens[key]
 	c.mu.Unlock()
 	if ok && c.now().Add(renewBefore).Before(t.expires) {
 		return t.value, nil
 	}
-	now := c.now()
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
-		Issuer: c.appID,
-		// GitHub refuses a time in its future, so the clock may be a minute ahead.
-		IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
-		ExpiresAt: jwt.NewNumericDate(now.Add(9 * time.Minute)),
-	}).SignedString(c.key)
-	if err != nil {
-		return "", errors.New("cannot sign the token of the GitHub App")
-	}
-	var installation struct {
-		ID int64 `json:"id"`
-	}
-	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/installation"
-	err = c.do(ctx, http.MethodGet, path, signed, nil, &installation, "the installation of the App")
-	var status *statusError
-	if errors.As(err, &status) && status.status == http.StatusNotFound {
-		c.forget(owner, repo)
-		return "", ErrNotInstalled
-	}
+	installation, signed, err := c.installation(ctx, owner, repo)
 	if err != nil {
 		return "", err
 	}
 	body := map[string]any{
 		"repositories": []string{repo},
-		"permissions":  map[string]string{"checks": "read", "contents": "read"},
+		"permissions":  p.access,
 	}
 	var out struct {
 		Token     string    `json:"token"`
 		ExpiresAt time.Time `json:"expires_at"`
 	}
-	path = "/app/installations/" + strconv.FormatInt(installation.ID, 10) + "/access_tokens"
+	path := "/app/installations/" + strconv.FormatInt(installation, 10) + "/access_tokens"
 	if err := c.do(ctx, http.MethodPost, path, signed, body, &out, "the request for a token"); err != nil {
+		var status *statusError
+		if errors.As(err, &status) && status.status == http.StatusUnprocessableEntity {
+			return "", ErrNoPermission
+		}
 		return "", err
 	}
 	if out.Token == "" {
@@ -267,6 +286,36 @@ func (c *Client) token(ctx context.Context, owner, repo string) (string, error) 
 	c.tokens[key] = installationToken{value: out.Token, expires: out.ExpiresAt}
 	c.mu.Unlock()
 	return out.Token, nil
+}
+
+// installation returns the installation of the App on the repository and the
+// token of the App itself that asked for it. Without one it drops the tokens of
+// the repository and returns ErrNotInstalled.
+func (c *Client) installation(ctx context.Context, owner, repo string) (int64, string, error) {
+	now := c.now()
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
+		Issuer: c.appID,
+		// GitHub refuses a time in its future, so the clock may be a minute ahead.
+		IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
+		ExpiresAt: jwt.NewNumericDate(now.Add(9 * time.Minute)),
+	}).SignedString(c.key)
+	if err != nil {
+		return 0, "", errors.New("cannot sign the token of the GitHub App")
+	}
+	var out struct {
+		ID int64 `json:"id"`
+	}
+	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/installation"
+	err = c.do(ctx, http.MethodGet, path, signed, nil, &out, "the installation of the App")
+	var status *statusError
+	if errors.As(err, &status) && status.status == http.StatusNotFound {
+		c.forget(owner, repo)
+		return 0, "", ErrNotInstalled
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	return out.ID, signed, nil
 }
 
 func (c *Client) do(ctx context.Context, method, path, bearer string, body, into any, what string) error {

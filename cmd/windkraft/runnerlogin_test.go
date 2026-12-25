@@ -35,7 +35,7 @@ func withRunnerLogin(api *hostsAPI, login gen.RunnerLogin, sent *string) {
 func TestRunnerLoginSetReadsSecretsFromFilesAndNamesTheHosts(t *testing.T) {
 	t.Parallel()
 	api, env := newHostsAPI(t)
-	api.hosts[0].LoginState, api.hosts[1].LoginState = gen.Current, gen.None
+	api.hosts[0].LoginState, api.hosts[1].LoginState = gen.HostLoginStateCurrent, gen.HostLoginStateNone
 	var sent string
 	withRunnerLogin(api, gen.RunnerLogin{GhTokenSet: true, Plugins: []gen.HostSetupPlugin{}}, &sent)
 

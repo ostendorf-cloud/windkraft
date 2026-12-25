@@ -41,7 +41,7 @@ var wantTools = []string{
 	"runs_list", "run_show", "run_recording", "run_stop", "runs_activity", "runs_endings", "runs_statistics", "runs_statistics_tasks",
 	"activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "activity_orchestrator",
 	"usage", "budgets", "scheduler",
-	"releases_list", "release_show", "task_set_target_release", "release_publish",
+	"releases_list", "release_show", "release_check", "task_set_target_release", "release_publish",
 	"sources_list", "incoming_list",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
 	"hosts_list", "host_show", "host_operation_show", "runner_login_show",
@@ -158,15 +158,27 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			{Task: &gen.TaskSummary{Number: 42, Title: "Plan"}, ProjectName: new("shop"), Reason: gen.InboxReasonHumanStep, WaitingSince: at},
 			{Kind: gen.InboxKindProposal, Reason: gen.InboxReasonProposal, WaitingSince: at, Proposal: &gen.OrchestratorLogEntry{Operation: "createTask", Reason: "The docs lack it."}},
 		}})
+	case strings.HasPrefix(p, "/v1/projects/") && strings.Contains(p, "/releases/"):
+		// One version for every state of the tag check.
+		check := gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStatePending}
+		reason := gen.ReleaseTagCheckFailureNoPermission
+		switch {
+		case strings.HasSuffix(p, "/releases/1.0.0"):
+			check.State = gen.ReleaseTagCheckStateNone
+		case strings.HasSuffix(p, "/releases/2.0.0"):
+			check.State, check.Reason = gen.ReleaseTagCheckStateFailed, &reason
+		case strings.HasSuffix(p, "/releases/3.0.0"):
+			check.State = gen.ReleaseTagCheckStateDone
+			check.Differences = []gen.ReleaseTagDifference{{Number: 5, Title: "moved"}}
+		}
+		why := "too large"
+		reply(200, gen.ReleaseDetail{Release: "0.9.0", TagCheck: check, MovedOut: []gen.MovedOutTask{
+			{Task: gen.TaskSummary{Number: 8, Title: "Moved on"}, MovedAt: at, MovedBy: gen.TaskHoldAuthor{ByOrchestrator: true}, Reason: &why},
+		}})
 	case p == "/v1/releases":
 		reply(200, gen.ProjectReleaseList{Items: []gen.ProjectRelease{{ProjectId: projectID, ProjectName: "shop", Release: "next"}}})
 	case strings.HasPrefix(p, "/v1/projects/") && strings.HasSuffix(p, "/releases"):
 		reply(200, gen.ReleaseList{Items: []gen.Release{{Release: "0.9.0"}}})
-	case strings.HasPrefix(p, "/v1/projects/") && strings.HasSuffix(p, "/releases/0.9.0"):
-		why := "too large"
-		reply(200, gen.ReleaseDetail{Release: "0.9.0", MovedOut: []gen.MovedOutTask{
-			{Task: gen.TaskSummary{Number: 8, Title: "Moved on"}, MovedAt: at, MovedBy: gen.TaskHoldAuthor{ByOrchestrator: true}, Reason: &why},
-		}})
 	case p == "/v1/inbox/done":
 		reply(200, gen.InboxDoneList{Total: 4, Items: []gen.InboxDoneItem{{Task: gen.TaskSummary{Number: 40, Title: "Done one"}, ProjectName: "shop", DoneAt: at}}})
 	case p == "/v1/tasks/similar":

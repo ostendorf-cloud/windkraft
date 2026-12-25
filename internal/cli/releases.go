@@ -113,3 +113,11 @@ func (c *Client) PublishRelease(ctx context.Context, project uuid.UUID, version 
 		gen.PublishRelease{PublishedAt: at}, &out)
 	return out, err
 }
+
+// CheckRelease asks for the comparison of a published version with the Git tags.
+// It does not wait for the result.
+func (c *Client) CheckRelease(ctx context.Context, project uuid.UUID, version string) (gen.ReleaseDetail, error) {
+	var out gen.ReleaseDetail
+	err := c.do(ctx, http.MethodPost, "/projects/"+project.String()+"/releases/"+url.PathEscape(version)+"/check", nil, nil, &out)
+	return out, err
+}

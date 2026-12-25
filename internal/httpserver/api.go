@@ -187,6 +187,12 @@ func WithPush(s *push.Service) APIOption {
 	return func(a *API) { a.pushHandlers = s }
 }
 
+// WithTagCheck turns the comparison of releases with the Git tags on. wake
+// starts a check that was asked for.
+func WithTagCheck(wake func()) APIOption {
+	return func(a *API) { a.SetTagCheck(wake) }
+}
+
 // WithRunHandlers replaces the handlers of sessions and runs, which the wiring
 // builds with the recording store and the engine.
 func WithRunHandlers(h *runnerhub.Handlers) APIOption {

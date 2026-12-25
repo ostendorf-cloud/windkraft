@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -23,7 +24,7 @@ const releaseNote = "Tasks are assigned by the time they were finished, which st
 
 func (a *app) releasesCommand() *cobra.Command {
 	cmd := &cobra.Command{Use: "releases", Short: "Work with the releases of one project or all", Args: cobra.NoArgs, RunE: helpRun}
-	cmd.AddCommand(a.releasesList(), a.releasesShow(), a.releasesPublish())
+	cmd.AddCommand(a.releasesList(), a.releasesShow(), a.releasesPublish(), a.releasesCheck())
 	return cmd
 }
 
@@ -140,7 +141,8 @@ func (a *app) releasesShow() *cobra.Command {
 		Long: "Shows the tasks of a release by group: done, late, running, waiting and not started. Canceled tasks do not count.\n" +
 			"Moved out lists the tasks that were taken out of the release, with their target now, who moved them and why.\n" +
 			"In a published release everything outside done needs a decision: move it with `tasks target` or take it out with `tasks target --clear`.\n" +
-			"Each group shows its first 50 tasks. " + releaseNote,
+			"Each group shows its first 50 tasks. A published release also shows how the assignment compares with the Git tags, see `releases check`. " +
+			"While there is no result: " + releaseNote,
 		Example: "  windkraft releases show --project shop-api next\n  windkraft releases show --project shop-api 0.9.0 -o json",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -169,7 +171,10 @@ func (a *app) releasesShow() *cobra.Command {
 func (a *app) printRelease(r gen.ReleaseDetail) error {
 	_, _ = fmt.Fprintf(a.stdout, "%s  %s done\n", r.Release, progressText(r.Counts))
 	if r.PublishedAt != nil {
-		_, _ = fmt.Fprintf(a.stdout, "published %s\n%s\n", publishedText(r.PublishedAt), releaseNote)
+		_, _ = fmt.Fprintf(a.stdout, "published %s\n", publishedText(r.PublishedAt))
+		if err := a.printTagCheck(r.Release, r.TagCheck); err != nil {
+			return err
+		}
 	}
 	groups := []struct {
 		name  string
@@ -223,6 +228,125 @@ func (a *app) printMovedOut(moved []gen.MovedOutTask) error {
 	return w.Flush()
 }
 
+// tagCheckFailures says why a release is not checked, and what helps.
+var tagCheckFailures = map[gen.ReleaseTagCheckFailure]string{
+	gen.ReleaseTagCheckFailureNotInstalled: "the GitHub App is not installed on the repository",
+	gen.ReleaseTagCheckFailureNoPermission: "the GitHub App lacks the permission Pull requests: read",
+	gen.ReleaseTagCheckFailureNoTag:        "the version has no tag X.Y.Z or vX.Y.Z",
+	gen.ReleaseTagCheckFailureTooLarge:     "the repository needs more requests than one check may make",
+	gen.ReleaseTagCheckFailureUnreadable:   "GitHub could not be read",
+}
+
+// tagSkipReasons says why a task is not checked.
+var tagSkipReasons = map[gen.ReleaseTagSkipReason]string{
+	gen.ReleaseTagSkipReasonNoPullRequest:   "no pull request",
+	gen.ReleaseTagSkipReasonOtherRepository: "pull request of another repository",
+	gen.ReleaseTagSkipReasonNotMerged:       "pull request not merged",
+	gen.ReleaseTagSkipReasonUnreadable:      "pull request or commit not readable",
+}
+
+// printTagCheck prints how the assignment of a published release compares with
+// the Git tags.
+func (a *app) printTagCheck(version string, c gen.ReleaseTagCheck) error {
+	if c.State != gen.ReleaseTagCheckStateDone {
+		_, _ = fmt.Fprintln(a.stdout, releaseNote)
+		switch {
+		// Without the App nothing reads the tags of a check that still waits.
+		case c.Available && c.State == gen.ReleaseTagCheckStatePending:
+			_, _ = fmt.Fprintln(a.stdout, "Tag check: pending, the tags are being read.")
+		case c.State == gen.ReleaseTagCheckStateFailed:
+			reason := "unknown reason"
+			if c.Reason != nil {
+				reason = cmp.Or(tagCheckFailures[*c.Reason], oneLine(string(*c.Reason)))
+			}
+			_, _ = fmt.Fprintf(a.stdout, "Tag check: failed, the release is not checked: %s.\n", reason)
+		case c.Available:
+			_, _ = fmt.Fprintln(a.stdout, "Tag check: none yet, ask for one with `releases check`.")
+		default:
+			_, _ = fmt.Fprintln(a.stdout, "Tag check: not available, the server has no GitHub App.")
+		}
+		return nil
+	}
+	at := "-"
+	if c.CheckedAt != nil {
+		at = publishedText(c.CheckedAt)
+	}
+	_, _ = fmt.Fprintf(a.stdout, "Tag check: done %s: %d matching, %d different, %d not checked\n", at, c.Counts.Matching, c.Counts.Different, c.Counts.NotChecked)
+	if c.Counts.Different > 0 {
+		_, _ = fmt.Fprintf(a.stdout, "\nTag and assignment differ (%d)\n", c.Counts.Different)
+		w := a.table()
+		for _, d := range c.Differences {
+			assigned := "Finished, not contained"
+			if d.ReleasedIn != nil {
+				assigned = "Released in " + oneLine(*d.ReleasedIn)
+			}
+			tag := "in no version tag"
+			if d.TagVersion != nil {
+				tag = "first tag " + oneLine(*d.TagVersion)
+			}
+			_, _ = fmt.Fprintf(w, "#%d\t%s, %s\t%s\n", d.Number, assigned, tag, oneLine(d.Title))
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if c.Counts.Different > len(c.Differences) {
+			_, _ = fmt.Fprintf(a.stdout, "showing %d of %d\n", len(c.Differences), c.Counts.Different)
+		}
+	}
+	if c.Counts.NotChecked > 0 {
+		_, _ = fmt.Fprintf(a.stdout, "\nNot checked (%d)\n", c.Counts.NotChecked)
+		w := a.table()
+		for _, s := range c.NotChecked {
+			_, _ = fmt.Fprintf(w, "#%d\t%s\t%s\n", s.Number, cmp.Or(tagSkipReasons[s.Reason], oneLine(string(s.Reason))), oneLine(s.Title))
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if c.Counts.NotChecked > len(c.NotChecked) {
+			_, _ = fmt.Fprintf(a.stdout, "showing %d of %d\n", len(c.NotChecked), c.Counts.NotChecked)
+		}
+	}
+	_, _ = fmt.Fprintf(a.stdout, "A fix that was cherry-picked is not found. Run `releases check %s` to compare again.\n", version)
+	return nil
+}
+
+func (a *app) releasesCheck() *cobra.Command {
+	var project string
+	cmd := &cobra.Command{
+		Use:   "check <version>",
+		Short: "Compare a published version with the Git tags",
+		Long: "Asks the server to compare which tasks a published version contains with the version tags X.Y.Z and vX.Y.Z of the repository. " +
+			"The server reads GitHub through its GitHub App. Nothing of a task or a release changes.\n" +
+			"It prints the release and does not wait: `releases show` has the result.",
+		Example: "  windkraft releases check --project shop-api 0.9.0",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			version, err := cli.ParseVersion(args[0])
+			if err != nil {
+				return usageError{err}
+			}
+			c, p, err := a.releaseProject(cmd.Context(), project)
+			if err != nil {
+				return err
+			}
+			r, err := c.CheckRelease(cmd.Context(), p.Id, version)
+			if err != nil {
+				return err
+			}
+			if a.output == "json" {
+				return a.json(r)
+			}
+			if err := a.printRelease(r); err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintf(a.stdout, "\nThe check was asked for. `windkraft releases show --project %s %s` has the result.\n", p.Id, version)
+			return nil
+		},
+	}
+	projectFlag(cmd, &project)
+	return cmd
+}
+
 // releaseText is the release of a task on one line: the version that contains
 // it, else its target, and both when they differ.
 func releaseText(target, released *string) string {
@@ -245,7 +369,8 @@ func (a *app) releasesPublish() *cobra.Command {
 		Short: "Say that a version is published; this cannot be undone",
 		Long: "Records that a version is published. It cannot be undone. A release workflow can call it after it published the release.\n" +
 			"A new highest version takes over every next, and the finished tasks of the project get the version as their real one. Unfinished tasks keep their target and need a decision.\n" +
-			"Repeating the call is safe. --published-at names when the version was published, when that was not now. Record older versions first.\n" + releaseNote,
+			"Repeating the call is safe. --published-at names when the version was published, when that was not now. Record older versions first.\n" +
+			"Tasks are assigned by the time they were finished, which stands for the merge time. A server with the GitHub App then compares this with the Git tags; `releases show` has the result.",
 		Example: "  windkraft releases publish --project shop-api 0.9.0\n  windkraft releases publish --project shop-api v0.9.0 --published-at 2026-12-22T09:00:00Z",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

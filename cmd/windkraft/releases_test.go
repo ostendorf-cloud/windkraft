@@ -191,3 +191,62 @@ func TestReleasesShowJSONHasWhatWasMovedOut(t *testing.T) {
 		t.Errorf("moved_out = %+v", out.MovedOut)
 	}
 }
+
+func TestReleaseTagCheckOutput(t *testing.T) {
+	t.Parallel()
+	released, tag := "0.9.0", "0.9.1"
+	reason := gen.ReleaseTagCheckFailureNoPermission
+	done := gen.ReleaseTagCheck{
+		Available: true, State: gen.ReleaseTagCheckStateDone, CheckedAt: &created,
+		Differences: []gen.ReleaseTagDifference{
+			{Number: 5, Title: "moved", ReleasedIn: &released, TagVersion: &tag},
+			{Number: 6, Title: "lost", ReleasedIn: &released},
+			{Number: 7, Title: "missed", TagVersion: &released},
+		},
+		NotChecked: []gen.ReleaseTagSkipped{{Number: 8, Title: "by hand", Reason: gen.ReleaseTagSkipReasonNoPullRequest}},
+	}
+	done.Counts.Matching, done.Counts.Different, done.Counts.NotChecked = 2, 60, 1
+	for name, tt := range map[string]struct {
+		check gen.ReleaseTagCheck
+		want  []string
+		note  bool
+	}{
+		"done": {check: done, want: []string{
+			"2 matching, 60 different, 1 not checked", "Released in 0.9.0, first tag 0.9.1", "Released in 0.9.0, in no version tag",
+			"Finished, not contained, first tag 0.9.0", "showing 3 of 60", "no pull request",
+		}},
+		"pending":             {check: gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStatePending}, want: []string{"being read"}, note: true},
+		"failed":              {check: gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStateFailed, Reason: &reason}, want: []string{"Pull requests: read"}, note: true},
+		"none":                {check: gen.ReleaseTagCheck{Available: true, State: gen.ReleaseTagCheckStateNone}, want: []string{"releases check"}, note: true},
+		"no app":              {check: gen.ReleaseTagCheck{State: gen.ReleaseTagCheckStateNone}, want: []string{"no GitHub App"}, note: true},
+		"pending without app": {check: gen.ReleaseTagCheck{State: gen.ReleaseTagCheckStatePending}, want: []string{"no GitHub App"}, note: true},
+	} {
+		f, srv := newFake(t)
+		f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+			if !strings.Contains(r.URL.Path, "/releases/") {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(gen.ReleaseDetail{Release: "0.9.0", PublishedAt: &created, TagCheck: tt.check})
+			return true
+		}
+		env := map[string]string{cli.EnvServer: srv.URL, cli.EnvToken: secret}
+		for _, command := range []string{"show", "check"} {
+			res := run(t, env, "", "releases", command, "--project", "shop-api", "0.9.0")
+			if res.code != 0 {
+				t.Fatalf("%s %s: code %d: %s", name, command, res.code, res.errOut)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(res.out, want) {
+					t.Errorf("%s %s: output lacks %q:\n%s", name, command, want, res.out)
+				}
+			}
+			if strings.Contains(res.out, "not checked against the tag") != tt.note {
+				t.Errorf("%s %s: note:\n%s", name, command, res.out)
+			}
+		}
+		if last := f.last(); last.Method != http.MethodPost || !strings.HasSuffix(last.URL.Path, "/releases/0.9.0/check") {
+			t.Errorf("%s: called %s %s", name, last.Method, last.URL.Path)
+		}
+	}
+}

@@ -652,12 +652,16 @@ type ProjectGroupNumber struct {
 }
 
 type ProjectRelease struct {
-	ID          uuid.UUID
-	ProjectID   uuid.UUID
-	Version     string
-	PublishedAt time.Time
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID                  uuid.UUID
+	ProjectID           uuid.UUID
+	Version             string
+	PublishedAt         time.Time
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	TagCheckState       string
+	TagCheckReason      string
+	TagCheckRequestedAt *time.Time
+	TagCheckedAt        *time.Time
 }
 
 type ProjectRunner struct {
@@ -1071,6 +1075,17 @@ type TaskStepCounter struct {
 	Interruptions    int32
 	ConflictReturns  int32
 	ConflictRound    bool
+}
+
+type TaskTagCheck struct {
+	ID             uuid.UUID
+	TaskID         uuid.UUID
+	MergeCommitSha *string
+	TagVersion     *string
+	Reason         string
+	CheckedAt      time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type TasksTakingReport struct {

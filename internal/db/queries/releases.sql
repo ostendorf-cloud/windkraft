@@ -184,3 +184,75 @@ WHERE t.project_id = @project_id AND t.target_release IS NULL AND t.state NOT IN
   AND m.by_orchestrator AND m.from_release = @version::text AND m.to_release IS NULL
 ORDER BY t.number
 LIMIT 50;
+
+-- Asks for a comparison of a published version with the tags. renew replaces a
+-- pending request, so a running check runs again.
+-- name: RequestTagCheck :execrows
+UPDATE project_releases
+SET tag_check_state = 'pending', tag_check_reason = '', tag_check_requested_at = clock_timestamp(),
+    tag_checked_at = NULL, updated_at = now()
+WHERE project_id = @project_id AND version = @version AND (@renew::boolean OR tag_check_state <> 'pending');
+
+-- name: GetReleaseTagCheck :one
+SELECT tag_check_state, tag_check_reason, tag_checked_at
+FROM project_releases
+WHERE project_id = @project_id AND version = @version;
+
+-- name: ListPendingTagChecks :many
+SELECT r.project_id, r.version, r.tag_check_requested_at::timestamptz AS requested_at, p.repository_url
+FROM project_releases r
+JOIN projects p ON p.id = r.project_id
+WHERE r.tag_check_state = 'pending'
+ORDER BY r.tag_check_requested_at, r.id;
+
+-- The tasks a check of a version looks at: those released in it, and the
+-- finished ones planned for it that are released in none.
+-- name: ListTagCheckTasks :many
+SELECT t.id, t.pull_request_url, c.merge_commit_sha
+FROM tasks t
+LEFT JOIN task_tag_checks c ON c.task_id = t.id
+WHERE t.project_id = @project_id AND t.state = 'done'
+  AND (t.released_in = @version::text OR (t.target_release = @version::text AND t.released_in IS NULL))
+ORDER BY t.number;
+
+-- The same tasks with what the last check saw of them. A task no check has seen
+-- yet is left out.
+-- name: ListTagCheckResults :many
+SELECT t.id, t.number, t.title, t.released_in, c.tag_version, c.reason
+FROM tasks t
+JOIN task_tag_checks c ON c.task_id = t.id
+WHERE t.project_id = @project_id AND t.state = 'done'
+  AND (t.released_in = @version::text OR (t.target_release = @version::text AND t.released_in IS NULL))
+ORDER BY t.number;
+
+-- name: LockProjectForTagCheck :one
+SELECT repository_url FROM projects WHERE id = @project_id FOR SHARE;
+
+-- name: LockPendingTagCheck :one
+SELECT tag_check_requested_at::timestamptz AS requested_at
+FROM project_releases
+WHERE project_id = @project_id AND version = @version AND tag_check_state = 'pending'
+FOR NO KEY UPDATE;
+
+-- A task that was deleted during the check is skipped.
+-- name: SaveTaskTagCheck :exec
+INSERT INTO task_tag_checks (task_id, merge_commit_sha, tag_version, reason, checked_at)
+SELECT t.id, sqlc.narg('merge_commit_sha'), sqlc.narg('tag_version'), @reason, @checked_at
+FROM tasks t WHERE t.id = @task_id
+ON CONFLICT (task_id) DO UPDATE
+SET merge_commit_sha = excluded.merge_commit_sha, tag_version = excluded.tag_version,
+    reason = excluded.reason, checked_at = excluded.checked_at, updated_at = now();
+
+-- name: FinishTagCheck :exec
+UPDATE project_releases
+SET tag_check_state = @state, tag_check_reason = @reason, tag_checked_at = @checked_at, updated_at = now()
+WHERE project_id = @project_id AND version = @version;
+
+-- The stored merge commits and results belong to the repository of the project.
+-- name: DeleteTaskTagChecks :exec
+DELETE FROM task_tag_checks WHERE task_id IN (SELECT id FROM tasks WHERE project_id = @project_id);
+
+-- name: ResetTagChecks :exec
+UPDATE project_releases
+SET tag_check_state = 'none', tag_check_reason = '', tag_check_requested_at = NULL, tag_checked_at = NULL, updated_at = now()
+WHERE project_id = @project_id;

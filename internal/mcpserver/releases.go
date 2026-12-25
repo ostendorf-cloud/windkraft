@@ -40,6 +40,18 @@ func (s *Server) releaseShow(ctx context.Context, in releaseShowIn) (any, error)
 	return s.c.GetRelease(ctx, p.Id, release)
 }
 
+func (s *Server) releaseCheck(ctx context.Context, in releaseCheckIn) (any, error) {
+	version, err := cli.ParseVersion(in.Version)
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.c.FindProject(ctx, in.Project)
+	if err != nil {
+		return nil, err
+	}
+	return s.c.CheckRelease(ctx, p.Id, version)
+}
+
 func (s *Server) taskSetTargetRelease(ctx context.Context, in taskTargetIn) (any, error) {
 	if len(in.Refs) == 0 || len(in.Refs) > maxTargetTasks {
 		return nil, fmt.Errorf("refs needs 1 to %d tasks", maxTargetTasks)
