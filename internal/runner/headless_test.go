@@ -139,10 +139,36 @@ func TestHeadlessFinalEventWithoutExitEndsTheProgramAfterTheSettleTime(t *testin
 
 func TestHeadlessFinalEventWaitsForTheResultFile(t *testing.T) {
 	t.Parallel()
-	g := headlessRig(t)
-	_, fin := runOne(t, g, "mode=result_hang\nevents=final\n")
+	// The final event comes 500 ms before the file. The settle time leaves a loaded host time to write it.
+	g := newRig(t, func(o *runner.Options) {
+		o.Adapters = []agent.Adapter{fakeHeadless{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}}}
+		o.Settle = 5 * time.Second
+	})
+	_, fin := runOne(t, g, "mode=result_hang\nwork=500ms\nevents=early_final\n")
 	if fin.Error != nil || fin.Result == nil || !strings.Contains(*fin.Result, "written, then idle") {
 		t.Fatalf("got %+v error %v", fin, fin.Error)
+	}
+}
+
+// The fake agent ends its turn after its work, as a real one does. Work that takes longer than the
+// settle time, as on a loaded host, neither ends the run early nor starts a resumed one twice.
+func TestHeadlessWorkLongerThanTheSettleTimeIsNoEndOfTheTurn(t *testing.T) {
+	t.Parallel()
+	g := headlessRig(t)
+	first, fin := runOne(t, g, "mode=ok\nwork=1200ms\nevents=session:thread-8,total:100:20,final\n")
+	if fin.Error != nil || fin.Result == nil {
+		t.Fatalf("first run: %+v error %v", fin, fin.Error)
+	}
+	second := newStart("mode=ok\nwork=1200ms\nevents=session:thread-8,total:180:35,final\n", func(s *wire.Start) {
+		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
+	})
+	g.srv.send(second)
+	fin = g.srv.waitFinished(second.RunID, 1)
+	if fin.Error != nil || fin.Result == nil || fin.Usage == nil || fin.Usage.Requests != 1 || fin.Usage.InputTokens != 80 || fin.Usage.OutputTokens != 15 {
+		t.Fatalf("resumed run: %+v usage %+v error %v", fin, fin.Usage, fin.Error)
+	}
+	if out := g.srv.output(second.RunID); strings.Count(out, "agent start mode=ok") != 1 {
+		t.Fatalf("the agent started more than once:\n%s", out)
 	}
 }
 

@@ -78,6 +78,7 @@ func main() {
 		os.Exit(3)
 	}
 	mode, gate, dialogs, export, events := "ok", "", "", 0, ""
+	var work time.Duration
 	leaked := ""
 	for _, line := range strings.Split(string(brief), "\n") {
 		if v, ok := strings.CutPrefix(line, "mode="); ok {
@@ -95,6 +96,10 @@ func main() {
 		// "leak=<part> <part>" is a secret the modes "leak" and "leak_commit" let slip.
 		if v, ok := strings.CutPrefix(line, "leak="); ok {
 			leaked = strings.Join(strings.Fields(v), "")
+		}
+		// "work=<duration>" is how long it works between its events and what the mode does.
+		if v, ok := strings.CutPrefix(line, "work="); ok {
+			work, _ = time.ParseDuration(strings.TrimSpace(v))
 		}
 		if v, ok := strings.CutPrefix(line, "gate="); ok {
 			gate = strings.TrimSpace(v)
@@ -142,8 +147,11 @@ func main() {
 	if export > 0 {
 		exportUsage(export)
 	}
-	emitEvents(events)
+	// The turn is over only after the work: a runner ends an agent that wrote no result soon after "final".
+	endTurn := emitEvents(events)
+	defer endTurn()
 	useTempDir(brief)
+	time.Sleep(work)
 
 	switch mode {
 	case "ok":
@@ -345,6 +353,7 @@ func main() {
 				_ = os.Rename(tmp, filepath.Join(dir, "agent.pid"))
 			}
 		}
+		endTurn()
 		time.Sleep(time.Hour)
 	case "detach", "detach_hang":
 		// Leaves a child in a session of its own, as a test server does, and writes its PID to
@@ -369,6 +378,7 @@ func main() {
 			scripted = `{"outcome":"done","comment":"written, then idle"}`
 		}
 		writeResult(resultPath, scripted)
+		endTurn()
 		time.Sleep(time.Hour)
 	case "usage":
 		fmt.Println("Claude usage limit reached. Your limit will reset at 3pm (UTC).")
@@ -543,10 +553,12 @@ func useTempDir(brief []byte) {
 }
 
 // emitEvents prints the lines of the event stream of a headless agent that the
-// brief asks for with "events=a,b": session:<id>, usage, total:<in>:<out>, final, failure:<text> or limit:<text>.
+// brief asks for with "events=a,b": session:<id>, usage, total:<in>:<out>, final, early_final, failure:<text> or limit:<text>.
 // limit is a failure that is a usage limit too.
-// The fake adapter of the tests reads them.
-func emitEvents(list string) {
+// The fake adapter of the tests reads them. "final" is held back: the returned function prints it, for the end
+// of the work. "early_final" prints the same line at once, before the work.
+func emitEvents(list string) (endTurn func()) {
+	endTurn = func() {}
 	for _, e := range strings.Split(list, ",") {
 		kind, arg, _ := strings.Cut(strings.TrimSpace(e), ":")
 		switch kind {
@@ -559,6 +571,8 @@ func emitEvents(list string) {
 			in, out, _ := strings.Cut(arg, ":")
 			fmt.Printf("{\"fake\":\"total\",\"in\":%s,\"out\":%s}\n", in, out)
 		case "final":
+			endTurn = func() { fmt.Println(`{"fake":"final"}`) }
+		case "early_final":
 			fmt.Println(`{"fake":"final"}`)
 		case "limit":
 			fmt.Printf("{\"fake\":\"limit\",\"reason\":%q}\n", arg)
@@ -566,6 +580,7 @@ func emitEvents(list string) {
 			fmt.Printf("{\"fake\":\"failure\",\"reason\":%q}\n", arg)
 		}
 	}
+	return endTurn
 }
 
 // The texts are the ones Claude Code 2.1.345 draws, with its cursor moves.
