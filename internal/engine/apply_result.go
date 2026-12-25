@@ -127,7 +127,7 @@ func checkReturnReason(res gen.AgentResult, steps []gen.Step, step gen.Step) err
 		return nil
 	}
 	return &errInvalidResult{`The outcome changes_requested needs the field return_reason: "finding" when something must change, and the comment names it, ` +
-		`or "conflict" when the return only asks for a rebase onto the default branch. ` +
+		`or "conflict" when the return only asks for a rebase onto the default branch or for a conflict with it to be resolved. ` +
 		`When the step could not finish and has no finding, end with blocked instead and say in the comment what is open. Write the whole result again.`}
 }
 
@@ -161,9 +161,12 @@ func chooseBranch(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, pr
 // applyResult applies a valid result of an agent step: the description, the
 // kept questions and the pull request, the new tasks and the suggestions, and
 // the move of the task. A blocked result carries only its comment.
-func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, step gen.Step, runID uuid.UUID, pushed bool, identity string, res gen.AgentResult, original *sqlcgen.Task) error {
+func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, step gen.Step, runID uuid.UUID, pushed bool, seen reviewedState, res gen.AgentResult, original *sqlcgen.Task) error {
 	q := tx.Queries()
-	cmd := Command{Kind: CmdOutcome, Outcome: res.Outcome, Comment: res.Comment, RunID: &runID, DiffIdentity: identity}
+	cmd := Command{
+		Kind: CmdOutcome, Outcome: res.Outcome, Comment: res.Comment, RunID: &runID,
+		DiffIdentity: seen.identity, ChangeIdentity: seen.change, PushedCommit: seen.commit,
+	}
 
 	if res.Outcome != workflow.BlockedOutcome {
 		if res.ReturnReason != nil {

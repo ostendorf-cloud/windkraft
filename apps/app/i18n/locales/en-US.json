@@ -350,7 +350,8 @@
       "branch_kept": "The result proposed a branch name. The branch is on the remote already, so it keeps its name.",
       "approval_kept": "The step keeps its approval and does not run: the hand-written change of the branch is unchanged.",
       "approval_outdated": "The hand-written change of the branch or a line next to it changed after the approval, or it could not be compared. A changed line from the default branch is enough. It is reviewed again.",
-      "conflict_return": "The pull request conflicts with the default branch. The steps that run again count no visit. Returns for a conflict or a rebase so far:",
+      "conflict_return": "The task went back for a conflict with the default branch. The steps that run again count no visit. Returns without visits so far:",
+      "unchanged_return": "The change of the task is the same as at the last review. The steps that run again count no visit. Returns without visits so far:",
       "runner_deleted": "The runner of the task was deleted. The task continues on another runner.",
       "dependency_added": "The agent proposed a dependency on this task:",
       "dependency_ignored": "A proposed dependency was not added:",
@@ -1142,7 +1143,7 @@
       "keyHint": "Small letters, digits and underscores, for example review. It cannot change after you save.",
       "type": "Type",
       "maxVisits": "Most visits",
-      "maxVisitsHint": "How often a task may enter this step. Without a number there is no limit.",
+      "maxVisitsHint": "How often a task may enter this step. Without a number there is no limit. Rounds for a conflict and rounds that leave the change of the task as it was do not count.",
       "skipForUsers": "Skip for tasks of people",
       "skipForUsersHint": "A task that a person created goes on to the next step.",
       "emptyDefault": "In seconds. Without a number, the default applies."
@@ -2312,7 +2313,7 @@
       "showTasks": "{value}, {column}, {row}: show the tasks",
       "returns": {
         "title": "Returns",
-        "text": "How often an agent or check step sent a task back to an earlier step, and why. Conflict means that the return only asked for a rebase.",
+        "text": "How often an agent or check step sent a task back to an earlier step, and why. Conflict means that the return only asked for a rebase onto the default branch or for a conflict with it to be resolved.",
         "caption": "Returns by reason"
       },
       "allReturns": "All returns",

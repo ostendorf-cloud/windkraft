@@ -507,7 +507,17 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 				return fmt.Errorf("mark the branch as pushed: %w", err)
 			}
 		}
-		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, deref(identity), result, original)
+		seen := reviewedState{identity: deref(identity), change: deref(changeIdentity(fin)), commit: deref(fin.PushedCommit)}
+		if !commitID.MatchString(seen.commit) {
+			seen.commit = ""
+		}
+		// The reported commit is the branch on the remote when the run ended. A
+		// judging step pushes nothing, so another commit than the one stored before
+		// this report was pushed by somebody else while it ran: it never saw it.
+		if judges(step) && seen.commit != deref(row.PushedCommit) {
+			seen.commit = ""
+		}
+		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, seen, result, original)
 	})
 }
 
@@ -561,6 +571,22 @@ func toInt32(p *int) *int32 {
 
 // identityForm is the form of an identity of the runner: a version and a SHA-256.
 var identityForm = regexp.MustCompile(`^v1:[0-9a-f]{64}$`)
+
+// reviewedState is what a runner says about the branch after a run: the
+// identities of its diff and the commit on the remote.
+type reviewedState struct {
+	identity, change, commit string
+}
+
+// changeIdentity returns the identity of the change of the task alone, or nil
+// when the runner said none or one of another form. Without it a return counts
+// visits.
+func changeIdentity(fin RunFinished) *string {
+	if fin.ChangeIdentity == nil || !identityForm.MatchString(*fin.ChangeIdentity) {
+		return nil
+	}
+	return fin.ChangeIdentity
+}
 
 // diffIdentity returns the identity of a finished run, or nil when the runner
 // said none or one of another form. No identity means that a judging step runs

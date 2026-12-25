@@ -912,7 +912,7 @@ function fresh(): State {
       system(19, 'octocat', 'reopened'),
       system(20, 'octocat', 'retried'),
       system(21, 'octocat', 'moved'),
-      system(22, '2/5', 'conflict_return'),
+      system(22, '2/10', 'conflict_return'),
       system(
         23,
         'build-runner-with-a-very-long-name-that-has-no-place-to-break-at-all-anywhere-01',

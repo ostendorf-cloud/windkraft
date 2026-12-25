@@ -54,17 +54,22 @@ type change struct {
 // the approval of a review while the identity stays the same, so every doubt is
 // an error: no identity means a new review.
 //
+// The second value identifies the change of the task alone: per hand-written
+// file its status, modes and path and the added and removed lines, without the
+// lines around them and their places. The server counts returns with it. It
+// decides nothing about a review.
+//
 // Which paths are generated or numbered comes from the default branch only. A
 // branch cannot mark its own files.
-func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string) (string, error) {
+func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string) (identity, ownChange string, err error) {
 	if !wire.ValidTaskBranch(branch) || !wire.ValidBranch(defaultBranch) {
-		return "", errors.New("branch name is not valid")
+		return "", "", errors.New("branch name is not valid")
 	}
 	// Everything is read in the mirror: the clone only says where it stands.
 	mirror, worktree, release, err := w.taskClone(ctx, taskID)
 	defer release()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	run := func(stdin io.Reader, args ...string) (string, error) {
@@ -82,43 +87,43 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 
 	remote := "refs/remotes/origin/" + defaultBranch
 	if _, err := run(nil, "fetch", "--quiet", "--no-tags", "origin", "+refs/heads/"+defaultBranch+":"+remote); err != nil {
-		return "", err
+		return "", "", err
 	}
 	head, err := w.revParse(ctx, worktree, "HEAD")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	// The push sends the branch, so the worktree must stand on its tip.
 	tip, err := line("rev-parse", "--verify", "refs/heads/"+branch)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if head != tip {
-		return "", fmt.Errorf("the worktree does not stand on the branch %s", branch)
+		return "", "", fmt.Errorf("the worktree does not stand on the branch %s", branch)
 	}
 	base, err := line("merge-base", head, remote)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if err := refuseLocalAttributes(mirror, line); err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	raw, err := run(nil, "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=none", base, head)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	changes, err := parseRaw(raw)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	attrs, err := attributes(run, remote, changes)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	var handWritten []change
-	var numbered, entries []string
+	var numbered, entries, own []string
 	for _, c := range changes {
 		a := attrs[c.path]
 		switch name, ok := unnumbered(c.path); {
@@ -141,13 +146,15 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 			"--ignore-submodules=none", "--submodule=short", "--src-prefix=a/", "--dst-prefix=b/", base, head, "--", c.path,
 		)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
-		found, err := fileEntries(c, out, func() (string, error) { return run(nil, "cat-file", "blob", c.oldBlob) })
+		found, lines, err := fileEntries(c, out, func() (string, error) { return run(nil, "cat-file", "blob", c.oldBlob) })
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", c.path, err)
+			return "", "", fmt.Errorf("%s: %w", c.path, err)
 		}
 		entries = append(entries, found...)
+		own = append(own, join("path", c.status, c.oldMode, c.newMode, c.path))
+		own = append(own, lines...)
 		diff.WriteString(out)
 	}
 	slices.Sort(entries)
@@ -156,17 +163,21 @@ func (w *Workspace) DiffIdentity(ctx context.Context, taskID uuid.UUID, branch, 
 		// --verbatim keeps white space, which can change what code does.
 		id, err := run(strings.NewReader(diff.String()), "patch-id", "--verbatim")
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if id == "" {
-			return "", errors.New("git patch-id gave no id")
+			return "", "", errors.New("git patch-id gave no id")
 		}
 		_, _ = io.WriteString(hash, id)
 	}
 	for _, entry := range slices.Concat(entries, numbered) {
 		_, _ = io.WriteString(hash, entry+"\x00")
 	}
-	return identityVersion + hex.EncodeToString(hash.Sum(nil)), nil
+	ownHash := sha256.New()
+	for _, entry := range slices.Concat(own, numbered) {
+		_, _ = io.WriteString(ownHash, entry+"\x00")
+	}
+	return identityVersion + hex.EncodeToString(hash.Sum(nil)), identityVersion + hex.EncodeToString(ownHash.Sum(nil)), nil
 }
 
 // refuseLocalAttributes fails when the clone itself sets one of the attributes:

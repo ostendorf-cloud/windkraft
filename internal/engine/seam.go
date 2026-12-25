@@ -245,6 +245,9 @@ type RunFinished struct {
 	// DiffIdentity is the identity of the hand-written diff of the branch. Nil
 	// when the runner did not say.
 	DiffIdentity *string
+	// ChangeIdentity identifies the added and removed lines of the task alone.
+	// Nil when the runner did not say.
+	ChangeIdentity *string
 	// Lease is the lease of the start frame. A lower number than the lease of
 	// the task is stale.
 	Lease int64

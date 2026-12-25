@@ -37,6 +37,18 @@ func (d *decision) recordApproval(idx int, outcome string) {
 	d.t.Approvals[s.Key] = Approval{Identity: d.c.DiffIdentity, Outcome: outcome}
 }
 
+// recordReviewed keeps what the judging step at idx saw when it goes forward to
+// "to", or asks only for a rebase. A finding, and a run without a pushed commit,
+// drop it.
+func (d *decision) recordReviewed(idx int, to string) {
+	key := d.steps[idx].Key
+	if d.c.PushedCommit == "" || (d.c.ReturnReason != string(gen.AgentReturnReasonConflict) && !d.forward(idx, to)) {
+		delete(d.t.Reviewed, key)
+		return
+	}
+	d.t.Reviewed[key] = Reviewed{Commit: d.c.PushedCommit, Change: d.c.ChangeIdentity}
+}
+
 // keepApproval skips the judging step at idx, on which the task just arrived,
 // when it approved the same diff as the run that just ended has. The visit is
 // not counted and the task follows the outcome the step gave. It reports
@@ -85,8 +97,9 @@ func (d *decision) outdatedApproval(idx int, to string) (int, bool) {
 
 // reviewAgain drops every approval and puts the task on the judging step at
 // first, after the step at ended left a diff that was not approved. When a
-// judging step stands after ended, this counts a visit and ends an open
-// conflict round. Otherwise it counts as a return like one for a conflict.
+// judging step stands after ended, this counts a visit and ends an open round.
+// Otherwise it counts as a return without visits, like one for a conflict. What
+// the steps reviewed stays.
 func (d *decision) reviewAgain(first, ended int) {
 	s := d.steps[first]
 	clear(d.t.Approvals)
@@ -99,17 +112,13 @@ func (d *decision) reviewAgain(first, ended int) {
 	none := []gen.Question{}
 	d.fx.SetQuestions = &none
 	d.t.QuestionCount, d.t.Questions = 0, nil
+	d.t.OpenReturn = "" // This move decides how the task goes on.
 	if slices.ContainsFunc(d.steps[ended+1:], judges) {
 		d.t.ConflictRound = "" // The change is more than a resolved conflict.
 		d.enter(first, true)
 		return
 	}
-	// A round of a later step, whose check sent the task back, stays open.
-	holder := d.steps[ended].Key
-	if d.stepIndex(d.t.ConflictRound) > ended {
-		holder = d.t.ConflictRound
-	}
-	if _, ok := d.countReturn(d.steps[ended].Key, holder, s); ok {
+	if _, ok := d.countReturn(causeOutdated, ended, s); ok {
 		d.enter(first, false)
 	}
 }

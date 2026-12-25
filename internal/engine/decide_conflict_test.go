@@ -4,7 +4,6 @@ package engine_test
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -17,7 +16,8 @@ import (
 type conflictWalk struct {
 	*approvals
 	steps []gen.Step
-	// returns are the bodies of the conflict_return comments.
+	// returns are the bodies of the conflict_return and unchanged_return
+	// comments.
 	returns []string
 }
 
@@ -37,7 +37,7 @@ func (w *conflictWalk) apply(c engine.Command) {
 	w.task = ch.Task
 	for _, n := range ch.Effects.Comments {
 		w.codes = append(w.codes, n.Code)
-		if n.Code == engine.CodeConflictReturn {
+		if n.Code == engine.CodeConflictReturn || n.Code == engine.CodeUnchangedReturn {
 			w.returns = append(w.returns, n.Body)
 		}
 	}
@@ -49,6 +49,7 @@ func (w *conflictWalk) run(step, outcome, identity string) {
 	w.task.StepStatus, w.task.CurrentRunID = sp("running"), &theRun
 	c := cmd(engine.CmdOutcome)
 	c.Outcome, c.DiffIdentity = outcome, identity
+	c.ChangeIdentity, c.PushedCommit = w.change, w.commit
 	w.apply(c)
 }
 
@@ -108,7 +109,7 @@ func TestAConflictRoundCountsNoVisit(t *testing.T) {
 			w.task.Visits["security"] = 3
 			w.conflict(step, diffB)
 			w.visits(1, 3)
-			if diff := cmp.Diff([]string{"1/5"}, w.returns); diff != "" {
+			if diff := cmp.Diff([]string{"1/10"}, w.returns); diff != "" {
 				t.Errorf("conflict_return comments (-want +got):\n%s", diff)
 			}
 		})
@@ -176,30 +177,34 @@ func TestAReturnAfterThePassedCheckCounts(t *testing.T) {
 	w.visits(2, 2)
 }
 
-// sixConflicts returns five times, split over CI and Merge, and a sixth time.
-func sixConflicts(t *testing.T) *conflictWalk {
+// elevenConflicts returns ten times, split over CI and Merge, and an eleventh
+// time.
+func elevenConflicts(t *testing.T) *conflictWalk {
 	t.Helper()
 	w := atCI(t)
 	w.task.Visits["security"] = 3
-	for _, identity := range []string{diffB, diffA, diffB} {
+	for _, identity := range []string{diffB, diffA, diffB, diffA, diffB} {
 		w.conflict("ci", identity)
 	}
 	w.answer("ci", "ok", false)
-	w.conflict("merge", diffA)
-	w.conflict("merge", diffB)
+	for _, identity := range []string{diffA, diffB, diffA, diffB, diffA} {
+		w.conflict("merge", identity)
+	}
 	w.answer("merge", "failed", true)
 	return w
 }
 
-func TestTheSixthConflictReturnStops(t *testing.T) {
+func TestTheEleventhConflictReturnStops(t *testing.T) {
 	t.Parallel()
-	w := sixConflicts(t)
+	w := elevenConflicts(t)
 	w.stopped("implement")
-	if d := w.task.AttentionDetail; d == nil || !strings.Contains(*d, "went back more than 5 times because the pull request conflicted with the default branch, or because the change was not the approved one") {
+	want := "The task went back more than 10 times without a change of its own: conflict with the default branch: 11 (ci 5, merge 6). " +
+		"Wait until fewer pull requests change the same files, or resolve the conflict or repair the check, then choose Retry."
+	if d := w.task.AttentionDetail; d == nil || *d != want {
 		t.Errorf("detail = %v", d)
 	}
-	if diff := cmp.Diff([]string{"1/5", "2/5", "3/5", "4/5", "5/5"}, w.returns); diff != "" {
-		t.Errorf("conflict_return comments (-want +got):\n%s", diff)
+	if len(w.returns) != 10 || w.returns[0] != "1/10" || w.returns[9] != "10/10" {
+		t.Errorf("conflict_return comments = %v", w.returns)
 	}
 }
 
@@ -208,24 +213,24 @@ func TestAPersonResetsTheConflictReturns(t *testing.T) {
 	for _, kind := range []engine.CommandKind{engine.CmdRetry, engine.CmdMove} {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
-			w := sixConflicts(t)
+			w := elevenConflicts(t)
 			c := cmd(kind)
 			c.StepKey = "implement"
 			w.apply(c)
-			w.green(diffA)
+			w.green(diffB)
 			w.answer("ci", "ok", false)
 			w.at("merge", "checking")
 			w.visits(1, 3)
 			w.returns = nil
 			w.answer("merge", "failed", true)
-			if !slices.Equal(w.returns, []string{"1/5"}) {
+			if !slices.Equal(w.returns, []string{"1/10"}) {
 				t.Errorf("conflict_return comments = %v", w.returns)
 			}
 		})
 	}
 	t.Run("reopen", func(t *testing.T) {
 		t.Parallel()
-		w := sixConflicts(t)
+		w := elevenConflicts(t)
 		w.apply(cmd(engine.CmdCancel))
 		w.apply(cmd(engine.CmdReopen))
 		if len(w.task.ConflictReturns) != 0 || w.task.ConflictRound != "" {

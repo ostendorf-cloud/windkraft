@@ -474,6 +474,22 @@ func TestBriefOfAStepSentBack(t *testing.T) {
 	}
 }
 
+func TestBriefLimitsAReviewToTheDifference(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.Outdated = &brief.OutdatedReason{StepName: "Open PR", Outcome: "opened", At: at, ReviewFrom: "Review"}
+	const heading = "# Review the difference only"
+	if got := build(t, in); strings.Contains(got, heading) {
+		t.Errorf("a brief without a reviewed commit names a difference:\n%s", got)
+	}
+	in.Reviewed = &brief.ReviewedChange{From: strings.Repeat("1", 40), To: strings.Repeat("2", 40)}
+	got := build(t, in)
+	if strings.Index(got, "# Why this step runs again") > strings.Index(got, heading) {
+		t.Error("the section stands before the reason")
+	}
+	golden(t, "return_reviewed.golden", got)
+}
+
 func TestBriefSaysWhyAStepRunsAgainWithoutAReturnOfAStep(t *testing.T) {
 	t.Parallel()
 	outdated := &brief.OutdatedReason{StepName: "Open PR", Outcome: "opened", At: at, ReviewFrom: "Review"}

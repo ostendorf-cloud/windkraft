@@ -3816,9 +3816,10 @@ type AgentResult struct {
 	Reports *[]TaskReport `json:"reports,omitempty"`
 
 	// ReturnReason Why the step sends the task back: `conflict` when the return only asks for a rebase onto the default
-	// branch, `finding` for everything else, also when both apply. Stored only for an outcome that leads
-	// to an earlier step. The outcome `changes_requested` that leads to an earlier step needs the field,
-	// without it the run fails with `invalid_result`. Any other value is dropped and counts as missing.
+	// branch or for a conflict with it to be resolved, `finding` for everything else, also when both apply.
+	// Stored only for an outcome that leads to an earlier step. The outcome `changes_requested` that leads
+	// to an earlier step needs the field, without it the run fails with `invalid_result`. Any other value is
+	// dropped and counts as missing.
 	ReturnReason *AgentResultReturnReason `json:"return_reason,omitempty"`
 
 	// Suggestions See "Suggestions" in the description of the API.
@@ -3826,9 +3827,10 @@ type AgentResult struct {
 }
 
 // AgentResultReturnReason Why the step sends the task back: `conflict` when the return only asks for a rebase onto the default
-// branch, `finding` for everything else, also when both apply. Stored only for an outcome that leads
-// to an earlier step. The outcome `changes_requested` that leads to an earlier step needs the field,
-// without it the run fails with `invalid_result`. Any other value is dropped and counts as missing.
+// branch or for a conflict with it to be resolved, `finding` for everything else, also when both apply.
+// Stored only for an outcome that leads to an earlier step. The outcome `changes_requested` that leads
+// to an earlier step needs the field, without it the run fails with `invalid_result`. Any other value is
+// dropped and counts as missing.
 type AgentResultReturnReason string
 
 // AgentStep defines model for AgentStep.
@@ -8397,7 +8399,9 @@ type Step struct {
 	// Example: review
 	Key StepKey `json:"key"`
 
-	// MaxVisits How often a task may enter this step.
+	// MaxVisits How often a task may enter this step. Entries after a return that counts no visit, such as one for a
+	// conflict with the default branch, are not counted.
+	//
 	//
 	// Example: 5
 	MaxVisits *int `json:"max_visits"`

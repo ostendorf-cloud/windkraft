@@ -1375,7 +1375,8 @@ func (q *Queries) ListComments(ctx context.Context, arg ListCommentsParams) ([]L
 }
 
 const listCounters = `-- name: ListCounters :many
-SELECT step_key, visits, failures, interruptions, approval_identity, approval_outcome, conflict_returns, conflict_round
+SELECT step_key, visits, failures, interruptions, approval_identity, approval_outcome, conflict_returns, conflict_round,
+       outdated_returns, unchanged_returns, return_open, reviewed_commit, reviewed_change
 FROM task_step_counters
 WHERE task_id = $1
 `
@@ -1389,6 +1390,11 @@ type ListCountersRow struct {
 	ApprovalOutcome  *string
 	ConflictReturns  int32
 	ConflictRound    bool
+	OutdatedReturns  int32
+	UnchangedReturns int32
+	ReturnOpen       bool
+	ReviewedCommit   *string
+	ReviewedChange   *string
 }
 
 func (q *Queries) ListCounters(ctx context.Context, taskID uuid.UUID) ([]ListCountersRow, error) {
@@ -1409,6 +1415,11 @@ func (q *Queries) ListCounters(ctx context.Context, taskID uuid.UUID) ([]ListCou
 			&i.ApprovalOutcome,
 			&i.ConflictReturns,
 			&i.ConflictRound,
+			&i.OutdatedReturns,
+			&i.UnchangedReturns,
+			&i.ReturnOpen,
+			&i.ReviewedCommit,
+			&i.ReviewedChange,
 		); err != nil {
 			return nil, err
 		}
@@ -2843,16 +2854,21 @@ func (q *Queries) UpdateTaskFields(ctx context.Context, arg UpdateTaskFieldsPara
 }
 
 const upsertCounters = `-- name: UpsertCounters :exec
-INSERT INTO task_step_counters (task_id, step_key, visits, failures, interruptions, approval_identity, approval_outcome, conflict_returns, conflict_round)
+INSERT INTO task_step_counters (task_id, step_key, visits, failures, interruptions, approval_identity, approval_outcome, conflict_returns, conflict_round,
+                                outdated_returns, unchanged_returns, return_open, reviewed_commit, reviewed_change)
 SELECT $1::uuid, unnest($2::text[]), unnest($3::int[]), unnest($4::int[]), unnest($5::int[]),
        -- An empty text is a step without an approval.
        NULLIF(unnest($6::text[]), ''), NULLIF(unnest($7::text[]), ''),
-       unnest($8::int[]), unnest($9::boolean[])
+       unnest($8::int[]), unnest($9::boolean[]),
+       unnest($10::int[]), unnest($11::int[]), unnest($12::boolean[]),
+       NULLIF(unnest($13::text[]), ''), NULLIF(unnest($14::text[]), '')
 ON CONFLICT (task_id, step_key) DO UPDATE
 SET visits = EXCLUDED.visits, failures = EXCLUDED.failures, interruptions = EXCLUDED.interruptions,
     approval_identity = EXCLUDED.approval_identity,
     approval_outcome = EXCLUDED.approval_outcome, conflict_returns = EXCLUDED.conflict_returns,
-    conflict_round = EXCLUDED.conflict_round, updated_at = now()
+    conflict_round = EXCLUDED.conflict_round, outdated_returns = EXCLUDED.outdated_returns,
+    unchanged_returns = EXCLUDED.unchanged_returns, return_open = EXCLUDED.return_open,
+    reviewed_commit = EXCLUDED.reviewed_commit, reviewed_change = EXCLUDED.reviewed_change, updated_at = now()
 `
 
 type UpsertCountersParams struct {
@@ -2865,6 +2881,11 @@ type UpsertCountersParams struct {
 	ApprovalOutcomes   []string
 	ConflictReturns    []int32
 	ConflictRounds     []bool
+	OutdatedReturns    []int32
+	UnchangedReturns   []int32
+	ReturnOpens        []bool
+	ReviewedCommits    []string
+	ReviewedChanges    []string
 }
 
 func (q *Queries) UpsertCounters(ctx context.Context, arg UpsertCountersParams) error {
@@ -2878,6 +2899,11 @@ func (q *Queries) UpsertCounters(ctx context.Context, arg UpsertCountersParams) 
 		arg.ApprovalOutcomes,
 		arg.ConflictReturns,
 		arg.ConflictRounds,
+		arg.OutdatedReturns,
+		arg.UnchangedReturns,
+		arg.ReturnOpens,
+		arg.ReviewedCommits,
+		arg.ReviewedChanges,
 	)
 	return err
 }

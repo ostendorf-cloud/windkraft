@@ -84,7 +84,8 @@ func TestOpenPRKeepsTheRoundOfALaterCheck(t *testing.T) {
 	if w.task.ConflictRound != "ci" {
 		t.Errorf("round = %q, want ci", w.task.ConflictRound)
 	}
-	if diff := cmp.Diff(map[string]int{"ci": 1, "open_pr": 1}, w.task.ConflictReturns); diff != "" {
+	want := map[string]engine.ReturnCounts{"ci": {Conflict: 1}, "open_pr": {Outdated: 1}}
+	if diff := cmp.Diff(want, w.task.ConflictReturns); diff != "" {
 		t.Errorf("returns (-want +got):\n%s", diff)
 	}
 	w.answer("ci", "ok", false)
@@ -97,7 +98,7 @@ func TestConflictReturnsAndOutdatedApprovalsShareTheBound(t *testing.T) {
 	t.Parallel()
 	w := atCI(t)
 	w.task.Visits["security"] = 3
-	for _, identity := range []string{diffB, diffA, diffB} {
+	for _, identity := range []string{diffB, diffA, diffB, diffA, diffB, diffA, "v1:eeee", diffB} {
 		w.conflict("ci", identity)
 	}
 	w.answer("ci", "failed", true)

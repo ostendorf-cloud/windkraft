@@ -34,10 +34,18 @@ describe('systemCommentView', () => {
 
   it('shows the count of a return for a conflict below the sentence', () => {
     const view = systemCommentView(
-      { kind: 'system', code: 'conflict_return', body: '2/5' },
+      { kind: 'system', code: 'conflict_return', body: '2/10' },
       has('task.systemComment.conflict_return'),
     )
-    expect(view).toEqual({ key: 'task.systemComment.conflict_return', detail: '2/5' })
+    expect(view).toEqual({ key: 'task.systemComment.conflict_return', detail: '2/10' })
+  })
+
+  it('shows the count of a return without a change of the task below the sentence', () => {
+    const view = systemCommentView(
+      { kind: 'system', code: 'unchanged_return', body: '2/10' },
+      has('task.systemComment.unchanged_return'),
+    )
+    expect(view).toEqual({ key: 'task.systemComment.unchanged_return', detail: '2/10' })
   })
 
   it('shows the body for a comment that is not a system comment, and for no code', () => {

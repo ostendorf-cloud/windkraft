@@ -148,23 +148,27 @@ info:
     than the workflow has, because they lead in a circle in which none waits,
     ends the same way.
 
-    When a check step (`wait_for_ci` or `merge`) ends with `failed` only because
-    the pull request conflicts with the default branch, and that leads to an
-    earlier step, the steps the task then reaches through outcomes count no
-    visit, and `max_visits` is not checked for them. This lasts until that check
-    step goes on, or until a step sends the task back for another reason.
+    Not every return counts visits. After a return that counts none, the steps
+    the task reaches through outcomes count no visit, and `max_visits` is not
+    checked for them. This lasts until the step that caused the return goes on,
+    or until a step sends the task back for another reason. An open round of a
+    later check step stays with that step.
 
-    An approval of a judging step can be outdated by a step with no judging step
-    after it, such as the step that opens the pull request. The return to the
-    first judging step counts no visit either, and the same holds for the steps
-    after it, until that step goes on or a step sends the task back for another
-    reason. The server goes by the step and does not check the content. An open
-    round of a later check step stays with that step.
+    | Return | Counts |
+    |---|---|
+    | A check step (`wait_for_ci` or `merge`) fails only because the pull request conflicts with the default branch | no visit |
+    | An agent step sends the task back with `return_reason` `conflict` | no visit |
+    | A step with no judging step after it, such as the step that opens the pull request, outdates an approval. The server goes by the step and does not check the content | no visit |
+    | A check step fails without a conflict, or an agent step that judges nothing sends the task back without `conflict` | open until the next judging step: no visit when the added and removed lines of the task are those the judging step last reviewed without a finding, else visits |
+    | A judging step sends the task back with a finding, or a person rejects or takes back an approval | visits |
 
-    A task may return without counting visits five times, for a conflict and for
-    an outdated approval together. The sixth return moves it to
-    `needs_attention` with the reason `visit_limit`, and `step_key` names the
-    step that could not be entered.
+    While a return is open, steps count visits. A runner that does not report
+    the lines of the task makes such a return count visits.
+
+    A task may return without counting visits ten times, for all these causes
+    together. The eleventh return moves it to `needs_attention` with the reason
+    `visit_limit`, `step_key` names the step that could not be entered and
+    `attention_detail` names the causes.
 
     ## Runners
 
@@ -6184,7 +6188,9 @@ components:
           minimum: 1
           maximum: 50
           nullable: true
-          description: How often a task may enter this step.
+          description: |
+            How often a task may enter this step. Entries after a return that counts no visit, such as one for a
+            conflict with the default branch, are not counted.
           example: 5
         skip_for_user_tasks:
           type: boolean
@@ -10204,9 +10210,10 @@ components:
           x-enum-varnames: [AgentReturnReasonFinding, AgentReturnReasonConflict]
           description: |
             Why the step sends the task back: `conflict` when the return only asks for a rebase onto the default
-            branch, `finding` for everything else, also when both apply. Stored only for an outcome that leads
-            to an earlier step. The outcome `changes_requested` that leads to an earlier step needs the field,
-            without it the run fails with `invalid_result`. Any other value is dropped and counts as missing.
+            branch or for a conflict with it to be resolved, `finding` for everything else, also when both apply.
+            Stored only for an outcome that leads to an earlier step. The outcome `changes_requested` that leads
+            to an earlier step needs the field, without it the run fails with `invalid_result`. Any other value is
+            dropped and counts as missing.
         description:
           type: string
           maxLength: 100000

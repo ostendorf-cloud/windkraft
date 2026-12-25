@@ -218,7 +218,8 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, from *uuid.UUI
 		if step.Agent.TimeoutSeconds != nil {
 			timeout = *step.Agent.TimeoutSeconds
 		}
-		text, err := s.buildBrief(ctx, q, row, project.RepositoryUrl, project.DefaultBranch, readToken != "", readonly, rules, step, steps, resume, runnerID, timeout)
+		text, err := s.buildBrief(ctx, q, row, project.RepositoryUrl, project.DefaultBranch, readToken != "", readonly, rules, step, steps, resume, runnerID, timeout,
+			reviewedChange(snap, step, row.PushedCommit))
 		if err != nil {
 			return err
 		}
@@ -439,8 +440,19 @@ func (s *Service) TaskURL(id uuid.UUID) string {
 	return s.appURL + "/tasks/" + id.String()
 }
 
+// reviewedChange limits a judging step to the difference since it reviewed the
+// change, while a round without visits is open. It is nil when the whole change
+// has to be reviewed.
+func reviewedChange(snap Task, step gen.Step, pushed *string) *brief.ReviewedChange {
+	from := snap.Reviewed[step.Key].Commit
+	if !judges(step) || snap.ConflictRound == "" || snap.OpenReturn != "" || from == "" || pushed == nil {
+		return nil
+	}
+	return &brief.ReviewedChange{From: from, To: *pushed}
+}
+
 // buildBrief writes the brief of a run from the task, its comments and the step.
-func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, repositoryURL, defaultBranch string, api bool, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool, runnerID uuid.UUID, timeout int) (string, error) {
+func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, repositoryURL, defaultBranch string, api bool, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool, runnerID uuid.UUID, timeout int, reviewed *brief.ReviewedChange) (string, error) {
 	rows, err := q.ListRecentComments(ctx, task.ID)
 	if err != nil {
 		return "", fmt.Errorf("list comments: %w", err)
@@ -462,6 +474,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		DefaultBranch: defaultBranch, PullRequestURL: deref(task.PullRequestUrl),
 		ResultSchema: string(resultSchemaOf(step)), Resume: resume, ProjectID: task.ProjectID.String(),
 		TimeoutSeconds: timeout,
+		Reviewed:       reviewed,
 		Duplicate:      closesAsDuplicate(step, workflow.DuplicateOutcome),
 		CanReturn: slices.ContainsFunc(step.Outcomes, func(o gen.Outcome) bool {
 			_, back := EarlierTarget(steps, step.Key, o.Key)

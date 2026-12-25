@@ -243,6 +243,9 @@ func TestFinishedCarriesTheDiffIdentity(t *testing.T) {
 	if fin.DiffIdentity == nil || !strings.HasPrefix(*fin.DiffIdentity, "v1:") {
 		t.Fatalf("diff_identity = %v", fin.DiffIdentity)
 	}
+	if fin.ChangeIdentity == nil || !strings.HasPrefix(*fin.ChangeIdentity, "v1:") {
+		t.Fatalf("change_identity = %v", fin.ChangeIdentity)
+	}
 }
 
 func TestFinishedLeavesOutADiffIdentityItCannotCompute(t *testing.T) {
@@ -258,7 +261,7 @@ func TestFinishedLeavesOutADiffIdentityItCannotCompute(t *testing.T) {
 	second := newStart("mode=ok_no_commit\n", func(s *wire.Start) { s.TaskID = first.TaskID })
 	g.srv.send(second)
 	fin := g.srv.waitFinished(second.RunID, 1)
-	if fin.Result == nil || fin.DiffIdentity != nil {
+	if fin.Result == nil || fin.DiffIdentity != nil || fin.ChangeIdentity != nil {
 		t.Fatalf("result %v, diff_identity %v, want a result without identity", fin.Result, fin.DiffIdentity)
 	}
 }

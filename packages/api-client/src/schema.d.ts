@@ -4570,7 +4570,8 @@ export interface components {
              */
             outcomes: components["schemas"]["Outcome"][];
             /**
-             * @description How often a task may enter this step.
+             * @description How often a task may enter this step. Entries after a return that counts no visit, such as one for a
+             *     conflict with the default branch, are not counted.
              * @example 5
              */
             max_visits?: number | null;
@@ -8460,9 +8461,10 @@ export interface components {
             comment: string;
             /**
              * @description Why the step sends the task back: `conflict` when the return only asks for a rebase onto the default
-             *     branch, `finding` for everything else, also when both apply. Stored only for an outcome that leads
-             *     to an earlier step. The outcome `changes_requested` that leads to an earlier step needs the field,
-             *     without it the run fails with `invalid_result`. Any other value is dropped and counts as missing.
+             *     branch or for a conflict with it to be resolved, `finding` for everything else, also when both apply.
+             *     Stored only for an outcome that leads to an earlier step. The outcome `changes_requested` that leads
+             *     to an earlier step needs the field, without it the run fails with `invalid_result`. Any other value is
+             *     dropped and counts as missing.
              * @enum {string}
              */
             return_reason?: "finding" | "conflict";

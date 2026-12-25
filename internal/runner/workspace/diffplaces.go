@@ -24,13 +24,17 @@ const modeSubmodule = "160000"
 // names the old and the new blob. For each hunk of a text it names the lines of
 // the hunk and which of the places with its old lines it changes. A hunk that
 // only shifts keeps its entry. oldContent reads the file before the change.
-func fileEntries(c change, diff string, oldContent func() (string, error)) ([]string, error) {
-	var out, old []string
+//
+// own are the entries of the change alone: the blobs of a binary file and the
+// added and removed lines of a text, with their "no newline" markers.
+func fileEntries(c change, diff string, oldContent func() (string, error)) (out, own []string, err error) {
+	var old, changed []string
 	lines := strings.Split(diff, "\n")
 	for i := 0; i < len(lines); i++ {
 		line := lines[i]
 		if line == "GIT binary patch" || strings.HasPrefix(line, "Binary files ") {
-			out = append(out, join("binary", c.path, c.oldBlob, c.newBlob))
+			entry := join("binary", c.path, c.oldBlob, c.newBlob)
+			out, own = append(out, entry), append(own, entry)
 			continue
 		}
 		if !strings.HasPrefix(line, "@@ ") {
@@ -38,7 +42,7 @@ func fileEntries(c change, diff string, oldContent func() (string, error)) ([]st
 		}
 		start, oldCount, newCount, err := parseHunkHeader(line)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var body, before []string
 		last := byte(0)
@@ -51,15 +55,21 @@ func fileEntries(c change, diff string, oldContent func() (string, error)) ([]st
 			i++
 			body = append(body, next)
 			if marker {
+				if last == '+' || last == '-' {
+					changed = append(changed, next)
+				}
 				if last != '+' && len(before) > 0 {
 					before[len(before)-1] = strings.TrimSuffix(before[len(before)-1], "\n")
 				}
 				continue
 			}
 			if next == "" {
-				return nil, errors.New("git diff: a hunk line without a prefix")
+				return nil, nil, errors.New("git diff: a hunk line without a prefix")
 			}
 			last = next[0]
+			if last == '+' || last == '-' {
+				changed = append(changed, next)
+			}
 			if last != '+' {
 				before = append(before, next[1:]+"\n")
 				oldCount--
@@ -73,18 +83,23 @@ func fileEntries(c change, diff string, oldContent func() (string, error)) ([]st
 			if old == nil {
 				content, err := oldContent()
 				if err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 				old = strings.SplitAfter(content, "\n")
 			}
 			if place, places, err = placeOf(old, before, start-1); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		sum := sha256.Sum256([]byte(strings.Join(body, "\n")))
 		out = append(out, join("hunk", c.path, strconv.Itoa(place), strconv.Itoa(places), hex.EncodeToString(sum[:])))
 	}
-	return out, nil
+	if len(changed) > 0 {
+		// No line holds a line break, so the joined lines say where each ends.
+		sum := sha256.Sum256([]byte(strings.Join(changed, "\n")))
+		own = append(own, join("lines", c.path, hex.EncodeToString(sum[:])))
+	}
+	return out, own, nil
 }
 
 // join builds an entry. No part holds a NUL byte.

@@ -1143,6 +1143,11 @@ type TaskStepCounter struct {
 	Interruptions    int32
 	ConflictReturns  int32
 	ConflictRound    bool
+	OutdatedReturns  int32
+	UnchangedReturns int32
+	ReturnOpen       bool
+	ReviewedCommit   *string
+	ReviewedChange   *string
 }
 
 type TaskTagCheck struct {
