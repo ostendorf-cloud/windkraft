@@ -811,6 +811,7 @@ const (
 	NotificationReasonNeedsAttention          NotificationReason = "needs_attention"
 	NotificationReasonOrchestratorNotReacting NotificationReason = "orchestrator_not_reacting"
 	NotificationReasonProposal                NotificationReason = "proposal"
+	NotificationReasonRunnerDisconnected      NotificationReason = "runner_disconnected"
 	NotificationReasonRunnerNotReady          NotificationReason = "runner_not_ready"
 	NotificationReasonSecretCaught            NotificationReason = "secret_caught"
 	NotificationReasonUsageReview             NotificationReason = "usage_review"
@@ -832,6 +833,8 @@ func (e NotificationReason) Valid() bool {
 	case NotificationReasonOrchestratorNotReacting:
 		return true
 	case NotificationReasonProposal:
+		return true
+	case NotificationReasonRunnerDisconnected:
 		return true
 	case NotificationReasonRunnerNotReady:
 		return true
@@ -1917,6 +1920,7 @@ const (
 	RunBlockerKindApiWithoutBudget       RunBlockerKind = "api_without_budget"
 	RunBlockerKindBillingUnknown         RunBlockerKind = "billing_unknown"
 	RunBlockerKindCapacityWithoutAccount RunBlockerKind = "capacity_without_account"
+	RunBlockerKindRunnerDisconnected     RunBlockerKind = "runner_disconnected"
 	RunBlockerKindRunnerNotReady         RunBlockerKind = "runner_not_ready"
 	RunBlockerKindRunnerOutdated         RunBlockerKind = "runner_outdated"
 )
@@ -1929,6 +1933,8 @@ func (e RunBlockerKind) Valid() bool {
 	case RunBlockerKindBillingUnknown:
 		return true
 	case RunBlockerKindCapacityWithoutAccount:
+		return true
+	case RunBlockerKindRunnerDisconnected:
 		return true
 	case RunBlockerKindRunnerNotReady:
 		return true
@@ -4634,7 +4640,7 @@ type NotificationPreferences struct {
 	// AwayUntil Until then only urgent messages are pushed. It must be in the future when it is set. A time that has passed reads as `null`.
 	AwayUntil *time.Time `json:"away_until"`
 
-	// IncludeOrchestrator Whether what waits with the orchestrator, and runners that are not ready, are sent too. While the orchestrator is on, what waits with it goes to the webhook only, as its level is `normal`.
+	// IncludeOrchestrator Whether what waits with the orchestrator, and runners that are not ready or not connected, are sent too. While the orchestrator is on, what waits with it goes to the webhook only, as its level is `normal`.
 	IncludeOrchestrator bool `json:"include_orchestrator"`
 
 	// QuietHours The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back.
@@ -4644,6 +4650,8 @@ type NotificationPreferences struct {
 // NotificationReason Why a notification was sent. `human_step`, `needs_attention` and
 // `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
 // `runner_not_ready`: a runner cannot prepare runs. It is about no task.
+// `runner_disconnected`: an enabled runner has had no connection for 10
+// minutes. It is about no task.
 // `secret_caught`: a runner found a secret in a run; see `secret`.
 // `proposal`: the orchestrator proposes an action. It may be about no task.
 // `grouped`: one push that stands for several notifications, see `count`.
@@ -6109,7 +6117,7 @@ type PushPayload struct {
 	// plugin or commit signing).
 	Cause *RunnerNotReadyCause `json:"cause,omitempty"`
 
-	// Count Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id` and `cause` are absent.
+	// Count Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id`, `since` and `cause` are absent.
 	Count *int `json:"count,omitempty"`
 
 	// Level How urgent an item is that needs a person. `normal`: it waits in the
@@ -6125,6 +6133,8 @@ type PushPayload struct {
 	// Reason Why a notification was sent. `human_step`, `needs_attention` and
 	// `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
 	// `runner_not_ready`: a runner cannot prepare runs. It is about no task.
+	// `runner_disconnected`: an enabled runner has had no connection for 10
+	// minutes. It is about no task.
 	// `secret_caught`: a runner found a secret in a run; see `secret`.
 	// `proposal`: the orchestrator proposes an action. It may be about no task.
 	// `grouped`: one push that stands for several notifications, see `count`.
@@ -6134,19 +6144,22 @@ type PushPayload struct {
 	// `usage_review`: a usage review has its report. It is about no task.
 	Reason NotificationReason `json:"reason"`
 
-	// RunnerId Present only for `runner_not_ready`.
+	// RunnerId Present only for `runner_not_ready` and `runner_disconnected`.
 	RunnerId *openapi_types.UUID `json:"runner_id,omitempty"`
 
 	// Secret The secret a runner caught. It names the login to replace and never holds the value.
 	Secret *NotificationSecret `json:"secret,omitempty"`
 
-	// TaskId Absent for `runner_not_ready`, and for `secret_caught` of a run and `proposal` of an action without a task.
+	// Since When the runner was seen last. Present only for `runner_disconnected`.
+	Since *time.Time `json:"since,omitempty"`
+
+	// TaskId Absent for `runner_not_ready` and `runner_disconnected`, and for `secret_caught` of a run and `proposal` of an action without a task.
 	TaskId *openapi_types.UUID `json:"task_id,omitempty"`
 
 	// TaskNumber Absent when `task_id` is.
 	TaskNumber *int `json:"task_number,omitempty"`
 
-	// Title The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught` of a run and for `proposal` of an action without a task.
+	// Title The title of the task, or for `runner_not_ready` and `runner_disconnected` the name of the runner. Empty for `secret_caught` of a run and for `proposal` of an action without a task.
 	Title string `json:"title"`
 }
 
@@ -6578,7 +6591,8 @@ type RunBlocker struct {
 	// Kind `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
 	// billed by API and has no budget. `capacity_without_account`: a capacity has no account.
 	// `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
-	// the runner because it is older.
+	// the runner because it is older. `runner_disconnected`: an enabled runner has had no connection for
+	// 10 minutes.
 	Kind RunBlockerKind `json:"kind"`
 
 	// NotReady A runner whose host cannot prepare runs.
@@ -6590,6 +6604,9 @@ type RunBlocker struct {
 	// RunnerName The name of the runner.
 	RunnerName *string `json:"runner_name,omitempty"`
 
+	// Since When the runner was seen last. Present only for `runner_disconnected`.
+	Since *time.Time `json:"since,omitempty"`
+
 	// Version The version of an outdated runner, empty when it sent none.
 	Version *string `json:"version,omitempty"`
 }
@@ -6597,7 +6614,8 @@ type RunBlocker struct {
 // RunBlockerKind `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
 // billed by API and has no budget. `capacity_without_account`: a capacity has no account.
 // `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
-// the runner because it is older.
+// the runner because it is older. `runner_disconnected`: an enabled runner has had no connection for
+// 10 minutes.
 type RunBlockerKind string
 
 // RunBlockerList defines model for RunBlockerList.

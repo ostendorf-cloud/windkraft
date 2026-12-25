@@ -34,6 +34,7 @@ const (
 	AlertTaskWaitingTooLong = "task_waiting_too_long"
 	AlertNoRunnerConnected  = "no_runner_connected"
 	AlertRunnerNotReady     = "runner_not_ready"
+	AlertRunnerDisconnected = "runner_disconnected"
 )
 
 // Alert statuses and severities.

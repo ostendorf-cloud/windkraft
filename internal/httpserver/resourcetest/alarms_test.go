@@ -314,9 +314,10 @@ func TestPausedSchedulerGivesNoWaitOrRunnerAlarm(t *testing.T) {
 	e.tick()
 	e.clock.Advance(30 * time.Minute)
 	e.tick()
-	e.expect()
+	// A runner that lost its connection is reported while the scheduler is paused too.
+	e.expect("runner_disconnected/firing")
 
 	decode[gen.Scheduler](t, e.do(http.MethodPatch, "/scheduler", map[string]any{"paused": false}), http.StatusOK)
 	e.tick()
-	e.expect("task_waiting_too_long/firing")
+	e.expect("runner_disconnected/firing", "task_waiting_too_long/firing")
 }

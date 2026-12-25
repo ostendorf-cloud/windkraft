@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // Package blockers lists what a person must change before runs can start: accounts without a
-// billing or a budget, capacities without an account, and runners that are not ready or too old.
+// billing or a budget, capacities without an account, and runners that are not ready, not connected or too old.
 package blockers
 
 import (
@@ -29,7 +29,7 @@ func NewHandlers(pool *pgxpool.Pool) *Handlers { return &Handlers{pool: pool} }
 
 // The order of the kinds in the answer.
 var kinds = []gen.RunBlockerKind{
-	gen.RunBlockerKindBillingUnknown, gen.RunBlockerKindApiWithoutBudget, gen.RunBlockerKindCapacityWithoutAccount, gen.RunBlockerKindRunnerNotReady, gen.RunBlockerKindRunnerOutdated,
+	gen.RunBlockerKindBillingUnknown, gen.RunBlockerKindApiWithoutBudget, gen.RunBlockerKindCapacityWithoutAccount, gen.RunBlockerKindRunnerDisconnected, gen.RunBlockerKindRunnerNotReady, gen.RunBlockerKindRunnerOutdated,
 }
 
 // ListRunBlockers returns what blocks runs, by kind and then by name.
@@ -62,6 +62,8 @@ func (h *Handlers) ListRunBlockers(ctx context.Context, _ gen.ListRunBlockersReq
 				version = *c.Version
 			}
 			out = append(out, gen.RunBlocker{Kind: gen.RunBlockerKindRunnerOutdated, RunnerId: &id, RunnerName: &name, Version: &version})
+		case c.DisconnectedSince != nil:
+			out = append(out, gen.RunBlocker{Kind: gen.RunBlockerKindRunnerDisconnected, RunnerId: &id, RunnerName: &name, Since: c.DisconnectedSince})
 		case c.NotReadySince != nil && c.NotReadyCause != nil && c.NotReadyReason != nil:
 			out = append(out, gen.RunBlocker{Kind: gen.RunBlockerKindRunnerNotReady, RunnerId: &id, RunnerName: &name, NotReady: &gen.RunnerNotReady{
 				Cause: gen.RunnerNotReadyCause(*c.NotReadyCause), Reason: *c.NotReadyReason, Since: *c.NotReadySince,

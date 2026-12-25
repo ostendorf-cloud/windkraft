@@ -88,6 +88,11 @@ INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent
 (pg_temp.u(404), 'runner-signed-out', true, pg_temp.hash('demo runner 4'), pg_temp.ago(1), '0.7.1', '{antigravity,opencode}', '{}', true, NULL, NULL, pg_temp.ago(60*24*9)),
 (pg_temp.u(405), 'runner-disabled-with-a-very-long-name-that-fills-the-field', false, pg_temp.hash('demo runner 5'), pg_temp.ago(60*24*14), '0.6.2', '{opencode}', '{}', false, NULL, NULL, pg_temp.ago(60*24*60));
 
+-- The offline runner was reported as not connected, so the Overview names it.
+UPDATE runners SET disconnected_since = last_seen_at, disconnected_reported_at = last_seen_at + interval '10 minutes',
+    disconnected_audience = 'person'
+WHERE id = pg_temp.u(402);
+
 -- A runner right after the setup of its host: nobody is signed in yet, and Codex has no account.
 INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent_types, problems, read_access, created_at) VALUES
 (pg_temp.u(407), 'runner-new', true, pg_temp.hash('demo runner 7'), pg_temp.ago(0), '0.7.1', '{claude,codex}', '{}', true, pg_temp.ago(20));

@@ -839,6 +839,23 @@ test.describe('runners', () => {
     })
   })
 
+  test('an enabled runner without a connection says since when, a paused one does not', async ({ page }) => {
+    let enabled = true
+    await changeRunners(page, (runner) => {
+      runner.enabled = enabled
+      runner.connected = false
+      runner.last_seen_at = '2026-12-25T12:30:00Z'
+    })
+    await page.goto('/en-US/runners')
+    const line = page.getByTestId('runner-disconnected')
+    await expect(line).toContainText(/Not connected since .*2026/)
+    await expect(line).toHaveCount(1)
+    enabled = false
+    await page.reload()
+    await expect(page.getByTestId('runner-pause').first()).toBeVisible()
+    await expect(line).toHaveCount(0)
+  })
+
   test('a runner is paused and resumed', async ({ page }) => {
     await page.goto('/en-US/runners')
     await page.getByRole('button', { name: 'Pause', exact: true }).click()

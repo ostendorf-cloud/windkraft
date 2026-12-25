@@ -171,6 +171,8 @@ var (
 		"Registered runners by enabled.", []string{"enabled"}, nil)
 	descConnected = prometheus.NewDesc("windkraft_runners_connected",
 		"Runners connected to this process. Sum it over the server processes.", nil, nil)
+	descDisconnected = prometheus.NewDesc("windkraft_runners_disconnected",
+		"Enabled runners that have had no connection for more than 10 minutes.", nil, nil)
 	descOldest = prometheus.NewDesc("windkraft_oldest_waiting_task_age_seconds",
 		"Age of the oldest active task in the step status, 0 when there is none.", []string{"step_status"}, nil)
 	descScrapeError = prometheus.NewDesc("windkraft_metrics_scrape_error",
@@ -192,7 +194,7 @@ func newCollector(pool *pgxpool.Pool, connected func() []engine.ConnectedRunner,
 
 // Describe implements prometheus.Collector.
 func (c *collector) Describe(ch chan<- *prometheus.Desc) {
-	for _, d := range []*prometheus.Desc{descTasks, descAttention, descRuns, descRunners, descConnected, descOldest, descScrapeError} {
+	for _, d := range []*prometheus.Desc{descTasks, descAttention, descRuns, descRunners, descConnected, descDisconnected, descOldest, descScrapeError} {
 		ch <- d
 	}
 }
@@ -256,11 +258,14 @@ func (c *collector) collect(ctx context.Context, ch chan<- prometheus.Metric) er
 		gauge(descRuns, float64(r.Total), r.State, r.Failure)
 	}
 	counts := map[bool]float64{false: 0, true: 0}
+	disconnected := int64(0)
 	for _, r := range runners {
 		counts[r.Enabled] = float64(r.Total)
+		disconnected += r.Disconnected
 	}
 	gauge(descRunners, counts[true], "true")
 	gauge(descRunners, counts[false], "false")
+	gauge(descDisconnected, float64(disconnected))
 	ages := map[string]float64{"waiting": 0, "waiting_for_person": 0}
 	for _, r := range oldest {
 		ages[r.StepStatus] = max(r.AgeSeconds, 0)

@@ -86,3 +86,32 @@ UPDATE runners
 SET last_seen_at = @seen_at::timestamptz
 WHERE id = @id AND deleted_at IS NULL
 RETURNING enabled, token_hash;
+
+-- The enabled runners that were connected once and were last seen or resumed
+-- before the given time, without the reported ones. The caller leaves out the
+-- connected ones.
+-- name: ListDisconnectedCandidates :many
+SELECT id, name
+FROM runners
+WHERE enabled AND deleted_at IS NULL AND disconnected_since IS NULL AND last_seen_at IS NOT NULL
+  AND greatest(last_seen_at, resumed_at) <= @before::timestamptz
+ORDER BY name;
+
+-- Stores that a runner is reported as not connected, since its last sight. No
+-- row when it changed since it was listed.
+-- name: SetRunnerDisconnected :one
+UPDATE runners
+SET disconnected_since = last_seen_at, disconnected_reported_at = @reported_at::timestamptz,
+    disconnected_audience = @audience::text
+WHERE id = @id AND enabled AND deleted_at IS NULL AND disconnected_since IS NULL AND last_seen_at IS NOT NULL
+  AND greatest(last_seen_at, resumed_at) <= @before::timestamptz
+RETURNING name, disconnected_since;
+
+-- Ends the state of the runners that were seen again, are paused or are
+-- deleted. back says that the runner was seen again and still takes work.
+-- name: ClearRunnersDisconnected :many
+UPDATE runners
+SET disconnected_since = NULL, disconnected_reported_at = NULL, disconnected_audience = NULL
+WHERE disconnected_since IS NOT NULL
+  AND (last_seen_at > disconnected_since OR NOT enabled OR deleted_at IS NOT NULL)
+RETURNING id, name, (enabled AND deleted_at IS NULL)::boolean AS back;

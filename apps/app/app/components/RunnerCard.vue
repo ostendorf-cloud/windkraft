@@ -185,6 +185,13 @@ function closed() {
       <p v-if="runner.not_ready" class="text-sm text-destructive" data-testid="runner-not-ready">
         {{ t('runners.status.notReady', { cause: t(`runners.cause.${runner.not_ready.cause}`) }) }}
       </p>
+      <p
+        v-if="runner.enabled && !runner.connected && runner.last_seen_at"
+        class="text-sm wrap-anywhere text-destructive"
+        data-testid="runner-disconnected"
+      >
+        {{ t('runners.status.disconnected', { time: format.dateTime(runner.last_seen_at) }) }}
+      </p>
       <p v-if="refused" class="text-sm text-destructive" data-testid="runner-refused">
         {{ t('runners.status.refused', { time: format.dateTime(refused.until) }) }}
       </p>

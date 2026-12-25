@@ -174,9 +174,10 @@ func (s *Service) Notify(ctx context.Context, tx *sqlcgen.Queries, n engine.Noti
 	if n.Kind == engine.NotifyDone {
 		n.Audience = gen.AttentionAudiencePerson
 	}
-	if n.Kind == engine.NotifyRunnerNotReady {
+	if n.Kind == engine.NotifyRunnerNotReady || n.Kind == engine.NotifyRunnerDisconnected {
 		if err := tx.InsertRunnerNotification(ctx, sqlcgen.InsertRunnerNotificationParams{
-			Cause: n.Reason, RunnerID: n.RunnerID, Title: cut(n.Title, maxTitle), CreatedAt: n.OccurredAt, Audience: string(n.Audience),
+			Kind: string(n.Kind), Cause: reason, Since: n.Since,
+			RunnerID: n.RunnerID, Title: cut(n.Title, maxTitle), CreatedAt: n.OccurredAt, Audience: string(n.Audience),
 		}); err != nil {
 			return fmt.Errorf("insert runner notification: %w", err)
 		}
@@ -463,7 +464,7 @@ func (s *Service) deliver(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.C
 	}
 	n := engine.Notification{
 		Kind: engine.NotificationKind(row.Kind), TaskID: deref(row.TaskID), ProjectID: deref(row.ProjectID), TaskNumber: deref(row.TaskNumber),
-		RunnerID: deref(row.RunnerID), Title: row.Title, OccurredAt: row.OccurredAt,
+		RunnerID: deref(row.RunnerID), Title: row.Title, OccurredAt: row.OccurredAt, Since: row.Since,
 	}
 	if row.Secret != nil {
 		if err := json.Unmarshal(row.Secret, &n.Secret); err != nil {

@@ -382,6 +382,7 @@ type Notification struct {
 	Level        *string
 	Orchestrator []byte
 	HeldUntil    *time.Time
+	Since        *time.Time
 }
 
 type NotificationDelivery struct {
@@ -780,31 +781,34 @@ type RunRecording struct {
 }
 
 type Runner struct {
-	ID                    uuid.UUID
-	Name                  string
-	Enabled               bool
-	TokenHash             []byte
-	LastSeenAt            *time.Time
-	Version               *string
-	AgentTypes            []string
-	Problems              []string
-	CreatedAt             time.Time
-	UpdatedAt             time.Time
-	ReadAccess            bool
-	RefusedReason         *string
-	RefusedUntil          *time.Time
-	DeletedAt             *time.Time
-	NotReadyCause         *string
-	NotReadyReason        *string
-	NotReadySince         *time.Time
-	NotReadyRepositoryUrl *string
-	NotReadyPush          *bool
-	OutdatedSince         *time.Time
-	Priority              int32
-	BoundaryState         *string
-	BoundaryReason        *string
-	ResumedAt             *time.Time
-	NotReadyAudience      *string
+	ID                     uuid.UUID
+	Name                   string
+	Enabled                bool
+	TokenHash              []byte
+	LastSeenAt             *time.Time
+	Version                *string
+	AgentTypes             []string
+	Problems               []string
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+	ReadAccess             bool
+	RefusedReason          *string
+	RefusedUntil           *time.Time
+	DeletedAt              *time.Time
+	NotReadyCause          *string
+	NotReadyReason         *string
+	NotReadySince          *time.Time
+	NotReadyRepositoryUrl  *string
+	NotReadyPush           *bool
+	OutdatedSince          *time.Time
+	Priority               int32
+	BoundaryState          *string
+	BoundaryReason         *string
+	ResumedAt              *time.Time
+	NotReadyAudience       *string
+	DisconnectedSince      *time.Time
+	DisconnectedReportedAt *time.Time
+	DisconnectedAudience   *string
 }
 
 type RunnerCapacity struct {

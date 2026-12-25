@@ -6,6 +6,7 @@ import type { Schemas } from '@windkraft/api-client'
 // What a person must change before runs start. Nothing shows while it loads or when nothing blocks.
 const { t } = useI18n()
 const localePath = useLocalePath()
+const format = useFormat()
 const query = useRunBlockersQuery()
 const failed = computed(() => query.status.value === 'error' && !query.data.value)
 
@@ -27,6 +28,11 @@ function sentence(b: Blocker): string {
         runner: b.runner_name,
         advice: t(`runner.notReady.advice.${b.not_ready?.cause}`),
       })
+    case 'runner_disconnected':
+      return t('overview.blockers.runnerDisconnected', {
+        runner: b.runner_name,
+        time: format.dateTime(b.since!),
+      })
     case 'runner_outdated':
       return b.version
         ? t('overview.blockers.runnerOutdated', { runner: b.runner_name, version: b.version })
@@ -40,6 +46,7 @@ function target(b: Blocker): { to: string; label: string } {
     case 'api_without_budget':
       return { to: '/settings', label: t('overview.blockers.openSettings') }
     case 'runner_not_ready':
+    case 'runner_disconnected':
     case 'runner_outdated':
       return { to: '/runners', label: t('overview.blockers.openRunners') }
     default:

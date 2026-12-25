@@ -13,15 +13,17 @@ import (
 )
 
 const countRunnersByEnabled = `-- name: CountRunnersByEnabled :many
-SELECT enabled, count(*) AS total
+SELECT enabled, count(*) AS total,
+       count(*) FILTER (WHERE enabled AND disconnected_since IS NOT NULL) AS disconnected
 FROM runners
 WHERE deleted_at IS NULL
 GROUP BY 1
 `
 
 type CountRunnersByEnabledRow struct {
-	Enabled bool
-	Total   int64
+	Enabled      bool
+	Total        int64
+	Disconnected int64
 }
 
 func (q *Queries) CountRunnersByEnabled(ctx context.Context) ([]CountRunnersByEnabledRow, error) {
@@ -33,7 +35,7 @@ func (q *Queries) CountRunnersByEnabled(ctx context.Context) ([]CountRunnersByEn
 	items := []CountRunnersByEnabledRow{}
 	for rows.Next() {
 		var i CountRunnersByEnabledRow
-		if err := rows.Scan(&i.Enabled, &i.Total); err != nil {
+		if err := rows.Scan(&i.Enabled, &i.Total, &i.Disconnected); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

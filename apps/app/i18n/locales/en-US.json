@@ -604,7 +604,8 @@
     "status": {
       "notReady": "Not ready: {cause}",
       "refused": "Refuses runs until {time}",
-      "refusedProject": "Refuses runs of {project} until {time}"
+      "refusedProject": "Refuses runs of {project} until {time}",
+      "disconnected": "Not connected since {time}"
     },
     "slots": "{used} of {n} slots | {used} of {n} slot | {used} of {n} slots",
     "slotsLabel": "Slots in use of {program}",
@@ -775,8 +776,8 @@
       "done": "Limits saved"
     },
     "notifications": {
-      "orchestrator": "Also notify me about what is with the orchestrator, and runners that are not ready",
-      "orchestratorText": "What is with the orchestrator goes to your webhook only, without a push. Runners that are not ready send a push too.",
+      "orchestrator": "Also notify me about what is with the orchestrator, and runners that are not ready or not connected",
+      "orchestratorText": "What is with the orchestrator goes to your webhook only, without a push. Runners that are not ready or not connected send a push too.",
       "title": "Notifications",
       "text": "Choose where windkraft tells you that a task waits for you or is done. Every task also appears in the inbox, whatever you choose here.",
       "webhook": {
@@ -1592,6 +1593,7 @@
       "done": "Task {number} is done",
       "fallback": "Task {number} needs you",
       "runner_not_ready": "Runner not ready: {cause}",
+      "runner_disconnected": "Runner not connected since {time}",
       "secret_caught": "Secret caught on {runner}",
       "secret_github_login": "Secret caught: replace the GitHub login of {runner}",
       "secret_runner_token": "Secret caught: replace the runner token of {runner}",
@@ -1802,6 +1804,7 @@
       "apiWithoutBudget": "The account {account} pays per use and has no budget. Give it a daily or a monthly budget.",
       "capacityWithoutAccount": "The runner {runner} has no account for {program}. Put an account on it.",
       "runnerNotReady": "The runner {runner} is not ready. {advice}",
+      "runnerDisconnected": "The runner {runner} has not been connected since {time}. Check that its host is on and has a network.",
       "runnerOutdated": "The runner {runner} (version {version}) is older than the server. Install the runner of the release of the server on its host.",
       "runnerOutdatedNoVersion": "The runner {runner} is older than the server. Install the runner of the release of the server on its host.",
       "openProviders": "Open Providers",

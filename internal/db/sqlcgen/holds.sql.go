@@ -60,6 +60,25 @@ func (q *Queries) GetOpenHoldID(ctx context.Context, taskID uuid.UUID) (uuid.UUI
 	return id, err
 }
 
+const handOverDisconnectedRunner = `-- name: HandOverDisconnectedRunner :one
+UPDATE runners SET disconnected_audience = 'person'
+WHERE id = $1 AND disconnected_audience = 'orchestrator' AND deleted_at IS NULL
+RETURNING name, disconnected_since
+`
+
+type HandOverDisconnectedRunnerRow struct {
+	Name              string
+	DisconnectedSince *time.Time
+}
+
+// The same for a runner that is not connected.
+func (q *Queries) HandOverDisconnectedRunner(ctx context.Context, id uuid.UUID) (HandOverDisconnectedRunnerRow, error) {
+	row := q.db.QueryRow(ctx, handOverDisconnectedRunner, id)
+	var i HandOverDisconnectedRunnerRow
+	err := row.Scan(&i.Name, &i.DisconnectedSince)
+	return i, err
+}
+
 const handOverRunner = `-- name: HandOverRunner :one
 UPDATE runners SET not_ready_audience = 'person'
 WHERE id = $1 AND not_ready_audience = 'orchestrator' AND deleted_at IS NULL
@@ -75,7 +94,10 @@ func (q *Queries) HandOverRunner(ctx context.Context, id uuid.UUID) (string, err
 }
 
 const handOverRunners = `-- name: HandOverRunners :exec
-UPDATE runners SET not_ready_audience = 'person' WHERE not_ready_audience = 'orchestrator'
+UPDATE runners
+SET not_ready_audience = CASE WHEN not_ready_audience IS NOT NULL THEN 'person' END,
+    disconnected_audience = CASE WHEN disconnected_audience IS NOT NULL THEN 'person' END
+WHERE not_ready_audience = 'orchestrator' OR disconnected_audience = 'orchestrator'
 `
 
 func (q *Queries) HandOverRunners(ctx context.Context) error {
@@ -286,20 +308,29 @@ func (q *Queries) ListOrchestratorClocks(ctx context.Context, taskID *uuid.UUID)
 }
 
 const listOrchestratorRunners = `-- name: ListOrchestratorRunners :many
-SELECT id, name, COALESCE(not_ready_cause, '')::text AS cause, COALESCE(not_ready_since, 'epoch')::timestamptz AS since
-FROM runners
-WHERE not_ready_audience = 'orchestrator' AND deleted_at IS NULL
-ORDER BY name
+SELECT r.id, r.name, k.kind::text AS kind, k.cause::text AS cause, k.since::timestamptz AS since
+FROM runners r
+CROSS JOIN LATERAL (
+    VALUES
+        ('runner_not_ready', COALESCE(r.not_ready_cause, ''), COALESCE(r.not_ready_since, 'epoch'), r.not_ready_audience),
+        ('runner_disconnected', '', COALESCE(r.disconnected_reported_at, 'epoch'), r.disconnected_audience)
+) AS k (kind, cause, since, audience)
+WHERE k.audience = 'orchestrator' AND r.deleted_at IS NULL
+ORDER BY r.name, r.id, k.kind
 `
 
 type ListOrchestratorRunnersRow struct {
 	ID    uuid.UUID
 	Name  string
+	Kind  string
 	Cause string
 	Since time.Time
 }
 
-// The runners that are not ready and wait with the orchestrator.
+// The runners that are not ready or not connected and wait with the
+// orchestrator, a runner once for each of the two. since is when its clock
+// started: when it stopped being ready, or when it was reported as not
+// connected.
 func (q *Queries) ListOrchestratorRunners(ctx context.Context) ([]ListOrchestratorRunnersRow, error) {
 	rows, err := q.db.Query(ctx, listOrchestratorRunners)
 	if err != nil {
@@ -312,6 +343,7 @@ func (q *Queries) ListOrchestratorRunners(ctx context.Context) ([]ListOrchestrat
 		if err := rows.Scan(
 			&i.ID,
 			&i.Name,
+			&i.Kind,
 			&i.Cause,
 			&i.Since,
 		); err != nil {

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -37,6 +38,9 @@ func (e *env) blockers() []string {
 		}
 		if b.Version != nil {
 			parts = append(parts, *b.Version)
+		}
+		if b.Since != nil {
+			parts = append(parts, b.Since.UTC().Format(time.RFC3339))
 		}
 		out = append(out, strings.Join(parts, " "))
 	}
@@ -76,6 +80,29 @@ func TestRunBlockers(t *testing.T) {
 	if got := e.blockers(); !slices.Equal(got, want) {
 		t.Fatalf("every kind:\n%v\nwant\n%v", got, want)
 	}
+
+	// A reported runner has one entry: outdated before not connected before not ready.
+	t.Run("a runner that is not connected", func(t *testing.T) {
+		const report = `UPDATE runners SET disconnected_since = $2, disconnected_reported_at = now(),
+			disconnected_audience = 'person' WHERE id = ANY($1)`
+		gone := e.runnerWith("d-gone", true, capacity{"claude", "claude-gone", 1}, capacity{"codex", "codex-gone", 1})
+		since := time.Date(2026, 12, 25, 1, 30, 0, 0, time.UTC)
+		e.exec(report, []uuid.UUID{host, old, gone}, since)
+		want := []string{
+			"billing_unknown claude-unknown",
+			"api_without_budget claude-api",
+			"capacity_without_account a-bare codex",
+			"capacity_without_account a-bare opencode",
+			"runner_disconnected b-host 2026-12-25T01:30:00Z",
+			"runner_disconnected d-gone 2026-12-25T01:30:00Z",
+			"runner_outdated c-old 0.5.0",
+		}
+		if got := e.blockers(); !slices.Equal(got, want) {
+			t.Errorf("with runners that are not connected:\n%v\nwant\n%v", got, want)
+		}
+		e.exec("UPDATE runners SET disconnected_since = NULL")
+		e.exec("UPDATE runners SET enabled = false WHERE id = $1", gone)
+	})
 
 	t.Run("a daily budget is enough", func(t *testing.T) {
 		decode[[]gen.Budget](t, e.do(http.MethodPut, "/budgets", []map[string]any{{"account": "claude-api", "daily_usd": 5}}), http.StatusOK)

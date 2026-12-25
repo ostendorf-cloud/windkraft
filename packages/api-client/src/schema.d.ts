@@ -4905,7 +4905,7 @@ export interface components {
             level: components["schemas"]["NotificationLevel"];
         };
         NotificationPreferences: {
-            /** @description Whether what waits with the orchestrator, and runners that are not ready, are sent too. While the orchestrator is on, what waits with it goes to the webhook only, as its level is `normal`. */
+            /** @description Whether what waits with the orchestrator, and runners that are not ready or not connected, are sent too. While the orchestrator is on, what waits with it goes to the webhook only, as its level is `normal`. */
             include_orchestrator: boolean;
             /** @description The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back. */
             quiet_hours: components["schemas"]["QuietHours"] | null;
@@ -6105,6 +6105,8 @@ export interface components {
          * @description Why a notification was sent. `human_step`, `needs_attention` and
          *     `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
          *     `runner_not_ready`: a runner cannot prepare runs. It is about no task.
+         *     `runner_disconnected`: an enabled runner has had no connection for 10
+         *     minutes. It is about no task.
          *     `secret_caught`: a runner found a secret in a run; see `secret`.
          *     `proposal`: the orchestrator proposes an action. It may be about no task.
          *     `grouped`: one push that stands for several notifications, see `count`.
@@ -6114,7 +6116,7 @@ export interface components {
          *     `usage_review`: a usage review has its report. It is about no task.
          * @enum {string}
          */
-        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red" | "orchestrator_not_reacting" | "usage_review";
+        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red" | "orchestrator_not_reacting" | "usage_review" | "runner_disconnected";
         /**
          * @description `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
          * @enum {string}
@@ -7582,10 +7584,11 @@ export interface components {
          * @description `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
          *     billed by API and has no budget. `capacity_without_account`: a capacity has no account.
          *     `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
-         *     the runner because it is older.
+         *     the runner because it is older. `runner_disconnected`: an enabled runner has had no connection for
+         *     10 minutes.
          * @enum {string}
          */
-        RunBlockerKind: "billing_unknown" | "api_without_budget" | "capacity_without_account" | "runner_not_ready" | "runner_outdated";
+        RunBlockerKind: "billing_unknown" | "api_without_budget" | "capacity_without_account" | "runner_not_ready" | "runner_outdated" | "runner_disconnected";
         RunBlocker: {
             kind: components["schemas"]["RunBlockerKind"];
             /** @description The account, for `billing_unknown` and `api_without_budget`. */
@@ -7601,6 +7604,11 @@ export interface components {
             not_ready?: components["schemas"]["RunnerNotReady"];
             /** @description The version of an outdated runner, empty when it sent none. */
             version?: string;
+            /**
+             * Format: date-time
+             * @description When the runner was seen last. Present only for `runner_disconnected`.
+             */
+            since?: string;
         };
         SchedulerUpdate: {
             paused: boolean;
@@ -7633,25 +7641,30 @@ export interface components {
         PushPayload: {
             /**
              * Format: uuid
-             * @description Absent for `runner_not_ready`, and for `secret_caught` of a run and `proposal` of an action without a task.
+             * @description Absent for `runner_not_ready` and `runner_disconnected`, and for `secret_caught` of a run and `proposal` of an action without a task.
              */
             task_id?: string;
             /** @description Absent when `task_id` is. */
             task_number?: number;
-            /** @description The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught` of a run and for `proposal` of an action without a task. */
+            /** @description The title of the task, or for `runner_not_ready` and `runner_disconnected` the name of the runner. Empty for `secret_caught` of a run and for `proposal` of an action without a task. */
             title: string;
             reason: components["schemas"]["NotificationReason"];
             /**
              * Format: uuid
-             * @description Present only for `runner_not_ready`.
+             * @description Present only for `runner_not_ready` and `runner_disconnected`.
              */
             runner_id?: string;
+            /**
+             * Format: date-time
+             * @description When the runner was seen last. Present only for `runner_disconnected`.
+             */
+            since?: string;
             cause?: components["schemas"]["RunnerNotReadyCause"];
             locale: string;
             secret?: components["schemas"]["NotificationSecret"];
             orchestrator?: components["schemas"]["NotificationOrchestrator"];
             level?: components["schemas"]["NotificationLevel"];
-            /** @description Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id` and `cause` are absent. */
+            /** @description Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id`, `since` and `cause` are absent. */
             count?: number;
         };
         /** @description The webhook of a user, without its secret. */

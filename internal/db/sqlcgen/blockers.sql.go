@@ -15,7 +15,8 @@ import (
 const listBlockerCapacities = `-- name: ListBlockerCapacities :many
 
 SELECT r.id AS runner_id, r.name AS runner_name, r.version, r.not_ready_cause, r.not_ready_reason,
-       r.not_ready_since, r.outdated_since, c.agent_type, c.account
+       r.not_ready_since, r.outdated_since,
+       r.disconnected_since, c.agent_type, c.account
 FROM runners r
 JOIN runner_capacities c ON c.runner_id = r.id AND c.slots > 0
 WHERE r.enabled AND r.deleted_at IS NULL
@@ -23,15 +24,16 @@ ORDER BY r.name, r.id, c.agent_type
 `
 
 type ListBlockerCapacitiesRow struct {
-	RunnerID       uuid.UUID
-	RunnerName     string
-	Version        *string
-	NotReadyCause  *string
-	NotReadyReason *string
-	NotReadySince  *time.Time
-	OutdatedSince  *time.Time
-	AgentType      string
-	Account        *string
+	RunnerID          uuid.UUID
+	RunnerName        string
+	Version           *string
+	NotReadyCause     *string
+	NotReadyReason    *string
+	NotReadySince     *time.Time
+	OutdatedSince     *time.Time
+	DisconnectedSince *time.Time
+	AgentType         string
+	Account           *string
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -54,6 +56,7 @@ func (q *Queries) ListBlockerCapacities(ctx context.Context) ([]ListBlockerCapac
 			&i.NotReadyReason,
 			&i.NotReadySince,
 			&i.OutdatedSince,
+			&i.DisconnectedSince,
 			&i.AgentType,
 			&i.Account,
 		); err != nil {

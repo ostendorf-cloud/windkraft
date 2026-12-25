@@ -6529,7 +6529,7 @@ components:
       type: object
       required: [include_orchestrator, quiet_hours, away_until]
       properties:
-        include_orchestrator: { type: boolean, description: "Whether what waits with the orchestrator, and runners that are not ready, are sent too. While the orchestrator is on, what waits with it goes to the webhook only, as its level is `normal`." }
+        include_orchestrator: { type: boolean, description: "Whether what waits with the orchestrator, and runners that are not ready or not connected, are sent too. While the orchestrator is on, what waits with it goes to the webhook only, as its level is `normal`." }
         quiet_hours:
           nullable: true
           description: The hours of every day in which only urgent messages are pushed, or `null` for none. The webhook is not held back.
@@ -7922,6 +7922,8 @@ components:
         Why a notification was sent. `human_step`, `needs_attention` and
         `secret_caught` are the reasons of `InboxReason`. `done`: the task is done.
         `runner_not_ready`: a runner cannot prepare runs. It is about no task.
+        `runner_disconnected`: an enabled runner has had no connection for 10
+        minutes. It is about no task.
         `secret_caught`: a runner found a secret in a run; see `secret`.
         `proposal`: the orchestrator proposes an action. It may be about no task.
         `grouped`: one push that stands for several notifications, see `count`.
@@ -7929,7 +7931,7 @@ components:
         repair task. `orchestrator_not_reacting`: the orchestrator does not react
         and its items went to a person; see `orchestrator`. It is about no task.
         `usage_review`: a usage review has its report. It is about no task.
-      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, proposal, grouped, default_branch_red, orchestrator_not_reacting, usage_review]
+      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, proposal, grouped, default_branch_red, orchestrator_not_reacting, usage_review, runner_disconnected]
     SecretSource:
       type: string
       enum: [github_login, runner_token, variable, pattern]
@@ -9167,8 +9169,9 @@ components:
         `billing_unknown`: an account on a runner has unknown billing. `api_without_budget`: an account is
         billed by API and has no budget. `capacity_without_account`: a capacity has no account.
         `runner_not_ready`: the host of a runner cannot prepare runs. `runner_outdated`: the server refuses
-        the runner because it is older.
-      enum: [billing_unknown, api_without_budget, capacity_without_account, runner_not_ready, runner_outdated]
+        the runner because it is older. `runner_disconnected`: an enabled runner has had no connection for
+        10 minutes.
+      enum: [billing_unknown, api_without_budget, capacity_without_account, runner_not_ready, runner_outdated, runner_disconnected]
     RunBlocker:
       type: object
       required: [kind]
@@ -9180,6 +9183,7 @@ components:
         agent_type: { $ref: "#/components/schemas/AgentType" }
         not_ready: { $ref: "#/components/schemas/RunnerNotReady" }
         version: { type: string, description: "The version of an outdated runner, empty when it sent none." }
+        since: { type: string, format: date-time, description: "When the runner was seen last. Present only for `runner_disconnected`." }
     SchedulerUpdate:
       type: object
       required: [paused]
@@ -9223,16 +9227,17 @@ components:
         task_id:
           type: string
           format: uuid
-          description: Absent for `runner_not_ready`, and for `secret_caught` of a run and `proposal` of an action without a task.
+          description: Absent for `runner_not_ready` and `runner_disconnected`, and for `secret_caught` of a run and `proposal` of an action without a task.
         task_number: { type: integer, description: Absent when `task_id` is. }
         title:
           type: string
           maxLength: 200
           description: >-
-            The title of the task, or for `runner_not_ready` the name of the runner. Empty for `secret_caught`
+            The title of the task, or for `runner_not_ready` and `runner_disconnected` the name of the runner. Empty for `secret_caught`
             of a run and for `proposal` of an action without a task.
         reason: { $ref: "#/components/schemas/NotificationReason" }
-        runner_id: { type: string, format: uuid, description: Present only for `runner_not_ready`. }
+        runner_id: { type: string, format: uuid, description: Present only for `runner_not_ready` and `runner_disconnected`. }
+        since: { type: string, format: date-time, description: "When the runner was seen last. Present only for `runner_disconnected`." }
         cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
         locale: { type: string }
         secret: { $ref: "#/components/schemas/NotificationSecret" }
@@ -9243,7 +9248,7 @@ components:
           minimum: 2
           description: >-
             Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the
-            title of one of them, and `task_id`, `task_number`, `runner_id` and `cause` are absent.
+            title of one of them, and `task_id`, `task_number`, `runner_id`, `since` and `cause` are absent.
 
     Webhook:
       type: object

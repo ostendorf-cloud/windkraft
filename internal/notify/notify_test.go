@@ -584,3 +584,42 @@ func TestARunnerThatIsNotReadyIsPushedToOptedInUsersOnly(t *testing.T) {
 		t.Errorf("status = %s", status)
 	}
 }
+
+func TestARunnerThatIsNotConnectedIsPushedWithoutAUserWebhook(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a, b := w.user(), w.user()
+	w.subscription(a, "https://push.example.com/a")
+	w.subscription(b, "https://push.example.com/b")
+	w.webhook(a, true)
+	w.webhook(b, true)
+	w.exec("UPDATE users SET notify_orchestrator = true WHERE id = $1", b)
+	runner := w.insert(`INSERT INTO runners (id, name, token_hash) VALUES (uuidv7(), 'box', sha256('box')) RETURNING id`)
+	ch := &fake{results: []notify.Result{{OK: true}}}
+	s := w.service(ch)
+	since := w.clock.now().Add(-10 * time.Minute)
+	n := engine.Notification{
+		Kind: engine.NotifyRunnerDisconnected, Audience: "orchestrator", RunnerID: runner, Title: "box",
+		Since: &since, OccurredAt: w.clock.now(),
+	}
+	if err := s.Notify(t.Context(), sqlcgen.New(w.pool), n); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Expand(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if total, push := w.count("SELECT count(*) FROM notification_deliveries"), w.count(`SELECT count(*) FROM notification_deliveries d
+		JOIN users u ON d.user_id = u.id WHERE u.notify_orchestrator AND d.channel = 'push'`); total != 1 || push != 1 {
+		t.Fatalf("deliveries = %d, pushes to the person with the switch = %d", total, push)
+	}
+	if err := s.Release(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if sent, err := s.SendDue(t.Context()); err != nil || sent != 1 {
+		t.Fatalf("SendDue = %d, %v", sent, err)
+	}
+	if got := ch.notes[0]; got.Kind != engine.NotifyRunnerDisconnected || got.RunnerID != runner || got.Title != "box" ||
+		got.Since == nil || !got.Since.Equal(since) {
+		t.Errorf("message = %+v", got)
+	}
+}
