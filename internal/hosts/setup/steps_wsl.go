@@ -24,11 +24,32 @@ func wslStaleScript(config, proc string) string {
 	return `test "$(stat -c %Y ` + config + `)" -le "$(($(awk '$1 == "btime" { print $2 }' ` + proc + `/stat) + $(sed 's/.*) //' ` + proc + `/1/stat | awk '{ print $20 }') / $(getconf CLK_TCK)))"`
 }
 
-// WSLStep fails while agents could reach Windows: while a Windows drive is mounted, or Windows
-// programs can start. Both are turned off in /etc/wsl.conf, which counts from the next start of
-// the distribution.
-func WSLStep() ops.Step {
-	return ops.Step{Key: "wsl", Check: wslCheck}
+// WSLSteps returns the steps of a WSL 2 distribution that a check and a setup share. The step wsl
+// fails while agents could reach Windows: while a Windows drive is mounted, or Windows programs can
+// start. Both are turned off in /etc/wsl.conf, which counts from the next start of the
+// distribution. The step wsl-loopback only reports and changes nothing.
+func WSLSteps() []ops.Step {
+	return []ops.Step{{Key: "wsl", Check: wslCheck}, {Key: "wsl-loopback", Check: wslLoopbackCheck}}
+}
+
+const loopbackGuide = "https://docs.windkraft.dev/guides/run-a-runner-on-windows#a-closed-local-port-hangs"
+
+// wslLoopbackCheck says whether connections to closed ports on 127.0.0.1 can hang. In the mirrored
+// networking mode WSL sends them through loopback0 to Windows, and the refusal does not come back:
+// https://github.com/microsoft/WSL/issues/10855. It reads the route and not the interfaces:
+// loopback0 also exists when a routing rule keeps 127.0.0.0/8 inside Linux.
+func wslLoopbackCheck(ctx context.Context, s *ops.Session) (bool, string, error) {
+	res, err := s.Remote.Run(ctx, "ip route get 127.0.0.1", nil)
+	if err != nil {
+		return false, "", err
+	}
+	switch {
+	case res.ExitCode != 0:
+		return true, "Not checked, because the route to 127.0.0.1 could not be read.", nil
+	case strings.Contains(res.Stdout+" ", " dev loopback0 "):
+		return true, "WSL runs in mirrored mode, so a connection to a closed port on 127.0.0.1 can hang for about two minutes. Nothing was changed. See " + loopbackGuide, nil
+	}
+	return true, "Connections to 127.0.0.1 stay inside Linux.", nil
 }
 
 // clockUndo gives systemd-timesyncd back the clock that the step wsl-clock took from it.

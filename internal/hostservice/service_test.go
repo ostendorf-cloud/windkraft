@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
@@ -169,6 +170,93 @@ func TestWSLLeavesTheClockToWindows(t *testing.T) {
 				t.Errorf("a second run: %s", again.Message)
 			}
 		})
+	}
+}
+
+// lostRemote is a connection that ends before the command answers.
+type lostRemote struct{ fakeRemote }
+
+var errLost = errors.New("connection lost")
+
+func (lostRemote) Run(context.Context, string, []byte) (ops.Result, error) {
+	return ops.Result{}, errLost
+}
+
+func TestWSLReportsAClosedPortThatCanHang(t *testing.T) {
+	t.Parallel()
+	const guide = "https://docs.windkraft.dev/guides/run-a-runner-on-windows#a-closed-local-port-hangs"
+	s := service()
+	s.WSL = true
+	for name, tt := range map[string]struct {
+		route   hoststest.Answer
+		lost    bool
+		state   gen.HostStepState
+		message []string
+	}{
+		"mirrored": {
+			route: hoststest.Answer{Out: "127.0.0.1 via 169.254.73.152 dev loopback0 table 127 src 127.0.0.1 uid 999\n"},
+			state: gen.HostStepStateSucceeded, message: []string{"mirrored mode", "about two minutes", "Nothing was changed", guide},
+		},
+		"inside Linux": {
+			route: hoststest.Answer{Out: "local 127.0.0.1 dev lo table local src 127.0.0.1 uid 0\n"},
+			state: gen.HostStepStateSucceeded, message: []string{"Connections to 127.0.0.1 stay inside Linux."},
+		},
+		"no ip": {
+			route: hoststest.Answer{Err: "sh: 1: ip: not found\n", Code: 127},
+			state: gen.HostStepStateSucceeded, message: []string{"Not checked, because the route to 127.0.0.1 could not be read."},
+		},
+		"connection lost": {lost: true, state: gen.HostStepStateFailed, message: []string{errLost.Error()}},
+	} {
+		for _, kind := range []string{"check", "setup"} {
+			t.Run(name+", "+kind, func(t *testing.T) {
+				t.Parallel()
+				machine := setuptest.New()
+				machine.LoopbackRoute = tt.route
+				var remote ops.Remote = fakeRemote{machine}
+				if tt.lost {
+					remote = lostRemote{fakeRemote{machine}}
+				}
+				steps, err := s.steps(&hostwire.HostOperation{Kind: kind, Setup: setupForm()}, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				i := slices.IndexFunc(steps, func(st ops.Step) bool { return st.Key == "wsl-loopback" })
+				if i < 0 {
+					t.Fatal("no step wsl-loopback")
+				}
+				var got gen.HostStep
+				ops.Run(t.Context(), steps[i:i+1], &ops.Session{Remote: remote}, time.Now, func(list []gen.HostStep) { got = list[0] })
+				if got.State != tt.state {
+					t.Errorf("state = %s: %s", got.State, got.Message)
+				}
+				for _, want := range tt.message {
+					if !strings.Contains(got.Message, want) {
+						t.Errorf("message %q lacks %q", got.Message, want)
+					}
+				}
+				if len(machine.Applied()) != 0 {
+					t.Errorf("applied %v", machine.Applied())
+				}
+			})
+		}
+	}
+}
+
+func TestOnlyWSLReadsTheRouteOfLoopback(t *testing.T) {
+	t.Parallel()
+	for _, wsl := range []bool{false, true} {
+		s := service()
+		s.WSL = wsl
+		for _, kind := range []string{"check", "setup", "update"} {
+			steps, err := s.steps(&hostwire.HostOperation{Kind: kind, Setup: setupForm()}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := slices.ContainsFunc(steps, func(st ops.Step) bool { return st.Key == "wsl-loopback" })
+			if want := wsl && kind != "update"; got != want {
+				t.Errorf("WSL %v, %s: wsl-loopback = %v, want %v", wsl, kind, got, want)
+			}
+		}
 	}
 }
 
