@@ -228,6 +228,21 @@ func main() {
 			}
 		}
 		writeResult(resultPath, `{"outcome":"done","comment":"c"}`)
+	case "pnpm":
+		// Installs the packages of the folder web with the pnpm the brief names.
+		for _, line := range strings.Split(string(brief), "\n") {
+			if program, ok := strings.CutPrefix(line, "pnpm="); ok {
+				cmd := exec.Command(program, "install", "--no-frozen-lockfile")
+				cmd.Dir = filepath.Join(cwd, "web")
+				out, err := cmd.CombinedOutput()
+				fmt.Printf("%s\n", out)
+				if err != nil {
+					fmt.Println("pnpm failed:", err)
+					os.Exit(5)
+				}
+			}
+		}
+		writeResult(resultPath, `{"outcome":"done","comment":"installed"}`)
 	case "link_out":
 		// Puts a link to a file of the host where the result belongs.
 		for _, line := range strings.Split(string(brief), "\n") {

@@ -5,14 +5,23 @@
 package runner_test
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha512"
+	"encoding/base64"
 	"errors"
+	"fmt"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -684,4 +693,109 @@ func TestABoxShowsTheTemporaryFolderOfItsRunAsTmp(t *testing.T) {
 	if _, err := os.Lstat(tempDirOf(g, start.RunID)); !os.IsNotExist(err) {
 		t.Errorf("the folder on the host is still there: %v", err)
 	}
+}
+
+// Two tasks of one repository install the same package. The clone and the cache of
+// pnpm are two mounts of the box, and pnpm would put its store into the clone.
+func TestTheTasksOfARepositoryShareTheStoreOfPnpm(t *testing.T) {
+	t.Parallel()
+	pnpm := realPnpm(t)
+	g, home := boxedRig(t, func(o *runner.Options) { o.BoundaryReadPaths = []string{filepath.Dir(pnpm)} })
+	registry, downloads := npmRegistry(t)
+
+	seed := filepath.Join(t.TempDir(), "seed")
+	g.git(home, "clone", "--quiet", g.remote, seed)
+	if err := os.Mkdir(filepath.Join(seed, "web"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"package.json": `{"name":"web","private":true,"dependencies":{"dep":"1.0.0"}}`,
+		".npmrc":       "registry=" + registry + "/\n",
+	} {
+		if err := os.WriteFile(filepath.Join(seed, "web", name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.git(seed, "add", ".")
+	g.git(seed, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "chore: add a web app")
+	g.git(seed, "push", "--quiet", "origin", "main")
+
+	install := func(start wire.Start, fin wire.Finished) {
+		t.Helper()
+		if fin.Result == nil {
+			t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(start.RunID))
+		}
+		worktree := filepath.Join(g.ws.Root(), "tasks", start.TaskID.String(), "worktree")
+		if _, err := os.Stat(filepath.Join(worktree, "web/node_modules/dep/package.json")); err != nil {
+			t.Errorf("pnpm installed nothing, so the test proves nothing: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(worktree, ".pnpm-store")); err == nil {
+			t.Error("pnpm made its store in the clone of the task")
+		}
+		if n := downloads.Load(); n != 1 {
+			t.Errorf("the package was downloaded %d times, want once for all tasks", n)
+		}
+	}
+	brief := "mode=pnpm\npnpm=" + pnpm + "\n"
+	first, fin := runOne(t, g, brief)
+	install(first, fin)
+	g.srv.ack(first.RunID)
+	other := newStart(brief)
+	other.Branch, other.TaskNumber = "windkraft/8", 8
+	g.srv.send(other)
+	install(other, g.srv.waitFinished(other.RunID, 1))
+	if _, err := os.Stat(filepath.Join(g.ws.Root(), "caches/example__shop/pnpm/store")); err != nil {
+		t.Errorf("the store is not in the cache of the repository: %v", err)
+	}
+}
+
+// npmRegistry serves the package dep and counts the downloads of its archive.
+func npmRegistry(t *testing.T) (string, *atomic.Int32) {
+	t.Helper()
+	var archive bytes.Buffer
+	zipped := gzip.NewWriter(&archive)
+	files := tar.NewWriter(zipped)
+	manifest := `{"name":"dep","version":"1.0.0"}`
+	if err := files.WriteHeader(&tar.Header{Name: "package/package.json", Mode: 0o644, Size: int64(len(manifest))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := files.Write([]byte(manifest)); err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(files.Close(), zipped.Close()); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha512.Sum512(archive.Bytes())
+	var downloads atomic.Int32
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	info := fmt.Sprintf(`{"name":"dep","dist-tags":{"latest":"1.0.0"},"time":{"1.0.0":"2020-01-01T00:00:00.000Z"},`+
+		`"versions":{"1.0.0":{"name":"dep","version":"1.0.0","dist":{"tarball":"%s/dep.tgz","integrity":"sha512-%s"}}}}`,
+		srv.URL, base64.StdEncoding.EncodeToString(sum[:]))
+	mux.HandleFunc("/dep", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(info))
+	})
+	mux.HandleFunc("/dep.tgz", func(w http.ResponseWriter, _ *http.Request) {
+		downloads.Add(1)
+		_, _ = w.Write(archive.Bytes())
+	})
+	return srv.URL, &downloads
+}
+
+// realPnpm is the pnpm mise.toml pins, not its shim, which needs mise. A host
+// without it skips the test, except in CI on Linux, where the test has a box. The
+// job for macOS installs no pnpm.
+func realPnpm(t *testing.T) string {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "mise", "which", "pnpm").Output()
+	path := strings.TrimSpace(string(out))
+	if err != nil || path == "" {
+		if os.Getenv("CI") != "" && runtime.GOOS == "linux" {
+			t.Fatalf("pnpm is missing: %v", err)
+		}
+		t.Skip("mise has no pnpm")
+	}
+	return path
 }
