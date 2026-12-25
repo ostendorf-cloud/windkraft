@@ -84,9 +84,6 @@ func TestReadTokenIsRefusedWhenItDoesNotCount(t *testing.T) {
 		"the run ended": func(e *env, run, _ uuid.UUID) {
 			e.exec(`UPDATE runs SET state = 'succeeded', ended_at = now() WHERE id = $1`, run)
 		},
-		"the runner is disabled": func(e *env, _, runner uuid.UUID) {
-			e.exec(`UPDATE runners SET enabled = false WHERE id = $1`, runner)
-		},
 		"the runner has no read access": func(e *env, _, runner uuid.UUID) {
 			e.exec(`UPDATE runners SET read_access = false WHERE id = $1`, runner)
 		},
@@ -104,6 +101,22 @@ func TestReadTokenIsRefusedWhenItDoesNotCount(t *testing.T) {
 				t.Errorf("after: GET /v1/tasks = %d, want 401", got)
 			}
 		})
+	}
+}
+
+func TestReadTokenWorksWhileTheRunnerIsPaused(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	run := e.seedRun(e.runnerID, "running")
+	tok := e.readTokenOf(run.RunID)
+
+	e.exec(`UPDATE runners SET enabled = false WHERE id = $1`, e.runnerID)
+	if got := e.readStatus(http.MethodGet, "/v1/tasks", tok); got != http.StatusOK {
+		t.Errorf("paused runner: GET /v1/tasks = %d, want 200", got)
+	}
+	e.exec(`UPDATE runners SET read_access = false WHERE id = $1`, e.runnerID)
+	if got := e.readStatus(http.MethodGet, "/v1/tasks", tok); got != http.StatusUnauthorized {
+		t.Errorf("no read access: GET /v1/tasks = %d, want 401", got)
 	}
 }
 

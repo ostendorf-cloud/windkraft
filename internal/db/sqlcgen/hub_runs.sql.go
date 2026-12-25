@@ -159,7 +159,7 @@ JOIN sessions s ON s.id = r.session_id
 JOIN runners n ON n.id = s.runner_id
 WHERE r.read_token_hash = $1
   AND r.state IN ('starting', 'running')
-  AND n.enabled AND n.read_access
+  AND n.read_access
 `
 
 type GetRunByReadTokenRow struct {
@@ -169,8 +169,8 @@ type GetRunByReadTokenRow struct {
 	OrchestratorTurnID *uuid.UUID
 }
 
-// The run a read token belongs to, only while the run lives and its runner is
-// enabled and allows read access.
+// The run a read token belongs to, only while the run lives and its runner
+// allows read access. A paused runner finishes its runs, so their tokens go on.
 func (q *Queries) GetRunByReadToken(ctx context.Context, hash []byte) (GetRunByReadTokenRow, error) {
 	row := q.db.QueryRow(ctx, getRunByReadToken, hash)
 	var i GetRunByReadTokenRow
