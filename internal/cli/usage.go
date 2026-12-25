@@ -98,7 +98,7 @@ func PointSums(p gen.UsageSeriesPoint) gen.UsageSums {
 	return gen.UsageSums{
 		Runs: p.Runs, RunSeconds: p.RunSeconds, InputTokens: p.InputTokens, OutputTokens: p.OutputTokens,
 		CacheReadTokens: p.CacheReadTokens, CacheCreationTokens: p.CacheCreationTokens, CostUsd: p.CostUsd,
-		Requests: p.Requests, CostedRequests: p.CostedRequests,
+		Requests: p.Requests, CostedRequests: p.CostedRequests, EstimatedRequests: p.EstimatedRequests,
 	}
 }
 

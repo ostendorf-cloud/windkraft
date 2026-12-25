@@ -129,7 +129,7 @@ func TestUsageWithoutBudgets(t *testing.T) {
 func seriesAPI(t *testing.T) *httptest.Server {
 	t.Helper()
 	const id = "0192f0a0-0000-7000-8000-000000000042"
-	sums := usageNumbers + `,"requests":10,"costed_requests":7`
+	sums := usageNumbers + `,"requests":10,"costed_requests":7,"estimated_requests":4`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -175,7 +175,10 @@ func TestUsageSeries(t *testing.T) {
 	srv := seriesAPI(t)
 	const head = "RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE COST USD"
 	const n = " 2 1m30s 100 20 30 4 1.50"
-	notes := []string{"", "Merged pull requests: 3", "The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests report no price."}
+	notes := []string{
+		"", "Merged pull requests: 3", "The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests have no cost.",
+		"windkraft estimated the cost of 4 of 10 requests, because the agent reported none.",
+	}
 	title := "Usage from 2026-12-01 00:00 to 2026-12-02 00:00 in buckets of 1h (UTC)"
 
 	res := run(t, envFor(srv), "", "usage", "series")
@@ -217,7 +220,8 @@ func TestTasksUsage(t *testing.T) {
 	}
 	wantLines(t, res.out, "Usage of task #42", "STEP RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE COST USD RUNNING",
 		"Plan"+n+" 0", "implement"+n+" 1", "TOTAL"+n+" 1", "",
-		"The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests report no price.")
+		"The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests have no cost.",
+		"windkraft estimated the cost of 4 of 10 requests, because the agent reported none.")
 
 	res = run(t, envFor(srv), "", "tasks", "usage", "42", "-o", "json")
 	var got struct {
