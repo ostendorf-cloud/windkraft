@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+import { CircleAlert } from '@lucide/vue'
+
 // The project whose decision records bind every project.
 const { t } = useI18n()
 const notify = useNotify()
@@ -78,6 +80,7 @@ async function save() {
         variant="destructive"
         role="alert"
       >
+        <CircleAlert />
         <UiAlertDescription>
           <p>{{ t(describeFailure(settings.error.value).messageKey) }}</p>
           <UiButton variant="outline" size="sm" class="mt-3" @click="settings.refetch()">{{
@@ -87,6 +90,7 @@ async function save() {
       </UiAlert>
       <form v-else novalidate class="flex flex-col gap-4" @submit.prevent="save">
         <UiAlert v-if="settings.status.value === 'error'" variant="destructive" role="alert">
+          <CircleAlert />
           <UiAlertDescription>
             <p>{{ t(describeFailure(settings.error.value).messageKey) }}</p>
             <UiButton type="button" variant="outline" size="sm" class="mt-3" @click="settings.refetch()">

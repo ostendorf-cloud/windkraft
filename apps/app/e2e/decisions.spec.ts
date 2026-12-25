@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 import { decisionId, longDecisionTitle } from './mock-decisions.ts'
 
@@ -81,12 +81,47 @@ test('a record shows what replaces it and links to GitHub', async ({ page }) => 
     /^https:\/\/github\.com\/example\/shop-api\/blob\//,
   )
   expect(await accessibilityFindings(page)).toEqual([])
-  // The way back keeps the filters.
-  await page.getByRole('link', { name: 'All decisions' }).click()
+  // A state that needs nobody is an outline badge, also when the record is accepted.
+  await page.goto(`/en-US/decisions/${decisionId(2)}`)
+  await expect(page.getByText('Accepted', { exact: true })).not.toHaveClass(/(^| )bg-primary( |$)/)
+  await page.goBack()
+  // The way back stands above the title and keeps the filters.
+  const back = page.getByRole('link', { name: 'All decisions' })
+  const title = page.getByRole('heading', { level: 1, name: 'Keep sessions in memory' })
+  expect((await back.boundingBox())!.y).toBeLessThan((await title.boundingBox())!.y)
+  await back.click()
   await expect(page).toHaveURL(/decisions\?status=superseded/)
 
   await page.goto(`/en-US/decisions/${decisionId(5)}`)
   await expect(page.getByText('example/team-rules 0009')).toBeVisible()
+})
+
+test('an accepted record has an outline badge in the list', async ({ page }) => {
+  await page.goto('/en-US/decisions')
+  const badge = rows(page).first().getByText('Accepted', { exact: true })
+  await expect(badge).toBeVisible()
+  await expect(badge).not.toHaveClass(/(^| )bg-primary( |$)/)
+})
+
+test.describe('load errors', () => {
+  test.use({ allowStatuses: [404, 500] })
+
+  test('a failed concept and failed settings show an icon and a retry', async ({ page }) => {
+    const fail = (route: Route) => route.fulfill({ status: 500, json: { code: 'internal' } })
+    await page.route(`${apiOrigin}/v1/projects/${shop}/concept`, fail)
+    await page.goto(`/en-US/decisions?project=${shop}`)
+    const concept = page.getByRole('region', { name: 'Concept' }).getByRole('alert')
+    await expect(concept.locator('svg.lucide-circle-alert')).toBeVisible()
+    await expect(concept.getByRole('button', { name: 'Try again' })).toBeVisible()
+
+    await page.route(`${apiOrigin}/v1/settings`, fail)
+    await page.goto('/en-US/settings')
+    const card = page
+      .getByRole('main')
+      .getByRole('alert')
+      .filter({ has: page.locator('svg.lucide-circle-alert') })
+    await expect(card.first()).toBeVisible()
+  })
 })
 
 test('markup in the text of a record stays text', async ({ page }) => {

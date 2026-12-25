@@ -32,7 +32,7 @@ const { t, locale } = useI18n()
         <span v-else class="min-w-0 text-sm wrap-anywhere text-muted-foreground">
           {{ repositoryName(decision.repository_url) }}
         </span>
-        <UiBadge :variant="decision.status === 'accepted' ? 'default' : 'outline'">
+        <UiBadge variant="outline">
           {{ t(`decisions.status.${decision.status}`) }}
         </UiBadge>
       </UiItemActions>

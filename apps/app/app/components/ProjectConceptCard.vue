@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+import { CircleAlert } from '@lucide/vue'
 import type { useConceptQuery } from '../composables/useQueries'
 
 // CONCEPT.md of the chosen project, with when it was read and what was left out. Every text comes from
@@ -30,6 +31,7 @@ const data = computed(() => props.query.data.value)
         <UiSkeleton class="h-16" />
       </div>
       <UiAlert v-else-if="!data" variant="destructive" role="alert">
+        <CircleAlert />
         <UiAlertDescription>
           <p>{{ t(describeFailure(query.error.value).messageKey) }}</p>
           <UiButton variant="outline" size="sm" class="mt-3" @click="query.refetch()">
