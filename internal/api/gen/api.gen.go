@@ -12107,7 +12107,7 @@ type ServerInterface interface {
 	// GetUsage Report the usage of runs by day
 	// (GET /usage)
 	GetUsage(w http.ResponseWriter, r *http.Request, params GetUsageParams)
-	// GetExternalUsage Report the usage of sessions outside windkraft
+	// GetExternalUsage Read the usage of sessions outside windkraft
 	// (GET /usage/external)
 	GetExternalUsage(w http.ResponseWriter, r *http.Request, params GetExternalUsageParams)
 	// ReportExternalUsage Report the usage of sessions outside windkraft
@@ -27011,7 +27011,7 @@ type StrictServerInterface interface {
 	// GetUsage Report the usage of runs by day
 	// (GET /usage)
 	GetUsage(ctx context.Context, request GetUsageRequestObject) (GetUsageResponseObject, error)
-	// GetExternalUsage Report the usage of sessions outside windkraft
+	// GetExternalUsage Read the usage of sessions outside windkraft
 	// (GET /usage/external)
 	GetExternalUsage(ctx context.Context, request GetExternalUsageRequestObject) (GetExternalUsageResponseObject, error)
 	// ReportExternalUsage Report the usage of sessions outside windkraft

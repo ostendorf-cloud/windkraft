@@ -2494,7 +2494,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Report the usage of sessions outside windkraft
+         * Read the usage of sessions outside windkraft
          * @description The usage of external sessions on the UTC days of the range, one row per name of the computer, account
          *     and model, most tokens first, with the totals. The range covers at most 366 days.
          */
