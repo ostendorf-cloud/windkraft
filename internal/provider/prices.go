@@ -2,7 +2,10 @@
 
 package provider
 
-import "time"
+import (
+	"math/big"
+	"time"
+)
 
 // A Price is what a provider asks for the tokens of a model from a date on: the
 // standard tier and, where the price grows with the size of a request, the price
@@ -19,6 +22,10 @@ type Price struct {
 	// lifetime. Zero means the provider lists none: a written token then counts
 	// at the input price.
 	CacheWrite int64
+	// CacheWriteLong is the price of a token written to the cache for the
+	// longest lifetime. Zero means there is none, and CacheWrite counts. Only
+	// SplitCost reads it: an estimate takes the shortest lifetime.
+	CacheWriteLong int64
 	// Source is the page of the provider that lists the price, read on Read.
 	Source string
 	Read   time.Time
@@ -98,11 +105,13 @@ func buildPrices() map[string][]Price {
 	add(googlePrices, first, 250, 25, 0, 1500, "gemini-3.1-flash-lite")
 	add(googlePrices, first, 500, 50, 0, 3000, "gemini-3-flash-preview")
 
-	// Anthropic: the cache write price is the one for 5 minutes. Antigravity
-	// offers the models with an effort suffix.
+	// Anthropic: CacheWrite is the price for 5 minutes and CacheWriteLong the
+	// one for 1 hour, which is twice the input price. Antigravity offers the
+	// models with an effort suffix.
 	claude := func(input, cacheRead, cacheWrite, output int64, bases ...string) {
 		for _, base := range bases {
 			add(anthropicPrices, first, input, cacheRead, cacheWrite, output, base)
+			m[base][len(m[base])-1].CacheWriteLong = 2 * input
 		}
 	}
 	claude(4000, 200, 5000, 20000, "claude-opus-5-5", "claude-opus-5-6")
@@ -139,31 +148,93 @@ func buildUnpriced() map[string]string {
 // cannot overflow.
 const maxPricedTokens = 1_000_000_000_000
 
+// priceAt returns the price of a model at a time. ok is false for a model
+// without one and for a count below zero or above 10^12.
+func priceAt(model string, at time.Time, counts ...int64) (price Price, ok bool) {
+	for _, n := range counts {
+		if n < 0 || n > maxPricedTokens {
+			return Price{}, false
+		}
+	}
+	for _, p := range prices[normalizeModel(model)] {
+		if !p.From.After(at) {
+			price, ok = p, true
+		}
+	}
+	return price, ok
+}
+
+// shortWrite is the price of a token written to the cache for the shortest
+// lifetime.
+func (p Price) shortWrite() int64 {
+	if p.CacheWrite == 0 {
+		return p.Input
+	}
+	return p.CacheWrite
+}
+
 // EstimateCost returns what the tokens of a request cost at list price, in
 // millionths of a US dollar, rounded half up. The price is the one that counted
 // at the time of the request. The name of the model is read as FamilyOfModel
 // reads it. ok is false for a model without a price and for a count below zero or
 // above 10^12.
 func EstimateCost(model string, at time.Time, input, cacheRead, cacheWrite, output int64) (micros int64, ok bool) {
-	for _, n := range []int64{input, cacheRead, cacheWrite, output} {
-		if n < 0 || n > maxPricedTokens {
-			return 0, false
-		}
-	}
-	var price *Price
-	entries := prices[normalizeModel(model)]
-	for i := range entries {
-		if !entries[i].From.After(at) {
-			price = &entries[i]
-		}
-	}
-	if price == nil {
+	price, ok := priceAt(model, at, input, cacheRead, cacheWrite, output)
+	if !ok {
 		return 0, false
 	}
-	writePrice := price.CacheWrite
-	if writePrice == 0 {
-		writePrice = price.Input
-	}
-	sum := input*price.Input + cacheRead*price.CacheRead + cacheWrite*writePrice + output*price.Output
+	sum := input*price.Input + cacheRead*price.CacheRead + cacheWrite*price.shortWrite() + output*price.Output
 	return (sum + 500) / 1000, true
+}
+
+// Split is the cost of a request by kind of token, in millionths of a US dollar.
+// The four parts add up to the cost.
+type Split struct {
+	Input, Output, CacheRead, CacheWrite int64
+	// Saved is what the request would have cost with all input at the input
+	// price, less its cost. It is negative when writing to the cache cost more
+	// than reading from it saved.
+	Saved int64
+}
+
+// maxSplitCost is the highest cost of a request SplitCost takes, so no part
+// overflows.
+const maxSplitCost = 1_000_000_000_000_000
+
+// SplitCost splits the cost of a request into its kinds of tokens by the list
+// prices at its time. Input, cache read and output count at list price, and the
+// cache writes get the rest of the cost, at least the price of the shortest and
+// at most that of the longest lifetime. The parts are then scaled to the cost,
+// so a cost that does not fit the list (a fast mode, a long request) splits in
+// proportion. The migration that split the runs of the past holds its own copy
+// of this rule and of the prices. ok is false for a model without a price, a
+// count EstimateCost refuses, a cost below zero or above 10^15, and a request
+// whose tokens have no price.
+func SplitCost(model string, at time.Time, input, cacheRead, cacheWrite, output, costMicros int64) (Split, bool) {
+	price, ok := priceAt(model, at, input, cacheRead, cacheWrite, output)
+	if !ok || costMicros < 0 || costMicros > maxSplitCost {
+		return Split{}, false
+	}
+	// The weights are in billionths of a dollar, as the prices are per billion.
+	wi, wr, wo := input*price.Input, cacheRead*price.CacheRead, output*price.Output
+	short := price.shortWrite()
+	long := max(short, price.CacheWriteLong)
+	ww := min(max(costMicros*1000-wi-wr-wo, cacheWrite*short), cacheWrite*long)
+	total := big.NewInt(wi + wr + ww + wo)
+	if total.Sign() == 0 {
+		return Split{}, false
+	}
+	// q is costMicros * x / total, rounded half up.
+	q := func(x int64) int64 {
+		n := new(big.Int).Mul(big.NewInt(costMicros), big.NewInt(x))
+		n.Lsh(n, 1).Add(n, total)
+		return n.Quo(n, new(big.Int).Lsh(total, 1)).Int64()
+	}
+	return Split{
+		Input:      q(wi),
+		CacheRead:  q(wi+wr) - q(wi),
+		CacheWrite: q(wi+wr+ww) - q(wi+wr),
+		Output:     costMicros - q(wi+wr+ww),
+		Saved:      q((input+cacheRead+cacheWrite)*price.Input+wo) - costMicros,
+	}, true
 }
