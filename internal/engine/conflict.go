@@ -43,7 +43,8 @@ func (d *decision) conflictRound(idx, next int) bool {
 		if d.t.ConflictRound == s.Key {
 			d.t.ConflictRound = ""
 		}
-		if d.t.OpenReturn == s.Key {
+		// A judging step behind the step that returned still has to settle it.
+		if d.t.OpenReturn == s.Key && !slices.ContainsFunc(d.steps[idx+1:], judges) {
 			d.t.OpenReturn = ""
 		}
 		return true

@@ -367,3 +367,41 @@ func TestAPersonResetsWhatTheReturnsLeft(t *testing.T) {
 		}
 	})
 }
+
+// planning walks to the CI check of a workflow in which Implement can send the
+// task back to a plan.
+func planning(t *testing.T) *conflictWalk {
+	t.Helper()
+	w := &conflictWalk{approvals: newApprovals(t)}
+	steps := judged()
+	steps[0] = agent("implement", o("implemented", "next"), o("needs_plan", "plan"))
+	w.steps = append([]gen.Step{agent("plan", o("planned", "next"))}, steps...)
+	w.change, w.commit = changeA, commitA
+	w.green(diffA)
+	w.at("ci", "checking")
+	return w
+}
+
+func TestAReturnBeforeTheJudgingStepsIsSettledByThem(t *testing.T) {
+	t.Parallel()
+	for name, red := range map[string]bool{"in the round of a conflict": false, "after a red check": true} {
+		for change, visits := range map[string]int{changeA: 1, changeB: 2} {
+			t.Run(name+" "+change, func(t *testing.T) {
+				t.Parallel()
+				w := planning(t)
+				w.answer("ci", "failed", !red)
+				w.back("implement", "needs_plan", "finding", diffA)
+				w.run("plan", "planned", diffA)
+				w.change, w.commit = change, commitB
+				w.run("implement", "implemented", diffB)
+				w.at("review", "waiting")
+				if got := w.task.Visits["review"]; got != visits {
+					t.Errorf("visits of review = %d, want %d", got, visits)
+				}
+				if open := w.task.ConflictRound != ""; open != (change == changeA) || w.task.OpenReturn != "" {
+					t.Errorf("round = %q, open = %q", w.task.ConflictRound, w.task.OpenReturn)
+				}
+			})
+		}
+	}
+}

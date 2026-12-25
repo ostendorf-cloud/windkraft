@@ -2313,7 +2313,7 @@
       "showTasks": "{value}, {column}, {row}: show the tasks",
       "returns": {
         "title": "Returns",
-        "text": "How often an agent or check step sent a task back to an earlier step, and why. Conflict means that the return only asked for a rebase.",
+        "text": "How often an agent or check step sent a task back to an earlier step, and why. Conflict means that the return only asked for a rebase onto the default branch or for a conflict with it to be resolved.",
         "caption": "Returns by reason"
       },
       "allReturns": "All returns",

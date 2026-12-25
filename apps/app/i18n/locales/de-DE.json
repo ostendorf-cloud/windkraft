@@ -2313,7 +2313,7 @@
       "showTasks": "{value}, {column}, {row}: Aufgaben anzeigen",
       "returns": {
         "title": "Rücksendungen",
-        "text": "Wie oft ein Agent- oder Prüfschritt eine Aufgabe zu einem früheren Schritt zurückgeschickt hat, und warum. Konflikt heißt, dass nur ein Rebase verlangt war.",
+        "text": "Wie oft ein Agent- oder Prüfschritt eine Aufgabe zu einem früheren Schritt zurückgeschickt hat, und warum. Konflikt heißt, dass nur ein Rebase auf den Standardbranch oder das Lösen eines Konflikts mit ihm verlangt war.",
         "caption": "Rücksendungen nach Grund"
       },
       "allReturns": "Alle Rücksendungen",
