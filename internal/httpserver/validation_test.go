@@ -78,6 +78,35 @@ func TestRequestValidation(t *testing.T) {
 			name: "missing body", method: http.MethodPost, target: "/v1/projects",
 			want: []gen.FieldError{{Field: "body", Code: gen.Required}},
 		},
+		{
+			name: "typo behind an allOf", method: http.MethodPatch, target: "/v1/tasks/0190a000-0000-7000-8000-000000000000",
+			body: `{"limits":{"cost_usd":1,"runs":1,"run_seconds":60,"cots":1}}`,
+			want: []gen.FieldError{{Field: "limits.cots", Code: gen.InvalidFormat}},
+		},
+		{
+			name: "typo two levels down", method: http.MethodPost, target: "/v1/hosts/0190a000-0000-7000-8000-000000000000/operations",
+			body: `{"kind":"setup","setup":{"agents":{"codx":true}}}`,
+			want: []gen.FieldError{{Field: "setup.agents.codx", Code: gen.InvalidFormat}},
+		},
+		{
+			name: "wrong value behind an allOf", method: http.MethodPost, target: "/v1/hosts/0190a000-0000-7000-8000-000000000000/operations",
+			body: `{"kind":"setup","setup":{"agents":{},"codex_slots":0}}`,
+			want: []gen.FieldError{{Field: "setup.codex_slots", Code: gen.OutOfRange}},
+		},
+		{
+			name: "NUL in a body", method: http.MethodPost, target: "/v1/projects",
+			body: `{"name":"a\u0000b","repository_url":"https://github.com/example/repo","workflow_id":"0190a000-0000-7000-8000-000000000000"}`,
+			want: []gen.FieldError{{Field: "name", Code: gen.InvalidFormat}},
+		},
+		{
+			name: "NUL in a nested list", method: http.MethodPost, target: "/v1/workflows",
+			body: `{"name":"x","steps":[{"key":"a","name":"a\u0000","type":"queue","outcomes":[{"key":"ok","to":"next"}]}]}`,
+			want: []gen.FieldError{{Field: "steps[0].name", Code: gen.InvalidFormat}},
+		},
+		{
+			name: "NUL in the query", method: http.MethodGet, target: "/v1/tasks?q=a%00b",
+			want: []gen.FieldError{{Field: "q", Code: gen.InvalidFormat}},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

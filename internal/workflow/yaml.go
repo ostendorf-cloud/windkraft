@@ -154,6 +154,10 @@ func ParseYAML(data []byte, schema *openapi3.SchemaRef) (gen.WorkflowWrite, erro
 		}
 		return gen.WorkflowWrite{}, problem.Invalid(fields...).WithCause(errors.New("import does not match the schema"))
 	}
+	// The body of an import is text to the validation of the request.
+	if fields := problem.NULFields(generic); len(fields) > 0 {
+		return gen.WorkflowWrite{}, problem.Invalid(fields...).WithCause(errors.New("import holds a NUL character"))
+	}
 	var out gen.WorkflowWrite
 	strict := json.NewDecoder(bytes.NewReader(raw))
 	strict.DisallowUnknownFields()

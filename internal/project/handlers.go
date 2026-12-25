@@ -93,7 +93,7 @@ func checkPushRule(w *gen.PushRuleWrite) (gen.PushRule, error) {
 			return rule, problem.Invalid(problem.Field(field, gen.TooShort))
 		case len(pattern) > wire.MaxBlockedPathLength:
 			return rule, problem.Invalid(problem.Field(field, gen.TooLong))
-		case strings.ContainsAny(pattern, "\x00\r\n"), !wire.ValidBlockedPattern(pattern):
+		case strings.ContainsAny(pattern, "\r\n"), !wire.ValidBlockedPattern(pattern):
 			return rule, problem.Invalid(problem.Field(field, gen.InvalidFormat))
 		}
 	}

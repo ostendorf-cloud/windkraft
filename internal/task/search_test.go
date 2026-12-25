@@ -70,11 +70,10 @@ func TestParseSearch(t *testing.T) {
 
 func TestParseSearchRefusesText(t *testing.T) {
 	t.Parallel()
-	for _, q := range []string{"a\x00b", "a\xffb"} {
-		_, err := parseSearch(&q)
-		var e *problem.Error
-		if !errors.As(err, &e) || e.Code != gen.ValidationFailed || e.Fields[0].Field != "q" {
-			t.Errorf("parseSearch(%q) = %v", q, err)
-		}
+	q := "a\xffb"
+	_, err := parseSearch(&q)
+	var e *problem.Error
+	if !errors.As(err, &e) || e.Code != gen.ValidationFailed || e.Fields[0].Field != "q" {
+		t.Errorf("parseSearch(%q) = %v", q, err)
 	}
 }
