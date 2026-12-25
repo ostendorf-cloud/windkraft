@@ -76,14 +76,96 @@ func (i *identified) commit(files map[string]string) {
 
 func (i *identified) identity() string {
 	i.t.Helper()
-	id, err := i.ws.DiffIdentity(context.Background(), i.taskID, branchOf(7), "main")
+	id, _ := i.identities()
+	return id
+}
+
+// identities returns the identity of the diff and that of the change alone.
+func (i *identified) identities() (identity, change string) {
+	i.t.Helper()
+	identity, change, err := i.ws.DiffIdentity(context.Background(), i.taskID, branchOf(7), "main")
 	if err != nil {
 		i.t.Fatal(err)
 	}
-	if !strings.HasPrefix(id, "v1:") || len(id) != 3+64 {
-		i.t.Fatalf("identity %q", id)
+	for _, id := range []string{identity, change} {
+		if !strings.HasPrefix(id, "v1:") || len(id) != 3+64 {
+			i.t.Fatalf("identity %q", id)
+		}
 	}
-	return id
+	return identity, change
+}
+
+// The server compares a new identity with a stored one: the way the first value
+// is computed must not change without a new version prefix.
+func TestDiffIdentityKeepsItsValue(t *testing.T) {
+	t.Parallel()
+	i := newIdentified(t)
+	i.commit(map[string]string{"b.bin": "\x00\x01", "end.txt": "no newline"})
+	const want = "v1:a3475538ab7931b2de3698e7901106667d968a6f6f9b6bdbf8bd84f835a053e7"
+	if got := i.identity(); got != want {
+		t.Errorf("identity = %s, want %s", got, want)
+	}
+}
+
+func TestChangeIdentity(t *testing.T) {
+	t.Parallel()
+	mode := func(i *identified) {
+		i.host.git(i.t, i.worktree, "update-index", "--chmod=+x", "code.txt")
+		i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: mode")
+	}
+	tests := []struct {
+		name   string
+		change func(i *identified)
+		same   bool
+	}{
+		{"a neighbor of a changed line that the default branch changed", func(i *identified) {
+			i.onMain(map[string]string{"code.txt": strings.Replace(code, "four", "FOUR", 1)})
+		}, true},
+		{"a neighbor of a changed line that the default branch removed", func(i *identified) {
+			i.onMain(map[string]string{"code.txt": strings.Replace(code, "nine\n", "", 1)})
+		}, true},
+		{"an added line", func(i *identified) {
+			i.commit(map[string]string{"code.txt": strings.Replace(code, "six", "SIX\nmore", 1)})
+		}, false},
+		{"a removed line", func(i *identified) {
+			i.commit(map[string]string{"code.txt": strings.Replace(code, "six\n", "", 1)})
+		}, false},
+		{"a changed line", func(i *identified) {
+			i.commit(map[string]string{"code.txt": strings.Replace(code, "six", "SEVEN", 1)})
+		}, false},
+		{"a change of white space only", func(i *identified) {
+			i.commit(map[string]string{"code.txt": strings.Replace(code, "six", "SIX ", 1)})
+		}, false},
+		{"a new mode", mode, false},
+		{"a new binary file", func(i *identified) { i.commit(map[string]string{"b.bin": "\x00\x01"}) }, false},
+		{"another path", func(i *identified) {
+			i.host.git(i.t, i.worktree, "mv", "other.txt", "another.txt")
+			i.host.git(i.t, i.worktree, "commit", "--quiet", "-m", "feat: rename")
+		}, false},
+		{"a generated path only", func(i *identified) { i.commit(map[string]string{"gen/out.txt": "2\n"}) }, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			i := newIdentified(t)
+			_, before := i.identities()
+			tt.change(i)
+			if _, after := i.identities(); (after == before) != tt.same {
+				t.Errorf("change identities %s, %s, want the same: %v", before, after, tt.same)
+			}
+		})
+	}
+}
+
+func TestChangeIdentityReadsTheContentOfABinaryFile(t *testing.T) {
+	t.Parallel()
+	i := newIdentified(t)
+	i.commit(map[string]string{"b.bin": "\x00a"})
+	_, before := i.identities()
+	i.commit(map[string]string{"b.bin": "\x00b"})
+	if _, after := i.identities(); after == before {
+		t.Errorf("another content keeps the change identity %s", after)
+	}
 }
 
 func TestDiffIdentity(t *testing.T) {
@@ -227,7 +309,7 @@ func TestDiffIdentityFails(t *testing.T) {
 			t.Parallel()
 			i := newIdentified(t)
 			tt.spoil(i)
-			if id, err := i.ws.DiffIdentity(context.Background(), i.taskID, branchOf(7), "main"); err == nil {
+			if id, _, err := i.ws.DiffIdentity(context.Background(), i.taskID, branchOf(7), "main"); err == nil {
 				t.Fatalf("identity %q, want an error", id)
 			}
 		})
@@ -281,7 +363,8 @@ func TestDiffIdentitySeesWhatPatchIDSkips(t *testing.T) {
 			i := newIdentified(t)
 			i.commit(tt.before)
 			identity := func() (string, error) {
-				return i.ws.DiffIdentity(context.Background(), i.taskID, branchOf(7), "main")
+				id, _, err := i.ws.DiffIdentity(context.Background(), i.taskID, branchOf(7), "main")
+				return id, err
 			}
 			before, errBefore := identity()
 			tt.change(i)
