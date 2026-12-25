@@ -32,7 +32,7 @@ type Hub interface {
 	CancelCheck(ctx context.Context, runnerID, checkID uuid.UUID) error
 	// Cleanup asks the runner to remove the workspace of a task. The hub
 	// repeats it after a reconnect until the runner confirmed, but not while
-	// the task is open and bound to the runner.
+	// the task is open and the runner has it bound or keeps its workspace.
 	Cleanup(ctx context.Context, runnerID, taskID uuid.UUID, taskNumber int64, branch string) error
 }
 
@@ -138,7 +138,8 @@ type Reports interface {
 	// checks and workspaces are what the runner reported. The engine decides
 	// what is lost, what must be stopped, what must be sent again, and
 	// returns those decisions. A clean-up the runner has not confirmed is sent
-	// again, but not while the task is open and bound to the runner.
+	// again, but not while the task is open and the runner has it bound or keeps
+	// its workspace.
 	RunnerConnected(ctx context.Context, runnerID uuid.UUID, hello Hello) (Reconcile, error)
 	// RunnerDisconnected is called when the connection ended.
 	RunnerDisconnected(ctx context.Context, runnerID uuid.UUID)

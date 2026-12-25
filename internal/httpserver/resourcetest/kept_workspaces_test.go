@@ -146,6 +146,32 @@ func TestARunnerThatKeepsWorkConnectsAgainWithoutACleanup(t *testing.T) {
 	}
 }
 
+// pendingCleanupSkipped reports whether a clean-up the runner has not confirmed
+// is left out when it connects.
+func (m *limitMove) pendingCleanupSkipped(runner uuid.UUID) bool {
+	m.t.Helper()
+	rec, err := m.svc.Reports().RunnerConnected(m.t.Context(), runner, engine.Hello{PendingCleanups: []uuid.UUID{m.task.Id}})
+	if err != nil {
+		m.t.Fatalf("RunnerConnected: %v", err)
+	}
+	return slices.Contains(rec.SkipCleanups, m.task.Id)
+}
+
+func TestAPendingCleanupLeavesAKeptWorkspaceUntilTheTaskIsOver(t *testing.T) {
+	t.Parallel()
+	m := newLimitMove(t)
+	m.hitLimit()
+
+	if !m.pendingCleanupSkipped(m.first) {
+		t.Error("a clean-up from before removes the work the runner keeps")
+	}
+
+	m.cancel()
+	if m.pendingCleanupSkipped(m.first) {
+		t.Error("the clean-up of a task that is over is skipped")
+	}
+}
+
 func TestTheEndOfATaskCleansUpEveryRunnerThatKeptWork(t *testing.T) {
 	t.Parallel()
 	for name, end := range map[string]func(*limitMove){"done": (*limitMove).finish, "canceled": (*limitMove).cancel} {

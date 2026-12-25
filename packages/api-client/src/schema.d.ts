@@ -1746,7 +1746,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a task
-         * @description Ends the task in `canceled`. A running run is stopped and the workspace on the runner is removed.
+         * @description Ends the task in `canceled`. A running run is stopped and the workspace is removed on every runner that has one.
          *     The body is optional. Its `reason` says why the task is not needed. The statistics count the reasons of
          *     tasks that agents filed. The orchestrator cannot cancel a task that a person holds: `409 invalid_state`.
          */

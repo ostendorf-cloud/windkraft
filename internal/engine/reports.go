@@ -139,7 +139,7 @@ func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID
 		}
 		for _, t := range tasks {
 			bound := t.RunnerID != nil && *t.RunnerID == runnerID
-			if t.State != StateDone && t.State != StateCanceled && bound {
+			if t.State != StateDone && t.State != StateCanceled && (bound || t.Kept) {
 				out.SkipCleanups = append(out.SkipCleanups, t.ID)
 			}
 		}

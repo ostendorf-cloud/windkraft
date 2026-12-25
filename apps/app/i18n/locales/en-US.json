@@ -325,7 +325,7 @@
     },
     "cancel": {
       "title": "Cancel task {number}?",
-      "lost": "A running run stops and the workspace on the runner is removed. You can reopen a canceled task.",
+      "lost": "A running run stops and the workspace is removed on every runner that has one. You can reopen a canceled task.",
       "keep": "Keep the task",
       "confirm": "Cancel the task",
       "reason": "Reason (optional)"
