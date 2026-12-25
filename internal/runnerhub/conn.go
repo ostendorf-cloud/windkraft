@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -474,6 +475,7 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 	eh := engine.Hello{
 		Version: hello.Version, AgentTypes: hello.AgentTypes, Problems: hello.Problems,
 		Checks: hello.Checks, Workspaces: hello.Workspaces,
+		PendingCleanups: slices.Collect(maps.Keys(pending)),
 	}
 	for _, r := range hello.Runs {
 		if _, ok := c.runs[r.RunID]; !ok {
@@ -497,6 +499,9 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 	c.syncAccounts(cctx)
 	c.markAccountsOutdated(cctx)
 	for taskID, ref := range pending {
+		if slices.Contains(rec.SkipCleanups, taskID) {
+			continue
+		}
 		_ = c.sendJSON(ref.frame(taskID))
 	}
 	for _, id := range rec.StopRuns {

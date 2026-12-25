@@ -31,7 +31,8 @@ type Hub interface {
 	// CancelCheck ends a check on the runner.
 	CancelCheck(ctx context.Context, runnerID, checkID uuid.UUID) error
 	// Cleanup asks the runner to remove the workspace of a task. The hub
-	// repeats it after a reconnect until the runner confirmed.
+	// repeats it after a reconnect until the runner confirmed, but not while
+	// the task is open and bound to the runner.
 	Cleanup(ctx context.Context, runnerID, taskID uuid.UUID, taskNumber int64, branch string) error
 }
 
@@ -136,7 +137,8 @@ type Reports interface {
 	// RunnerConnected is called after a valid hello. liveRuns, finishedRuns,
 	// checks and workspaces are what the runner reported. The engine decides
 	// what is lost, what must be stopped, what must be sent again, and
-	// returns those decisions.
+	// returns those decisions. A clean-up the runner has not confirmed is sent
+	// again, but not while the task is open and bound to the runner.
 	RunnerConnected(ctx context.Context, runnerID uuid.UUID, hello Hello) (Reconcile, error)
 	// RunnerDisconnected is called when the connection ended.
 	RunnerDisconnected(ctx context.Context, runnerID uuid.UUID)
@@ -192,6 +194,9 @@ type Hello struct {
 	FinishedRuns []uuid.UUID
 	Checks       []uuid.UUID
 	Workspaces   []uuid.UUID
+	// PendingCleanups are the tasks whose clean-up the runner has not
+	// confirmed. The hub fills it, the runner does not report it.
+	PendingCleanups []uuid.UUID
 }
 
 // Reconcile is the answer to a hello.
@@ -200,6 +205,7 @@ type Reconcile struct {
 	LostRuns     []uuid.UUID  // runs the runner does not list: no start of them may follow
 	ResendChecks []CheckStart // pending checks the runner does not list
 	CleanupTasks []CleanupTask
+	SkipCleanups []uuid.UUID // pending clean-ups the hub must not send
 }
 
 // CleanupTask names a workspace the runner must remove.

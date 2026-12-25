@@ -809,6 +809,44 @@ func TestCleanupIsRepeatedUntilConfirmed(t *testing.T) {
 	}
 }
 
+func TestASkippedCleanupIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	back, gone := uuid.New(), uuid.New()
+	for i, task := range []uuid.UUID{back, gone} {
+		if err := e.hub.Cleanup(t.Context(), e.runnerID, task, int64(i+1), "feat/x"); err != nil {
+			t.Fatalf("Cleanup: %v", err)
+		}
+	}
+	e.reports.setReconcile(engine.Reconcile{SkipCleanups: []uuid.UUID{back}})
+	for range 2 {
+		c, _ := e.connect(wire.Hello{Version: "1"})
+		h := recv(t, e.reports.hellos, "hello")
+		if len(h.PendingCleanups) != 2 || !slices.Contains(h.PendingCleanups, back) || !slices.Contains(h.PendingCleanups, gone) {
+			t.Errorf("pending clean-ups = %v, want %s and %s", h.PendingCleanups, back, gone)
+		}
+		if got := expect[*wire.Cleanup](c); got.TaskID != gone {
+			t.Errorf("cleanup of %s, want %s", got.TaskID, gone)
+		}
+		// A further frame would arrive before the heartbeat answer.
+		c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat})
+		if f, err := c.nextWithin(200 * time.Millisecond); err == nil {
+			t.Errorf("unexpected frame: %+v", f)
+		}
+		_ = c.ws.CloseNow()
+		recv(t, e.reports.disconnected, "disconnect")
+	}
+
+	// The hub kept the skipped entry: it goes out once the engine allows it.
+	e.reports.setReconcile(engine.Reconcile{})
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "third hello")
+	got := []uuid.UUID{expect[*wire.Cleanup](c).TaskID, expect[*wire.Cleanup](c).TaskID}
+	if !slices.Contains(got, back) || !slices.Contains(got, gone) {
+		t.Errorf("cleanups = %v, want %s and %s", got, back, gone)
+	}
+}
+
 func (c *client) nextWithin(d time.Duration) (any, error) {
 	ctx, cancel := context.WithTimeout(c.ctx, d)
 	defer cancel()

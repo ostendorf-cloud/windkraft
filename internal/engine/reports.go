@@ -53,7 +53,8 @@ func bound(s string) string {
 // believes: a live run the runner does not list is lost (an interruption of a
 // task), a run the runner lists and the server no longer wants is stopped, a
 // pending check the runner does not list is sent again and the workspace of a
-// finished, canceled or rebound task is cleaned up.
+// finished, canceled or rebound task is cleaned up. A pending clean-up of a
+// task that is open and bound to the runner is skipped.
 func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID, hello Hello) (Reconcile, error) {
 	s := r.s
 	q := sqlcgen.New(s.pool)
@@ -122,6 +123,20 @@ func (r *ReportsHandler) RunnerConnected(ctx context.Context, runnerID uuid.UUID
 			elsewhere := t.RunnerID == nil || *t.RunnerID != runnerID
 			if over || (elsewhere && t.State != StateNew && t.State != StateBacklog) {
 				out.CleanupTasks = append(out.CleanupTasks, CleanupTask{TaskID: t.ID, TaskNumber: t.Number, Branch: t.Branch})
+			}
+		}
+	}
+
+	// A task that came back to this runner keeps its workspace: a clean-up from
+	// before may delete commits that are not pushed.
+	if len(hello.PendingCleanups) > 0 {
+		tasks, err := q.ListTasksWithWorkspaceOnRunner(ctx, hello.PendingCleanups)
+		if err != nil {
+			return out, fmt.Errorf("list tasks with a pending clean-up: %w", err)
+		}
+		for _, t := range tasks {
+			if t.State != StateDone && t.State != StateCanceled && t.RunnerID != nil && *t.RunnerID == runnerID {
+				out.SkipCleanups = append(out.SkipCleanups, t.ID)
 			}
 		}
 	}
