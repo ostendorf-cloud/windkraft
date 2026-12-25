@@ -27,7 +27,7 @@ func (a *app) usageCommand() *cobra.Command {
 		Use:   "usage",
 		Short: "Show tokens, estimated cost and budgets",
 		Long: "Sums the runs that ended in a range of UTC days, the last 30 without --from and --to: one row per day, or with --by one row per group over the whole range, the most tokens first. " +
-			"The cost is an estimate at list price. It is incomplete when requests report no price.\n" +
+			"The cost is an estimate at list price. windkraft estimates it when the agent reports none. It is incomplete when requests have no cost.\n" +
 			"Below it are the budgets of the accounts with what they spent. They are always those of today and this month for all accounts: the range and the filters do not apply to them.\n" +
 			"-o json prints {\"usage\": …, \"budgets\": […]} as the API answers both, with the rows by day also with --by.",
 		Example: "  windkraft usage\n  windkraft usage --from 2026-12-01 --to 2026-12-07 --by model\n  windkraft usage --by task --project shop-api -o json",
@@ -61,7 +61,7 @@ func (a *app) usageSeriesCommand() *cobra.Command {
 		Short: "Show tokens and estimated cost over time",
 		Long: "Sums the runs that ended in a range of time in buckets, one row per bucket, or with --by one row per bucket and group. Without --to the range ends at the next full hour, without --from it starts 24 hours before --to. --to is exclusive.\n" +
 			"Times are UTC. The buckets start at --from. A bucket without a run has no row, unless a pull request was merged in it. The range is from a minute to 31 days, with at most 1000 buckets.\n" +
-			"The cost is an estimate at list price. It is incomplete when requests report no price. -o json prints what the API returns.",
+			"The cost is an estimate at list price. windkraft estimates it when the agent reports none. It is incomplete when requests have no cost. -o json prints what the API returns.",
 		Example: "  windkraft usage series\n  windkraft usage series --by model\n  windkraft usage series --from 2026-12-01T00:00:00Z --to 2026-12-08T00:00:00Z --bucket 1d -o json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -143,7 +143,10 @@ func (a *app) mergedPullRequests(n int64) {
 func (a *app) costNotes(t gen.UsageSums) {
 	_, _ = fmt.Fprintln(a.stdout, "The cost is an estimate at list price.")
 	if t.CostedRequests < t.Requests {
-		_, _ = fmt.Fprintf(a.stdout, "The cost is incomplete: %d of %d requests report no price.\n", t.Requests-t.CostedRequests, t.Requests)
+		_, _ = fmt.Fprintf(a.stdout, "The cost is incomplete: %d of %d requests have no cost.\n", t.Requests-t.CostedRequests, t.Requests)
+	}
+	if t.EstimatedRequests > 0 {
+		_, _ = fmt.Fprintf(a.stdout, "windkraft estimated the cost of %d of %d requests, because the agent reported none.\n", t.EstimatedRequests, t.Requests)
 	}
 }
 
@@ -179,6 +182,7 @@ func (a *app) usage(ctx context.Context, query cli.UsageQuery) error {
 			line(r.Day.String(), gen.UsageSums{
 				Runs: r.Runs, RunSeconds: r.RunSeconds, InputTokens: r.InputTokens, OutputTokens: r.OutputTokens,
 				CacheReadTokens: r.CacheReadTokens, CacheCreationTokens: r.CacheCreationTokens, CostUsd: r.CostUsd,
+				Requests: r.Requests, CostedRequests: r.CostedRequests, EstimatedRequests: r.EstimatedRequests,
 			})
 		}
 	} else {

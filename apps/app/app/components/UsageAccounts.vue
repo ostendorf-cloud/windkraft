@@ -39,6 +39,7 @@ const rows = computed(() => {
         family,
         tokens: line?.tokens ?? 0,
         cost: line?.cost ?? 0,
+        estimated: line !== null && costIsEstimated(line.sums),
         windows: account
           ? accountWindows(account).map((w) => {
               const outlook = limitOutlook(w, account.provider, now.value)
@@ -99,6 +100,7 @@ function windowName(window: string): string {
               {{
                 t('usage.summary.line', { tokens: format.number(row.tokens), cost: format.cost(row.cost) })
               }}
+              <span v-if="row.estimated" class="block text-xs">{{ t('usage.estimated') }}</span>
             </p>
             <div v-if="row.name" class="flex flex-col gap-1" data-testid="usage-quota">
               <template v-if="row.windows.length > 0">

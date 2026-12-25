@@ -16,6 +16,8 @@ export interface RunUsageView {
   cacheCreationTokens: number
   requests: number
   costedRequests: number
+  /** The costed requests whose cost windkraft estimated, because the agent reported none. */
+  estimatedRequests: number
   models: string[]
   /** True when some requests carry no cost, so the sum is too low. */
   incomplete: boolean
@@ -33,6 +35,7 @@ export function runUsageView(usage: Schemas['RunUsage'] | null | undefined): Run
     cacheCreationTokens: usage.cache_creation_tokens,
     requests: usage.requests,
     costedRequests: usage.costed_requests,
+    estimatedRequests: usage.estimated_requests,
     models: usage.models,
     incomplete: usage.costed_requests < usage.requests,
   }

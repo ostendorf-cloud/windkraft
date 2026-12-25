@@ -37,6 +37,7 @@ const status = computed<ViewStatus>(() => {
   >
     <template #intro>
       <p>{{ t('activity.results.text') }}</p>
+      <p>{{ t('usage.estimateNote') }}</p>
     </template>
     <template #filters>
       <slot name="filters" />

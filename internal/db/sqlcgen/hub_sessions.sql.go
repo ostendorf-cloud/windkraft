@@ -16,7 +16,7 @@ const getRun = `-- name: GetRun :one
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
        recording_size, started_at, ended_at, created_at,
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
-       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models,
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
        skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash
 FROM runs
 WHERE id = $1
@@ -44,6 +44,7 @@ type GetRunRow struct {
 	UsageCacheReadTokens     *int64
 	UsageCacheCreationTokens *int64
 	UsageCostMicros          *int64
+	UsageEstimatedRequests   *int64
 	UsageModels              []string
 	SkillsRepositoryUrl      *string
 	SkillsCommit             *string
@@ -78,6 +79,7 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 		&i.UsageCacheReadTokens,
 		&i.UsageCacheCreationTokens,
 		&i.UsageCostMicros,
+		&i.UsageEstimatedRequests,
 		&i.UsageModels,
 		&i.SkillsRepositoryUrl,
 		&i.SkillsCommit,
@@ -195,7 +197,7 @@ const listRunsOfSessions = `-- name: ListRunsOfSessions :many
 SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_code, cols, rows,
        recording_size, started_at, ended_at, created_at,
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
-       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_models,
+       usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
        skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash
 FROM runs
 WHERE session_id = ANY($1::uuid[])
@@ -224,6 +226,7 @@ type ListRunsOfSessionsRow struct {
 	UsageCacheReadTokens     *int64
 	UsageCacheCreationTokens *int64
 	UsageCostMicros          *int64
+	UsageEstimatedRequests   *int64
 	UsageModels              []string
 	SkillsRepositoryUrl      *string
 	SkillsCommit             *string
@@ -265,6 +268,7 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 			&i.UsageCacheReadTokens,
 			&i.UsageCacheCreationTokens,
 			&i.UsageCostMicros,
+			&i.UsageEstimatedRequests,
 			&i.UsageModels,
 			&i.SkillsRepositoryUrl,
 			&i.SkillsCommit,

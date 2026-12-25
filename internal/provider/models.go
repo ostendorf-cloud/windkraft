@@ -12,6 +12,9 @@ import (
 // ids. A model that is not here has no family: there is no prefix rule, so a
 // new name shows as unknown until it is added.
 //
+// A new model also needs a price in prices.go, or a reason in unpriced there. A
+// test fails without one.
+//
 // Sources: the Anthropic ids and aliases of the workflow defaults, the OpenAI
 // ids on developers.openai.com, and the Google ids that the pinned Antigravity
 // CLI (agy 1.6.1) names in its model list.
@@ -174,9 +177,14 @@ var (
 // [1m] and a trailing -YYYYMMDD date are removed before the match. ok is false
 // for an empty name and for a model that is not in the table.
 func FamilyOfModel(model string) (family string, ok bool) {
+	family, ok = models[normalizeModel(model)]
+	return family, ok
+}
+
+// normalizeModel returns the name the tables of this package use: in lower case,
+// without a trailing [...] and without a trailing date.
+func normalizeModel(model string) string {
 	name := strings.ToLower(strings.TrimSpace(model))
 	name = bracketSuffix.ReplaceAllString(name, "")
-	name = dateSuffix.ReplaceAllString(name, "")
-	family, ok = models[name]
-	return family, ok
+	return dateSuffix.ReplaceAllString(name, "")
 }

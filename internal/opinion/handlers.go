@@ -154,7 +154,7 @@ func Round(ctx context.Context, q *sqlcgen.Queries, roundID uuid.UUID) (gen.Opin
 	return items[0], nil
 }
 
-// cost is what runs cost. It stays unknown until one of them reports a cost.
+// cost is what runs cost. It stays unknown until one of them has a cost.
 type cost struct {
 	micros int64
 	known  bool

@@ -272,7 +272,7 @@ func (a *app) tasksUsage() *cobra.Command {
 		Use:   "usage <id|number>",
 		Short: "Show the tokens and the estimated cost of a task by step",
 		Long: "Sums the ended runs of a task, one row per step. A running run adds nothing to the numbers yet: the column RUNNING counts the runs of a step that are live. " +
-			"The cost is an estimate at list price. It is incomplete when requests report no price. -o json prints what the API returns.",
+			"The cost is an estimate at list price. windkraft estimates it when the agent reports none. It is incomplete when requests have no cost. -o json prints what the API returns.",
 		Example: "  windkraft tasks usage 42",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

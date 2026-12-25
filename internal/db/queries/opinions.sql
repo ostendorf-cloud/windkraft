@@ -75,7 +75,7 @@ WHERE j.round_id = ANY(@round_ids::uuid[])
 ORDER BY j.round_id, j.kind, j.number;
 
 -- What the runs of each job cost, repeats included. A job without a run that
--- reports a cost has costed_requests 0.
+-- has a cost has costed_requests 0.
 -- name: ListOpinionJobCosts :many
 SELECT j.id AS job_id,
        COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,

@@ -26,7 +26,7 @@ You state an idea in the chat. The orchestrator, off until you switch it on, mak
 
 - You approve once per concept. A plan with a decision about scope, cost, a public interface or something that cannot be undone still comes to you.
 - Agents use the Claude Code and Codex subscriptions logged in on your runner host. windkraft stores no agent login.
-- The usage page shows input, output and cache tokens by model, project and account, and what is left of the five hour and weekly limits a program reports. The cost is an estimate at list price, and Codex reports none.
+- The usage page shows input, output and cache tokens by model, project and account, and what is left of the five hour and weekly limits a program reports. The cost is an estimate at list price. windkraft estimates it for Codex and Antigravity, which report none.
 - Review and security review are agent runs of their own. With the setting Independent review, which is off by default and needs a second provider, they run on another model family than the one that wrote the change.
 - The rules of the steps come with the release. Your conventions stay in your repository, for example in `AGENTS.md`, or in plugins of the agent program.
 

@@ -23,6 +23,13 @@ test('the summary, the models and the yield of the range', async ({ page }) => {
   await expect(agents).toHaveCount(2)
   await expect(agents.first()).toContainText('Claude Code')
   await expect(agents.last()).toContainText('Codex')
+  // The mock estimates the cost of the Codex account, and of no other.
+  await expect(agents.first()).not.toContainText('estimated by windkraft')
+  await expect(agents.last()).toContainText('estimated by windkraft')
+  await expect(page.getByTestId('usage-estimated')).toContainText('windkraft estimated the cost of')
+  const accounts = page.getByTestId('usage-account')
+  await expect(accounts.filter({ hasText: 'team' })).toContainText('estimated by windkraft')
+  await expect(accounts.filter({ hasText: 'personal' })).not.toContainText('estimated by windkraft')
 
   // Sorted by share, with the model that has no name last as its own row.
   const rows = page.getByTestId('usage-model-row')
@@ -32,6 +39,8 @@ test('the summary, the models and the yield of the range', async ({ page }) => {
   await expect(rows.nth(0)).toContainText('Anthropic')
   await expect(rows.nth(1)).toContainText('gpt-6.3-astra')
   await expect(rows.nth(1)).toContainText('OpenAI')
+  await expect(rows.nth(1)).toContainText('estimated by windkraft')
+  await expect(rows.nth(0)).not.toContainText('estimated by windkraft')
   await expect(rows.nth(2)).toContainText('Unknown model')
   await expect(rows.nth(2)).toContainText('Unknown provider')
 
@@ -39,6 +48,14 @@ test('the summary, the models and the yield of the range', async ({ page }) => {
   await expect(page.getByTestId('usage-yield')).toContainText(
     '65,400 tokens per merged pull request (1 merged)',
   )
+})
+
+test('the estimate marker wraps inside a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await page.goto('/de-DE/usage')
+  await expect(page.getByTestId('usage-estimated')).toBeVisible()
+  await expect(page.getByTestId('usage-agents')).toContainText('von windkraft geschätzt')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 })
 
 test('the limits block shows the windows of each account', async ({ page }) => {

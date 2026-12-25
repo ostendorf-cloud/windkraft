@@ -5,14 +5,14 @@
 -- name: InsertUsageEvents :execrows
 INSERT INTO usage_events (
     run_id, request_id, model, input_tokens, output_tokens, cache_read_tokens,
-    cache_creation_tokens, cost_micros, duration_ms, query_source, speed, occurred_at
+    cache_creation_tokens, cost_micros, cost_estimated, duration_ms, query_source, speed, occurred_at
 )
 SELECT
     @run_id::uuid, e.request_id, e.model, e.input_tokens, e.output_tokens, e.cache_read_tokens,
-    e.cache_creation_tokens, e.cost_micros, e.duration_ms, e.query_source, e.speed, e.occurred_at
+    e.cache_creation_tokens, e.cost_micros, e.cost_estimated, e.duration_ms, e.query_source, e.speed, e.occurred_at
 FROM jsonb_to_recordset(@events::jsonb) AS e(
     request_id text, model text, input_tokens bigint, output_tokens bigint, cache_read_tokens bigint,
-    cache_creation_tokens bigint, cost_micros bigint, duration_ms bigint, query_source text,
+    cache_creation_tokens bigint, cost_micros bigint, cost_estimated boolean, duration_ms bigint, query_source text,
     speed text, occurred_at timestamptz
 )
 ON CONFLICT (run_id, request_id) DO NOTHING;
@@ -45,7 +45,7 @@ UPDATE runs
 SET usage_requests = @requests, usage_costed_requests = @costed_requests,
     usage_input_tokens = @input_tokens, usage_output_tokens = @output_tokens,
     usage_cache_read_tokens = @cache_read_tokens, usage_cache_creation_tokens = @cache_creation_tokens,
-    usage_cost_micros = @cost_micros, usage_models = @models::text[]
+    usage_cost_micros = @cost_micros, usage_estimated_requests = @estimated_requests, usage_models = @models::text[]
 WHERE id = @id AND usage_requests IS NULL;
 
 -- Deletes a page of requests that happened before a time. The sums at the run stay.
@@ -144,6 +144,7 @@ SELECT
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_estimated_requests), 0)::bigint AS estimated_requests,
     COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
     COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
@@ -193,6 +194,7 @@ SELECT
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_estimated_requests), 0)::bigint AS estimated_requests,
     COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
     COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
@@ -280,6 +282,7 @@ SELECT
     count(*) FILTER (WHERE r.ended_at IS NULL AND r.state IN ('starting', 'running'))::bigint AS live_runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_estimated_requests), 0)::bigint AS estimated_requests,
     COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
     COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,

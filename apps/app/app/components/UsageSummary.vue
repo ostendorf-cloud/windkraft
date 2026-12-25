@@ -89,13 +89,21 @@ const agents = computed(() =>
                     tokens: format.number(agent.agent.tokens),
                     cost: format.cost(agent.agent.cost),
                   })
-                }}
+                }}<template v-if="costIsEstimated(agent.agent.sums)"> · {{ t('usage.estimated') }}</template>
               </span>
             </li>
           </ul>
         </template>
       </ViewState>
       <p class="text-sm text-muted-foreground" data-testid="usage-cost-note">{{ t('usage.summary.note') }}</p>
+      <p v-if="costIsEstimated(sums)" class="text-sm text-muted-foreground" data-testid="usage-estimated">
+        {{
+          t('usage.summary.estimated', {
+            count: format.number(sums.estimated_requests),
+            requests: format.number(sums.requests),
+          })
+        }}
+      </p>
       <p v-if="uncosted > 0" class="text-sm text-muted-foreground" data-testid="usage-uncosted">
         {{ t('usage.summary.uncosted', { count: format.number(uncosted) }) }}
       </p>

@@ -161,14 +161,14 @@ const insertUsageEvents = `-- name: InsertUsageEvents :execrows
 
 INSERT INTO usage_events (
     run_id, request_id, model, input_tokens, output_tokens, cache_read_tokens,
-    cache_creation_tokens, cost_micros, duration_ms, query_source, speed, occurred_at
+    cache_creation_tokens, cost_micros, cost_estimated, duration_ms, query_source, speed, occurred_at
 )
 SELECT
     $1::uuid, e.request_id, e.model, e.input_tokens, e.output_tokens, e.cache_read_tokens,
-    e.cache_creation_tokens, e.cost_micros, e.duration_ms, e.query_source, e.speed, e.occurred_at
+    e.cache_creation_tokens, e.cost_micros, e.cost_estimated, e.duration_ms, e.query_source, e.speed, e.occurred_at
 FROM jsonb_to_recordset($2::jsonb) AS e(
     request_id text, model text, input_tokens bigint, output_tokens bigint, cache_read_tokens bigint,
-    cache_creation_tokens bigint, cost_micros bigint, duration_ms bigint, query_source text,
+    cache_creation_tokens bigint, cost_micros bigint, cost_estimated boolean, duration_ms bigint, query_source text,
     speed text, occurred_at timestamptz
 )
 ON CONFLICT (run_id, request_id) DO NOTHING
@@ -624,8 +624,8 @@ UPDATE runs
 SET usage_requests = $1, usage_costed_requests = $2,
     usage_input_tokens = $3, usage_output_tokens = $4,
     usage_cache_read_tokens = $5, usage_cache_creation_tokens = $6,
-    usage_cost_micros = $7, usage_models = $8::text[]
-WHERE id = $9 AND usage_requests IS NULL
+    usage_cost_micros = $7, usage_estimated_requests = $8, usage_models = $9::text[]
+WHERE id = $10 AND usage_requests IS NULL
 `
 
 type SetRunUsageParams struct {
@@ -636,6 +636,7 @@ type SetRunUsageParams struct {
 	CacheReadTokens     *int64
 	CacheCreationTokens *int64
 	CostMicros          *int64
+	EstimatedRequests   *int64
 	Models              []string
 	ID                  uuid.UUID
 }
@@ -651,6 +652,7 @@ func (q *Queries) SetRunUsage(ctx context.Context, arg SetRunUsageParams) (int64
 		arg.CacheReadTokens,
 		arg.CacheCreationTokens,
 		arg.CostMicros,
+		arg.EstimatedRequests,
 		arg.Models,
 		arg.ID,
 	)
@@ -735,6 +737,7 @@ SELECT
     count(*) FILTER (WHERE r.ended_at IS NULL AND r.state IN ('starting', 'running'))::bigint AS live_runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_estimated_requests), 0)::bigint AS estimated_requests,
     COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
     COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
@@ -756,6 +759,7 @@ type TaskUsageByStepRow struct {
 	LiveRuns            int64
 	Requests            int64
 	CostedRequests      int64
+	EstimatedRequests   int64
 	InputTokens         int64
 	OutputTokens        int64
 	CacheReadTokens     int64
@@ -784,6 +788,7 @@ func (q *Queries) TaskUsageByStep(ctx context.Context, taskID uuid.UUID) ([]Task
 			&i.LiveRuns,
 			&i.Requests,
 			&i.CostedRequests,
+			&i.EstimatedRequests,
 			&i.InputTokens,
 			&i.OutputTokens,
 			&i.CacheReadTokens,
@@ -898,6 +903,7 @@ SELECT
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_estimated_requests), 0)::bigint AS estimated_requests,
     COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
     COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
@@ -934,6 +940,7 @@ type UsageReportRow struct {
 	Runs                int64
 	Requests            int64
 	CostedRequests      int64
+	EstimatedRequests   int64
 	InputTokens         int64
 	OutputTokens        int64
 	CacheReadTokens     int64
@@ -979,6 +986,7 @@ func (q *Queries) UsageReport(ctx context.Context, arg UsageReportParams) ([]Usa
 			&i.Runs,
 			&i.Requests,
 			&i.CostedRequests,
+			&i.EstimatedRequests,
 			&i.InputTokens,
 			&i.OutputTokens,
 			&i.CacheReadTokens,
@@ -1023,6 +1031,7 @@ SELECT
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_requests), 0)::bigint AS requests,
     COALESCE(sum(r.usage_costed_requests), 0)::bigint AS costed_requests,
+    COALESCE(sum(r.usage_estimated_requests), 0)::bigint AS estimated_requests,
     COALESCE(sum(r.usage_input_tokens), 0)::bigint AS input_tokens,
     COALESCE(sum(r.usage_output_tokens), 0)::bigint AS output_tokens,
     COALESCE(sum(r.usage_cache_read_tokens), 0)::bigint AS cache_read_tokens,
@@ -1060,6 +1069,7 @@ type UsageSeriesRow struct {
 	Runs                int64
 	Requests            int64
 	CostedRequests      int64
+	EstimatedRequests   int64
 	InputTokens         int64
 	OutputTokens        int64
 	CacheReadTokens     int64
@@ -1095,6 +1105,7 @@ func (q *Queries) UsageSeries(ctx context.Context, arg UsageSeriesParams) ([]Usa
 			&i.Runs,
 			&i.Requests,
 			&i.CostedRequests,
+			&i.EstimatedRequests,
 			&i.InputTokens,
 			&i.OutputTokens,
 			&i.CacheReadTokens,

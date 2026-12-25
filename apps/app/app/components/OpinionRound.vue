@@ -43,6 +43,7 @@ function cost(value: number | null): string {
       {{ askedBy }}
       · {{ t('opinions.total', { cost: cost(round.cost_usd) }) }}
     </p>
+    <p class="text-sm text-muted-foreground">{{ t('usage.estimateNote') }}</p>
     <UiAlert v-if="round.failure_detail" variant="destructive" role="alert">
       <UiAlertDescription class="min-w-0 wrap-anywhere">{{ round.failure_detail }}</UiAlertDescription>
     </UiAlert>

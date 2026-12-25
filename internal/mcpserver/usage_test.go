@@ -23,10 +23,10 @@ func TestUsageTools(t *testing.T) {
 		case "/v1/scheduler":
 			_, _ = io.WriteString(w, `{"paused":true,"running_tasks":1,"waiting":0,"agent_types":[],"limit_pauses":[],"budget_stops":[]}`)
 		default:
-			zero := `"run_seconds":0,"input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"cache_creation_tokens":0,"requests":0,"costed_requests":0`
+			zero := `"run_seconds":0,"input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"cache_creation_tokens":0,"requests":0,"costed_requests":0,"estimated_requests":0`
 			row := func(day, key string, input string) string {
 				return `{"day":"` + day + `","key":` + key + `,"label":` + key + `,"family":null,"merged_pull_requests":null,"runs":1,"cost_usd":0,
-					"run_seconds":0,"input_tokens":` + input + `,"output_tokens":0,"cache_read_tokens":0,"cache_creation_tokens":0,"requests":0,"costed_requests":0}`
+					"run_seconds":0,"input_tokens":` + input + `,"output_tokens":0,"cache_read_tokens":0,"cache_creation_tokens":0,"requests":0,"costed_requests":0,"estimated_requests":` + input + `}`
 			}
 			rows := row("2026-12-01", "null", "0")
 			if r.URL.Query().Get("group_by") != "" {
@@ -50,11 +50,11 @@ func TestUsageTools(t *testing.T) {
 		`{"from":"2026-12-01","to":"2026-12-02","totals":{"runs":4,"cost_usd":0},"merged_pull_requests":0,"rows":[{"day":"2026-12-01","runs":1,"cost_usd":0}]}`)
 	check("usage", map[string]any{"by": "task", "limit": 2, "from": "2026-12-01", "account": "team"},
 		`{"from":"2026-12-01","to":"2026-12-02","by":"task","totals":{"runs":4,"cost_usd":0},"merged_pull_requests":0,`+
-			`"rows":[{"key":"b","label":"b","runs":1,"cost_usd":0,"input_tokens":9},{"key":"a","label":"a","runs":2,"cost_usd":0,"input_tokens":3}],"more":1}`)
+			`"rows":[{"key":"b","label":"b","runs":1,"cost_usd":0,"input_tokens":9,"estimated_requests":9},{"key":"a","label":"a","runs":2,"cost_usd":0,"input_tokens":3,"estimated_requests":3}],"more":1}`)
 	// The group of runs without a task keeps its empty key and label.
 	check("usage", map[string]any{"by": "task"},
 		`{"from":"2026-12-01","to":"2026-12-02","by":"task","totals":{"runs":4,"cost_usd":0},"merged_pull_requests":0,`+
-			`"rows":[{"key":"b","label":"b","runs":1,"cost_usd":0,"input_tokens":9},{"key":"a","label":"a","runs":2,"cost_usd":0,"input_tokens":3},{"key":"","label":"","runs":1,"cost_usd":0}]}`)
+			`"rows":[{"key":"b","label":"b","runs":1,"cost_usd":0,"input_tokens":9,"estimated_requests":9},{"key":"a","label":"a","runs":2,"cost_usd":0,"input_tokens":3,"estimated_requests":3},{"key":"","label":"","runs":1,"cost_usd":0}]}`)
 	check("budgets", map[string]any{}, `[]`)
 	check("scheduler", map[string]any{}, `{"agent_types":[],"budget_stops":[],"limit_pauses":[],"paused":true,"running_tasks":1,"waiting":0}`)
 	want := []string{"GET /v1/usage?", "GET /v1/usage?account=team&from=2026-12-01&group_by=task", "GET /v1/usage?group_by=task", "GET /v1/budgets?", "GET /v1/scheduler?"}
@@ -77,11 +77,11 @@ func TestUsageSeriesAndTaskUsageTools(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/usage/series":
-			point := func(start, key, merged string) string {
-				return `{"start":"` + start + `","key":` + key + `,"label":` + key + `,"family":null,"merged_pull_requests":` + merged + `,"runs":1,"cost_usd":0,` + zero + `}`
+			point := func(start, key, merged, estimated string) string {
+				return `{"start":"` + start + `","key":` + key + `,"label":` + key + `,"family":null,"merged_pull_requests":` + merged + `,"runs":1,"cost_usd":0,` + zero + `,"estimated_requests":` + estimated + `}`
 			}
 			_, _ = io.WriteString(w, `{"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","bucket":"1h","group_by":null,"merged_pull_requests":2,"points":[`+
-				point("2026-12-01T01:00:00Z", `"a"`, "null")+","+point("2026-12-01T02:00:00Z", `"b"`, "2")+","+point("2026-12-01T03:00:00Z", `""`, "0")+
+				point("2026-12-01T01:00:00Z", `"a"`, "null", "0")+","+point("2026-12-01T02:00:00Z", `"b"`, "2", "5")+","+point("2026-12-01T03:00:00Z", `""`, "0", "0")+
 				`],"totals":{"runs":3,"cost_usd":0,`+zero+`}}`)
 		case "/v1/tasks/" + id:
 			_, _ = io.WriteString(w, `{"id":"`+id+`","number":42}`)
@@ -103,10 +103,10 @@ func TestUsageSeriesAndTaskUsageTools(t *testing.T) {
 	window := map[string]any{"from": "2026-12-01T00:00:00Z", "to": "2026-12-02T00:00:00Z"}
 	const head = `{"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","bucket":"1h",`
 	const totals = `"totals":{"runs":3,"cost_usd":0},"merged_pull_requests":2,`
-	const b = `{"start":"2026-12-01T02:00:00Z","key":"b","label":"b","runs":1,"cost_usd":0,"merged_pull_requests":2}`
+	const b = `{"start":"2026-12-01T02:00:00Z","key":"b","label":"b","runs":1,"cost_usd":0,"estimated_requests":5,"merged_pull_requests":2}`
 	const empty = `{"start":"2026-12-01T03:00:00Z","key":"","label":"","runs":1,"cost_usd":0}`
 	check("usage_series", window, head+totals+`"points":[{"start":"2026-12-01T01:00:00Z","runs":1,"cost_usd":0},`+
-		`{"start":"2026-12-01T02:00:00Z","runs":1,"cost_usd":0,"merged_pull_requests":2},{"start":"2026-12-01T03:00:00Z","runs":1,"cost_usd":0}]}`)
+		`{"start":"2026-12-01T02:00:00Z","runs":1,"cost_usd":0,"estimated_requests":5,"merged_pull_requests":2},{"start":"2026-12-01T03:00:00Z","runs":1,"cost_usd":0}]}`)
 	// The newest points stay, in the order of time, and an empty key stays with by.
 	check("usage_series", map[string]any{"from": window["from"], "to": window["to"], "by": "task", "limit": 2},
 		head+`"by":"task",`+totals+`"points":[`+b+`,`+empty+`],"more":1}`)

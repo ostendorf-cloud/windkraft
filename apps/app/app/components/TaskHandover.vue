@@ -35,11 +35,12 @@ const usage = computed(() => {
   const sums = handover.value.usage
   if (!sums) return null
   const cost = format.cost(sums.cost_usd)
-  return t('task.handover.usageLine', {
+  const line = t('task.handover.usageLine', {
     cost:
       sums.costed_requests < sums.requests ? t('usage.approxPartial', { cost }) : t('usage.approx', { cost }),
     time: format.duration(sums.run_seconds),
   })
+  return costIsEstimated(sums) ? `${line} · ${t('usage.estimated')}` : line
 })
 
 const rules = computed(() => {

@@ -116,7 +116,14 @@ function cost(sums: Schemas['UsageSums']): string {
               format.duration(step.sums.run_seconds)
             }}</UiTableCell>
             <UiTableCell class="tabular-nums">{{ tokens(step.sums) }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{ cost(step.sums) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">
+              {{ cost(step.sums) }}
+              <span
+                v-if="costIsEstimated(step.sums)"
+                class="block text-xs whitespace-normal text-muted-foreground"
+                >{{ t('usage.estimated') }}</span
+              >
+            </UiTableCell>
           </UiTableRow>
         </UiTableBody>
         <UiTableFooter v-if="total">
@@ -127,7 +134,14 @@ function cost(sums: Schemas['UsageSums']): string {
               format.duration(total.run_seconds)
             }}</UiTableCell>
             <UiTableCell class="tabular-nums">{{ tokens(total) }}</UiTableCell>
-            <UiTableCell class="text-right tabular-nums">{{ cost(total) }}</UiTableCell>
+            <UiTableCell class="text-right tabular-nums">
+              {{ cost(total) }}
+              <span
+                v-if="costIsEstimated(total)"
+                class="block text-xs whitespace-normal text-muted-foreground"
+                >{{ t('usage.estimated') }}</span
+              >
+            </UiTableCell>
           </UiTableRow>
         </UiTableFooter>
       </UiTable>

@@ -54,7 +54,7 @@ windkraft_account_budget_spent_usd{account="api"} 2
 # HELP windkraft_account_budget_usd Monthly budget of an account in estimated US dollars. Accounts without a monthly budget have no series.
 # TYPE windkraft_account_budget_usd gauge
 windkraft_account_budget_usd{account="api"} 10
-# HELP windkraft_run_cost_usd_total Estimated cost in US dollars at list price of the ended runs. A run may report only part of its cost. The values come from the database.
+# HELP windkraft_run_cost_usd_total Estimated cost in US dollars at list price of the ended runs. windkraft estimates the cost an agent does not report. A run may have only part of its cost. The values come from the database.
 # TYPE windkraft_run_cost_usd_total counter
 windkraft_run_cost_usd_total{account="",agent_type="claude",model="m3",project=""} 0
 windkraft_run_cost_usd_total{account="api",agent_type="claude",model="m1",project="alpha"} 2

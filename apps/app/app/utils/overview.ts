@@ -3,6 +3,7 @@
 import type { Schemas } from '@windkraft/api-client'
 import type { ChartPoint } from './chart'
 import type { MetricsRange } from './runner-metrics'
+import { costIsEstimated } from './usage-report'
 
 type Bucket = Schemas['UsageSeries']['bucket']
 
@@ -135,6 +136,8 @@ export interface ProviderCard {
   costUsd: number
   /** True when some requests carry no cost, so the cost is too low. */
   partial: boolean
+  /** True when windkraft estimated a part of the cost. */
+  estimated: boolean
   /** The tokens per bucket, for the line. */
   points: ChartPoint[]
   /** The part of the daily budget spent today, 0 and up, or `null` without a daily budget. */
@@ -184,6 +187,7 @@ export function providerCards(
         tokenTotal: 0,
         costUsd: 0,
         partial: false,
+        estimated: false,
         points: [],
         budgetToday: null,
         budgetMonth: null,
@@ -211,6 +215,7 @@ export function providerCards(
     found.tokens.cacheRead += point.cache_read_tokens
     found.tokens.cacheWrite += point.cache_creation_tokens
     found.costUsd += point.cost_usd
+    found.estimated ||= costIsEstimated(point)
     const count = requests.get(point.key) ?? { requests: 0, costed: 0 }
     count.requests += point.requests
     count.costed += point.costed_requests

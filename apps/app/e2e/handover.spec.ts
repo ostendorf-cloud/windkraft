@@ -11,6 +11,7 @@ const texts = {
     notPushed: '(not pushed yet)',
     pullRequest: 'Open the pull request',
     rules: 'revision 3 · release 0.9.0',
+    estimated: 'estimated by windkraft',
   },
   'de-DE': {
     title: 'Übergabe',
@@ -20,6 +21,7 @@ const texts = {
     notPushed: '(noch nicht gepusht)',
     pullRequest: 'Pull Request öffnen',
     rules: 'Revision 3 · Release 0.9.0',
+    estimated: 'von windkraft geschätzt',
   },
 } as const
 
@@ -43,6 +45,7 @@ for (const [locale, text] of Object.entries(texts)) {
         await expect(section.getByText(commit.slice(0, 12), { exact: true })).toHaveAttribute('title', commit)
         await expect(section.getByText('1.25', { exact: false }).or(section.getByText('1,25'))).toBeVisible()
         await expect(section.getByText(text.rules)).toBeVisible()
+        await expect(section.getByText(text.estimated)).toBeVisible()
         // Branch and pull request show once on the whole page.
         await expect(page.getByText('fix/login-redirect', { exact: true })).toHaveCount(1)
         await expect(page.getByRole('link', { name: text.pullRequest })).toHaveCount(1)

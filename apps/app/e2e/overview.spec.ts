@@ -288,6 +288,9 @@ test('the overview shows the runs of a host and the usage of each account', asyn
   const titles = [/Claude Code: personal/, /Codex: team/, /Claude Code: weekly/]
   await expect(page.getByTestId('provider-tile')).toContainText(titles)
   await expect(page.getByTestId('overview-usage-card')).toContainText(titles)
+  const tiles = page.getByTestId('provider-tile')
+  await expect(tiles.filter({ hasText: 'Codex: team' })).toContainText('estimated by windkraft')
+  await expect(tiles.filter({ hasText: 'Claude Code: personal' })).not.toContainText('estimated by windkraft')
 })
 
 test('a runner shows the account of each program and says which has none', async ({ page }) => {
@@ -434,6 +437,9 @@ test('on a phone needs you comes first and the page does not scroll sideways', a
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
   expect(overflow).toBeLessThanOrEqual(0)
+  await expect(page.getByTestId('provider-tile').filter({ hasText: 'Codex: team' })).toContainText(
+    'estimated by windkraft',
+  )
 })
 
 // The providers of the status line are list items too: a task row is one that opens a task.

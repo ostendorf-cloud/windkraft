@@ -81,11 +81,14 @@ func TestFinishedWithUsageStoresTheSumsAndTheRequests(t *testing.T) {
 	if got == nil {
 		t.Fatal("the run has no usage")
 	}
+	// The request without a cost gets one from the list price of its model:
+	// 100 x $4, 500 x $0.20 and 20 x $20 per million tokens.
 	want := gen.RunUsage{
-		Requests: 2, CostedRequests: 1, InputTokens: 120, OutputTokens: 30, CacheReadTokens: 900, CacheCreationTokens: 40,
-		CostUsd: 0.25, Models: []string{"claude-haiku-5-5", "claude-opus-5-5"}, Approximate: true,
+		Requests: 2, CostedRequests: 2, EstimatedRequests: 1, InputTokens: 120, OutputTokens: 30, CacheReadTokens: 900, CacheCreationTokens: 40,
+		CostUsd: 0.2509, Models: []string{"claude-haiku-5-5", "claude-opus-5-5"}, Approximate: true,
 	}
-	if got.Requests != want.Requests || got.CostedRequests != want.CostedRequests || got.InputTokens != want.InputTokens ||
+	if got.Requests != want.Requests || got.CostedRequests != want.CostedRequests ||
+		got.EstimatedRequests != want.EstimatedRequests || got.InputTokens != want.InputTokens ||
 		got.OutputTokens != want.OutputTokens || got.CacheReadTokens != want.CacheReadTokens ||
 		got.CacheCreationTokens != want.CacheCreationTokens || got.CostUsd != want.CostUsd || !got.Approximate ||
 		strings.Join(got.Models, ",") != strings.Join(want.Models, ",") {
