@@ -592,6 +592,50 @@ func TestSignIn(t *testing.T) {
 		}
 	})
 
+	t.Run("a sign-in the client gave up is no fault of the server", func(t *testing.T) {
+		gone, cancel := context.WithCancel(context.Background())
+		cancel()
+		tests := []struct {
+			name  string
+			ctx   context.Context
+			level string
+		}{
+			{"the client went away", gone, "INFO"},
+			{"the code exchange fails", context.Background(), "ERROR"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				e := newSignInEnv(t, pool, envOptions{})
+				e.stub.FailTokenExchange(true)
+				b := e.newBrowser()
+				_, authorize := e.start(b, "")
+				callback, err := url.Parse(e.approve(b, authorize))
+				if err != nil {
+					t.Fatalf("parse: %v", err)
+				}
+				// The handler is called directly, so the context of the request is the one of the test.
+				req := httptest.NewRequestWithContext(tt.ctx, http.MethodGet, callback.RequestURI(), nil)
+				req.Host = "127.0.0.1"
+				req.AddCookie(b.loginCookie())
+				e.srv.Config.Handler.ServeHTTP(httptest.NewRecorder(), req)
+
+				var levels []string
+				for line := range strings.SplitSeq(strings.TrimSpace(e.logs.String()), "\n") {
+					var l struct{ Level, Msg string }
+					if err := json.Unmarshal([]byte(line), &l); err != nil {
+						t.Fatalf("log line is not JSON: %q: %v", line, err)
+					}
+					if l.Msg == "sign-in failed" {
+						levels = append(levels, l.Level)
+					}
+				}
+				if len(levels) != 1 || levels[0] != tt.level {
+					t.Errorf("levels of the line = %v, want [%s]", levels, tt.level)
+				}
+			})
+		}
+	})
+
 	t.Run("a login that is not on the list is refused", func(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{})
 		e.stub.SetUser(githubstub.User{ID: 666, Login: "mallory"})

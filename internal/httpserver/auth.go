@@ -433,7 +433,10 @@ func (s Server) FinishGithubLogin(ctx context.Context, req gen.FinishGithubLogin
 	if res.Code != "" {
 		// The reason and the cause hold no secret and no login name.
 		lvl := slog.LevelWarn
-		if res.Code == auth.CodeInternal {
+		switch {
+		case clientGone(ctx, res.Err):
+			lvl = slog.LevelInfo
+		case res.Code == auth.CodeInternal:
 			lvl = slog.LevelError
 		}
 		attrs := []any{"code", res.Code, "reason", res.Reason}

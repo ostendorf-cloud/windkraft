@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
 const (
@@ -48,7 +50,6 @@ type ctxKey int
 const (
 	keyRequestID ctxKey = iota
 	keyLogger
-	keyState
 	keyLifecycle
 )
 
@@ -165,6 +166,20 @@ func methodLabel(method string) string {
 	}
 }
 
+// statusClientClosedRequest is what the log and the metrics record for a request
+// the client gave up. It is the convention of nginx and is never sent.
+const statusClientClosedRequest = 499
+
+// errShutdown is the cause of the end of the requests that outlive the shutdown.
+var errShutdown = errors.New("the server is shutting down")
+
+// clientGone reports whether err comes from a client that went away. ctx must
+// be the context of the request itself.
+func clientGone(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) &&
+		errors.Is(ctx.Err(), context.Canceled) && !errors.Is(context.Cause(ctx), errShutdown)
+}
+
 // observeMiddleware logs one line per request and records the metrics.
 // route gives the pattern of the router for the request. The line also
 // carries the cause of an error answer, so an error is logged once.
@@ -174,7 +189,7 @@ func observeMiddleware(m *Metrics, route func(*http.Request) string) Middleware 
 			start := time.Now()
 			rec := &recorder{ResponseWriter: w, status: http.StatusOK}
 			st := &requestState{}
-			r = r.WithContext(context.WithValue(r.Context(), keyState, st))
+			r = r.WithContext(problem.WithRecord(r.Context(), func(err error) { st.err = err }))
 
 			// The deferred line also covers a handler that aborts the answer.
 			defer logRequest(r, rec, st, start, m, route)
@@ -188,23 +203,28 @@ func logRequest(r *http.Request, rec *recorder, st *requestState, start time.Tim
 	elapsed := time.Since(start)
 	pattern := route(r)
 	method := methodLabel(r.Method)
-	m.observe(method, pattern, rec.status, elapsed)
+	status := rec.status
 
 	level := slog.LevelInfo
 	switch {
 	case rec.status == http.StatusServiceUnavailable:
 		level = slog.LevelWarn
 	case rec.status >= http.StatusInternalServerError && rec.status != http.StatusNotImplemented:
-		level = slog.LevelError
+		if clientGone(r.Context(), st.err) {
+			status = statusClientClosedRequest
+		} else {
+			level = slog.LevelError
+		}
 	case isProbe(r.URL.Path):
 		level = slog.LevelDebug
 	}
+	m.observe(method, pattern, status, elapsed)
 	// The query is left out on purpose: it can carry codes and tokens.
 	attrs := []slog.Attr{
 		slog.String("method", method),
 		slog.String("path", r.URL.Path),
 		slog.String("route", pattern),
-		slog.Int("status", rec.status),
+		slog.Int("status", status),
 		slog.Int("bytes", rec.bytes),
 		slog.Float64("duration_ms", float64(elapsed.Microseconds())/1000),
 	}

@@ -3,7 +3,6 @@
 package httpserver
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -75,8 +74,8 @@ func ProblemFrom(err error) gen.Problem {
 // cause to the request log line, which is written once per request.
 func WriteProblem(w http.ResponseWriter, r *http.Request, err error) {
 	p := ProblemFrom(err)
-	if st := stateFrom(r.Context()); st != nil && !errors.Is(err, ErrNotImplemented) {
-		st.err = err
+	if !errors.Is(err, ErrNotImplemented) {
+		problem.Record(r.Context(), err)
 	}
 
 	body, mErr := json.Marshal(p)
@@ -135,9 +134,4 @@ func requestError(w http.ResponseWriter, r *http.Request, err error) {
 // requestState carries what the request log line needs from deeper layers.
 type requestState struct {
 	err error
-}
-
-func stateFrom(ctx context.Context) *requestState {
-	st, _ := ctx.Value(keyState).(*requestState)
-	return st
 }
