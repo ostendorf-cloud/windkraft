@@ -2,6 +2,7 @@
 
 import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
+import { decisionId } from './mock-decisions.ts'
 import { problem } from './mock-problem'
 
 // Everything that reads data has the same states: a skeleton in the shape of the content, one alert with
@@ -282,6 +283,12 @@ const loading = [
     request: /\/v1\/budgets$/,
     shape: 'form',
     place: (page: Page) => card(page, 'Budgets'),
+  },
+  {
+    address: `/en-US/decisions/${decisionId(1)}`,
+    request: /\/v1\/decisions\/[^/?]+$/,
+    shape: 'detail',
+    place: main,
   },
 ]
 
