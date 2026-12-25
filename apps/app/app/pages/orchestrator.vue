@@ -60,6 +60,7 @@ function retry() {
 
 <template>
   <ViewFrame
+    width="reading"
     :title="t('orchestrator.name')"
     :status="status"
     :error="error"
@@ -73,7 +74,7 @@ function retry() {
     </template>
     <!-- This slot shows in every state of the view, also an empty log. -->
     <template #switch>
-      <OrchestratorNotice class="max-w-3xl" />
+      <OrchestratorNotice />
     </template>
     <template #empty-action>
       <UiButton as-child>
@@ -81,7 +82,7 @@ function retry() {
       </UiButton>
     </template>
 
-    <div class="flex max-w-3xl min-w-0 flex-col gap-8">
+    <div class="flex min-w-0 flex-col gap-6">
       <section
         v-if="proposals.items.value.length > 0"
         class="flex flex-col gap-3"

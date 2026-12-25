@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowLeft } from '@lucide/vue'
-import { ApiError, type Schemas } from '@windkraft/api-client'
+import type { Schemas } from '@windkraft/api-client'
 
 // How an own workflow differs from the current text of the workflow it was copied from.
 const { t } = useI18n()
@@ -15,10 +14,6 @@ const comparison = computed(() => query.data.value ?? null)
 const status = useViewState(query, () => (comparison.value ? 1 : 0))
 useHead({ title: () => t('workflow.compare.button') })
 
-const errorText = computed(() =>
-  query.error.value instanceof ApiError ? t(errorMessageKey(query.error.value.code)) : t('errors.network'),
-)
-
 function title(section: Schemas['WorkflowDiffSection']) {
   if (section.kind === 'rules') return t('workflow.flow.rules')
   if (section.kind === 'order') return t('workflow.compare.order')
@@ -27,34 +22,16 @@ function title(section: Schemas['WorkflowDiffSection']) {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-6">
-    <div>
-      <UiButton as-child variant="ghost" size="sm">
-        <NuxtLink :to="localePath(`/workflows/${id}`)">
-          <ArrowLeft />
-          {{ t('workflow.back') }}
-        </NuxtLink>
-      </UiButton>
-    </div>
-    <h1 tabindex="-1" class="min-w-0 text-xl font-semibold wrap-anywhere outline-none">
-      {{ t('workflow.compare.title', { name: workflow.data.value?.name ?? '' }) }}
-    </h1>
-    <div v-if="status === 'loading'" role="status" class="flex flex-col gap-3">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-10 w-1/2" />
-      <UiSkeleton class="h-40" />
-    </div>
-    <UiAlert v-else-if="status === 'error' || status === 'empty'" variant="destructive" role="alert">
-      <UiAlertTitle>{{ t('states.error.title') }}</UiAlertTitle>
-      <UiAlertDescription>
-        <p>{{ errorText }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="query.refetch()">{{
-          t('states.error.retry')
-        }}</UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <template v-else-if="comparison">
-      <p class="max-w-prose text-sm wrap-anywhere text-muted-foreground">
+  <ViewFrame
+    class="min-w-0"
+    :title="t('workflow.compare.title', { name: workflow.data.value?.name ?? '' })"
+    :status="status === 'empty' ? 'error' : status"
+    :error="query.error.value"
+    :back="{ to: localePath(`/workflows/${id}`), label: t('workflow.back') }"
+    @retry="query.refetch()"
+  >
+    <template v-if="comparison" #intro>
+      <p class="wrap-anywhere">
         {{
           t('workflow.compare.hint', {
             name: comparison.origin.name,
@@ -62,6 +39,9 @@ function title(section: Schemas['WorkflowDiffSection']) {
           })
         }}
       </p>
+    </template>
+
+    <template v-if="comparison">
       <p v-if="comparison.sections.length === 0" data-testid="compare-equal">
         {{ t('workflow.compare.equal', { name: comparison.origin.name }) }}
       </p>
@@ -84,5 +64,5 @@ function title(section: Schemas['WorkflowDiffSection']) {
         </div>
       </section>
     </template>
-  </div>
+  </ViewFrame>
 </template>

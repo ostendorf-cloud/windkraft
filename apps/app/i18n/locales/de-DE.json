@@ -2625,7 +2625,7 @@
     "closed": "Als Duplikat geschlossen"
   },
   "incoming": {
-    "titleWithCount": "Eingang ({count} wartend)",
+    "titleWithCount": "Eingang ({count})",
     "by": "von {author}",
     "labels": "Labels des Issues",
     "start": "Starten",

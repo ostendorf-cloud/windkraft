@@ -11,8 +11,7 @@ const { task, proposal, selected, selectNext } = useInboxSelection()
 
 <template>
   <SplitView :detail="selected !== null">
-    <div class="flex flex-col gap-8">
-      <OrchestratorNotice link />
+    <div class="flex flex-col gap-6">
       <ViewFrame
         :title="
           total > 0 ? t('overview.needsYou.titleWithCount', { count: total }) : t('overview.needsYou.title')
@@ -23,6 +22,9 @@ const { task, proposal, selected, selectNext } = useInboxSelection()
         :empty-text="t('inbox.empty.text')"
         @retry="query.refetch()"
       >
+        <template #switch>
+          <OrchestratorNotice link />
+        </template>
         <template #empty-action>
           <UiButton as-child variant="outline">
             <NuxtLink :to="localePath('/tasks')">{{ t('inbox.empty.action') }}</NuxtLink>

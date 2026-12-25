@@ -34,7 +34,7 @@ onUnmounted(() => clearInterval(timer))
   <component :is="components[view]" :range="range" :report="report" :now="now">
     <template #filters>
       <ActivityFilters :filters="filters" />
-      <div role="group" :aria-label="t('activity.viewLabel')" class="flex w-full flex-wrap justify-end gap-2">
+      <div role="group" :aria-label="t('activity.viewLabel')" class="flex w-full flex-wrap gap-2">
         <UiButton
           v-for="value in activityViews"
           :key="value"

@@ -69,7 +69,7 @@ function describe(task: Schemas['StatisticsTask']): string {
   ].join(' · ')
 }
 
-const back = computed(() => ({ path: localePath('/activity'), query: statisticsBackQuery(route.query) }))
+const backTo = computed(() => ({ path: localePath('/activity'), query: statisticsBackQuery(route.query) }))
 </script>
 
 <template>
@@ -79,16 +79,12 @@ const back = computed(() => ({ path: localePath('/activity'), query: statisticsB
     :error="tasks.error.value"
     :empty-title="t('activity.behind.empty.title')"
     :empty-text="t('activity.behind.empty.text')"
+    :back="{ to: backTo, label: t('activity.behind.back') }"
     @retry="tasks.refetch()"
   >
-    <template #switch>
-      <NuxtLink :to="back" class="self-start text-sm text-primary underline underline-offset-4">
-        {{ t('activity.behind.back') }}
-      </NuxtLink>
-    </template>
     <template #empty-action>
       <UiButton as-child variant="outline">
-        <NuxtLink :to="back">{{ t('activity.behind.back') }}</NuxtLink>
+        <NuxtLink :to="backTo">{{ t('activity.behind.back') }}</NuxtLink>
       </UiButton>
     </template>
 

@@ -201,7 +201,7 @@ async function remove(host: Host) {
     :empty-text="t('hosts.empty.text')"
     @retry="query.refetch()"
   >
-    <template #filters>
+    <template #action>
       <UiButton :disabled="off" @click="creating = true">
         <Plus />
         {{ t('host.create.button') }}

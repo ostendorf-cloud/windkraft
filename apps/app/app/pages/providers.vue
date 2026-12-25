@@ -83,8 +83,9 @@ async function setIndependent(value: boolean) {
     :empty-text="t('providers.empty.text')"
     @retry="accounts.refetch()"
   >
-    <p class="max-w-prose text-sm text-muted-foreground">{{ t('providers.intro') }}</p>
-
+    <template #intro>
+      <p>{{ t('providers.intro') }}</p>
+    </template>
     <UiField orientation="horizontal">
       <UiSwitch
         id="provider-independent-family"

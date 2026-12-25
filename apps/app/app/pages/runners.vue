@@ -175,7 +175,7 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
     :empty-text="t('runners.empty.text')"
     @retry="query.refetch()"
   >
-    <template #filters>
+    <template #action>
       <UiButton @click="createRunner">
         <Plus />
         {{ t('runner.create.button') }}

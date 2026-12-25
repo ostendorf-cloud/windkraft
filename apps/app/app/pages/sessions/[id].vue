@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowLeft, Square } from '@lucide/vue'
-import { ApiError, type Schemas } from '@windkraft/api-client'
+import { Square } from '@lucide/vue'
+import type { Schemas } from '@windkraft/api-client'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -33,10 +33,6 @@ const run = computed(
 
 const running = (item: Schemas['Run']) => ['starting', 'running'].includes(item.state)
 
-const errorText = computed(() =>
-  query.error.value instanceof ApiError ? t(errorMessageKey(query.error.value.code)) : t('errors.network'),
-)
-
 const stopping = ref<Schemas['Run'] | null>(null)
 const stopOpen = computed({
   get: () => stopping.value !== null,
@@ -56,58 +52,37 @@ async function stop(item: Schemas['Run']) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <div>
-      <UiButton as-child variant="ghost" size="sm">
-        <NuxtLink :to="localePath('/sessions')">
-          <ArrowLeft />
-          {{ t('nav.sessions') }}
+  <ViewFrame
+    :title="t('nav.sessions')"
+    :status="status === 'empty' ? 'error' : status"
+    :error="query.error.value"
+    :back="{ to: localePath('/sessions'), label: t('nav.sessions') }"
+    @retry="query.refetch()"
+  >
+    <template v-if="status === 'content' && session" #title>
+      <span v-if="!sessionOwnerKey(session)" class="tabular-nums text-muted-foreground"
+        >#{{ session.task_number }}</span
+      >
+      {{
+        sessionOwnerKey(session) ? t(sessionOwnerKey(session)!) : (session.task_title ?? session.step_name)
+      }}
+    </template>
+    <template v-if="status === 'content' && session" #intro>
+      <p class="wrap-anywhere">
+        <template v-if="session.projects.length">{{ sessionProjects(session) }} · </template>
+        {{ session.step_name }} · {{ sessionAgent(session, thinkingLine(t, session.thinking)) }} ·
+        {{ session.runner_name }} ·
+        <NuxtLink
+          v-if="session.task_id"
+          :to="localePath(`/tasks/${session.task_id}`)"
+          class="text-primary underline underline-offset-4"
+        >
+          {{ t('session.openTask') }}
         </NuxtLink>
-      </UiButton>
-    </div>
+      </p>
+    </template>
 
-    <div v-if="status === 'loading'" role="status" class="flex flex-col gap-3">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-8 w-1/2" />
-      <UiSkeleton class="h-32" />
-      <UiSkeleton class="h-64" />
-    </div>
-    <UiAlert v-else-if="status === 'error' || status === 'empty'" variant="destructive" role="alert">
-      <UiAlertTitle>{{ t('states.error.title') }}</UiAlertTitle>
-      <UiAlertDescription>
-        <p>{{ errorText }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="query.refetch()">{{
-          t('states.error.retry')
-        }}</UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-
-    <template v-else-if="session">
-      <header class="flex flex-col gap-1">
-        <h1 tabindex="-1" class="text-xl font-semibold break-words outline-none">
-          <span v-if="!sessionOwnerKey(session)" class="tabular-nums text-muted-foreground"
-            >#{{ session.task_number }}</span
-          >
-          {{
-            sessionOwnerKey(session)
-              ? t(sessionOwnerKey(session)!)
-              : (session.task_title ?? session.step_name)
-          }}
-        </h1>
-        <p class="text-sm wrap-anywhere text-muted-foreground">
-          <template v-if="session.projects.length">{{ sessionProjects(session) }} · </template>
-          {{ session.step_name }} · {{ sessionAgent(session, thinkingLine(t, session.thinking)) }} ·
-          {{ session.runner_name }} ·
-          <NuxtLink
-            v-if="session.task_id"
-            :to="localePath(`/tasks/${session.task_id}`)"
-            class="text-primary underline underline-offset-4"
-          >
-            {{ t('session.openTask') }}
-          </NuxtLink>
-        </p>
-      </header>
-
+    <template v-if="session">
       <section class="flex flex-col gap-2" :aria-label="t('session.runs')">
         <h2 class="text-sm font-semibold">{{ t('session.runs') }}</h2>
         <p v-if="session.runs.length === 0" class="text-sm text-muted-foreground">
@@ -191,13 +166,15 @@ async function stop(item: Schemas['Run']) {
       <RunTerminal v-if="run" :key="run.id" :run="run" />
     </template>
 
-    <ConfirmDialog
-      v-model:open="stopOpen"
-      :title="t('run.stop.title')"
-      :description="t('run.stop.lost')"
-      :confirm-label="t('run.stop.confirm')"
-      :cancel-label="t('dialog.cancel')"
-      @confirm="stopping && stop(stopping)"
-    />
-  </div>
+    <template #dialogs>
+      <ConfirmDialog
+        v-model:open="stopOpen"
+        :title="t('run.stop.title')"
+        :description="t('run.stop.lost')"
+        :confirm-label="t('run.stop.confirm')"
+        :cancel-label="t('dialog.cancel')"
+        @confirm="stopping && stop(stopping)"
+      />
+    </template>
+  </ViewFrame>
 </template>

@@ -12,7 +12,7 @@ test.beforeEach(async ({ context }) => {
 test.describe('incoming', () => {
   test('waiting issues show as plain text, and the count is in the navigation', async ({ page }) => {
     await page.goto('/en-US/incoming')
-    await expect(page.getByRole('heading', { name: 'Incoming (2 waiting)' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Incoming (2)' })).toBeVisible()
     await expect(page.getByRole('navigation').getByLabel('issues wait for a decision')).toHaveText('2')
     // The title and the text are never HTML.
     await expect(page.getByText('Crash on login <b>now</b>')).toBeVisible()

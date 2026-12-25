@@ -113,6 +113,8 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
   >
     <template #filters>
       <FilterSelect v-model="scopeModel" :label="t('projects.scope.label')" :options="scopeOptions" />
+    </template>
+    <template #action>
       <UiButton @click="creating = true">
         <Plus />
         {{ t('project.create.button') }}

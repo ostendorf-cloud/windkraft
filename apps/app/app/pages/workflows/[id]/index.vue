@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ArrowLeft, CircleAlert, CopyPlus, GitCompare, Pencil, Trash2 } from '@lucide/vue'
+import { CircleAlert, CopyPlus, GitCompare, Pencil, Trash2 } from '@lucide/vue'
 import { ApiError } from '@windkraft/api-client'
 
 const { t } = useI18n()
@@ -12,10 +12,6 @@ const query = useWorkflowQuery(id)
 const workflow = computed(() => query.data.value ?? null)
 const status = useViewState(query, () => (workflow.value ? 1 : 0))
 useHead({ title: () => workflow.value?.name ?? t('nav.workflows') })
-
-const errorText = computed(() =>
-  query.error.value instanceof ApiError ? t(errorMessageKey(query.error.value.code)) : t('errors.network'),
-)
 
 // The flow or the YAML. The choice is in the address, so a reload and a shared link show the same.
 const view = useQueryParam('view')
@@ -75,39 +71,32 @@ async function remove() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <div>
-      <UiButton as-child variant="ghost" size="sm">
-        <NuxtLink :to="localePath('/workflows')">
-          <ArrowLeft />
-          {{ t('nav.workflows') }}
-        </NuxtLink>
-      </UiButton>
-    </div>
-    <div class="flex min-w-0 flex-wrap items-center gap-2">
-      <h1 tabindex="-1" class="min-w-0 text-xl font-semibold wrap-anywhere outline-none">
-        {{ workflow?.name ?? t('nav.workflows') }}
-      </h1>
-      <UiBadge v-if="workflow?.built_in" variant="secondary">
+  <ViewFrame
+    :title="workflow?.name ?? t('nav.workflows')"
+    :status="status === 'empty' ? 'error' : status"
+    :error="query.error.value"
+    :back="{ to: localePath('/workflows'), label: t('nav.workflows') }"
+    @retry="query.refetch()"
+  >
+    <template v-if="workflow?.built_in" #badge>
+      <UiBadge variant="secondary">
         {{ t('workflows.builtIn', { release: workflow.release }) }}
       </UiBadge>
-    </div>
-    <div v-if="status === 'loading'" role="status" class="flex flex-col gap-3">
-      <span class="sr-only">{{ t('states.loading') }}</span>
-      <UiSkeleton class="h-10 w-1/2" />
-      <UiSkeleton class="h-40" />
-    </div>
-    <UiAlert v-else-if="status === 'error' || status === 'empty'" variant="destructive" role="alert">
-      <UiAlertTitle>{{ t('states.error.title') }}</UiAlertTitle>
-      <UiAlertDescription>
-        <p>{{ errorText }}</p>
-        <UiButton variant="outline" size="sm" class="mt-3" @click="query.refetch()">{{
-          t('states.error.retry')
-        }}</UiButton>
-      </UiAlertDescription>
-    </UiAlert>
-    <template v-else-if="workflow">
-      <div class="flex max-w-prose flex-col gap-1 text-sm text-muted-foreground">
+    </template>
+    <template v-if="status === 'content' && workflow" #action>
+      <UiButton v-if="workflow.built_in" type="button" :disabled="copying" @click="customize">
+        <CopyPlus />
+        {{ t('workflow.customize.button') }}
+      </UiButton>
+      <UiButton v-else as-child>
+        <NuxtLink :to="localePath(`/workflows/${workflow.id}/edit`)">
+          <Pencil />
+          {{ t('workflow.edit') }}
+        </NuxtLink>
+      </UiButton>
+    </template>
+    <template v-if="status === 'content' && workflow" #intro>
+      <div class="flex flex-col gap-1">
         <p data-testid="workflow-revision">
           {{ t('workflow.revision', { revision: workflow.revision }) }}
         </p>
@@ -116,29 +105,21 @@ async function remove() {
         </p>
         <p>{{ workflow.built_in ? t('workflow.builtInHint') : t('workflow.ownHint') }}</p>
       </div>
-      <div class="flex flex-wrap gap-2">
-        <UiButton v-if="!workflow.built_in" as-child>
-          <NuxtLink :to="localePath(`/workflows/${workflow.id}/edit`)">
-            <Pencil />
-            {{ t('workflow.edit') }}
-          </NuxtLink>
-        </UiButton>
-        <UiButton
-          type="button"
-          :variant="workflow.built_in ? 'default' : 'outline'"
-          :disabled="copying"
-          @click="customize"
-        >
+    </template>
+
+    <template v-if="workflow">
+      <div v-if="!workflow.built_in" class="flex flex-wrap gap-2">
+        <UiButton type="button" variant="outline" :disabled="copying" @click="customize">
           <CopyPlus />
           {{ t('workflow.customize.button') }}
         </UiButton>
-        <UiButton v-if="!workflow.built_in && workflow.origin" as-child variant="outline">
+        <UiButton v-if="workflow.origin" as-child variant="outline">
           <NuxtLink :to="localePath(`/workflows/${workflow.id}/compare`)">
             <GitCompare />
             {{ t('workflow.compare.button') }}
           </NuxtLink>
         </UiButton>
-        <UiButton v-if="!workflow.built_in" type="button" variant="outline" @click="deleteOpen = true">
+        <UiButton type="button" variant="outline" @click="deleteOpen = true">
           <Trash2 />
           {{ t('workflow.delete.button') }}
         </UiButton>
@@ -173,6 +154,9 @@ async function remove() {
         title-hidden
         @change-run="runStep = $event"
       />
+    </template>
+
+    <template v-if="workflow" #dialogs>
       <StepRunDialog
         v-if="runStep"
         :key="runStep"
@@ -201,5 +185,5 @@ async function remove() {
         </UiAlertDialogContent>
       </UiAlertDialog>
     </template>
-  </div>
+  </ViewFrame>
 </template>
