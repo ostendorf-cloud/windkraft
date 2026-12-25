@@ -314,6 +314,11 @@ func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
 	return st, nil
 }
 
+// viewAgain is view that repeats a transient error.
+func (c *Checker) viewAgain(ctx context.Context, pr PullRequest) (prState, error) {
+	return repeatRead(ctx, c, func(ctx context.Context) (prState, error) { return c.view(ctx, pr) })
+}
+
 // mergeState is what GitHub says about whether a pull request can be merged.
 type mergeState struct {
 	State     string `json:"state"`
@@ -919,7 +924,7 @@ func (m *mergeMemory) report(res Result) Result {
 // before, and empty in the first pass. A later pass waits for pending checks and
 // takes no other head.
 func (c *Checker) mergePass(ctx context.Context, pr PullRequest, rebase Rebase, onRepeat func([]string), before string) Result {
-	st, err := c.view(ctx, pr)
+	st, err := c.viewAgain(ctx, pr)
 	if err != nil {
 		return failure(ctx, err)
 	}
@@ -968,7 +973,7 @@ func (c *Checker) mergePass(ctx context.Context, pr PullRequest, rebase Rebase, 
 	if problem := TitleProblem(st.Title); problem != "" {
 		return Result{Outcome: wire.OutcomeError, Detail: problem}
 	}
-	q, err := c.queueState(ctx, pr, st.BaseRef)
+	q, err := repeatRead(ctx, c, func(ctx context.Context) (queue, error) { return c.queueState(ctx, pr, st.BaseRef) })
 	if err != nil {
 		// Never merge without knowing whether a queue governs the base branch.
 		return failure(ctx, err)
@@ -1189,7 +1194,7 @@ func (c *Checker) queueOnce(ctx context.Context, pr PullRequest, st prState, bef
 		repeated = res.Detail
 	}
 	inQueue := func(ctx context.Context) bool {
-		q, err := c.queueState(ctx, pr, st.BaseRef)
+		q, err := repeatRead(ctx, c, func(ctx context.Context) (queue, error) { return c.queueState(ctx, pr, st.BaseRef) })
 		return err == nil && q.InQueue
 	}
 	if res, done := c.mergeCall(ctx, pr, inQueue, "--match-head-commit", st.HeadSHA); done {
@@ -1242,14 +1247,20 @@ func (c *Checker) queueOnce(ctx context.Context, pr PullRequest, st prState, bef
 // text of a repeat during that wait, or nothing.
 func (c *Checker) signOffText(ctx context.Context, pr PullRequest, onRepeat func([]string)) (Result, bool) {
 	repo := "repos/" + pr.Owner + "/" + pr.Repo
-	out, err := c.Exec(ctx, "gh", "api", repo, "--jq", ".squash_merge_commit_message")
+	message, err := repeatRead(ctx, c, func(ctx context.Context) (string, error) {
+		out, err := c.Exec(ctx, "gh", "api", repo, "--jq", ".squash_merge_commit_message")
+		if err != nil {
+			return "", err
+		}
+		if out.ExitCode != 0 {
+			return "", ghError("gh api repository", out)
+		}
+		return strings.TrimSpace(out.Stdout), nil
+	})
 	if err != nil {
 		return failure(ctx, err), true
 	}
-	if out.ExitCode != 0 {
-		return failure(ctx, ghError("gh api repository", out)), true
-	}
-	switch strings.TrimSpace(out.Stdout) {
+	switch message {
 	case "PR_BODY":
 	case "", "null":
 		// GitHub leaves the field out for a token without write access.
@@ -1262,7 +1273,7 @@ func (c *Checker) signOffText(ctx context.Context, pr PullRequest, onRepeat func
 		return failure(ctx, err), true
 	}
 	// Read the text now: it may have changed while the checks were read.
-	st, err := c.view(ctx, pr)
+	st, err := c.viewAgain(ctx, pr)
 	if err != nil {
 		return failure(ctx, err), true
 	}
@@ -1272,7 +1283,7 @@ func (c *Checker) signOffText(ctx context.Context, pr PullRequest, onRepeat func
 		return Result{}, false
 	}
 	// -f sends the value as it is. -F would interpret it.
-	out, err = c.Exec(ctx, "gh", "api", "-X", "PATCH", repo+"/pulls/"+strconv.Itoa(pr.Number), "-f", "body="+body)
+	out, err := c.Exec(ctx, "gh", "api", "-X", "PATCH", repo+"/pulls/"+strconv.Itoa(pr.Number), "-f", "body="+body)
 	if err != nil {
 		return failure(ctx, err), true
 	}
@@ -1304,7 +1315,7 @@ func (c *Checker) signOffText(ctx context.Context, pr PullRequest, onRepeat func
 func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, rebase Rebase, onRepeat func([]string)) Result {
 	// repeated is the text of a repeat during the wait after the rebase.
 	repeated := ""
-	behind, err := c.behindBy(ctx, pr, st.BaseRef, st.HeadSHA)
+	behind, err := repeatRead(ctx, c, func(ctx context.Context) (int, error) { return c.behindBy(ctx, pr, st.BaseRef, st.HeadSHA) })
 	if err != nil {
 		return failure(ctx, err)
 	}
@@ -1338,7 +1349,9 @@ func (c *Checker) mergeDirect(ctx context.Context, pr PullRequest, st prState, r
 // pull request may have been merged or closed in the meantime, and GitHub may
 // have deleted the branch, so its state counts before the error.
 func (c *Checker) rebaseFailed(ctx context.Context, pr PullRequest, err error) Result {
-	switch c.stateNow(ctx, pr) {
+	// Without an answer of GitHub the error of the rebase counts.
+	state, _ := c.stateNow(ctx, pr)
+	switch state {
 	case "MERGED":
 		return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}
 	case "CLOSED":
@@ -1374,7 +1387,7 @@ func (c *Checker) waitForChecksOf(ctx context.Context, pr PullRequest, headSHA, 
 		repeated = res.Detail
 		c.kept.repeated = repeated
 	}
-	st, err := c.view(ctx, pr)
+	st, err := c.viewAgain(ctx, pr)
 	if err != nil {
 		return prState{}, "", failure(ctx, err), true
 	}
@@ -1455,12 +1468,12 @@ func (c *Checker) squashMerge(ctx context.Context, pr PullRequest, st prState) R
 	if res, done := c.mergeCall(ctx, pr, nil, "--squash", "--match-head-commit", st.HeadSHA, "--delete-branch", "--subject="+strings.TrimSpace(st.Title)+" (#"+strconv.Itoa(pr.Number)+")", "--body="+body); done {
 		return res
 	}
-	after, err := c.view(ctx, pr)
+	state, err := c.stateNow(ctx, pr)
 	if err != nil {
 		return failure(ctx, err)
 	}
-	if after.State != "MERGED" {
-		return Result{Outcome: wire.OutcomeFailed, Detail: "the merge command succeeded but the pull request is " + strings.ToLower(after.State) + ", not merged (branch rules)"}
+	if state != "MERGED" {
+		return Result{Outcome: wire.OutcomeFailed, Detail: "the merge command succeeded but the pull request is " + strings.ToLower(state) + ", not merged (branch rules)"}
 	}
 	return Result{Outcome: wire.OutcomeOK}
 }
@@ -1496,8 +1509,7 @@ func (c *Checker) mergeCall(ctx context.Context, pr PullRequest, arrived func(co
 		} else {
 			last = ghError("gh pr merge", out)
 		}
-		// Ask GitHub with a time of its own: the merge may have used up the time of the check.
-		if c.stateNow(ctx, pr) == "MERGED" {
+		if state, err := c.stateNow(ctx, pr); err == nil && state == "MERGED" {
 			return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true
 		}
 		if arrived != nil && arrived(ctx) {
@@ -1510,16 +1522,17 @@ func (c *Checker) mergeCall(ctx context.Context, pr PullRequest, arrived func(co
 	return failure(ctx, last), true
 }
 
-// stateNow asks GitHub for the state of a pull request, with a time of its own.
-// It is empty when GitHub does not answer.
-func (c *Checker) stateNow(ctx context.Context, pr PullRequest) string {
-	vctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-	defer cancel()
-	st, err := c.view(vctx, pr)
-	if err != nil {
-		return ""
+// stateNow asks GitHub for the state of a pull request. When the time of the
+// check ends before GitHub answered, it asks for one more minute: the pull
+// request may be merged.
+func (c *Checker) stateNow(ctx context.Context, pr PullRequest) (string, error) {
+	st, err := c.viewAgain(ctx, pr)
+	if err != nil && ctx.Err() != nil {
+		own, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		st, err = c.viewAgain(own, pr)
 	}
-	return st.State
+	return st.State, err
 }
 
 // verdictAfterGrace reads the checks. A pull request without any check is
@@ -1529,7 +1542,7 @@ func (c *Checker) verdictAfterGrace(ctx context.Context, pr PullRequest, st prSt
 	grace := c.startGrace()
 	pause := c.pauses()
 	for {
-		v, err := c.verdict(ctx, pr, st)
+		v, err := repeatRead(ctx, c, func(ctx context.Context) (verdict, error) { return c.verdict(ctx, pr, st) })
 		left := c.Opts.NoChecksGrace - grace.elapsed()
 		if err != nil || v.total > 0 || len(v.missing) > 0 || left <= 0 {
 			return v, err
@@ -1614,6 +1627,19 @@ func ghError(what string, out Output) error {
 		msg = msg[:1000] + "..."
 	}
 	return fmt.Errorf("%s failed with exit code %d: %s", what, out.ExitCode, msg)
+}
+
+// repeatRead calls read again after a transient error, until maxErrors calls in
+// a row failed. It is for a single look. A loop that counts its failed looks
+// itself calls GitHub directly, and a call that changes something never comes
+// here.
+func repeatRead[T any](ctx context.Context, c *Checker, read func(context.Context) (T, error)) (T, error) {
+	for try := 1; ; try++ {
+		v, err := read(ctx)
+		if err == nil || !transient(err.Error()) || try >= c.maxErrors() || !sleep(ctx, c.Opts.Poll) {
+			return v, err
+		}
+	}
 }
 
 func (c *Checker) maxErrors() int {

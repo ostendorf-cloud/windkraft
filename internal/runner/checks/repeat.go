@@ -82,13 +82,18 @@ func (c *Checker) request(ctx context.Context, args ...string) (string, *refusal
 	if len(text) > maxReason {
 		text = strings.ToValidUTF8(text[:maxReason], "")
 	}
+	return "", &refusal{text: text, transient: transient(out.Stderr + out.Stdout)}
+}
+
+// transient tells from the words of a failed call of gh that the same call can
+// work at the next look: a server error, a rate limit or the network.
+func transient(text string) bool {
 	status := 0
-	if m := httpStatus.FindStringSubmatch(out.Stderr + out.Stdout); m != nil {
+	if m := httpStatus.FindStringSubmatch(text); m != nil {
 		status, _ = strconv.Atoi(m[1])
 	}
 	// No status at all means that no answer of GitHub arrived.
-	transient := status == 0 || status == 429 || status >= 500 || strings.Contains(strings.ToLower(out.Stderr+out.Stdout), "rate limit")
-	return "", &refusal{text: text, transient: transient}
+	return status == 0 || status == 429 || status >= 500 || strings.Contains(strings.ToLower(text), "rate limit")
 }
 
 func (r *refusal) Error() string { return r.text }
