@@ -938,3 +938,17 @@ func TestTheRepositoryListOfAHello(t *testing.T) {
 		})
 	}
 }
+
+func TestTheChangeIdentityReachesTheEngine(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	identity := "v1:" + strings.Repeat("c", 64)
+	c.sendJSON(wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ChangeIdentity: &identity})
+	got := recv(t, e.reports.finished, "RunFinished")
+	if got.Info.ChangeIdentity == nil || *got.Info.ChangeIdentity != identity {
+		t.Errorf("change identity = %v, want %s", got.Info.ChangeIdentity, identity)
+	}
+}

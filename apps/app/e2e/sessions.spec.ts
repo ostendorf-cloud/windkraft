@@ -560,7 +560,7 @@ test.describe('system comments with a code', () => {
     await expect(item('A changed line from the default branch is enough. It is reviewed again.')).toHaveCount(
       1,
     )
-    await expect(item('Returns for a conflict or a rebase so far:')).toContainText('2/5')
+    await expect(item('The task went back for a conflict with the default branch.')).toContainText('2/5')
   })
 
   for (const scheme of ['light', 'dark'] as const) {

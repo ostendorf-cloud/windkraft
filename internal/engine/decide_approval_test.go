@@ -36,6 +36,9 @@ type approvals struct {
 	t     *testing.T
 	task  engine.Task
 	codes []string
+	// change and commit are what the runner says about the branch after every
+	// run. Empty, as an older runner leaves them.
+	change, commit string
 }
 
 func newApprovals(t *testing.T) *approvals {
@@ -65,6 +68,7 @@ func (a *approvals) run(step, outcome, identity string) {
 	a.task.StepStatus, a.task.CurrentRunID = sp("running"), &theRun
 	c := cmd(engine.CmdOutcome)
 	c.Outcome, c.DiffIdentity = outcome, identity
+	c.ChangeIdentity, c.PushedCommit = a.change, a.commit
 	a.apply(c)
 }
 

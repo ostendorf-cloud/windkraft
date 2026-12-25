@@ -350,7 +350,8 @@
       "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Der Branch liegt schon auf dem Remote und behält seinen Namen.",
       "approval_kept": "Die Freigabe dieses Schritts gilt weiter, er läuft nicht erneut: Der von Hand geschriebene Teil der Änderung ist gleich geblieben.",
       "approval_outdated": "Der von Hand geschriebene Teil der Änderung oder eine Zeile daneben hat sich nach der Freigabe geändert, oder er ließ sich nicht vergleichen. Eine geänderte Zeile aus dem Standard-Branch genügt. Er wird erneut geprüft.",
-      "conflict_return": "Der Pull Request steht mit dem Standard-Branch in Konflikt. Die Schritte, die erneut laufen, zählen keinen Besuch. Rückgaben wegen eines Konflikts oder Rebases bisher:",
+      "conflict_return": "Die Aufgabe ist wegen eines Konflikts mit dem Standard-Branch zurückgegangen. Die Schritte, die erneut laufen, zählen keinen Besuch. Rückgaben ohne Besuch bisher:",
+      "unchanged_return": "Die Änderung der Aufgabe ist dieselbe wie bei der letzten Prüfung. Die Schritte, die erneut laufen, zählen keinen Besuch. Rückgaben ohne Besuch bisher:",
       "runner_deleted": "Der Runner der Aufgabe wurde gelöscht. Die Aufgabe läuft auf einem anderen Runner weiter.",
       "dependency_added": "Der Agent hat eine Abhängigkeit von dieser Aufgabe vorgeschlagen:",
       "dependency_ignored": "Eine vorgeschlagene Abhängigkeit wurde nicht übernommen:",
@@ -1142,7 +1143,7 @@
       "keyHint": "Kleinbuchstaben, Ziffern und Unterstriche, zum Beispiel review. Nach dem Speichern lässt er sich nicht mehr ändern.",
       "type": "Typ",
       "maxVisits": "Höchstzahl der Besuche",
-      "maxVisitsHint": "Wie oft eine Aufgabe diesen Schritt betreten darf. Ohne Zahl gibt es keine Grenze.",
+      "maxVisitsHint": "Wie oft eine Aufgabe diesen Schritt betreten darf. Ohne Zahl gibt es keine Grenze. Runden wegen eines Konflikts und Runden, die die Änderung der Aufgabe so lassen, wie sie war, zählen nicht.",
       "skipForUsers": "Für Aufgaben von Personen überspringen",
       "skipForUsersHint": "Eine Aufgabe, die eine Person angelegt hat, geht direkt zum nächsten Schritt.",
       "emptyDefault": "In Sekunden. Ohne Zahl gilt der Standard."

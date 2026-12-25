@@ -354,8 +354,14 @@ func (t *Tx) Snapshot(ctx context.Context, taskID uuid.UUID, lock bool) (sqlcgen
 		snap.Visits[c.StepKey] = int(c.Visits)
 		snap.Failures[c.StepKey] = int(c.Failures)
 		snap.Interruptions[c.StepKey] = int(c.Interruptions)
-		if c.ConflictReturns > 0 {
-			snap.ConflictReturns[c.StepKey] = int(c.ConflictReturns)
+		if c.ConflictReturns > 0 || c.OutdatedReturns > 0 || c.UnchangedReturns > 0 {
+			snap.ConflictReturns[c.StepKey] = ReturnCounts{Conflict: int(c.ConflictReturns), Outdated: int(c.OutdatedReturns), Unchanged: int(c.UnchangedReturns)}
+		}
+		if c.ReturnOpen {
+			snap.OpenReturn = c.StepKey
+		}
+		if c.ReviewedCommit != nil {
+			snap.Reviewed[c.StepKey] = Reviewed{Commit: *c.ReviewedCommit, Change: deref(c.ReviewedChange)}
 		}
 		if c.ConflictRound {
 			snap.ConflictRound = c.StepKey
@@ -433,7 +439,7 @@ func fromRow(r sqlcgen.Task) Task {
 		AttentionLevel: (*Level)(r.AttentionLevel),
 		CancelReason:   r.CancelReason,
 		Visits:         map[string]int{}, Failures: map[string]int{}, Interruptions: map[string]int{}, Approvals: map[string]Approval{},
-		ConflictReturns: map[string]int{},
+		ConflictReturns: map[string]ReturnCounts{}, Reviewed: map[string]Reviewed{},
 	}
 	var q []gen.Question
 	if err := json.Unmarshal(r.KeptQuestions, &q); err == nil {
@@ -659,8 +665,15 @@ func (t *Tx) saveCounters(ctx context.Context, task Task) error {
 			keys, seen[k] = append(keys, k), true
 		}
 	}
-	if k := task.ConflictRound; k != "" && !seen[k] {
-		keys = append(keys, k)
+	for k := range task.Reviewed {
+		if !seen[k] {
+			keys, seen[k] = append(keys, k), true
+		}
+	}
+	for _, k := range []string{task.ConflictRound, task.OpenReturn} {
+		if k != "" && !seen[k] {
+			keys, seen[k] = append(keys, k), true
+		}
 	}
 	visits := make([]int32, len(keys))
 	failures := make([]int32, len(keys))
@@ -669,11 +682,19 @@ func (t *Tx) saveCounters(ctx context.Context, task Task) error {
 	outcomes := make([]string, len(keys))
 	returns := make([]int32, len(keys))
 	rounds := make([]bool, len(keys))
+	outdated := make([]int32, len(keys))
+	unchanged := make([]int32, len(keys))
+	open := make([]bool, len(keys))
+	commits := make([]string, len(keys))
+	changes := make([]string, len(keys))
 	for i, k := range keys {
 		identities[i], outcomes[i] = task.Approvals[k].Identity, task.Approvals[k].Outcome
-		visits[i], failures[i] = int32(task.Visits[k]), int32(task.Failures[k])         //nolint:gosec // The counts stay small.
-		interruptions[i] = int32(task.Interruptions[k])                                 //nolint:gosec // The counts stay small.
-		returns[i], rounds[i] = int32(task.ConflictReturns[k]), k == task.ConflictRound //nolint:gosec // The counts stay small.
+		visits[i], failures[i] = int32(task.Visits[k]), int32(task.Failures[k]) //nolint:gosec // The counts stay small.
+		interruptions[i] = int32(task.Interruptions[k])                         //nolint:gosec // The counts stay small.
+		n := task.ConflictReturns[k]
+		returns[i], outdated[i], unchanged[i] = int32(n.Conflict), int32(n.Outdated), int32(n.Unchanged) //nolint:gosec // The counts stay small.
+		rounds[i], open[i] = k == task.ConflictRound, k == task.OpenReturn
+		commits[i], changes[i] = task.Reviewed[k].Commit, task.Reviewed[k].Change
 	}
 	if err := t.q.DeleteCountersExcept(ctx, sqlcgen.DeleteCountersExceptParams{TaskID: task.ID, StepKeys: keys}); err != nil {
 		return fmt.Errorf("delete counters: %w", err)
@@ -685,6 +706,8 @@ func (t *Tx) saveCounters(ctx context.Context, task Task) error {
 		TaskID: task.ID, StepKeys: keys, Visits: visits, Failures: failures, Interruptions: interruptions,
 		ApprovalIdentities: identities, ApprovalOutcomes: outcomes,
 		ConflictReturns: returns, ConflictRounds: rounds,
+		OutdatedReturns: outdated, UnchangedReturns: unchanged, ReturnOpens: open,
+		ReviewedCommits: commits, ReviewedChanges: changes,
 	}); err != nil {
 		return fmt.Errorf("save counters: %w", err)
 	}

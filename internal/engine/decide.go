@@ -81,10 +81,10 @@ const maxFailures = 2
 // repeat: then a person looks.
 const maxInterruptions = 3
 
-// maxConflictReturns is how often a task may go back without counting visits,
-// for a conflict with the default branch or for an outdated approval: then a
-// person looks.
-const maxConflictReturns = 5
+// maxUncountedReturns is how often a task may go back without counting visits,
+// for a conflict with the default branch, for an outdated approval or without a
+// change of its own: then a person looks.
+const maxUncountedReturns = 10
 
 // Task is the part of a task the decision needs. The decision never touches
 // the database: it reads this snapshot and returns the new one.
@@ -142,11 +142,17 @@ type Task struct {
 	// runner shut down, restarted or was lost.
 	Interruptions map[string]int
 	// ConflictReturns counts the returns without visits per step that caused
-	// them: a check step that found a conflict with the default branch, or a
-	// step behind all judging steps that outdated an approval.
-	ConflictReturns map[string]int
-	// ConflictRound is the step whose conflict round is open, or empty.
+	// them, by cause.
+	ConflictReturns map[string]ReturnCounts
+	// ConflictRound is the step whose round without visits is open, or empty. A
+	// conflict, an outdated approval or a return that left the change of the
+	// task as it was starts one.
 	ConflictRound string
+	// OpenReturn is the step that sent the task back while the server does not
+	// know yet how the return counts, or empty. The next judging step decides.
+	OpenReturn string
+	// Reviewed is what each judging step last reviewed without a finding.
+	Reviewed map[string]Reviewed
 	// Approvals are the approvals of judging steps per step key, each with the
 	// identity of the diff it saw.
 	Approvals map[string]Approval
@@ -185,12 +191,38 @@ type Approval struct {
 	Outcome string
 }
 
+// ReturnCounts counts the returns without visits of one step.
+type ReturnCounts struct {
+	// Conflict: a conflict with the default branch.
+	Conflict int
+	// Outdated: the step left a diff that was not the approved one.
+	Outdated int
+	// Unchanged: a red check or a return after which the change of the task was
+	// the reviewed one.
+	Unchanged int
+}
+
+// Reviewed is what a judging step saw when it approved, or asked only for a
+// rebase.
+type Reviewed struct {
+	// Commit is the commit of the task branch on the remote.
+	Commit string
+	// Change identifies the added and removed lines of the task, empty when the
+	// runner did not say.
+	Change string
+}
+
 // Clone returns a copy whose maps can change without touching the original.
 func (t Task) Clone() Task {
 	t.Visits = copyCounts(t.Visits)
 	t.Failures = copyCounts(t.Failures)
 	t.Interruptions = copyCounts(t.Interruptions)
-	t.ConflictReturns = copyCounts(t.ConflictReturns)
+	returns := make(map[string]ReturnCounts, len(t.ConflictReturns)+1)
+	maps.Copy(returns, t.ConflictReturns)
+	t.ConflictReturns = returns
+	reviewed := make(map[string]Reviewed, len(t.Reviewed)+1)
+	maps.Copy(reviewed, t.Reviewed)
+	t.Reviewed = reviewed
 	approvals := make(map[string]Approval, len(t.Approvals)+1)
 	maps.Copy(approvals, t.Approvals)
 	t.Approvals = approvals
@@ -293,6 +325,11 @@ type Command struct {
 	// DiffIdentity is the identity of the hand-written diff of the branch after
 	// the run of an agent step. Empty when the runner reported none.
 	DiffIdentity string
+	// ChangeIdentity identifies the added and removed lines of the task after
+	// that run, and PushedCommit is the commit the branch then had on the
+	// remote. Empty when the runner reported none.
+	ChangeIdentity string
+	PushedCommit   string
 	// FollowNext makes an outcome lead to the next step instead of its target:
 	// a task that must not be closed as a duplicate goes on.
 	FollowNext bool
@@ -455,8 +492,11 @@ const (
 	// one that runs again because the diff changed after it approved.
 	CodeApprovalKept     = "approval_kept"
 	CodeApprovalOutdated = "approval_outdated"
-	// CodeConflictReturn counts a return for a conflict with the default branch.
-	CodeConflictReturn = "conflict_return"
+	// CodeConflictReturn counts a return for a conflict with the default branch,
+	// CodeUnchangedReturn one after which the change of the task was the
+	// reviewed one.
+	CodeConflictReturn  = "conflict_return"
+	CodeUnchangedReturn = "unchanged_return"
 	// CodeDependencyAdded and CodeDependencyIgnored note the links an agent
 	// result asked for, CodeStartedAnyway the links a person waived.
 	CodeDependencyAdded   = "dependency_added"
@@ -864,15 +904,23 @@ func (d *decision) enterStep(idx int, count, byOutcome bool) {
 			_ = d.attention(ReasonVisitLimit, "The steps of the workflow lead in a circle in which none waits. The workflow has to change.")
 			return
 		}
+		if byOutcome && d.t.OpenReturn != "" && judges(s) && !d.settleReturn(s) {
+			return
+		}
 		if byOutcome && d.keepApproval(idx) {
 			return
 		}
-		// The steps a conflict round repeats count no visit.
-		if count && (!byOutcome || d.t.ConflictRound == "") {
+		// The steps a round without visits repeats count none. While a return is
+		// open, nobody knows yet that it starts one.
+		if count && (!byOutcome || d.t.ConflictRound == "" || d.t.OpenReturn != "") {
 			d.t.Visits[s.Key]++
 			if s.MaxVisits != nil && d.t.Visits[s.Key] > *s.MaxVisits {
 				d.setState(StateActive) // so attention accepts it
-				_ = d.attention(ReasonVisitLimit, fmt.Sprintf("The step %s was entered more than %d times.", s.Name, *s.MaxVisits))
+				detail := fmt.Sprintf("The step %s was entered more than %d times.", s.Name, *s.MaxVisits)
+				if causes := d.returnCauses(); causes != "" {
+					detail += " Returns that did not count are not part of it: " + causes + "."
+				}
+				_ = d.attention(ReasonVisitLimit, detail)
 				return
 			}
 		}
@@ -1142,7 +1190,8 @@ func (d *decision) reopen() error {
 	}
 	d.t.Visits, d.t.Failures, d.t.Interruptions = map[string]int{}, map[string]int{}, map[string]int{}
 	d.t.Approvals = map[string]Approval{}
-	d.t.ConflictReturns, d.t.ConflictRound = map[string]int{}, ""
+	d.t.ConflictReturns, d.t.ConflictRound = map[string]ReturnCounts{}, ""
+	d.t.OpenReturn, d.t.Reviewed = "", map[string]Reviewed{}
 	d.fx.SetQuestions = &[]gen.Question{}
 	d.t.QuestionCount, d.t.Questions = 0, nil
 	d.t.RunnerID = nil
@@ -1182,7 +1231,8 @@ func (d *decision) takeBack() error {
 	d.leaveStep()
 	d.resetCounters(d.c.StepKey)
 	clear(d.t.Approvals)
-	d.t.ConflictRound = "" // The person asks for other work, as with a reject.
+	// The person asks for other work, as with a reject.
+	d.t.ConflictRound, d.t.OpenReturn = "", ""
 	none := []gen.Question{}
 	d.fx.SetQuestions = &none
 	d.t.QuestionCount, d.t.Questions = 0, nil
@@ -1193,14 +1243,16 @@ func (d *decision) takeBack() error {
 	return nil
 }
 
-// resetCounters drops the failure, interruption and visit count of a step and
-// the count of conflict returns of the task. An open conflict round stays open:
-// without it the task would stop again at a step whose visits are used up.
+// resetCounters drops the failure, interruption and visit count of a step, what
+// it reviewed and the returns without visits of the task, so a judging step
+// reviews the whole change again. An open round stays open: without it the task
+// would stop again at a step whose visits are used up.
 func (d *decision) resetCounters(key string) {
 	delete(d.t.Visits, key)
 	delete(d.t.Failures, key)
 	delete(d.t.Interruptions, key)
 	delete(d.t.Approvals, key)
+	delete(d.t.Reviewed, key)
 	clear(d.t.ConflictReturns)
 }
 
@@ -1237,6 +1289,9 @@ func (d *decision) move() error {
 	}
 	d.leaveStep()
 	d.resetCounters(d.c.StepKey)
+	if judges(d.steps[idx]) {
+		d.t.OpenReturn = "" // The person asks for this review: it counts as usual.
+	}
 	d.stepNote(d.steps[idx], CodeMoved, d.actor())
 	d.enter(idx, true)
 	return nil
@@ -1601,6 +1656,7 @@ func (d *decision) outcome() error {
 		delete(d.t.Failures, s.Key) // The step succeeded.
 		if judges(s) {
 			d.recordApproval(idx, key)
+			d.recordReviewed(idx, to)
 		} else if first, ok := d.outdatedApproval(idx, to); ok {
 			d.reviewAgain(first, idx)
 			return nil
