@@ -8674,7 +8674,7 @@ components:
       allOf:
         - { $ref: "#/components/schemas/UsageSums" }
         - type: object
-          required: [day, key, label, family, merged_pull_requests]
+          required: [day, key, label, family, merged_pull_requests, merged_changes]
           properties:
             day: { type: string, format: date, description: The UTC day the runs ended. }
             key: { type: string, nullable: true, description: "The project id, the account, the model, the task id, the step key or the provider. `null` without a group, `\"\"` for a run without a project, task or account." }
@@ -8695,9 +8695,34 @@ components:
                 The tasks whose pull request was merged in the row, see `UsageReport`. Set without a group and for group
                 `project`, `null` for the other groups, because a merged pull request has no single account, model or
                 step.
+            merged_changes:
+              allOf: [{ $ref: "#/components/schemas/UsageMergedChanges" }]
+              nullable: true
+              description: |
+                The changes of the merged tasks of the row, see `UsageMergedChanges`. A task is in the row of its
+                last merge with line counts. Set and `null` as `merged_pull_requests`.
+    UsageMergedChanges:
+      type: object
+      description: |
+        The changed lines of merged pull requests and the tokens they took, after the filters. Tokens per changed
+        line is `tokens` divided by the sum of the two line counts. It has no value with 0 tasks or 0 lines.
+
+        A task counts when it has, in the range, a finished check with outcome `ok`, action `merge_pull_request`
+        or `wait_for_merge` and stored line counts, and its ended runs reported tokens. Its lines are the sum over
+        its different pull requests merged in the range, each once. Its tokens are those of all four kinds over
+        all its ended runs, with the runs of its opinion rounds, whenever they ended. The whole task counts at its
+        last merge with line counts in the range, so the rows add up to the total. The project and the account
+        choose the tasks. The account does not narrow their tokens. Merges without line counts and work without a
+        merge are not in it. Generated files count.
+      required: [tasks, lines_added, lines_removed, tokens]
+      properties:
+        tasks: { type: integer, format: int64, description: The merged tasks with line counts. }
+        lines_added: { type: integer, format: int64, description: "Added lines, as GitHub counts them." }
+        lines_removed: { type: integer, format: int64, description: "Removed lines, as GitHub counts them." }
+        tokens: { type: integer, format: int64, description: The tokens of all ended runs of those tasks. }
     UsageReport:
       type: object
-      required: [from, to, approximate, rows, totals, merged_pull_requests]
+      required: [from, to, approximate, rows, totals, merged_pull_requests, merged_changes]
       properties:
         from: { type: string, format: date }
         to: { type: string, format: date, description: "The last day, inclusive." }
@@ -8715,6 +8740,7 @@ components:
             with outcome `ok` and action `merge_pull_request` or `wait_for_merge`, counted at its `finished_at`,
             once per task and day or bucket. With `account` set, a merge counts only when the task had an ended run
             on that account.
+        merged_changes: { $ref: "#/components/schemas/UsageMergedChanges" }
     TaskActivityKind:
       type: string
       enum: [running, checking, runner, limit, dependency, person, orchestrator, other]
@@ -9315,7 +9341,7 @@ components:
       allOf:
         - { $ref: "#/components/schemas/UsageSums" }
         - type: object
-          required: [start, key, label, family, merged_pull_requests]
+          required: [start, key, label, family, merged_pull_requests, merged_changes]
           properties:
             start: { type: string, format: date-time, description: The start of the bucket. }
             key: { type: string, nullable: true, description: "As in the report. `null` without a group." }
@@ -9336,9 +9362,15 @@ components:
                 The tasks whose pull request was merged in the row, see `UsageReport`. Set without a group and for group
                 `project`, `null` for the other groups, because a merged pull request has no single account, model or
                 step.
+            merged_changes:
+              allOf: [{ $ref: "#/components/schemas/UsageMergedChanges" }]
+              nullable: true
+              description: |
+                The changes of the merged tasks of the row, see `UsageMergedChanges`. A task is in the row of its
+                last merge with line counts. Set and `null` as `merged_pull_requests`.
     UsageSeries:
       type: object
-      required: [from, to, bucket, points, totals, merged_pull_requests]
+      required: [from, to, bucket, points, totals, merged_pull_requests, merged_changes]
       properties:
         from: { type: string, format: date-time }
         to: { type: string, format: date-time }
@@ -9356,6 +9388,7 @@ components:
             with outcome `ok` and action `merge_pull_request` or `wait_for_merge`, counted at its `finished_at`,
             once per task and day or bucket. With `account` set, a merge counts only when the task had an ended run
             on that account.
+        merged_changes: { $ref: "#/components/schemas/UsageMergedChanges" }
     StepUsage:
       type: object
       required: [step_key, step_name, live_runs, sums]

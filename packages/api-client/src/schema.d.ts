@@ -6913,6 +6913,45 @@ export interface components {
              *     step.
              */
             merged_pull_requests: number | null;
+            /**
+             * @description The changes of the merged tasks of the row, see `UsageMergedChanges`. A task is in the row of its
+             *     last merge with line counts. Set and `null` as `merged_pull_requests`.
+             */
+            merged_changes: components["schemas"]["UsageMergedChanges"] | null;
+        };
+        /**
+         * @description The changed lines of merged pull requests and the tokens they took, after the filters. Tokens per changed
+         *     line is `tokens` divided by the sum of the two line counts. It has no value with 0 tasks or 0 lines.
+         *
+         *     A task counts when it has, in the range, a finished check with outcome `ok`, action `merge_pull_request`
+         *     or `wait_for_merge` and stored line counts, and its ended runs reported tokens. Its lines are the sum over
+         *     its different pull requests merged in the range, each once. Its tokens are those of all four kinds over
+         *     all its ended runs, with the runs of its opinion rounds, whenever they ended. The whole task counts at its
+         *     last merge with line counts in the range, so the rows add up to the total. The project and the account
+         *     choose the tasks. The account does not narrow their tokens. Merges without line counts and work without a
+         *     merge are not in it. Generated files count.
+         */
+        UsageMergedChanges: {
+            /**
+             * Format: int64
+             * @description The merged tasks with line counts.
+             */
+            tasks: number;
+            /**
+             * Format: int64
+             * @description Added lines, as GitHub counts them.
+             */
+            lines_added: number;
+            /**
+             * Format: int64
+             * @description Removed lines, as GitHub counts them.
+             */
+            lines_removed: number;
+            /**
+             * Format: int64
+             * @description The tokens of all ended runs of those tasks.
+             */
+            tokens: number;
         };
         UsageReport: {
             /** Format: date */
@@ -6935,6 +6974,7 @@ export interface components {
              *     on that account.
              */
             merged_pull_requests: number;
+            merged_changes: components["schemas"]["UsageMergedChanges"];
         };
         /**
          * @description The one kind of an open task at a moment. `runner` waits for a slot or a runner, `limit` for quota or
@@ -7679,6 +7719,11 @@ export interface components {
              *     step.
              */
             merged_pull_requests: number | null;
+            /**
+             * @description The changes of the merged tasks of the row, see `UsageMergedChanges`. A task is in the row of its
+             *     last merge with line counts. Set and `null` as `merged_pull_requests`.
+             */
+            merged_changes: components["schemas"]["UsageMergedChanges"] | null;
         };
         UsageSeries: {
             /** Format: date-time */
@@ -7698,6 +7743,7 @@ export interface components {
              *     on that account.
              */
             merged_pull_requests: number;
+            merged_changes: components["schemas"]["UsageMergedChanges"];
         };
         StepUsage: {
             step_key: string;

@@ -271,6 +271,57 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
         JOIN sessions s ON s.id = r.session_id
         WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = sqlc.narg('account')));
 
+-- The changed lines and the tokens of the merged tasks of a half open range that
+-- have line counts, by the bucket that starts at @origin. group_by is 'project'
+-- or anything else, which gives the key ''. A pull request counts once, with the
+-- counts of its newest check. A task counts once, in the bucket of its last merge
+-- with counts, with the tokens of all its ended runs and those of its opinion
+-- rounds, whenever they ended. A task without reported tokens is left out. The
+-- account chooses the tasks, as in MergedByDay, and does not narrow their tokens.
+-- name: MergedChanges :many
+WITH pulls AS (
+    SELECT c.task_id,
+        max(c.finished_at) AS merged_at,
+        (array_agg(c.lines_added ORDER BY c.finished_at DESC, c.id DESC))[1] AS added,
+        (array_agg(c.lines_removed ORDER BY c.finished_at DESC, c.id DESC))[1] AS removed
+    FROM checks c
+    JOIN tasks t ON t.id = c.task_id
+    WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_request', 'wait_for_merge')
+      AND c.finished_at >= @range_start::timestamptz AND c.finished_at < @range_end::timestamptz
+      AND c.merged_pull_request_url IS NOT NULL
+      AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
+      AND (sqlc.narg('account')::text IS NULL OR EXISTS (
+            SELECT 1 FROM runs r
+            JOIN sessions s ON s.id = r.session_id
+            WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = sqlc.narg('account')))
+    GROUP BY c.task_id, c.merged_pull_request_url
+), merged AS (
+    SELECT task_id, max(merged_at) AS merged_at, sum(added) AS added, sum(removed) AS removed
+    FROM pulls
+    GROUP BY task_id
+)
+SELECT
+    date_bin(@bucket::interval, m.merged_at, @origin::timestamptz)::timestamptz AS bucket_start,
+    CASE WHEN @group_by::text = 'project' THEN t.project_id::text ELSE '' END::text AS key,
+    count(*)::bigint AS tasks,
+    sum(m.added)::bigint AS lines_added,
+    sum(m.removed)::bigint AS lines_removed,
+    sum(u.tokens)::bigint AS tokens
+FROM merged m
+JOIN tasks t ON t.id = m.task_id
+CROSS JOIN LATERAL (
+    SELECT COALESCE(sum(r.usage_input_tokens), 0) + COALESCE(sum(r.usage_output_tokens), 0)
+         + COALESCE(sum(r.usage_cache_read_tokens), 0) + COALESCE(sum(r.usage_cache_creation_tokens), 0) AS tokens
+    FROM runs r
+    JOIN sessions s ON s.id = r.session_id
+    -- An array, not a join: both sides of the OR then use an index.
+    WHERE r.ended_at IS NOT NULL AND (s.task_id = m.task_id OR s.opinion_job_id = ANY(ARRAY(
+            SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = m.task_id)))
+) u
+WHERE u.tokens > 0
+GROUP BY 1, 2
+ORDER BY 1, 2;
+
 -- The sums of all ended runs of one task by the step of the session, with the
 -- runs that are live now. A run without usage counts as a run and adds no
 -- tokens.

@@ -9240,12 +9240,48 @@ type TimedOutRun struct {
 // `antigravity` or `opencode`.
 type UsageGroupBy string
 
+// UsageMergedChanges The changed lines of merged pull requests and the tokens they took, after the filters. Tokens per changed
+// line is `tokens` divided by the sum of the two line counts. It has no value with 0 tasks or 0 lines.
+//
+// A task counts when it has, in the range, a finished check with outcome `ok`, action `merge_pull_request`
+// or `wait_for_merge` and stored line counts, and its ended runs reported tokens. Its lines are the sum over
+// its different pull requests merged in the range, each once. Its tokens are those of all four kinds over
+// all its ended runs, with the runs of its opinion rounds, whenever they ended. The whole task counts at its
+// last merge with line counts in the range, so the rows add up to the total. The project and the account
+// choose the tasks. The account does not narrow their tokens. Merges without line counts and work without a
+// merge are not in it. Generated files count.
+type UsageMergedChanges struct {
+	// LinesAdded Added lines, as GitHub counts them.
+	LinesAdded int64 `json:"lines_added"`
+
+	// LinesRemoved Removed lines, as GitHub counts them.
+	LinesRemoved int64 `json:"lines_removed"`
+
+	// Tasks The merged tasks with line counts.
+	Tasks int64 `json:"tasks"`
+
+	// Tokens The tokens of all ended runs of those tasks.
+	Tokens int64 `json:"tokens"`
+}
+
 // UsageReport defines model for UsageReport.
 type UsageReport struct {
 	// Approximate The cost is an estimate at list price. Always true.
 	Approximate bool               `json:"approximate"`
 	From        openapi_types.Date `json:"from"`
 	GroupBy     *UsageGroupBy      `json:"group_by"`
+
+	// MergedChanges The changed lines of merged pull requests and the tokens they took, after the filters. Tokens per changed
+	// line is `tokens` divided by the sum of the two line counts. It has no value with 0 tasks or 0 lines.
+	//
+	// A task counts when it has, in the range, a finished check with outcome `ok`, action `merge_pull_request`
+	// or `wait_for_merge` and stored line counts, and its ended runs reported tokens. Its lines are the sum over
+	// its different pull requests merged in the range, each once. Its tokens are those of all four kinds over
+	// all its ended runs, with the runs of its opinion rounds, whenever they ended. The whole task counts at its
+	// last merge with line counts in the range, so the rows add up to the total. The project and the account
+	// choose the tasks. The account does not narrow their tokens. Merges without line counts and work without a
+	// merge are not in it. Generated files count.
+	MergedChanges UsageMergedChanges `json:"merged_changes"`
 
 	// MergedPullRequests The tasks whose pull request was merged in the range, after the filters. A merge is a finished check
 	// with outcome `ok` and action `merge_pull_request` or `wait_for_merge`, counted at its `finished_at`,
@@ -9288,6 +9324,10 @@ type UsageReportRow struct {
 
 	// Label The name of the project, `#number title` of a task, the name of a step, otherwise the same as `key`.
 	Label *string `json:"label"`
+
+	// MergedChanges The changes of the merged tasks of the row, see `UsageMergedChanges`. A task is in the row of its
+	// last merge with line counts. Set and `null` as `merged_pull_requests`.
+	MergedChanges *UsageMergedChanges `json:"merged_changes"`
 
 	// MergedPullRequests The tasks whose pull request was merged in the row, see `UsageReport`. Set without a group and for group
 	// `project`, `null` for the other groups, because a merged pull request has no single account, model or
@@ -9600,6 +9640,18 @@ type UsageSeries struct {
 	From    time.Time         `json:"from"`
 	GroupBy *UsageGroupBy     `json:"group_by"`
 
+	// MergedChanges The changed lines of merged pull requests and the tokens they took, after the filters. Tokens per changed
+	// line is `tokens` divided by the sum of the two line counts. It has no value with 0 tasks or 0 lines.
+	//
+	// A task counts when it has, in the range, a finished check with outcome `ok`, action `merge_pull_request`
+	// or `wait_for_merge` and stored line counts, and its ended runs reported tokens. Its lines are the sum over
+	// its different pull requests merged in the range, each once. Its tokens are those of all four kinds over
+	// all its ended runs, with the runs of its opinion rounds, whenever they ended. The whole task counts at its
+	// last merge with line counts in the range, so the rows add up to the total. The project and the account
+	// choose the tasks. The account does not narrow their tokens. Merges without line counts and work without a
+	// merge are not in it. Generated files count.
+	MergedChanges UsageMergedChanges `json:"merged_changes"`
+
 	// MergedPullRequests The tasks whose pull request was merged in the range, after the filters. A merge is a finished check
 	// with outcome `ok` and action `merge_pull_request` or `wait_for_merge`, counted at its `finished_at`,
 	// once per task and day or bucket. With `account` set, a merge counts only when the task had an ended run
@@ -9637,6 +9689,10 @@ type UsageSeriesPoint struct {
 	// Key As in the report. `null` without a group.
 	Key   *string `json:"key"`
 	Label *string `json:"label"`
+
+	// MergedChanges The changes of the merged tasks of the row, see `UsageMergedChanges`. A task is in the row of its
+	// last merge with line counts. Set and `null` as `merged_pull_requests`.
+	MergedChanges *UsageMergedChanges `json:"merged_changes"`
 
 	// MergedPullRequests The tasks whose pull request was merged in the row, see `UsageReport`. Set without a group and for group
 	// `project`, `null` for the other groups, because a merged pull request has no single account, model or

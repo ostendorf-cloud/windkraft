@@ -531,6 +531,112 @@ func (q *Queries) MergedByDay(ctx context.Context, arg MergedByDayParams) ([]Mer
 	return items, nil
 }
 
+const mergedChanges = `-- name: MergedChanges :many
+WITH pulls AS (
+    SELECT c.task_id,
+        max(c.finished_at) AS merged_at,
+        (array_agg(c.lines_added ORDER BY c.finished_at DESC, c.id DESC))[1] AS added,
+        (array_agg(c.lines_removed ORDER BY c.finished_at DESC, c.id DESC))[1] AS removed
+    FROM checks c
+    JOIN tasks t ON t.id = c.task_id
+    WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_request', 'wait_for_merge')
+      AND c.finished_at >= $4::timestamptz AND c.finished_at < $5::timestamptz
+      AND c.merged_pull_request_url IS NOT NULL
+      AND ($6::uuid IS NULL OR t.project_id = $6)
+      AND ($7::text IS NULL OR EXISTS (
+            SELECT 1 FROM runs r
+            JOIN sessions s ON s.id = r.session_id
+            WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = $7))
+    GROUP BY c.task_id, c.merged_pull_request_url
+), merged AS (
+    SELECT task_id, max(merged_at) AS merged_at, sum(added) AS added, sum(removed) AS removed
+    FROM pulls
+    GROUP BY task_id
+)
+SELECT
+    date_bin($1::interval, m.merged_at, $2::timestamptz)::timestamptz AS bucket_start,
+    CASE WHEN $3::text = 'project' THEN t.project_id::text ELSE '' END::text AS key,
+    count(*)::bigint AS tasks,
+    sum(m.added)::bigint AS lines_added,
+    sum(m.removed)::bigint AS lines_removed,
+    sum(u.tokens)::bigint AS tokens
+FROM merged m
+JOIN tasks t ON t.id = m.task_id
+CROSS JOIN LATERAL (
+    SELECT COALESCE(sum(r.usage_input_tokens), 0) + COALESCE(sum(r.usage_output_tokens), 0)
+         + COALESCE(sum(r.usage_cache_read_tokens), 0) + COALESCE(sum(r.usage_cache_creation_tokens), 0) AS tokens
+    FROM runs r
+    JOIN sessions s ON s.id = r.session_id
+    -- An array, not a join: both sides of the OR then use an index.
+    WHERE r.ended_at IS NOT NULL AND (s.task_id = m.task_id OR s.opinion_job_id = ANY(ARRAY(
+            SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = m.task_id)))
+) u
+WHERE u.tokens > 0
+GROUP BY 1, 2
+ORDER BY 1, 2
+`
+
+type MergedChangesParams struct {
+	Bucket     pgtype.Interval
+	Origin     time.Time
+	GroupBy    string
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Account    *string
+}
+
+type MergedChangesRow struct {
+	BucketStart  time.Time
+	Key          string
+	Tasks        int64
+	LinesAdded   int64
+	LinesRemoved int64
+	Tokens       int64
+}
+
+// The changed lines and the tokens of the merged tasks of a half open range that
+// have line counts, by the bucket that starts at @origin. group_by is 'project'
+// or anything else, which gives the key ”. A pull request counts once, with the
+// counts of its newest check. A task counts once, in the bucket of its last merge
+// with counts, with the tokens of all its ended runs and those of its opinion
+// rounds, whenever they ended. A task without reported tokens is left out. The
+// account chooses the tasks, as in MergedByDay, and does not narrow their tokens.
+func (q *Queries) MergedChanges(ctx context.Context, arg MergedChangesParams) ([]MergedChangesRow, error) {
+	rows, err := q.db.Query(ctx, mergedChanges,
+		arg.Bucket,
+		arg.Origin,
+		arg.GroupBy,
+		arg.RangeStart,
+		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Account,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MergedChangesRow{}
+	for rows.Next() {
+		var i MergedChangesRow
+		if err := rows.Scan(
+			&i.BucketStart,
+			&i.Key,
+			&i.Tasks,
+			&i.LinesAdded,
+			&i.LinesRemoved,
+			&i.Tokens,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const mergedTotal = `-- name: MergedTotal :one
 SELECT count(DISTINCT c.task_id)::bigint AS merged
 FROM checks c

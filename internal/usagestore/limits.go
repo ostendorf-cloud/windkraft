@@ -184,9 +184,10 @@ const (
 type SeriesPoint struct {
 	Start      time.Time
 	Key, Label string
-	// Family and Merged are as at Row.
-	Family string
-	Merged *int64
+	// Family, Merged and Changes are as at Row.
+	Family  string
+	Merged  *int64
+	Changes *Changes
 	Sums
 }
 
@@ -199,6 +200,8 @@ type Series struct {
 	Totals   Sums
 	// Merged is the number of tasks whose pull request was merged in the range.
 	Merged int64
+	// Changes are as at Report.
+	Changes Changes
 }
 
 // Series sums the usage of the runs that ended in [from, to) in buckets that
@@ -243,6 +246,11 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 		out.Points = append(out.Points, p)
 		out.Totals.add(p.Sums)
 	}
+	// Before the merges are counted: a merge in between then has its point.
+	changes, err := s.changes(ctx, size, from, from, to, group, f)
+	if err != nil {
+		return Series{}, err
+	}
 	merged, err := s.q.MergedByBucket(ctx, sqlcgen.MergedByBucketParams{
 		Bucket: pgtype.Interval{Microseconds: size.Microseconds(), Valid: true}, GroupBy: string(group),
 		RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account,
@@ -271,7 +279,12 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 			out.Points = append(out.Points, SeriesPoint{Start: start, Key: m.Key, Label: m.Label, Merged: &n})
 		}
 		slices.SortStableFunc(out.Points, func(a, b SeriesPoint) int { return a.Start.Compare(b.Start) })
+		for i := range out.Points {
+			c := changes.rows[changeSlot{out.Points[i].Start, out.Points[i].Key}]
+			out.Points[i].Changes = &c
+		}
 	}
+	out.Changes = changes.total
 	out.Merged, err = s.mergedTotal(ctx, from, to, f)
 	if err != nil {
 		return Series{}, err

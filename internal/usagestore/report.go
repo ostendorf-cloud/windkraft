@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
@@ -102,7 +103,25 @@ type Row struct {
 	// Merged counts the tasks whose pull request was merged. It is set without
 	// a group and for the group project, nil for the other groups.
 	Merged *int64
+	// Changes are the changed lines of the merged tasks, set as Merged.
+	Changes *Changes
 	Sums
+}
+
+// Changes are the merged tasks whose changed lines are known, their lines and
+// the tokens of all their runs. Tasks 0 means there is nothing to divide.
+type Changes struct {
+	Tasks        int64
+	LinesAdded   int64
+	LinesRemoved int64
+	Tokens       int64
+}
+
+func (c *Changes) add(o Changes) {
+	c.Tasks += o.Tasks
+	c.LinesAdded += o.LinesAdded
+	c.LinesRemoved += o.LinesRemoved
+	c.Tokens += o.Tokens
 }
 
 // Filter narrows the runs of a report. A nil field does not narrow.
@@ -145,6 +164,9 @@ type Report struct {
 	Totals   Sums
 	// Merged is the number of tasks whose pull request was merged in the range.
 	Merged int64
+	// Changes are the changes of the merged tasks of the range, after the
+	// filters. A task counts once, so the rows add up to them.
+	Changes Changes
 }
 
 // Report sums the usage of the runs that ended in [from, to) by UTC day, alone
@@ -185,6 +207,11 @@ func (s *Store) Report(ctx context.Context, from, to time.Time, group Group, f F
 		out.Rows = append(out.Rows, row)
 		out.Totals.add(row.Sums)
 	}
+	// Before the merges are counted: a merge in between then has its row.
+	changes, err := s.changes(ctx, 24*time.Hour, DayStart(from), from, to, group, f)
+	if err != nil {
+		return Report{}, err
+	}
 	merged, err := s.q.MergedByDay(ctx, sqlcgen.MergedByDayParams{
 		GroupBy: string(group), RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account,
 	})
@@ -212,10 +239,44 @@ func (s *Store) Report(ctx context.Context, from, to time.Time, group Group, f F
 			out.Rows = append(out.Rows, Row{Day: day, Key: m.Key, Label: m.Label, Merged: &n})
 		}
 		sortRows(out.Rows)
+		for i := range out.Rows {
+			c := changes.rows[changeSlot{out.Rows[i].Day, out.Rows[i].Key}]
+			out.Rows[i].Changes = &c
+		}
 	}
+	out.Changes = changes.total
 	out.Merged, err = s.mergedTotal(ctx, from, to, f)
 	if err != nil {
 		return Report{}, err
+	}
+	return out, nil
+}
+
+type changeSlot struct {
+	start time.Time
+	key   string
+}
+
+type changes struct {
+	rows  map[changeSlot]Changes
+	total Changes
+}
+
+// changes reads the changed lines of the merged tasks by bucket, and by project
+// for the group project.
+func (s *Store) changes(ctx context.Context, bucket time.Duration, origin, from, to time.Time, group Group, f Filter) (changes, error) {
+	rows, err := s.q.MergedChanges(ctx, sqlcgen.MergedChangesParams{
+		Bucket: pgtype.Interval{Microseconds: bucket.Microseconds(), Valid: true}, Origin: origin, GroupBy: string(group),
+		RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account,
+	})
+	if err != nil {
+		return changes{}, fmt.Errorf("sum the changed lines: %w", err)
+	}
+	out := changes{rows: make(map[changeSlot]Changes, len(rows))}
+	for _, r := range rows {
+		c := Changes{Tasks: r.Tasks, LinesAdded: r.LinesAdded, LinesRemoved: r.LinesRemoved, Tokens: r.Tokens}
+		out.rows[changeSlot{r.BucketStart.UTC(), r.Key}] = c
+		out.total.add(c)
 	}
 	return out, nil
 }
