@@ -21,6 +21,7 @@ Change all of them in the same pull request, or say in the pull request why one 
 - Tests leave the run around them alone: no `WINDKRAFT_*` or `GIT_*` variables (`testutil.Main` and `testutil.ClearEnvironment` clear them in Go, `tests/clean_environment.py` in Python), no result file, no fixed port or shared folder that another run on the host also uses (pull request 147, task #582).
 - Every list keeps a long, unbroken title inside its row (task #764).
 - After a rebase, generate the generated files again instead of merging them by hand.
+- The quick compile check after a rebase is `go vet -tags e2e,hostsetup ./...` and `task check:web-typecheck check:landing-typecheck check:docs-typecheck`.
 - Name a new migration `<version>_<name>.sql`. The version is the output of `date -u +%Y%m%d%H%M%S`, from the real clock and not rounded (task #1423).
 - A migration with a running number keeps it. Only when `main` already has that number, it gets a timestamp instead.
 - A database can apply migrations in another order than their versions. A migration relies only on migrations that `main` already has, and its version is higher than theirs.
