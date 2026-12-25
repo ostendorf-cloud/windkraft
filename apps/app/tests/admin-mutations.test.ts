@@ -43,8 +43,6 @@ describe('updateProviderAccount', () => {
       }
     ).onSettled(undefined, undefined, { name: 'claude-a', changes: { name: 'claude-b' } })
 
-    expect(invalidateQueries.mock.calls.map(([filter]) => filter.key)).toContainEqual([
-      'usage-reporters',
-    ])
+    expect(invalidateQueries.mock.calls.map(([filter]) => filter.key)).toContainEqual(['usage-reporters'])
   })
 })
