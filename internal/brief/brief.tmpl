@@ -48,7 +48,22 @@ Fetch the default branch and check the description against their changes before 
 {{end}}{{if .Repeated}}Your last run was not accepted: <<<{{data .Repeated}}>>>
 {{end}}{{end}}{{with .Outdated}}{{if $.Acted}}
 {{end}}The step {{.StepName}} ended with the outcome `{{.Outcome}}`{{if not .At.IsZero}} ({{.At.UTC.Format "2006-01-02 15:04"}}){{end}}. The hand-written change of the branch was then not the approved one, or could not be compared with it. A rebase is enough for that: the comparison includes the lines around each change, so a neighboring line that the default branch changed counts too. The server dropped the approvals, and the task runs again from the step {{.ReviewFrom}} on. No step sent the task back with findings: do this step for the branch as it is now.
-{{end}}{{end}}{{with .LastError}}
+{{end}}{{end}}{{with .Reviewed}}
+# Review the difference only
+This step has reviewed the change at commit `{{.From}}`: it approved it or asked only for a rebase. The branch is now at `{{.To}}`. Since then the task went back only for a conflict, a rebase or a check whose repair left the change as it was.
+
+Review the difference only. This limits what the instruction says about reading the whole diff and running every check: run the checks that cover the difference.
+
+The difference is what `git range-diff` shows, and what landed on the default branch since then where it makes the change wrong. Read a commit that range-diff shows on one side only in full.
+
+```sh
+git fetch origin
+git cat-file -e '{{.From}}^{commit}' || git fetch origin {{.From}}
+git range-diff "$(git merge-base origin/{{$.DefaultBranch}} {{.From}})..{{.From}}" "$(git merge-base origin/{{$.DefaultBranch}} HEAD)..HEAD"
+```
+
+A difference that is more than the rebase or the conflict needed is reviewed like new code. When the commit `{{.From}}` is not there and cannot be fetched, review the whole change and say so in your comment.
+{{end}}{{with .LastError}}
 # Why your last run was not accepted
 <<<
 {{data .}}
@@ -130,7 +145,7 @@ Choose exactly one:
 Write a JSON file at the path in $WINDKRAFT_RESULT_FILE when you are done. Nothing else counts.
 Fields: `outcome` (required, one of the outcomes above), `comment` (required, Markdown, at most 20000 characters, for the person who reads the task){{if .IsWork}}, and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url`, `branch` (the name of the branch of the task as `<type>/<slug>`, only from a step that names it), `new_tasks` (a list of `title`, `description`, `priority`, which is one of `low`, `normal`, `high` or `urgent`{{if .ReadonlyRepositories}}, and `project`, the URL of another repository listed above{{end}}; at most 10; `blocked_by`: task numbers, `blocked_by_new`: positions from 0), `blocked_by` (waits for), `suggestions` (a list of `target`, `title`, `description`; at most 5) and `reports` (`task_number`, `facts`; at most 5){{else}}, and when your step asks for it: `description`, `questions` (a list of `id`, `title`, `body`, `kind`, which is `text`, `single` or `multiple`, `options`, a list of objects with `label` and an optional `description`, `recommended_options`, a list of labels, and `recommended`), `pull_request_url` and `blocked_by` (task numbers this task waits for){{end}}.{{if .Duplicate}}
 With the outcome `duplicate` return `duplicate_of` too, it is required: `task_number` of the original and `facts`, in Markdown, what the original does not say yet.{{end}}{{if .CanReturn}}
-When your outcome sends the task back to an earlier step, also set `return_reason`: `conflict` when the return only asks for a rebase onto the default branch, `finding` for everything else, also when both apply. The server refuses `changes_requested` without it.{{end}}
+When your outcome sends the task back to an earlier step, also set `return_reason`: `conflict` when the return only asks for a rebase onto the default branch or for a conflict with it to be resolved, `finding` for everything else, also when both apply. The server refuses `changes_requested` without it.{{end}}
 Example: {"outcome":"{{if .Outcomes}}{{(index .Outcomes 0).Key}}{{else}}blocked{{end}}","comment":"What I did and found."}
 {{if .IsWork}}
 ## New tasks and suggestions

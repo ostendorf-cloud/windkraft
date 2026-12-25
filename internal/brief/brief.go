@@ -156,6 +156,13 @@ type OutdatedReason struct {
 	ReviewFrom string
 }
 
+// ReviewedChange names the commits between which a judging step reviews the
+// difference only, after returns that counted no visit.
+type ReviewedChange struct {
+	// From is the commit the step reviewed, To the one the branch is at.
+	From, To string
+}
+
 // CutOff says that the time limit stopped an earlier run of the step.
 type CutOff struct {
 	// OtherRunner is true when that run was on another runner than this one, so
@@ -261,6 +268,9 @@ type Input struct {
 	// Outdated is why the step runs again after an outdated approval. The server
 	// sets it only without a Return.
 	Outdated *OutdatedReason
+	// Reviewed limits the review to the difference since the step reviewed the
+	// change. Nil means the whole change.
+	Reviewed *ReviewedChange
 	// Person is the Retry or Move that started this run. It stands next to
 	// Return or Outdated.
 	Person *PersonReason
