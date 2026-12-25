@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -28,6 +30,7 @@ type stillStep struct {
 	busy     bool   // the agent does not wait
 	cpu      time.Duration
 	unknown  bool
+	unsure   bool
 	written  int // the minute of the last output
 	file     int64
 	want     stillAction
@@ -61,6 +64,9 @@ func TestStillWatch(t *testing.T) {
 		"unknown processor time counts": {steps: []stillStep{
 			{minute: 0, unknown: true}, {minute: 30, unknown: true},
 		}},
+		"output files that could not all be looked at count": {steps: []stillStep{
+			{minute: 0}, {minute: 10, unsure: true}, {minute: 19}, {minute: 20, want: stillTell},
+		}},
 		"an agent that does not wait is left alone": {steps: []stillStep{
 			{minute: 0, busy: true}, {minute: 30, busy: true},
 		}},
@@ -87,7 +93,7 @@ func TestStillWatch(t *testing.T) {
 			began := time.Date(2026, 12, 25, 8, 0, 0, 0, time.UTC)
 			for _, step := range tc.steps {
 				s := stillSample{
-					waiting: !step.busy, cpu: step.cpu, cpuKnown: !step.unknown, files: map[string]int64{"f": step.file},
+					waiting: !step.busy, cpu: step.cpu, cpuKnown: !step.unknown, unsure: step.unsure, files: map[string]int64{"f": step.file},
 					written: began.Add(time.Duration(step.written) * time.Minute),
 				}
 				for _, id := range strings.Fields(step.commands) {
@@ -180,5 +186,90 @@ func TestASecretInANamedCommandIsReplaced(t *testing.T) {
 		if len(got) != 1 || got[0] != tc.want {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
+	}
+}
+
+// The agent writes the folder the output files are searched in. Nothing there blocks a sample or
+// makes it long.
+func TestASampleReturnsWhateverTheAgentPutsInItsTemporaryFolder(t *testing.T) {
+	t.Parallel()
+	const tasks = "claude-0/p/s/tasks"
+	pipe := func(name string) func(t *testing.T, tmp string) {
+		return func(t *testing.T, tmp string) {
+			path := filepath.Join(tmp, name)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(path, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, tc := range map[string]struct {
+		put    func(t *testing.T, tmp string)
+		unsure bool
+	}{
+		"a pipe in place of the folder of Claude Code": {put: pipe("claude-1")},
+		"a pipe in place of a project":                 {put: pipe("claude-2/p")},
+		"a pipe in place of a session":                 {put: pipe("claude-2/p/s")},
+		"a pipe in place of the folder of the tasks":   {put: pipe("claude-2/p/s/tasks")},
+		"a pipe in place of an output file":            {put: pipe("claude-2/p/s/tasks/c.output")},
+		"links to the folder itself": {put: func(t *testing.T, tmp string) {
+			for _, dir := range []string{".", "claude-2", "claude-2/p"} {
+				if err := os.MkdirAll(filepath.Join(tmp, dir), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				for i := range 300 {
+					if err := os.Symlink(".", filepath.Join(tmp, dir, "claude-link-"+strconv.Itoa(i))); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		}},
+		"more entries than a sample reads": {unsure: true, put: func(t *testing.T, tmp string) {
+			for i := range maxStillEntries {
+				if err := os.WriteFile(filepath.Join(tmp, strconv.Itoa(i)), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tmp := t.TempDir()
+			turn, _, _, err := newTurnFiles(tmp, tmp, "", agent.Claude{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.MkdirAll(filepath.Join(tmp, tasks), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for file, data := range map[string]string{
+				filepath.Join(tasks, "c.output"): "four",
+				filepath.Join(turnDir, turnFile): `{"hook_event_name":"Stop"}`,
+			} {
+				if err := os.WriteFile(filepath.Join(tmp, file), []byte(data), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tc.put(t, tmp)
+			done := make(chan stillSample, 1)
+			go func() {
+				var s stillSample
+				turn.sample(&s)
+				done <- s
+			}()
+			select {
+			case s := <-done:
+				if s.unsure != tc.unsure || s.waiting == tc.unsure {
+					t.Fatalf("unsure %v waiting %v", s.unsure, s.waiting)
+				}
+				if !tc.unsure && s.files[tasks+"/c.output"] != 4 {
+					t.Fatalf("files %v", s.files)
+				}
+			case <-time.After(30 * time.Second):
+				t.Fatal("the sample does not return")
+			}
+		})
 	}
 }

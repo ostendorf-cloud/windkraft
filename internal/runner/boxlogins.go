@@ -209,21 +209,14 @@ func (l *logins) remove(box *loginBox) {
 // readLogin reads a login file an agent could write: a regular file of limited
 // size that holds JSON. A link never leads out of the home.
 func readLogin(root *os.Root, name string) ([]byte, error) {
-	st, err := root.Lstat(name)
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() {
-		return nil, errors.New("it is not a regular file")
-	}
-	if st.Size() > maxLoginFile {
-		return nil, errors.New("it is larger than 1 MiB")
-	}
-	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, st, err := openInside(root, name, fs.FileMode.IsRegular)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	if st.Size() > maxLoginFile {
+		return nil, errors.New("it is larger than 1 MiB")
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxLoginFile+1))
 	if err != nil {
 		return nil, err
@@ -232,6 +225,28 @@ func readLogin(root *os.Root, name string) ([]byte, error) {
 		return nil, errors.New("it is not valid JSON of at most 1 MiB")
 	}
 	return data, nil
+}
+
+// openInside opens a file or a folder below a root an agent writes, when wanted takes its type.
+// It follows no link at the name and never blocks, also not on a named pipe. The agent can put
+// something else there between the look and the open, so the opened file is checked again.
+func openInside(root *os.Root, name string, wanted func(fs.FileMode) bool) (*os.File, fs.FileInfo, error) {
+	st, err := root.Lstat(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !wanted(st.Mode()) {
+		return nil, nil, errors.New("it is not of the expected type")
+	}
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	if opened, err := f.Stat(); err != nil || !os.SameFile(st, opened) {
+		_ = f.Close()
+		return nil, nil, errors.New("it changed while it was opened")
+	}
+	return f, st, nil
 }
 
 // writeInside replaces a file below a root an agent writes. It follows no link

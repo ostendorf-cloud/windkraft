@@ -143,6 +143,18 @@ func TestAnAgentThatDoesNotStandStillIsLeftAlone(t *testing.T) {
 	}
 }
 
+// The sample runs in the loop that also ends the run at its time limit.
+func TestTheTimeLimitEndsARunWithAPipeInTheWayOfTheSample(t *testing.T) {
+	t.Parallel()
+	g, _ := stillRig(t, stillTimes(time.Second), func(o *runner.Options) { o.StillLimit = time.Hour })
+	made := filepath.Join(t.TempDir(), "made")
+	_, fin := runOne(t, g, "mode=still\nchild=mkfifo \"$TMPDIR/claude-1\" && touch '"+made+"' && exec cat\n",
+		func(s *wire.Start) { s.TimeoutSecs = 5 })
+	if _, err := os.Stat(made); err != nil || !fin.TimedOut {
+		t.Fatalf("got %+v error %q, the pipe: %v", fin, errorOf(fin), err)
+	}
+}
+
 func TestTheWorkOfAnAgentThatStoodStillStaysForTheNextRun(t *testing.T) {
 	t.Parallel()
 	g, _ := stillRig(t, stillTimes(time.Second))

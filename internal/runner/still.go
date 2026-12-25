@@ -36,6 +36,10 @@ const (
 	turnDir  = "windkraft"
 	turnFile = "turn.json"
 	envFile  = "env"
+	// maxStillEntries bounds the folder entries one sample reads for the output files, and
+	// stillBatch how many of them at once.
+	maxStillEntries = 10000
+	stillBatch      = 100
 )
 
 // stillSample is what one look at a run shows.
@@ -50,6 +54,8 @@ type stillSample struct {
 	// cpu is the processor time the processes of the run used so far, when cpuKnown is true.
 	cpu      time.Duration
 	cpuKnown bool
+	// unsure is true when not all output files could be looked at.
+	unsure bool
 }
 
 type stillAction int
@@ -139,7 +145,7 @@ func (w *stillWatch) look(now time.Time, s stillSample) {
 	switch {
 	case w.prevAt.IsZero():
 		w.active = now
-	case !s.cpuKnown || !w.prev.cpuKnown:
+	case !s.cpuKnown || !w.prev.cpuKnown || s.unsure:
 		w.active = now // never act on doubt
 	case s.cpu < w.prev.cpu: // a process ended
 		w.active = now
@@ -258,14 +264,12 @@ func (t *turnFiles) sample(s *stillSample) {
 		return
 	}
 	defer func() { _ = root.Close() }()
-	// The output files of the background commands of Claude Code.
-	names, _ := fs.Glob(root.FS(), path.Join("claude-*", "*", "*", "tasks", "*.output"))
-	s.files = make(map[string]int64, len(names))
-	for _, name := range names {
-		if st, err := root.Lstat(name); err == nil {
-			s.files[name] = st.Size()
-		}
+	files, all := outputSizes(root)
+	if !all {
+		s.unsure = true // never act on doubt
+		return
 	}
+	s.files = files
 	data, err := readTurn(root)
 	if err != nil {
 		return
@@ -275,6 +279,71 @@ func (t *turnFiles) sample(s *stillSample) {
 		return
 	}
 	s.waiting, s.commands = !end.Waits, end.Commands
+}
+
+// outputSizes are the sizes of the output files of the background commands of Claude Code,
+// claude-*/*/*/tasks/*.output. The agent writes these folders, and the search runs in the loop that
+// also ends the run. So it has a fixed depth, goes through no link, opens nothing that blocks and
+// reads at most maxStillEntries entries. With more, it answers false.
+func outputSizes(root *os.Root) (map[string]int64, bool) {
+	left := maxStillEntries
+	sessions := []string{"."}
+	for _, pattern := range []string{"claude-*", "*", "*"} {
+		var next []string
+		for _, dir := range sessions {
+			if !readEntries(root, dir, &left, func(name string) {
+				if ok, _ := path.Match(pattern, name); ok {
+					next = append(next, path.Join(dir, name))
+				}
+			}) {
+				return nil, false
+			}
+		}
+		sessions = next
+	}
+	sizes := map[string]int64{}
+	for _, session := range sessions {
+		// The folder itself was not opened yet, and a link there would lead on.
+		if st, err := root.Lstat(session); err != nil || !st.IsDir() {
+			continue
+		}
+		tasks := path.Join(session, "tasks")
+		if !readEntries(root, tasks, &left, func(name string) {
+			if !strings.HasSuffix(name, ".output") {
+				return
+			}
+			file := path.Join(tasks, name)
+			if st, err := root.Lstat(file); err == nil {
+				sizes[file] = st.Size()
+			}
+		}) {
+			return nil, false
+		}
+	}
+	return sizes, true
+}
+
+// readEntries calls visit with the name of each entry of a folder of root, and takes them off
+// left. It answers false when there are more than left. What is no folder or cannot be read has no
+// entries.
+func readEntries(root *os.Root, name string, left *int, visit func(string)) bool {
+	dir, _, err := openInside(root, name, fs.FileMode.IsDir)
+	if err != nil {
+		return true
+	}
+	defer func() { _ = dir.Close() }()
+	for {
+		entries, err := dir.ReadDir(stillBatch)
+		if *left -= len(entries); *left < 0 {
+			return false
+		}
+		for _, e := range entries {
+			visit(e.Name())
+		}
+		if err != nil {
+			return true
+		}
+	}
 }
 
 func readTurn(root *os.Root) ([]byte, error) {
