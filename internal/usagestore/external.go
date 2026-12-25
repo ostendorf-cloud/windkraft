@@ -42,6 +42,11 @@ const (
 	externalMaxAhead = 24 * time.Hour
 	// runWindow is how far around a batch the requests of runs are compared with.
 	runWindow = time.Hour
+	// maxExternalTokens is the most tokens of one kind a reported request holds,
+	// far above a real one. It is much lower than provider.MaxPricedTokens: these
+	// requests stay, and a few hundred reports at that cap would make the sums of
+	// the usage overflow for good.
+	maxExternalTokens = 10_000_000
 )
 
 // ExternalRequest is one request to a model that a computer reports.
@@ -88,7 +93,7 @@ func (r ExternalRequest) accepted(now time.Time) bool {
 		return false
 	}
 	for _, n := range []int64{r.InputTokens, r.OutputTokens, r.CacheReadTokens, r.CacheWriteShort, r.CacheWriteLong} {
-		if n < 0 || n > provider.MaxPricedTokens {
+		if n < 0 || n > maxExternalTokens {
 			return false
 		}
 	}

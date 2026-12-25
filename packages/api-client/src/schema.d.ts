@@ -2475,8 +2475,8 @@ export interface paths {
          *     route of the token of a computer that reports usage, and it takes no other credential. The name and the
          *     account come from the token. The server estimates the cost from list prices and stores a request with
          *     the same `request_hash` once, over all computers. A request that a run reported is not added. A
-         *     request more than one day ahead or more than 366 days old, or with a count above 10^12, is not stored
-         *     and counted in `refused`. These requests count in no budget, task limit or metric. An empty list
+         *     request more than one day ahead or more than 366 days old, or with a count above 10,000,000, is not
+         *     stored and counted in `refused`. These requests count in no budget, task limit or metric. An empty list
          *     checks the token.
          */
         post: operations["reportExternalUsage"];
@@ -7367,7 +7367,8 @@ export interface components {
         /**
          * @description Per run: the tokens and the cost of the runs in the range / the runs that ended in the range, also those
          *     that reported no usage. Per merged pull request: the tokens and the cost of the runs in the range / the
-         *     pull requests merged in the range. External sessions count in neither. `null` when there is nothing to divide by. Tokens are those of every kind.
+         *     pull requests merged in the range. External sessions count in neither. `null` when there is nothing to
+         *     divide by. Tokens are those of every kind.
          */
         UsageAverages: {
             /** Format: double */

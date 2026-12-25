@@ -182,7 +182,7 @@ func TestExternalUsage(t *testing.T) {
 		sonnet("req_of_run", midnight.Add(time.Minute)),
 		sonnet("too-old", now.AddDate(0, 0, -367)),
 		sonnet("ahead", now.Add(25*time.Hour)),
-		{RequestHash: hash("huge"), SessionHash: hash("one"), Model: "m", OccurredAt: now, InputTokens: 1_000_000_000_001},
+		{RequestHash: hash("huge"), SessionHash: hash("one"), Model: "m", OccurredAt: now, InputTokens: 10_000_001},
 	}
 	got := e.report(first.Token, batch...)
 	if diff := cmp.Diff(gen.ExternalUsageReceipt{Name: "laptop", Account: "claude-a", Added: 3, Known: 1, Refused: 3}, got); diff != "" {
@@ -350,6 +350,33 @@ func (e *externalEnv) taskLimits(id uuid.UUID) usagestore.LimitState {
 
 // The token of a computer adds usage and nothing else, and nothing else adds
 // usage.
+// A count above the cap of external requests is refused, so that no report can
+// make the sums of the usage overflow.
+func TestExternalUsageCap(t *testing.T) {
+	t.Parallel()
+	e := newExternalEnv(t, "tester")
+	tok := e.computer().Token
+	now := e.clock.Now().UTC()
+	const top = 10_000_000
+	request := func(id string, set func(*gen.ExternalUsageRequest, int64), n int64) gen.ExternalUsageRequest {
+		r := gen.ExternalUsageRequest{RequestHash: hash(id), SessionHash: hash("one"), Model: "claude-sonnet-5-6", OccurredAt: now}
+		set(&r, n)
+		return r
+	}
+	for name, set := range map[string]func(*gen.ExternalUsageRequest, int64){
+		"input":       func(r *gen.ExternalUsageRequest, n int64) { r.InputTokens = n },
+		"output":      func(r *gen.ExternalUsageRequest, n int64) { r.OutputTokens = n },
+		"cache read":  func(r *gen.ExternalUsageRequest, n int64) { r.CacheReadTokens = n },
+		"short write": func(r *gen.ExternalUsageRequest, n int64) { r.CacheWriteShortTokens = n },
+		"long write":  func(r *gen.ExternalUsageRequest, n int64) { r.CacheWriteLongTokens = n },
+	} {
+		got := e.report(tok, request(name+" at", set, top), request(name+" above", set, top+1))
+		if got.Added != 1 || got.Refused != 1 {
+			t.Errorf("%s: %+v, want the one at the cap added and the one above refused", name, got)
+		}
+	}
+}
+
 func TestExternalUsageAccess(t *testing.T) {
 	t.Parallel()
 	e := newExternalEnv(t, "tester")

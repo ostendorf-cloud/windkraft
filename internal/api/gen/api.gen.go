@@ -9537,7 +9537,8 @@ type TimedOutRun struct {
 
 // UsageAverages Per run: the tokens and the cost of the runs in the range / the runs that ended in the range, also those
 // that reported no usage. Per merged pull request: the tokens and the cost of the runs in the range / the
-// pull requests merged in the range. External sessions count in neither. `null` when there is nothing to divide by. Tokens are those of every kind.
+// pull requests merged in the range. External sessions count in neither. `null` when there is nothing to
+// divide by. Tokens are those of every kind.
 type UsageAverages struct {
 	CostUsdPerMergedPullRequest *float64 `json:"cost_usd_per_merged_pull_request"`
 	CostUsdPerRun               *float64 `json:"cost_usd_per_run"`
