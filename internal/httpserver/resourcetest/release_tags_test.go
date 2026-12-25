@@ -64,8 +64,8 @@ func TestPublishAsksForATagCheck(t *testing.T) {
 		t.Errorf("an unpublished release = %+v", open)
 	}
 	p := expectProblem(t, e.checkRelease(project.Id, "1.0.0"), http.StatusConflict, gen.InvalidState)
-	if p.Title != "The version is not published" {
-		t.Errorf("title = %q", p.Title)
+	if deref(p.Detail) != "The version is not published" {
+		t.Errorf("detail = %q", deref(p.Detail))
 	}
 	expectProblem(t, e.checkRelease(uuid.New(), "1.0.0"), http.StatusNotFound, gen.NotFound)
 }
@@ -79,8 +79,8 @@ func TestTagCheckWithoutTheApp(t *testing.T) {
 		t.Errorf("published without the App = %+v", got)
 	}
 	p := expectProblem(t, e.checkRelease(project.Id, "0.9.0"), http.StatusConflict, gen.InvalidState)
-	if p.Title != "The server has no GitHub App to read the tags with" {
-		t.Errorf("title = %q", p.Title)
+	if deref(p.Detail) != "The server has no GitHub App to read the tags with" {
+		t.Errorf("detail = %q", deref(p.Detail))
 	}
 }
 
