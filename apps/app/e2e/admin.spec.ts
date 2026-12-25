@@ -1604,6 +1604,8 @@ test.describe('accessibility of the admin views', () => {
     const save = page.getByRole('button', { name: 'Save the default' })
     await save.click()
     await expect(save).toBeDisabled()
+    // Ends the fade out first: a button still at its first frame has nothing to fade back from.
+    await save.evaluate((button) => button.getAnimations().forEach((transition) => transition.finish()))
     // Stops the fade at its first frame, the state axe met in CI.
     const fade = await save.evaluateHandle((button) => ({
       paused: new Promise<number>((resolve) => {

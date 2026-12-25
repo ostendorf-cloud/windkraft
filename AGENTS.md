@@ -24,7 +24,8 @@ Change all of them in the same pull request, or say in the pull request why one 
 - The quick compile check after a rebase is `go vet -tags e2e,hostsetup ./...` and `task check:web-typecheck check:landing-typecheck check:docs-typecheck`.
 - Name a new migration `<version>_<name>.sql`. The version is the output of `date -u +%Y%m%d%H%M%S`, from the real clock and not rounded (task #1423).
 - A migration with a running number keeps it. Only when `main` already has that number, it gets a timestamp instead.
-- A database can apply migrations in another order than their versions. A migration relies only on migrations that `main` already has, and its version is higher than theirs.
+- A database can apply migrations in another order than their versions. A migration relies only on migrations that `main` already has.
+- A new migration may have a lower version than one on `main` only when no migration on `main` with a higher version touches a table, constraint, index, function, other object or data that it touches. Reading counts as touching, and so does a foreign key to a table. Otherwise it gets a new timestamp. `TestMigrationsGiveOneSchemaInEitherOrder` compares the schema of both orders, not the data.
 - Build output goes to `bin/` or `.tmp/` and is never committed (task #589).
 - No agent approves a concept, in no client (`decisions/0002`).
 
