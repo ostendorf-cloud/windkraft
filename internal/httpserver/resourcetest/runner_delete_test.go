@@ -26,6 +26,9 @@ type apiHub struct {
 	dropRecorder
 }
 
+// Connected is the list of the fake hub, not the one of the recorder.
+func (h *apiHub) Connected() []engine.ConnectedRunner { return h.fakeHub.Connected() }
+
 func (*apiHub) RunnerMetrics(uuid.UUID) (runnerhub.RunnerMetrics, bool) {
 	return runnerhub.RunnerMetrics{}, false
 }

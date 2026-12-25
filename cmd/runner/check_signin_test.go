@@ -45,3 +45,40 @@ func TestCheckWarnsThatCodexIsSignedOut(t *testing.T) {
 		})
 	}
 }
+
+// The service reads claude.env, so check warns about a sign-in by token only when it does not get
+// the variable. A sign-in by file needs none.
+func TestCheckWarnsThatClaudeCodeIsSignedOut(t *testing.T) {
+	const (
+		warning = "warning: the agent claude reports that it is not signed in"
+		token   = "made-up-oauth-token"                                                                                                          //nolint:gosec // Not a credential.
+		byToken = `{"auth status": {"needs": "CLAUDE_CODE_OAUTH_TOKEN", "out": "{\"loggedIn\":true}", "else": {"out": "{\"loggedIn\":false}"}}}` //nolint:gosec // Not a credential.
+		byFile  = `{"auth status": {"out": "{\"loggedIn\":true}"}}`
+	)
+	tests := []struct {
+		name, status, token string
+		warns               bool
+	}{
+		{name: "by token with the variable", status: byToken, token: token},
+		{name: "by token without the variable", status: byToken, warns: true},
+		{name: "by file", status: byFile},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newSmokeHost(t, testutil.GHScript{})
+			h.signIns(t, tt.status)
+			t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", tt.token)
+			code, stdout, stderr := run(t, nil, "check", "--work-dir", h.workDir, "--claude-binary", h.bin)
+			if code != 0 {
+				t.Fatalf("code %d\n%s\n%s", code, stdout, stderr)
+			}
+			want, not := []string{"the host is ready"}, []string{token}
+			if tt.warns {
+				want = append(want, warning)
+			} else {
+				not = append(not, warning)
+			}
+			wantAll(t, stdout+stderr, want, not)
+		})
+	}
+}

@@ -135,7 +135,7 @@ func TestAHostCallsOnlyWhatItsOperationNeeds(t *testing.T) {
 		p.send(hostwire.HostCall{Type: hostwire.TypeHostCall, ID: op.ID, Call: n, Method: method, Params: params})
 		return next[*hostwire.HostReply](p)
 	}
-	for i, method := range []string{hostwire.CallRegister, hostwire.CallCutOff, hostwire.CallLoginSent, "exec"} {
+	for i, method := range []string{hostwire.CallRegister, hostwire.CallCutOff, hostwire.CallLoginSent, hostwire.CallConnection, "exec"} {
 		if reply := call(10+i, method, register); reply.Call != 10+i || !strings.Contains(reply.Error, "may not call") {
 			t.Errorf("%s during a check = %+v", method, reply)
 		}

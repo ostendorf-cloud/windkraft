@@ -1426,6 +1426,7 @@
       "drain": "Wait for the runs to end",
       "restart": "Restart the runner",
       "enable": "Resume the runner",
+      "connected": "Wait until the runner is connected",
       "update": {
         "packages": "Update the packages",
         "uv": "Update uv",

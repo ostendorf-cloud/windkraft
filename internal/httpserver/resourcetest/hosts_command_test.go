@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
@@ -36,6 +37,29 @@ type commandEnv struct {
 func newCommandEnv(t *testing.T) *commandEnv {
 	t.Helper()
 	return newCommandEnvOn(t, dbtest.NewMigrated(t))
+}
+
+// connectedHub is the real hub for hosts whose runner program never runs in these tests: it
+// lists every enabled runner as connected, so that a setup does not wait for one.
+type connectedHub struct {
+	*runnerhub.Hub
+	pool *pgxpool.Pool
+}
+
+func (h connectedHub) Connected() []engine.ConnectedRunner {
+	rows, err := h.pool.Query(context.Background(), `SELECT id FROM runners WHERE enabled`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []engine.ConnectedRunner
+	for rows.Next() {
+		var c engine.ConnectedRunner
+		if rows.Scan(&c.ID) == nil {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // newCommandEnvOn is the server on a database that a test has prepared.
@@ -74,7 +98,7 @@ func newCommandEnvOn(t *testing.T, databaseURL string) *commandEnv {
 		t.Fatal(err)
 	}
 	e.api.Hosts().SetSetup(steps)
-	e.api.Hosts().SetHub(hub)
+	e.api.Hosts().SetHub(connectedHub{Hub: hub, pool: e.pool})
 	e.api.Hosts().SetCommand("1.2.3", srv.URL)
 	hub.SetHosts(e.api.Hosts())
 	return &commandEnv{env: e, url: srv.URL, client: srv.Client()}

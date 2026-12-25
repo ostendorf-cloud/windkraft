@@ -347,3 +347,89 @@ func TestSmokeRunHidesALogin(t *testing.T) {
 		t.Errorf("ok = %v, message = %q", ok, m)
 	}
 }
+
+// checkCommands records the commands of the check of the runner.
+func checkCommands(r *rig) *[]string {
+	var commands []string
+	r.fake.Hook = func(command string) {
+		if strings.Contains(command, "windkraft-runner check --config ") {
+			commands = append(commands, command)
+		}
+	}
+	return &commands
+}
+
+func TestTheCheckOfTheRunnerRunsLikeTheService(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	commands := checkCommands(r)
+	bothOps(t, r, func(*testing.T, gen.HostStep) {})
+	if len(*commands) != 2 {
+		t.Fatalf("the check of the runner ran %d times", len(*commands))
+	}
+	unit := r.fake.Content("/etc/systemd/system/windkraft-runner.service")
+	for _, command := range *commands {
+		// The command is quoted once more for the shell.
+		command = strings.ReplaceAll(command, `'\''`, "'")
+		for _, want := range []string{
+			"systemd-run --quiet --collect --wait --pipe ",
+			"--property='EnvironmentFile=/etc/windkraft-runner/claude.env'",
+			"--property='EnvironmentFile=/etc/windkraft-runner/mise.env'",
+			"--property='RuntimeMaxSec=600' --property='TimeoutStopSec=30' ",
+			"/opt/windkraft-runner/current/windkraft-runner check --config /etc/windkraft-runner/config.yaml",
+		} {
+			if !strings.Contains(command, want) {
+				t.Errorf("the command lacks %q: %s", want, command)
+			}
+		}
+		if strings.Contains(command, "runuser") || strings.Contains(command, "--run ") {
+			t.Errorf("command = %s", command)
+		}
+		for line := range strings.SplitSeq(unit, "\n") {
+			for _, key := range []string{"User=", "Environment", "NoNewPrivileges=", "PrivateTmp=", "Protect", "ReadWritePaths=", "Restrict"} {
+				if strings.HasPrefix(line, key) && !strings.Contains(command, "--property='"+line+"'") {
+					t.Errorf("the command lacks the line %q of the unit", line)
+				}
+			}
+		}
+	}
+}
+
+// An update gets no login in its request, so it reads the values it has to hide on the host.
+func TestUpdateHidesTheLoginsThatOnlyTheHostHas(t *testing.T) {
+	const value = "made-up-token-only-the-host-knows"
+	for _, c := range []struct {
+		name  string
+		fail  bool
+		print string
+	}{
+		{name: "the check fails", fail: true, print: "problem: bad token " + value},
+		{name: "the check warns", print: "warning: odd token " + value},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := rigBeforeUpdate(t)
+			// In quotes, which systemd takes away before a program sees the value.
+			r.fake.SetContent("/etc/windkraft-runner/claude.env", "CLAUDE_CODE_OAUTH_TOKEN=\""+value+"\"\n")
+			if c.fail {
+				r.fake.CheckFails = c.print
+			} else {
+				r.fake.CheckOutput = c.print
+			}
+			var commands []string
+			r.fake.Hook = func(command string) { commands = append(commands, command) }
+			steps, _ := r.update(t.Context())
+			for _, command := range commands {
+				if strings.Contains(command, value) {
+					t.Errorf("a command has the value: %s", command)
+				}
+			}
+			for _, s := range steps {
+				if strings.Contains(s.Message, value) {
+					t.Errorf("step %s has the value: %q", s.Key, s.Message)
+				}
+			}
+			if m := step(steps, "runner-check").Message; !strings.Contains(m, "[hidden]") {
+				t.Errorf("runner-check = %q", m)
+			}
+		})
+	}
+}
