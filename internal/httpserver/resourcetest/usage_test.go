@@ -455,13 +455,12 @@ func TestGetUsageCacheNumbers(t *testing.T) {
 	project := e.project("shop", w.Id)
 	runner := e.runnerOf("r", "personal", 1, false)
 	task := e.doneTask(project.Id)
+	// Noon: the run and the clock of the test are on one UTC day, whatever the time is.
+	e.clock.Advance(e.clock.Now().Truncate(24 * time.Hour).Add(12 * time.Hour).Sub(e.clock.Now()))
 	now := e.clock.Now()
 	e.endedRunWithCost(runner, task, now.Add(-time.Hour), 3_000_000)
 
 	path := "/usage?from=" + now.Format(time.DateOnly) + "&to=" + now.Format(time.DateOnly)
-	if now.Add(-time.Hour).Day() != now.Day() {
-		t.Fatalf("the clock of the test is at %s: the run is on another day", now)
-	}
 	rep := decode[gen.UsageReport](t, e.do(http.MethodGet, path, nil), http.StatusOK)
 	// The run has 100 input, 10 read and 20 written tokens and no split.
 	if share := rep.Totals.CacheShare; share == nil || *share != 10.0/130 || rep.Rows[0].CacheShare == nil {
