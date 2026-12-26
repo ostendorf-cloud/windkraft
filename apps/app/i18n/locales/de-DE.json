@@ -539,12 +539,12 @@
     "noRun": "Kein Lauf",
     "empty": {
       "title": "Keine Sitzungen gefunden",
-      "text": "Eine Sitzung ist die Arbeit eines Agenten an einem Schritt einer Aufgabe. Sitzungen erscheinen hier, sobald eine Aufgabe einen Agentenschritt erreicht.",
+      "text": "In einer Sitzung arbeitet ein Agent an einem Schritt einer Aufgabe. Sobald eine Aufgabe einen Agentenschritt erreicht, erscheint die Sitzung hier.",
       "action": "Aufgaben öffnen"
     },
     "runner": "Runner",
     "taskFilter": "Nur eine Aufgabe",
-    "clearTask": "Die Sitzungen aller Aufgaben zeigen"
+    "clearTask": "Sitzungen aller Aufgaben anzeigen"
   },
   "run": {
     "state": {
@@ -1610,29 +1610,29 @@
   "session": {
     "earlierChat": "Früherer Chat",
     "openTask": "Aufgabe öffnen",
-    "sorting": "Nachricht wird einsortiert",
+    "sorting": "Nachricht wird zugeordnet",
     "runs": "Läufe",
-    "noRuns": "Diese Sitzung hat noch keinen Lauf gestartet. Der Lauf erscheint hier, sobald ein Runner ihn übernimmt.",
+    "noRuns": "Diese Sitzung hat noch keinen Lauf gestartet. Sobald ein Runner sie übernimmt, erscheint der Lauf hier.",
     "attempt": "Versuch {attempt}",
     "outcome": "Ergebnis: {outcome}",
     "exitCode": "Exit-Code {code}",
     "started": "Gestartet {time}",
     "ended": "Beendet {time}",
-    "showTerminal": "Terminal zeigen",
+    "showTerminal": "Terminal anzeigen",
     "usage": {
-      "summary": "ca. {cost} · {input} Tokens ein · {output} aus · {cache} Cache",
+      "summary": "ca. {cost} · {input} Tokens Eingabe · {output} Ausgabe · {cache} Cache",
       "incomplete": "Kosten unvollständig",
       "details": "Eingabe-Tokens: {input}. Ausgabe-Tokens: {output}. Aus dem Cache gelesen: {cacheRead}. In den Cache geschrieben: {cacheCreation}. Anfragen: {requests}. Modelle: {models}.",
       "noModels": "unbekannt",
-      "estimate": "Die Kosten sind eine Schätzung des Agenten zum Listenpreis, keine Abrechnung. Bei einem Konto mit Abo fällt kein solcher Betrag an. Ein beendeter Agent hat seine letzten Anfragen unter Umständen nicht mehr gemeldet.",
-      "incompleteDetail": "Nur {costed} von {requests} Anfragen haben Kosten, die Summe ist daher zu niedrig.",
-      "estimateByWindkraft": "windkraft hat die Kosten aus Listenpreisen geschätzt, weil der Agent keine gemeldet hat. Lange Anfragen können mehr kosten als die Schätzung. Bei einem Konto mit Abo fällt kein solcher Betrag an.",
+      "estimate": "Die Kosten hat der Agent zum Listenpreis geschätzt. Sie sind keine Rechnung, und mit einem Abo bezahlst du diesen Betrag nicht. Wenn der Agent beendet wurde, können seine letzten Anfragen fehlen.",
+      "incompleteDetail": "Nur für {costed} von {requests} Anfragen sind Kosten bekannt, deshalb ist die Summe zu niedrig.",
+      "estimateByWindkraft": "Weil der Agent keine Kosten gemeldet hat, hat windkraft sie aus den Listenpreisen geschätzt. Lange Anfragen können mehr kosten als geschätzt. Mit einem Abo bezahlst du diesen Betrag nicht.",
       "share": "{share} aus dem Cache",
       "shareDetail": "Anteil der Eingabe aus dem Cache: {share}."
     },
-    "rules": "Regeln: {repository} bei {commit}",
+    "rules": "Regeln: {repository}, Stand {commit}",
     "workflow": "Workflow-Revision {version}",
-    "release": "Version {release}",
+    "release": "Release {release}",
     "usageReview": "Verbrauchsprüfung",
     "context": {
       "brief": "Briefing {size}",
@@ -1649,11 +1649,11 @@
     "title": "Terminal von Versuch {attempt}",
     "region": "Terminalausgabe von Versuch {attempt}",
     "follow": "Ausgabe verfolgen",
-    "help": "Das Terminal ist schreibgeschützt. Blättere mit den Pfeiltasten, Bild auf und Bild ab zurück.",
+    "help": "Im Terminal kannst du nur lesen. Mit den Pfeiltasten sowie Bild auf und Bild ab blätterst du zurück.",
     "status": {
       "loading": "Wird geladen",
       "live": "Live",
-      "reconnecting": "Verbindung verloren, verbindet neu",
+      "reconnecting": "Verbindung verloren, wird neu aufgebaut",
       "finished": "Beendet",
       "error": "Die Ausgabe konnte nicht geladen werden",
       "empty": "Keine Ausgabe"
@@ -1661,12 +1661,12 @@
     "progress": "Die Aufzeichnung wird geladen: {shown} von {total}",
     "empty": "Der Lauf hat keine Ausgabe geschrieben.",
     "error": {
-      "recording_expired": "Die Aufzeichnung wird nicht mehr aufbewahrt. Der Server löscht Aufzeichnungen nach einer Weile.",
+      "recording_expired": "Die Aufzeichnung gibt es nicht mehr, weil der Server Aufzeichnungen nach einer Weile löscht.",
       "run_not_found": "Dieser Lauf wurde nicht gefunden.",
-      "refused": "Der Server hat die Live-Verbindung abgelehnt. Mögliche Ursachen sind das Limit an Zuschauern für diesen Lauf oder ein Proxy, der Websocket-Verbindungen nicht durchlässt.",
+      "refused": "Der Server hat die Live-Verbindung abgelehnt. Vielleicht ist das Limit an Zuschauern für diesen Lauf erreicht, oder ein Proxy lässt keine Websocket-Verbindungen durch.",
       "network": "Der Server ist nicht erreichbar."
     },
-    "lost": "Die ersten {count} Zeilen werden nicht gezeigt. Der Download enthält die ganze Aufzeichnung.",
+    "lost": "Die ersten {count} Zeilen werden nicht angezeigt. Die ganze Aufzeichnung steht im Download.",
     "download": "Aufzeichnung herunterladen",
     "copyAll": "Alles kopieren",
     "copied": "In die Zwischenablage kopiert",
