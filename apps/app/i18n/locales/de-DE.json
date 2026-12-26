@@ -496,7 +496,7 @@
       "title": "Der Orchestrator schlägt vor: {operation}",
       "label": "Vorschlag des Orchestrators",
       "close": "Vorschlag schließen",
-      "gone": "Dieser Vorschlag ist schon geschlossen. Schließe die Ansicht und wähle einen anderen Eintrag."
+      "gone": "Dieser Vorschlag ist nicht mehr offen. Schließe die Ansicht und wähle einen anderen Eintrag."
     },
     "personReason": {
       "passed_on": "An dich weitergegeben",
@@ -3170,7 +3170,7 @@
   "opinions": {
     "title": "Meinungen",
     "ask": "Mehrere Modelle fragen",
-    "askText": "Jedes Modell liest die Aufgabe und gibt seine Meinung, ohne die anderen zu sehen. Ein Lauf fasst die Meinungen zusammen. Widersprechen sie sich, reagiert jedes einmal und ein letzter Lauf schreibt die Empfehlung.",
+    "askText": "Jedes Modell liest die Aufgabe und gibt seine Meinung ab, ohne die anderen zu sehen. Ein Lauf fasst die Meinungen zusammen. Widersprechen sie sich, reagiert jedes einmal und ein letzter Lauf schreibt die Empfehlung.",
     "start": "Runde starten",
     "started": "Runde gestartet",
     "none": "Noch kein Modell wurde zu dieser Aufgabe gefragt. Frage mehrere Modelle, um ihre Antworten zu vergleichen.",
@@ -3198,7 +3198,7 @@
       "canceled": "Abgebrochen"
     },
     "stage": {
-      "opinions": "Die Modelle geben ihre Meinung",
+      "opinions": "Die Modelle geben ihre Meinung ab",
       "summary": "Zusammenfassung läuft",
       "reactions": "Die Modelle reagieren",
       "recommendation": "Die Empfehlung wird geschrieben"
