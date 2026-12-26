@@ -679,11 +679,11 @@
   "hosts": {
     "empty": {
       "title": "Noch keine Hosts",
-      "text": "Ein Host ist ein Linux-Rechner, der einen Runner ausführt. Füge einen mit einem einzigen Befehl hinzu."
+      "text": "Ein Host ist ein Linux-Rechner, auf dem ein Runner läuft. Du kannst ihn mit einem einzigen Befehl hinzufügen."
     },
     "off": {
       "title": "Hosts sind aus",
-      "text": "Der Server hat keinen Hauptschlüssel für die gespeicherten GitHub-Zugangsdaten, die Hosts brauchen. Setze WINDKRAFT_HOSTS_SECRET (oder WINDKRAFT_HOSTS_SECRET_FILE) auf 32 Zufallsbytes in base64 und starte den Server neu."
+      "text": "Dem Server fehlt der Hauptschlüssel, um die GitHub-Zugangsdaten für die Hosts verschlüsselt zu speichern. Hinterlege 32 zufällige Bytes in Base64 über WINDKRAFT_HOSTS_SECRET oder WINDKRAFT_HOSTS_SECRET_FILE und starte den Server neu."
     }
   },
   "board": {
@@ -1394,7 +1394,7 @@
     "create": {
       "button": "Host hinzufügen",
       "title": "Host hinzufügen",
-      "description": "Gib dem Rechner einen Namen. Danach bekommst du einen Befehl, den du auf ihm ausführst, und der Rechner verbindet sich selbst mit windkraft. Das geht auch hinter einem Router.",
+      "description": "Gib dem Rechner einen Namen und führe anschließend den angezeigten Befehl auf dem Rechner aus. Er verbindet sich dann automatisch mit windkraft, auch hinter einem Router.",
       "submit": "Host hinzufügen"
     },
     "edit": {
@@ -1411,7 +1411,7 @@
       "copyKey": "Schlüssel kopieren",
       "copyCommand": "Befehl kopieren",
       "copied": "Kopiert",
-      "copyFailed": "Kopieren war nicht möglich. Markiere den Text und kopiere ihn von Hand.",
+      "copyFailed": "Der Text konnte nicht kopiert werden. Markiere ihn und kopiere ihn von Hand.",
       "done": "Fertig"
     },
     "check": {
@@ -1420,12 +1420,12 @@
     "remove": {
       "button": "Entfernen",
       "title": "{name} entfernen?",
-      "text": "Das entfernt den Eintrag des Hosts und stoppt seinen Dienst. Der Runner bleibt auf dem Rechner. Um dort den Dienst zu löschen, führe aus: {command}",
+      "text": "windkraft entfernt den Eintrag für diesen Host und stoppt den Dienst. Der Runner bleibt auf dem Rechner. Mit diesem Befehl löschst du dort auch den Dienst: {command}",
       "confirm": "Host entfernen",
       "done": "Host entfernt"
     },
     "operation": {
-      "none": "Noch keine Prüfung gelaufen.",
+      "none": "Bisher gab es keine Prüfung.",
       "label": "{kind}",
       "kind": {
         "check": "Prüfung",
@@ -1441,12 +1441,12 @@
       }
     },
     "step": {
-      "connect": "Verbindung zum Rechner",
-      "privileges": "Rechte des Dienstes",
-      "os": "Betriebssystem",
-      "arch": "Architektur",
-      "systemd": "systemd",
-      "disk": "Freier Speicherplatz",
+      "connect": "Verbindung zum Rechner prüfen",
+      "privileges": "Rechte des Dienstes prüfen",
+      "os": "Betriebssystem prüfen",
+      "arch": "Rechnerarchitektur prüfen",
+      "systemd": "systemd prüfen",
+      "disk": "Freien Speicherplatz prüfen",
       "duration": "{seconds} s",
       "state": {
         "pending": "wartet",
@@ -1458,7 +1458,7 @@
       "user": "Benutzer windkraft anlegen",
       "apt-repositories": "apt-Repositories einrichten",
       "packages": "Pakete installieren",
-      "box": "Die Box der Agenten einrichten",
+      "box": "Box für die Agenten einrichten",
       "security-updates": "Automatische Sicherheitsupdates einrichten",
       "firewall": "Firewall einrichten",
       "ssh": "SSH absichern",
@@ -1473,62 +1473,62 @@
       "service": "Dienste einrichten",
       "runner-check": "Runner prüfen und starten",
       "old-caches": "Alten Build-Cache entfernen",
-      "sign-in": "Bei den Agenten anmelden",
+      "sign-in": "Anmeldebefehle für die ausgewählten Agentenprogramme anzeigen",
       "smoke-run": "Jedes Agentenprogramm ausprobieren",
-      "guard": "Prüfen, dass windkraft den Host eingerichtet hat",
-      "installed": "Installierten Stand lesen",
+      "guard": "Einrichtung des Hosts durch windkraft prüfen",
+      "installed": "Installierte Programme ermitteln",
       "drain": "Auf das Ende der Läufe warten",
       "restart": "Runner neu starten",
       "enable": "Runner fortsetzen",
-      "connected": "Warten, bis der Runner verbunden ist",
+      "connected": "Auf die Verbindung des Runners warten",
       "update": {
         "packages": "Pakete aktualisieren",
         "uv": "uv aktualisieren",
         "mise": "mise aktualisieren",
         "gh": "GitHub CLI aktualisieren",
-        "agents": "Agenten aktualisieren",
+        "agents": "Agentenprogramme aktualisieren",
         "runner-binary": "Runner aktualisieren",
         "git-access": "Git-Zugriff auf GitHub aktualisieren",
         "runner-unit": "Dienst des Runners aktualisieren"
       },
       "remove": {
-        "idle": "Runner pausieren (kein Lauf darf laufen)",
+        "idle": "Runner nur ohne aktive Läufe pausieren",
         "unpushed-work": "Nie gepushte Arbeit melden",
         "units": "Dienste stoppen und löschen",
-        "user": "Benutzer windkraft mit Home löschen",
+        "user": "Benutzer windkraft samt Home-Verzeichnis löschen",
         "config": "/etc/windkraft-runner löschen",
         "files": "/opt/windkraft-runner und die Links dorthin löschen",
-        "registration": "Registrierung des Runners abschneiden",
-        "packages-stay": "Was auf dem Host bleibt"
+        "registration": "Runner auf dem Server löschen und Token ungültig machen",
+        "packages-stay": "Verbleibende Pakete, apt-Repositories und Schutzmaßnahmen auflisten"
       },
       "login": "Nach Zugangsdaten suchen",
       "host-service": "Dienst auf dem Rechner aktualisieren",
-      "wsl": "Windows unerreichbar halten",
+      "wsl": "Auf eingebundene Windows-Laufwerke und ausführbare Windows-Programme prüfen",
       "wsl-clock": "Uhr Windows überlassen",
       "wsl-loopback": "Verbindungen zu geschlossenen lokalen Ports prüfen"
     },
     "setup": {
       "button": "Einrichten",
       "title": "{name} als Runner einrichten",
-      "description": "windkraft härtet den Host ab und installiert den Runner, die Agentenprogramme und die Dienste. Das dauert einige Minuten. Du kannst es jederzeit wiederholen: Was fertig ist, bleibt.",
+      "description": "windkraft härtet den Host ab und installiert den Runner, die Agentenprogramme und die Dienste. Das dauert einige Minuten. Du kannst die Einrichtung jederzeit wiederholen. Bereits erledigte Schritte überspringt windkraft.",
       "submit": "Einrichtung starten",
       "started": "Einrichtung gestartet",
       "agentsTitle": "Agentenprogramme",
-      "agentsHint": "Wähle die Programme, die auf diesem Host laufen. Du kannst auch keines wählen. Nach der Einrichtung meldest du dich bei jedem Programm an.",
-      "agentsHintAgain": "Die Programme des Runners sind ausgewählt. Ihre Slots änderst du auf der Seite Runner. Bei einem neuen Programm meldest du dich nach der Einrichtung an.",
+      "agentsHint": "Wähle die Agentenprogramme für diesen Host aus. Du kannst die Auswahl auch leer lassen. Melde dich nach der Einrichtung bei jedem ausgewählten Programm an.",
+      "agentsHintAgain": "Die bisherigen Agentenprogramme sind schon ausgewählt. Ihre Slots änderst du auf der Seite „Runner“. Wenn du ein Programm hinzufügst, melde dich nach der Einrichtung dort an.",
       "agent": {
         "claude": "Claude Code",
         "codex": "Codex",
         "antigravity": "Antigravity"
       },
       "slots": "Slots für {agent}",
-      "slotsHint": "Wähle, wie viele Läufe dieses Programms auf diesem Host gleichzeitig arbeiten.",
+      "slotsHint": "Lege fest, wie viele Läufe dieses Programms auf dem Host gleichzeitig möglich sind.",
       "loginsTitle": "Zugangsdaten für den Runner-Benutzer",
       "copyCommand": "Befehl kopieren",
-      "loginsStored": "Die Einrichtung schreibt die gespeicherten Zugangsdaten auf den Host: {fields}.",
+      "loginsStored": "windkraft überträgt bei der Einrichtung die gespeicherten Zugangsdaten auf den Host: {fields}.",
       "loginsNone": "Es sind keine Zugangsdaten gespeichert.",
       "missingTitle": "Die Einrichtung wird an der Prüfung des Runners scheitern",
-      "missingText": "Den gespeicherten Zugangsdaten fehlt ein Wert, und für den Host ist keiner bekannt.",
+      "missingText": "In den gespeicherten Zugangsdaten fehlt ein Wert. windkraft weiß auch nicht, ob er auf dem Host hinterlegt ist.",
       "settingsLink": "In den Einstellungen speichern"
     },
     "update": {
@@ -1537,12 +1537,12 @@
     "removeRunner": {
       "button": "Runner entfernen",
       "title": "Runner von {name} entfernen?",
-      "text": "Das stoppt den Runner auf {name} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agenten, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird gelöscht und sein Token funktioniert nicht mehr. Seine Sitzungen und sein Verbrauch behalten seinen Namen. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete, apt-Repositories und die Härtung bleiben. Das lässt sich nicht rückgängig machen.",
+      "text": "windkraft stoppt den Runner auf {name} und löscht dort den Benutzer windkraft samt Home-Verzeichnis /var/lib/windkraft. Damit gehen die Zugangsdaten der Agenten, die Tool-Caches und die Arbeitsverzeichnisse aller Aufgaben verloren. Das betrifft auch Änderungen, die nie gepusht wurden. Wie viele Aufgaben betroffen sind, weiß windkraft erst danach. Du findest sie dann in der Schrittliste. windkraft löscht auch /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Pakete, apt-Repositories und die Härtung bleiben erhalten. Auf dem Server löscht windkraft den Runner. Sein Token wird ungültig, aber Sitzungen und Verbrauch bleiben unter seinem Namen erhalten. Das lässt sich nicht rückgängig machen.",
       "confirm": "Runner entfernen"
     },
     "login": {
       "outdatedTitle": "Zugangsdaten veraltet",
-      "outdatedText": "Die gespeicherten Zugangsdaten oder ihre Plugins wurden geändert, nachdem dieser Host zuletzt geschrieben wurde.",
+      "outdatedText": "Seit der letzten Übertragung auf diesen Host haben sich die gespeicherten Zugangsdaten oder die Plugins geändert.",
       "send": "Zugangsdaten senden"
     },
     "runner": {
@@ -1559,23 +1559,23 @@
       "noPrograms": "Der Runner hat kein Agentenprogramm. Führe die Einrichtung erneut aus und wähle eines.",
       "problems": "Der Runner meldet Probleme:",
       "checking": "Der Runner prüft die Anmeldung",
-      "command": "Führe diesen Befehl auf dem Host aus. Wähle danach Erneut prüfen.",
-      "signInUnknown": "Der Runner kann nicht feststellen, ob dieses Programm angemeldet ist. Wähle Erneut prüfen oder starte zum Testen eine Aufgabe.",
-      "privateOnly": "Das Konto {account} bedient nur private Projekte. Damit es öffentliche Projekte bedient, bearbeite es auf der Seite Anbieter.",
+      "command": "Führe diesen Befehl auf dem Host aus und wähle danach „Erneut prüfen“.",
+      "signInUnknown": "Der Runner kann nicht feststellen, ob dieses Programm angemeldet ist. Wähle „Erneut prüfen“ oder starte zur Probe eine Aufgabe.",
+      "privateOnly": "Das Konto {account} ist nur für private Projekte freigegeben. Du kannst es auf der Seite „Anbieter“ auch für öffentliche Projekte freigeben.",
       "missing": {
         "disabled": "Der Runner ist pausiert. Setze ihn fort, damit er Arbeit annimmt.",
-        "disconnected": "Der Runner ist nicht verbunden. Prüfe, ob der Host läuft, und wähle dann Prüfung starten.",
-        "notFound": "Der Runner hat {program} auf dem Host nicht gefunden. Wähle Aktualisieren, um es erneut zu installieren.",
-        "noSlots": "{program} hat 0 Slots. Gib ihm auf der Seite Runner mindestens 1 Slot.",
+        "disconnected": "Der Runner ist nicht verbunden. Prüfe, ob der Host läuft, und wähle dann „Prüfung starten“.",
+        "notFound": "Der Runner hat {program} auf dem Host nicht gefunden. Wähle „Aktualisieren“, um es erneut zu installieren.",
+        "noSlots": "Für {program} sind keine Slots eingerichtet. Weise dem Programm auf der Seite „Runner“ mindestens einen Slot zu.",
         "noAccount": "Wähle ein Konto für {program} oder lege eines an.",
         "signedOut": "{program} ist auf dem Host nicht angemeldet. Melde dich unten an.",
-        "signInKind": "Die Anmeldung auf dem Host passt nicht zur Art des Kontos. Ändere die Art des Kontos auf der Seite Anbieter oder melde dich mit einer Anmeldung dieser Art an.",
-        "billing_unknown": "Wähle, ob das Konto ein Abo ist oder nach Verbrauch zahlt.",
-        "api_without_budget": "Gib dem Konto ein Tages- oder ein Monatsbudget.",
-        "limit_pause": "Das Konto pausiert nach einem Nutzungslimit. Läufe starten wieder, wenn die Pause endet.",
-        "budget_spent": "Das Konto hat sein Budget verbraucht. Erhöhe das Budget in den Einstellungen oder warte auf den nächsten Tag oder Monat.",
-        "below_reserve": "Das Konto hat seine Reserve erreicht. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite Anbieter.",
-        "outsideHours": "Der Runner ist außerhalb seiner Zeiten. Er nimmt wieder Arbeit an: {time}."
+        "signInKind": "Die Anmeldung auf dem Host passt nicht zur Kontoart. Ändere die Kontoart auf der Seite „Anbieter“ oder melde dich auf dem Host mit den passenden Zugangsdaten an.",
+        "billing_unknown": "Wähle, ob du für dieses Konto ein Abo hast oder nach Verbrauch zahlst.",
+        "api_without_budget": "Lege für das Konto ein Tages- oder Monatsbudget fest.",
+        "limit_pause": "Das Konto hat ein Nutzungslimit erreicht. Nach der Pause starten wieder Läufe.",
+        "budget_spent": "Das Budget des Kontos ist aufgebraucht. Erhöhe es in den Einstellungen oder warte, bis der nächste Tag oder Monat beginnt.",
+        "below_reserve": "Das verbleibende Limit hat die Reserve erreicht oder unterschritten. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite „Anbieter“.",
+        "outsideHours": "Der Runner ist außerhalb seiner Arbeitszeiten. Er nimmt ab {time} wieder Arbeit an."
       },
       "account": {
         "label": "Konto für {program}",
@@ -1585,18 +1585,18 @@
         "change": "Konto ändern",
         "save": "Konto speichern",
         "saved": "Das Konto ist gespeichert",
-        "budgetHint": "Ein Konto, das nach Verbrauch zahlt, startet ohne Budget keinen Lauf. Gib einen Tages- oder einen Monatsbetrag an, oder beide.",
+        "budgetHint": "Wenn du nach Verbrauch zahlst, startet ohne Budget kein Lauf. Gib einen Betrag pro Tag, pro Monat oder für beide Zeiträume an.",
         "created": "Das Konto {name} ist angelegt.",
         "kindSaved": "Die Art von {name} ist gespeichert.",
         "budgetSaved": "Das Budget von {name} ist gespeichert.",
-        "failed": "Das Speichern ist abgebrochen: {reason}",
+        "failed": "Die Einstellungen für das Konto konnten nicht vollständig gespeichert werden. Grund: {reason}",
         "addAnother": "Weiteres Konto für {program} hinzufügen"
       }
     },
     "command": {
       "title": "Befehl für {name}",
-      "description": "Führe diesen Befehl auf dem Rechner als Benutzer aus, der sudo nutzen darf. Er installiert einen Dienst, der die Vorgänge dieses Hosts ausführt und sonst nichts.",
-      "expires": "Der Befehl funktioniert einmal, bis {time}.",
+      "description": "Führe diesen Befehl auf dem Rechner mit einem Benutzerkonto aus, das sudo nutzen darf. Der Befehl installiert einen Dienst, der ausschließlich die Vorgänge für diesen Host ausführt.",
+      "expires": "Du kannst den Befehl bis {time} einmal ausführen.",
       "waiting": "Wartet auf den Rechner",
       "connected": "Verbunden",
       "new": "Neuer Befehl"
