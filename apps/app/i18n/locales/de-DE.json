@@ -2255,14 +2255,14 @@
     "next": "Nächstes",
     "version": "Release {version}",
     "all": "Alle Releases",
-    "note": "Nach Merge-Zeit zugeordnet, nicht gegen den Tag geprüft.",
+    "note": "Zugeordnet wird nach dem Zeitpunkt des Merges, ohne Vergleich mit dem Tag.",
     "tagCheck": {
       "label": "Vergleich mit den Git-Tags",
       "start": "Gegen die Tags prüfen",
       "again": "Erneut prüfen",
       "pending": "Die Tags werden gelesen.",
       "summary": "{matching} passend, {different} abweichend, {skipped} nicht geprüft. Geprüft {time}.",
-      "limit": "Ein Fix, der per Cherry-Pick in einen Release-Branch kam, wird nicht gefunden.",
+      "limit": "Ein Fix, der per Cherry-Pick in einen Release-Branch gekommen ist, wird dabei nicht gefunden.",
       "differ": "Tag und Zuordnung weichen ab",
       "notChecked": "Nicht geprüft",
       "difference": {
@@ -2297,7 +2297,7 @@
     "choose": "Aufgabe {number} auswählen",
     "changed": "Release geändert",
     "inProject": "{project} · {release}",
-    "overview": "Offene Releases, das neueste veröffentlichte jedes Projekts und ältere, die eine Entscheidung brauchen. Wähle ein Projekt, um alle seine Releases zu sehen. Archivierte Projekte sind nicht aufgeführt.",
+    "overview": "Hier stehen die offenen Releases, das zuletzt veröffentlichte jedes Projekts und ältere, die noch eine Entscheidung brauchen. Alle Releases eines Projekts siehst du, wenn du es auswählst. Archivierte Projekte fehlen.",
     "emptyProject": {
       "title": "Keine Releases in {project}",
       "text": "Keine Aufgabe dieses Projekts ist für ein Release geplant, und keine Version ist als veröffentlicht markiert.",
@@ -2305,7 +2305,7 @@
     },
     "empty": {
       "title": "Noch keine Releases",
-      "text": "Releases zeigen, was für eine Version geplant ist. Wähle in den Details einer Aufgabe ein Release oder markiere mehrere Aufgaben in der Aufgabenliste.",
+      "text": "Hier siehst du, was für eine Version geplant ist. Wähle dazu in den Details einer Aufgabe ein Release oder markiere mehrere Aufgaben in der Aufgabenliste.",
       "action": "Aufgaben öffnen"
     },
     "group": {
@@ -2341,11 +2341,11 @@
       "description": "Halte fest, dass eine Version erschienen ist.",
       "submit": "Als veröffentlicht markieren",
       "time": "Veröffentlicht am",
-      "timeHint": "Leer lassen für jetzt.",
+      "timeHint": "Bleibt das Feld leer, gilt der jetzige Zeitpunkt.",
       "future": "Wähle eine Zeit, die nicht in der Zukunft liegt.",
-      "otherTime": "Diese Version ist schon mit einer anderen Zeit erfasst. Lass die Zeit leer, um ihre erledigten Aufgaben erneut zuzuordnen.",
-      "next": "Ist es die höchste Version, wird jede für das nächste geplante Aufgabe für sie geplant.",
-      "finished": "Erledigte Aufgaben halten sie als ihr Release fest. Offene warten auf deine Entscheidung.",
+      "otherTime": "Für diese Version ist schon eine andere Zeit erfasst. Lass das Feld leer, wenn du ihre erledigten Aufgaben erneut zuordnen willst.",
+      "next": "Wenn dies die höchste Version ist, werden die für „Nächstes“ geplanten Aufgaben stattdessen für diese Version geplant.",
+      "finished": "Erledigte Aufgaben bekommen diese Version als ihr Release. Bei offenen entscheidest du.",
       "undo": "Das lässt sich nicht rückgängig machen.",
       "done": "Version {version} als veröffentlicht markiert"
     }
