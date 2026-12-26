@@ -400,14 +400,19 @@ INSERT INTO task_step_counters (task_id, step_key, visits, failures) VALUES
 
 -- Sources of incoming issues and their items ------------------------------------------------------
 
-INSERT INTO sources (id, kind, name, external_key, project_id, start_labels, start_authors, enabled, reconciled_at, created_at, updated_at) VALUES
-(pg_temp.u(1101), 'github', 'Demo API issues', 'example-org/demo-api', pg_temp.u(201), '{agent}', '{demo_anna}', true, pg_temp.ago(5), pg_temp.ago(60*24*20), pg_temp.ago(5)),
-(pg_temp.u(1102), 'linear', 'Shop team, switched off', 'demo-team-shop', pg_temp.u(202), '{}', '{}', false, NULL, pg_temp.ago(60*24*15), pg_temp.ago(60*24*3));
+-- A source and its items are only its owner's to see. A person who signed in
+-- before the load owns them, so their pages are not empty. Else demo_anna does.
+CREATE FUNCTION pg_temp.source_owner() RETURNS uuid LANGUAGE sql STABLE AS
+$$ SELECT COALESCE((SELECT id FROM users WHERE github_id > 0 ORDER BY created_at, id LIMIT 1), pg_temp.u(101)) $$;
 
-INSERT INTO incoming_items (id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id, decided_by_user_id, created_at, updated_at) VALUES
-(pg_temp.u(1111), pg_temp.u(1101), 'github', 'demo-issue-1', '#41', 'https://github.com/example-org/demo-api/issues/41', 'The export times out for large accounts', 'The download stops after 30 seconds.', 'demo_guest', '{bug}', 'waiting', NULL, NULL, pg_temp.ago(90), pg_temp.ago(90)),
-(pg_temp.u(1112), pg_temp.u(1101), 'github', 'demo-issue-2', '#38', 'https://github.com/example-org/demo-api/issues/38', 'Fix the typo in the README', 'The word "recieve" in the first paragraph.', 'demo_ben', '{}', 'started', pg_temp.u(304), pg_temp.u(101), pg_temp.ago(45), pg_temp.ago(40)),
-(pg_temp.u(1113), pg_temp.u(1101), 'github', 'demo-issue-3', '#35', 'https://github.com/example-org/demo-api/issues/35', 'Question about the license', 'Which license applies to the client?', 'demo_guest', '{question}', 'ignored', NULL, pg_temp.u(102), pg_temp.ago(60*24*2), pg_temp.ago(60*24));
+INSERT INTO sources (id, owner_user_id, kind, name, external_key, project_id, start_labels, start_authors, enabled, reconciled_at, created_at, updated_at) VALUES
+(pg_temp.u(1101), pg_temp.source_owner(), 'github', 'Demo API issues', 'example-org/demo-api', pg_temp.u(201), '{agent}', '{demo_anna}', true, pg_temp.ago(5), pg_temp.ago(60*24*20), pg_temp.ago(5)),
+(pg_temp.u(1102), pg_temp.source_owner(), 'linear', 'Shop team, switched off', 'demo-team-shop', pg_temp.u(202), '{}', '{}', false, NULL, pg_temp.ago(60*24*15), pg_temp.ago(60*24*3));
+
+INSERT INTO incoming_items (id, owner_user_id, source_id, kind, external_id, number_label, url, title, body, author, labels, state, task_id, decided_by_user_id, created_at, updated_at) VALUES
+(pg_temp.u(1111), pg_temp.source_owner(), pg_temp.u(1101), 'github', 'demo-issue-1', '#41', 'https://github.com/example-org/demo-api/issues/41', 'The export times out for large accounts', 'The download stops after 30 seconds.', 'demo_guest', '{bug}', 'waiting', NULL, NULL, pg_temp.ago(90), pg_temp.ago(90)),
+(pg_temp.u(1112), pg_temp.source_owner(), pg_temp.u(1101), 'github', 'demo-issue-2', '#38', 'https://github.com/example-org/demo-api/issues/38', 'Fix the typo in the README', 'The word "recieve" in the first paragraph.', 'demo_ben', '{}', 'started', pg_temp.u(304), pg_temp.u(101), pg_temp.ago(45), pg_temp.ago(40)),
+(pg_temp.u(1113), pg_temp.source_owner(), pg_temp.u(1101), 'github', 'demo-issue-3', '#35', 'https://github.com/example-org/demo-api/issues/35', 'Question about the license', 'Which license applies to the client?', 'demo_guest', '{question}', 'ignored', NULL, pg_temp.u(102), pg_temp.ago(60*24*2), pg_temp.ago(60*24));
 
 -- Sessions and runs ------------------------------------------------------------------------------------------------
 

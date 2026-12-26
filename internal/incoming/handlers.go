@@ -20,7 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
-const sourceKeyConstraint = "sources_kind_external_key_key"
+const sourceKeyConstraint = "sources_owner_user_id_kind_external_key_key"
 
 var (
 	repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9._-]+$`)
@@ -93,15 +93,55 @@ func cleanList(field string, in *[]string, current []string) ([]string, error) {
 	return out, nil
 }
 
-// ListSources returns a page of sources and the kinds that are on.
+// userID is the person of the request: a session or their token.
+func userID(ctx context.Context) (uuid.UUID, error) {
+	u, ok := auth.UserFrom(ctx)
+	if !ok {
+		return uuid.Nil, problem.ErrUnauthenticated
+	}
+	return u.ID, nil
+}
+
+// placeField is the field of the form that holds the place of a source.
+func placeField(kind string) string {
+	if kind == KindLinear {
+		return "team_id"
+	}
+	return "repository"
+}
+
+// checkAccess refuses a place the person may not read. Every definite no gets
+// the same answer, so nobody learns whether a private repository exists. It
+// calls GitHub or Linear, so it runs outside a transaction.
+func (h *Handlers) checkAccess(ctx context.Context, kind, key string, owner uuid.UUID) error {
+	who, err := sqlcgen.New(h.pool).GetSourceReader(ctx, owner)
+	if err != nil {
+		return fmt.Errorf("load the person: %w", err)
+	}
+	ok, err := h.svc.CanRead(ctx, kind, key, Reader{GitHubID: who.GithubID, Login: who.GithubLogin})
+	if err != nil && !errors.Is(err, ErrNotInstalled) {
+		h.svc.logger.WarnContext(ctx, "incoming: check the read access failed", "kind", kind, "error", err)
+		return problem.InvalidState("The read access could not be checked. Try again later")
+	}
+	if !ok {
+		return problem.Invalid(problem.Field(placeField(kind), gen.NotReadable))
+	}
+	return nil
+}
+
+// ListSources returns the sources of the person and the kinds that are on.
 func (h *Handlers) ListSources(ctx context.Context, req gen.ListSourcesRequestObject) (gen.ListSourcesResponseObject, error) {
+	owner, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	cursor, err := page.Decode(req.Params.Cursor)
 	if err != nil {
 		return nil, err
 	}
 	size := page.Size(req.Params.Limit)
 	name, id := cursor.After()
-	rows, err := sqlcgen.New(h.pool).ListSources(ctx, sqlcgen.ListSourcesParams{AfterName: name, AfterID: id, PageSize: page.Fetch(size)})
+	rows, err := sqlcgen.New(h.pool).ListSources(ctx, sqlcgen.ListSourcesParams{OwnerUserID: owner, AfterName: name, AfterID: id, PageSize: page.Fetch(size)})
 	if err != nil {
 		return nil, fmt.Errorf("list sources: %w", err)
 	}
@@ -117,13 +157,9 @@ func (h *Handlers) ListSources(ctx context.Context, req gen.ListSourcesRequestOb
 	return gen.ListSources200JSONResponse{Items: items, NextCursor: next, AvailableKinds: kinds}, nil
 }
 
-// takenError names the field of the form that holds the place of a source.
+// takenError says that the person has this place already.
 func takenError(kind string) error {
-	field := "repository"
-	if kind == KindLinear {
-		field = "team_id"
-	}
-	return problem.Invalid(problem.Field(field, gen.NotUnique))
+	return problem.Invalid(problem.Field(placeField(kind), gen.NotUnique))
 }
 
 // sourceFields is what create and update share.
@@ -167,8 +203,12 @@ func checkProject(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) error {
 	return nil
 }
 
-// CreateSource adds a source.
+// CreateSource adds a source of the person, who must be able to read its place.
 func (h *Handlers) CreateSource(ctx context.Context, req gen.CreateSourceRequestObject) (gen.CreateSourceResponseObject, error) {
+	owner, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	b := req.Body
 	kind := string(b.Kind)
 	if _, on := h.svc.Adapter(kind); !on {
@@ -201,27 +241,36 @@ func (h *Handlers) CreateSource(ctx context.Context, req gen.CreateSourceRequest
 		return nil, err
 	}
 	enabled := b.Enabled == nil || *b.Enabled
+	q := sqlcgen.New(h.pool)
+	projectID := uuid.Nil
+	if f.projectID != nil {
+		projectID = *f.projectID
+	} else if kind == KindGitHub {
+		id, err := q.FindProjectByRepository(ctx, key)
+		if err != nil && !db.IsNoRows(err) {
+			return nil, fmt.Errorf("find project: %w", err)
+		}
+		projectID = id
+	}
+	if projectID == uuid.Nil {
+		return nil, problem.Invalid(problem.Field("project_id", gen.Required))
+	}
+	if err := checkProject(ctx, q, projectID); err != nil {
+		return nil, err
+	}
+	if err := h.checkAccess(ctx, kind, key, owner); err != nil {
+		return nil, err
+	}
 	var out sqlcgen.Source
 	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		projectID := uuid.Nil
-		if f.projectID != nil {
-			projectID = *f.projectID
-		} else if kind == KindGitHub {
-			id, err := q.FindProjectByRepository(ctx, key)
-			if err != nil && !db.IsNoRows(err) {
-				return fmt.Errorf("find project: %w", err)
-			}
-			projectID = id
-		}
-		if projectID == uuid.Nil {
-			return problem.Invalid(problem.Field("project_id", gen.Required))
-		}
+		// The project may have changed during the check.
 		if err := checkProject(ctx, q, projectID); err != nil {
 			return err
 		}
 		var err error
 		out, err = q.InsertSource(ctx, sqlcgen.InsertSourceParams{
 			Kind: kind, Name: name, ExternalKey: key, ProjectID: projectID, StartLabels: labels, StartAuthors: authors, Enabled: enabled,
+			OwnerUserID: owner,
 		})
 		return err
 	})
@@ -234,9 +283,13 @@ func (h *Handlers) CreateSource(ctx context.Context, req gen.CreateSourceRequest
 	return gen.CreateSource201JSONResponse(sourceToAPI(out)), nil
 }
 
-// GetSource returns one source.
+// GetSource returns one source of the person.
 func (h *Handlers) GetSource(ctx context.Context, req gen.GetSourceRequestObject) (gen.GetSourceResponseObject, error) {
-	s, err := sqlcgen.New(h.pool).GetSource(ctx, req.SourceId)
+	owner, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s, err := sqlcgen.New(h.pool).GetSource(ctx, sqlcgen.GetSourceParams{ID: req.SourceId, OwnerUserID: owner})
 	if db.IsNoRows(err) {
 		return nil, problem.ErrNotFound
 	}
@@ -246,45 +299,93 @@ func (h *Handlers) GetSource(ctx context.Context, req gen.GetSourceRequestObject
 	return gen.GetSource200JSONResponse(sourceToAPI(s)), nil
 }
 
-// UpdateSource changes a source.
+// changeSource applies a change to a source and checks its format and project.
+func (h *Handlers) changeSource(ctx context.Context, q *sqlcgen.Queries, cur sqlcgen.Source, b *gen.UpdateSourceJSONRequestBody) (sqlcgen.UpdateSourceParams, error) {
+	p := sqlcgen.UpdateSourceParams{
+		ID: cur.ID, Name: cur.Name, ExternalKey: cur.ExternalKey, ProjectID: cur.ProjectID,
+		StartLabels: cur.StartLabels, StartAuthors: cur.StartAuthors, Enabled: cur.Enabled,
+	}
+	if b.Name != nil {
+		if p.Name = strings.TrimSpace(*b.Name); p.Name == "" {
+			return p, problem.Invalid(problem.Field("name", gen.Required))
+		}
+	}
+	f := sourceFields{}
+	if cur.Kind == KindGitHub {
+		f.repository = cur.ExternalKey
+	} else {
+		f.team, f.linearProject = SplitKey(cur.ExternalKey)
+	}
+	if b.Repository != nil && cur.Kind == KindGitHub {
+		f.repository = strings.TrimSpace(*b.Repository)
+	}
+	if b.TeamId != nil && cur.Kind == KindLinear {
+		f.team = strings.TrimSpace(*b.TeamId)
+	}
+	if b.LinearProjectId != nil && cur.Kind == KindLinear {
+		f.linearProject = strings.TrimSpace(*b.LinearProjectId)
+	}
+	var err error
+	if p.ExternalKey, err = h.key(cur.Kind, f); err != nil {
+		return p, err
+	}
+	if b.ProjectId != nil && *b.ProjectId != cur.ProjectID {
+		if err := checkProject(ctx, q, *b.ProjectId); err != nil {
+			return p, err
+		}
+		p.ProjectID = *b.ProjectId
+	}
+	if p.StartLabels, err = cleanList("start_labels", b.StartLabels, cur.StartLabels); err != nil {
+		return p, err
+	}
+	if p.StartAuthors, err = cleanList("start_authors", b.StartAuthors, cur.StartAuthors); err != nil {
+		return p, err
+	}
+	if b.Enabled != nil {
+		p.Enabled = *b.Enabled
+	}
+	return p, nil
+}
+
+// UpdateSource changes a source of the person. A new repository or team, and
+// switching the source on, need read access.
 func (h *Handlers) UpdateSource(ctx context.Context, req gen.UpdateSourceRequestObject) (gen.UpdateSourceResponseObject, error) {
-	b := req.Body
+	owner, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := sqlcgen.New(h.pool)
+	seen, err := q.GetSource(ctx, sqlcgen.GetSourceParams{ID: req.SourceId, OwnerUserID: owner})
+	if db.IsNoRows(err) {
+		return nil, problem.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get source: %w", err)
+	}
+	want, err := h.changeSource(ctx, q, seen, req.Body)
+	if err != nil {
+		return nil, err
+	}
+	if want.ExternalKey != seen.ExternalKey || (want.Enabled && !seen.Enabled) {
+		if err := h.checkAccess(ctx, seen.Kind, want.ExternalKey, owner); err != nil {
+			return nil, err
+		}
+	}
 	var out sqlcgen.Source
-	var kind string
-	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		cur, err := q.GetSourceForUpdate(ctx, req.SourceId)
+	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		cur, err := q.GetSourceForUpdate(ctx, sqlcgen.GetSourceForUpdateParams{ID: req.SourceId, OwnerUserID: owner})
 		if db.IsNoRows(err) {
 			return problem.ErrNotFound
 		}
 		if err != nil {
 			return fmt.Errorf("lock source: %w", err)
 		}
-		kind = cur.Kind
-		p := sqlcgen.UpdateSourceParams{
-			ID: cur.ID, Name: cur.Name, ExternalKey: cur.ExternalKey, ProjectID: cur.ProjectID,
-			StartLabels: cur.StartLabels, StartAuthors: cur.StartAuthors, Enabled: cur.Enabled,
+		// What the access check was about must still hold.
+		if cur.ExternalKey != seen.ExternalKey || cur.Enabled != seen.Enabled {
+			return problem.ErrConflict
 		}
-		if b.Name != nil {
-			if p.Name = strings.TrimSpace(*b.Name); p.Name == "" {
-				return problem.Invalid(problem.Field("name", gen.Required))
-			}
-		}
-		f := sourceFields{}
-		if cur.Kind == KindGitHub {
-			f.repository = cur.ExternalKey
-		} else {
-			f.team, f.linearProject = SplitKey(cur.ExternalKey)
-		}
-		if b.Repository != nil && cur.Kind == KindGitHub {
-			f.repository = strings.TrimSpace(*b.Repository)
-		}
-		if b.TeamId != nil && cur.Kind == KindLinear {
-			f.team = strings.TrimSpace(*b.TeamId)
-		}
-		if b.LinearProjectId != nil && cur.Kind == KindLinear {
-			f.linearProject = strings.TrimSpace(*b.LinearProjectId)
-		}
-		if p.ExternalKey, err = h.key(cur.Kind, f); err != nil {
+		p, err := h.changeSource(ctx, q, cur, req.Body)
+		if err != nil {
 			return err
 		}
 		// A status comment is addressed by the number of its issue, so another
@@ -298,26 +399,11 @@ func (h *Handlers) UpdateSource(ctx context.Context, req gen.UpdateSourceRequest
 				return problem.Conflict("The source has items, so its repository cannot change. Add a new source instead")
 			}
 		}
-		if b.ProjectId != nil && *b.ProjectId != cur.ProjectID {
-			if err := checkProject(ctx, q, *b.ProjectId); err != nil {
-				return err
-			}
-			p.ProjectID = *b.ProjectId
-		}
-		if p.StartLabels, err = cleanList("start_labels", b.StartLabels, cur.StartLabels); err != nil {
-			return err
-		}
-		if p.StartAuthors, err = cleanList("start_authors", b.StartAuthors, cur.StartAuthors); err != nil {
-			return err
-		}
-		if b.Enabled != nil {
-			p.Enabled = *b.Enabled
-		}
 		out, err = q.UpdateSource(ctx, p)
 		return err
 	})
 	if db.IsUniqueViolation(err, sourceKeyConstraint) {
-		return nil, takenError(kind)
+		return nil, takenError(seen.Kind)
 	}
 	if err != nil {
 		return nil, err
@@ -327,8 +413,12 @@ func (h *Handlers) UpdateSource(ctx context.Context, req gen.UpdateSourceRequest
 
 // DeleteSource deletes a source without items.
 func (h *Handlers) DeleteSource(ctx context.Context, req gen.DeleteSourceRequestObject) (gen.DeleteSourceResponseObject, error) {
-	err := db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
-		src, err := q.GetSourceForUpdate(ctx, req.SourceId)
+	owner, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
+		src, err := q.GetSourceForUpdate(ctx, sqlcgen.GetSourceForUpdateParams{ID: req.SourceId, OwnerUserID: owner})
 		if db.IsNoRows(err) {
 			return problem.ErrNotFound
 		}
@@ -350,15 +440,19 @@ func (h *Handlers) DeleteSource(ctx context.Context, req gen.DeleteSourceRequest
 	return gen.DeleteSource204Response{}, nil
 }
 
-// ListIncomingItems returns a page of items, newest first.
+// ListIncomingItems returns a page of the items of the person, newest first.
 func (h *Handlers) ListIncomingItems(ctx context.Context, req gen.ListIncomingItemsRequestObject) (gen.ListIncomingItemsResponseObject, error) {
+	owner, err := userID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	cursor, err := page.Decode(req.Params.Cursor)
 	if err != nil {
 		return nil, err
 	}
 	size := page.Size(req.Params.Limit)
 	q := sqlcgen.New(h.pool)
-	p := sqlcgen.ListIncomingItemsParams{PageSize: page.Fetch(size), HasCursor: cursor.ID != uuid.Nil, AfterID: cursor.ID}
+	p := sqlcgen.ListIncomingItemsParams{OwnerUserID: owner, PageSize: page.Fetch(size), HasCursor: cursor.ID != uuid.Nil, AfterID: cursor.ID}
 	if req.Params.State != nil {
 		s := string(*req.Params.State)
 		p.State = &s
@@ -373,14 +467,14 @@ func (h *Handlers) ListIncomingItems(ctx context.Context, req gen.ListIncomingIt
 	for _, r := range rows {
 		src, ok := sources[r.SourceID]
 		if !ok {
-			if src, err = q.GetSource(ctx, r.SourceID); err != nil {
+			if src, err = q.GetSource(ctx, sqlcgen.GetSourceParams{ID: r.SourceID, OwnerUserID: owner}); err != nil {
 				return nil, fmt.Errorf("load source: %w", err)
 			}
 			sources[r.SourceID] = src
 		}
 		items = append(items, itemToAPI(r, src))
 	}
-	waiting, err := q.CountWaitingIncomingItems(ctx)
+	waiting, err := q.CountWaitingIncomingItems(ctx, owner)
 	if err != nil {
 		return nil, fmt.Errorf("count waiting items: %w", err)
 	}
@@ -408,7 +502,7 @@ func (h *Handlers) decide(ctx context.Context, id uuid.UUID, do func(context.Con
 	case err != nil:
 		return gen.IncomingItem{}, fmt.Errorf("decide: %w", err)
 	}
-	src, err := sqlcgen.New(h.pool).GetSource(ctx, item.SourceID)
+	src, err := sqlcgen.New(h.pool).GetSource(ctx, sqlcgen.GetSourceParams{ID: item.SourceID, OwnerUserID: user.ID})
 	if err != nil {
 		return gen.IncomingItem{}, fmt.Errorf("load source: %w", err)
 	}

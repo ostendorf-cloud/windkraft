@@ -129,11 +129,11 @@ func (s *Service) work(ctx context.Context) {
 // report writes or edits the status comment of one item, with three attempts.
 func (s *Service) report(ctx context.Context, id uuid.UUID) {
 	q := sqlcgen.New(s.eng.Pool())
-	item, err := q.GetIncomingItem(ctx, id)
+	item, err := q.LoadIncomingItem(ctx, id)
 	if err != nil || item.State != StateStarted || item.TaskID == nil {
 		return
 	}
-	src, err := q.GetSource(ctx, item.SourceID)
+	src, err := q.LoadSource(ctx, item.SourceID)
 	if err != nil {
 		return
 	}

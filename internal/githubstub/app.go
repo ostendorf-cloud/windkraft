@@ -47,6 +47,54 @@ type appState struct {
 	mints     int
 	reinstall int
 	failWrite int
+	// users may read every repository, permissions overrides that for one
+	// repository and login, and on uninstalled repositories the App is not.
+	users       []User
+	permissions map[string]AppPermission
+	uninstalled map[string]bool
+}
+
+// AppPermission is what the stub answers about one login on one repository.
+type AppPermission struct {
+	// Status other than 0 is answered alone, for example 404 or 500.
+	Status     int
+	Permission string
+	UserID     int64
+}
+
+// AddUser makes another account that may read every repository, like the one
+// the stub signs in.
+func (s *Stub) AddUser(u User) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.app.users = append(s.app.users, u)
+}
+
+// SetPermission sets what the stub answers about a login on a repository.
+func (s *Stub) SetPermission(repo, login string, p AppPermission) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.app.permissions == nil {
+		s.app.permissions = map[string]AppPermission{}
+	}
+	s.app.permissions[strings.ToLower(repo+" "+login)] = p
+}
+
+// SetInstalled installs the App on a repository, as it is by default, or takes
+// it away.
+func (s *Stub) SetInstalled(repo string, installed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.app.uninstalled == nil {
+		s.app.uninstalled = map[string]bool{}
+	}
+	s.app.uninstalled[strings.ToLower(repo)] = !installed
+}
+
+func (s *Stub) installed(r *http.Request) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.app.uninstalled[strings.ToLower(r.PathValue("owner")+"/"+r.PathValue("repo"))]
 }
 
 // SetApp makes the stub check the JWT of the App: signed with the key, issued by
@@ -125,6 +173,7 @@ func (s *Stub) installationToken() string {
 func (s *Stub) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /repos/{owner}/{repo}/installation", s.appInstallation)
 	mux.HandleFunc("POST /app/installations/{id}/access_tokens", s.appToken)
+	mux.HandleFunc("GET /repos/{owner}/{repo}/collaborators/{login}/permission", s.appPermission)
 	mux.HandleFunc("GET /repos/{owner}/{repo}/issues", s.appListIssues)
 	mux.HandleFunc("POST /repos/{owner}/{repo}/issues/{number}/comments", s.appCreateComment)
 	mux.HandleFunc("PATCH /repos/{owner}/{repo}/issues/comments/{id}", s.appEditComment)
@@ -191,7 +240,40 @@ func (s *Stub) appInstallation(w http.ResponseWriter, r *http.Request) {
 	if !s.checkJWT(w, r) {
 		return
 	}
+	if !s.installed(r) {
+		http.NotFound(w, r)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"id": s.installationID()})
+}
+
+// appPermission answers the permission of a login: read for the users the stub
+// knows and none for every other login, unless a test says otherwise.
+func (s *Stub) appPermission(w http.ResponseWriter, r *http.Request) {
+	if !s.checkInstallationToken(w, r) {
+		return
+	}
+	if !s.installed(r) {
+		http.NotFound(w, r)
+		return
+	}
+	login := r.PathValue("login")
+	s.mu.Lock()
+	p, ok := s.app.permissions[strings.ToLower(r.PathValue("owner")+"/"+r.PathValue("repo")+" "+login)]
+	if !ok {
+		p = AppPermission{Permission: "none"}
+		for _, u := range append([]User{s.user}, s.app.users...) {
+			if strings.EqualFold(u.Login, login) {
+				p = AppPermission{Permission: "read", UserID: u.ID}
+			}
+		}
+	}
+	s.mu.Unlock()
+	if p.Status != 0 {
+		http.Error(w, http.StatusText(p.Status), p.Status)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"permission": p.Permission, "user": map[string]any{"id": p.UserID, "login": login}})
 }
 
 func (s *Stub) appToken(w http.ResponseWriter, r *http.Request) {

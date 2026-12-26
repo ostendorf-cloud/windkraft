@@ -29,6 +29,8 @@ type Options struct {
 	// Backoff is the wait before the second and the third attempt to write to
 	// an issue. The default is 1 s and 5 s.
 	Backoff []time.Duration
+	// Allowed reports whether a person may sign in. The default allows all.
+	Allowed func(githubID int64, login string) bool
 }
 
 // Service ingests issues and reports their state.
@@ -39,6 +41,7 @@ type Service struct {
 	obs      Observer
 	now      func() time.Time
 	backoff  []time.Duration
+	allowed  func(int64, string) bool
 
 	reports reporter
 }
@@ -47,7 +50,10 @@ type Service struct {
 func New(o Options) *Service {
 	s := &Service{
 		eng: o.Engine, adapters: map[string]Adapter{}, logger: o.Logger, obs: o.Observer,
-		now: o.Now, backoff: o.Backoff,
+		now: o.Now, backoff: o.Backoff, allowed: o.Allowed,
+	}
+	if s.allowed == nil {
+		s.allowed = func(int64, string) bool { return true }
 	}
 	if s.logger == nil {
 		s.logger = slog.Default()
@@ -85,20 +91,61 @@ func (s *Service) Kinds() []string {
 	return out
 }
 
+// CanRead asks the system of a kind whether the person may read the place. A
+// kind without credentials cannot be checked.
+func (s *Service) CanRead(ctx context.Context, kind, externalKey string, who Reader) (bool, error) {
+	a, ok := s.adapters[kind]
+	if !ok {
+		return false, fmt.Errorf("the server has no credentials for %s", kind)
+	}
+	return a.CanRead(ctx, externalKey, who)
+}
+
 // Observe counts a delivery of a kind.
 func (s *Service) Observe(kind, result string) { s.obs.Delivery(kind, result) }
 
-// Ingest feeds issues of one kind into the items. A webhook and the reconcile
-// job both call it. Every issue is its own transaction, so one broken issue
-// does not hold back the rest. The first error is returned after all issues
-// were tried.
+// Ingest feeds the issues of a delivery into the items of everyone they
+// concern. Every issue and person is a transaction of its own, so one that fails
+// does not hold back the rest. The errors are returned after all were tried.
 func (s *Service) Ingest(ctx context.Context, kind string, issues []Issue) error {
+	return s.ingest(ctx, kind, issues, func(is Issue) ([]uuid.UUID, error) {
+		owners, err := sqlcgen.New(s.eng.Pool()).ListOwnersOfIssue(ctx, sqlcgen.ListOwnersOfIssueParams{
+			Kind: kind, Keys: candidateKeys(is), ExternalID: is.ExternalID,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list the owners of an issue: %w", err)
+		}
+		return owners, nil
+	})
+}
+
+// ingest feeds each issue to the owners it is given, and counts one delivery
+// for each issue: error when an owner failed, else ok when one stored it.
+func (s *Service) ingest(ctx context.Context, kind string, issues []Issue, ownersOf func(Issue) ([]uuid.UUID, error)) error {
 	var errs []error
 	for _, is := range issues {
-		result, err := s.ingestOne(ctx, kind, is)
-		if err != nil {
+		result := "ignored"
+		var failed bool
+		var owners []uuid.UUID
+		if is.ExternalID != "" && is.SourceKey != "" {
+			var err error
+			if owners, err = ownersOf(is); err != nil {
+				failed = true
+				errs = append(errs, err)
+			}
+		}
+		for _, owner := range owners {
+			r, err := s.ingestOne(ctx, kind, owner, is)
+			switch {
+			case err != nil:
+				failed = true
+				errs = append(errs, err)
+			case r == "ok":
+				result = r
+			}
+		}
+		if failed {
 			result = "error"
-			errs = append(errs, err)
 		}
 		s.obs.Delivery(kind, result)
 	}
@@ -114,29 +161,27 @@ func candidateKeys(is Issue) []string {
 	return []string{is.SourceKey}
 }
 
-func (s *Service) ingestOne(ctx context.Context, kind string, is Issue) (string, error) {
-	if is.ExternalID == "" || is.SourceKey == "" {
-		return "ignored", nil
-	}
+// ingestOne stores an issue for one person: every lookup is limited to them.
+func (s *Service) ingestOne(ctx context.Context, kind string, owner uuid.UUID, is Issue) (string, error) {
 	result := "ignored"
 	err := s.eng.Do(ctx, func(tx *engine.Tx) error {
 		result = "ignored"
 		q := tx.Queries()
 		// The item an issue already has decides the source: an issue that moves
 		// into the scope of another source gets no second item.
-		known, err := q.FindIncomingItemForUpdate(ctx, sqlcgen.FindIncomingItemForUpdateParams{Kind: kind, ExternalID: is.ExternalID})
+		known, err := q.FindIncomingItemForUpdate(ctx, sqlcgen.FindIncomingItemForUpdateParams{OwnerUserID: owner, Kind: kind, ExternalID: is.ExternalID})
 		exists := err == nil
 		if err != nil && !db.IsNoRows(err) {
 			return fmt.Errorf("find item: %w", err)
 		}
-		src, found, err := findSource(ctx, q, kind, is)
+		src, found, err := findSource(ctx, q, kind, owner, is)
 		if err != nil {
 			return err
 		}
 		// A rule starts an issue only while an enabled source covers it.
 		covered := found && src.Enabled
 		if exists && (!found || src.ID != known.SourceID) {
-			if src, err = q.GetSource(ctx, known.SourceID); err != nil {
+			if src, err = q.LoadSource(ctx, known.SourceID); err != nil {
 				return fmt.Errorf("load source: %w", err)
 			}
 			found = true
@@ -151,7 +196,7 @@ func (s *Service) ingestOne(ctx context.Context, kind string, is Issue) (string,
 		}
 		// A delivery at the same time may have made the item through another source.
 		if item.SourceID != src.ID {
-			if src, err = q.GetSource(ctx, item.SourceID); err != nil {
+			if src, err = q.LoadSource(ctx, item.SourceID); err != nil {
 				return fmt.Errorf("load source: %w", err)
 			}
 		}
@@ -167,15 +212,21 @@ func (s *Service) ingestOne(ctx context.Context, kind string, is Issue) (string,
 				return err
 			}
 		}
-		tx.Publish(events.Event{Kind: events.KindIncoming, ID: item.ID})
+		tx.Publish(itemEvent(item))
 		return nil
 	})
 	return result, err
 }
 
-func findSource(ctx context.Context, q *sqlcgen.Queries, kind string, is Issue) (sqlcgen.Source, bool, error) {
+// itemEvent tells the owner of an item that it changed, and nobody else.
+func itemEvent(item sqlcgen.IncomingItem) events.Event {
+	owner := item.OwnerUserID
+	return events.Event{Kind: events.KindIncoming, ID: item.ID, UserID: &owner}
+}
+
+func findSource(ctx context.Context, q *sqlcgen.Queries, kind string, owner uuid.UUID, is Issue) (sqlcgen.Source, bool, error) {
 	for _, key := range candidateKeys(is) {
-		src, err := q.FindSource(ctx, sqlcgen.FindSourceParams{Kind: kind, ExternalKey: key})
+		src, err := q.FindSource(ctx, sqlcgen.FindSourceParams{OwnerUserID: owner, Kind: kind, ExternalKey: key})
 		if err == nil {
 			return src, true, nil
 		}
@@ -194,7 +245,7 @@ func upsertParams(src sqlcgen.Source, is Issue) sqlcgen.UpsertIncomingItemParams
 	return sqlcgen.UpsertIncomingItemParams{
 		SourceID: src.ID, Kind: src.Kind, ExternalID: clean(is.ExternalID, 200), NumberLabel: clean(is.NumberLabel, 100),
 		Url: clean(is.URL, 2000), Title: clean(is.Title, 1000), Body: cleanBytes(is.Body, MaxBodyBytes),
-		Author: clean(is.Author, 200), Labels: labels,
+		Author: clean(is.Author, 200), Labels: labels, OwnerUserID: src.OwnerUserID,
 	}
 }
 
@@ -239,19 +290,20 @@ func Matches(src sqlcgen.Source, item sqlcgen.IncomingItem) bool {
 	return false
 }
 
-// Accept starts the task of a waiting item for a person.
+// Accept starts the task of a waiting item of the person. The item of another
+// person is not found, whatever its state.
 func (s *Service) Accept(ctx context.Context, itemID, userID uuid.UUID) (sqlcgen.IncomingItem, error) {
 	var out sqlcgen.IncomingItem
 	err := s.eng.Do(ctx, func(tx *engine.Tx) error {
 		q := tx.Queries()
-		item, err := q.GetIncomingItemForUpdate(ctx, itemID)
+		item, err := q.GetIncomingItemForUpdate(ctx, sqlcgen.GetIncomingItemForUpdateParams{ID: itemID, OwnerUserID: userID})
 		if err != nil {
 			return err
 		}
 		if item.State != StateWaiting {
 			return ErrNotWaiting
 		}
-		src, err := q.GetSource(ctx, item.SourceID)
+		src, err := q.LoadSource(ctx, item.SourceID)
 		if err != nil {
 			return fmt.Errorf("load source: %w", err)
 		}
@@ -261,12 +313,12 @@ func (s *Service) Accept(ctx context.Context, itemID, userID uuid.UUID) (sqlcgen
 	return out, err
 }
 
-// Ignore marks a waiting item as ignored.
+// Ignore marks a waiting item of the person as ignored.
 func (s *Service) Ignore(ctx context.Context, itemID, userID uuid.UUID) (sqlcgen.IncomingItem, error) {
 	var out sqlcgen.IncomingItem
 	err := s.eng.Do(ctx, func(tx *engine.Tx) error {
 		q := tx.Queries()
-		item, err := q.GetIncomingItemForUpdate(ctx, itemID)
+		item, err := q.GetIncomingItemForUpdate(ctx, sqlcgen.GetIncomingItemForUpdateParams{ID: itemID, OwnerUserID: userID})
 		if err != nil {
 			return err
 		}
@@ -277,7 +329,7 @@ func (s *Service) Ignore(ctx context.Context, itemID, userID uuid.UUID) (sqlcgen
 		if err != nil {
 			return fmt.Errorf("ignore item: %w", err)
 		}
-		tx.Publish(events.Event{Kind: events.KindIncoming, ID: out.ID})
+		tx.Publish(itemEvent(out))
 		return nil
 	})
 	return out, err

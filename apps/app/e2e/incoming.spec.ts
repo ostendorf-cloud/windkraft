@@ -120,6 +120,81 @@ test.describe('sources', () => {
     await expect(dialog.getByLabel('Linear team ID')).toBeFocused()
   })
 
+  // The person cannot read the repository: adding it says so at the field, and switching it on in a toast.
+  for (const { locale, add, name, repository, submit, switchOn, message } of [
+    {
+      locale: 'en-US',
+      add: 'Add a source',
+      name: 'Name',
+      repository: 'Repository',
+      submit: 'Add',
+      switchOn: 'Switch on',
+      message: 'windkraft could not confirm that you can read this.',
+    },
+    {
+      locale: 'de-DE',
+      add: 'Quelle hinzufügen',
+      name: 'Name',
+      repository: 'Repository',
+      submit: 'Hinzufügen',
+      switchOn: 'Einschalten',
+      message: 'windkraft konnte nicht bestätigen, dass du darauf zugreifen kannst.',
+    },
+  ]) {
+    test(`a repository the person cannot read is refused (${locale})`, async ({ page }) => {
+      await page.goto(`/${locale}/settings?tab=connections`)
+      await page.getByRole('button', { name: add }).click()
+      const dialog = page.getByRole('dialog')
+      await dialog.getByLabel(name).fill('Private issues')
+      const field = dialog.getByLabel(repository, { exact: true })
+      await field.fill('example/private-api')
+      await dialog.getByRole('button', { name: submit, exact: true }).click()
+      await expect(dialog.getByText(message)).toBeVisible()
+      await expect(field).toBeFocused()
+    })
+
+    test(`switching on a source that lost its access says why (${locale})`, async ({ page }) => {
+      const source = {
+        id: '01a00000-0000-7000-8000-000000000001',
+        kind: 'github',
+        name: 'Private issues',
+        repository: 'example/private-api',
+        project_id: '01a00000-0000-7000-8000-000000000002',
+        start_labels: [],
+        start_authors: [],
+        enabled: false,
+        reconciled_at: null,
+        created_at: '2026-01-01T00:00:00Z',
+        updated_at: '2026-01-01T00:00:00Z',
+      }
+      await page.route(/\/v1\/sources(\?|\/|$)/, async (route) => {
+        if (route.request().method() === 'PATCH') {
+          const refusal = problem(422, 'validation_failed', {
+            errors: [{ field: 'repository', code: 'not_readable' }],
+          })
+          await route.fulfill({
+            status: refusal.status,
+            contentType: 'application/problem+json',
+            headers: {
+              'access-control-allow-origin': new URL(page.url()).origin,
+              'access-control-allow-credentials': 'true',
+            },
+            json: refusal.body,
+          })
+        } else if (route.request().method() === 'GET') {
+          const response = await route.fetch()
+          const body = (await response.json()) as Record<string, unknown>
+          await route.fulfill({ response, json: { ...body, items: [source] } })
+        } else {
+          await route.fallback()
+        }
+      })
+      await page.goto(`/${locale}/settings?tab=connections`)
+      await chooseFromMenu(page.getByRole('listitem').filter({ hasText: 'Private issues' }), switchOn)
+      await expect(page.locator('[data-sonner-toast]').getByText(message)).toBeVisible()
+    })
+  }
+
   // The server refuses another repository for a source with items. The general text of a conflict says to
   // reload, which does not help here.
   for (const { locale, edit, repository, save, message, general } of [

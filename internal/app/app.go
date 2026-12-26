@@ -361,7 +361,8 @@ func newIncoming(cfg config.Config, eng *engine.Service, o Options, obs incoming
 	if l := cfg.Incoming.Linear; l.Enabled() {
 		adapters = append(adapters, incoming.NewLinear(incoming.LinearOptions{
 			APIKey: l.APIKey.Reveal(), WebhookSecret: l.WebhookSecret.Reveal(), APIURL: l.APIURL, Now: o.Now,
+			Users: l.Users,
 		}))
 	}
-	return incoming.New(incoming.Options{Engine: eng, Adapters: adapters, Logger: o.Logger, Observer: obs, Now: o.Now}), nil
+	return incoming.New(incoming.Options{Engine: eng, Adapters: adapters, Logger: o.Logger, Observer: obs, Now: o.Now, Allowed: cfg.Auth.Allowed}), nil
 }

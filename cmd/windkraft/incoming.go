@@ -15,8 +15,9 @@ import (
 func (a *app) sourcesCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sources",
-		Short: "Work with the sources of incoming issues",
+		Short: "Work with your sources of incoming issues",
 		Long: "A source is the issues of one GitHub repository or of one Linear team. An issue of a source becomes an incoming item.\n" +
+			"Your sources and their items are only yours. You must be able to read the repository or team.\n" +
 			"A rule starts a task by itself when the issue has one of the labels or its author is in the list. Without a rule every item waits.\n" +
 			"The task of a rule waits in the backlog unless the workflow of the project has a triage approval.",
 		Args: cobra.NoArgs,
@@ -63,7 +64,7 @@ func (a *app) printSource(s gen.Source) error {
 func (a *app) sourcesList() *cobra.Command {
 	return &cobra.Command{
 		Use:     "list",
-		Short:   "List the sources",
+		Short:   "List your sources",
 		Example: "  windkraft sources list --output json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -145,7 +146,7 @@ func (a *app) sourcesCreate() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add",
 		Short: "Add a source",
-		Long:  "Adds a source. A GitHub source needs --repository and takes the project with that repository when --project is missing. A Linear source needs --team and --project.",
+		Long:  "Adds a source. You must be able to read its repository or team. A GitHub source needs --repository and takes the project with that repository when --project is missing. A Linear source needs --team and --project.",
 		Example: "  windkraft sources add --kind github --name Web --repository owner/repo --start-label agent\n" +
 			"  windkraft sources add --kind linear --name Engineering --team <team-id> --project web",
 		Args: cobra.NoArgs,
@@ -289,7 +290,7 @@ func (a *app) incomingCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "incoming",
 		Short: "Read the issues that came in",
-		Long:  "Lists the items the sources made of issues. A person starts or ignores a waiting item in the web app: there is no command for it.",
+		Long:  "Lists the items your sources made of issues. A person starts or ignores a waiting item in the web app: there is no command for it.",
 		Args:  cobra.NoArgs,
 		RunE:  helpRun,
 	}
