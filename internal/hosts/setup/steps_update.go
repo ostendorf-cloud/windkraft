@@ -47,8 +47,8 @@ const msgRunStillActive = "A run is still active on the runner. Pause the runner
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
 // server: the system check, the guard, the box of the agents, the wait for the runs, then the
 // packages, uv, mise, gh, the agents, the runner binary, the git access to GitHub and the unit of the runner,
-// the restart, the check of the runner, the enable, the wait for the connection of the runner and
-// the smoke run of the agent programs. It changes neither the configuration nor the other units,
+// the restart, the check of the runner, the enable, the removal of the old build cache, the wait
+// for the connection of the runner and the smoke run of the agent programs. It changes neither the configuration nor the other units,
 // and no drop-in. Of the logins it rewrites only the git credential file, when the setup had
 // written one.
 // When the host is out of date, login holds the store and the update brings the host to it.
@@ -87,9 +87,9 @@ func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin
 	for _, a := range after {
 		steps = append(steps, runnerStaysDisabled(a))
 	}
-	// After enable and without the note: the runner is resumed. The smoke run comes after it, so
-	// that no work waits for it.
-	return append(steps, st.connectedStep(true), st.smokeRunStep()), nil
+	// After enable and without the note: the runner is resumed, so it takes work while a large
+	// cache is removed. The smoke run comes last, so that no work waits for it.
+	return append(steps, st.oldCachesStep(), st.connectedStep(true), st.smokeRunStep()), nil
 }
 
 // runnerStaysDisabled adds the note to every way a step can fail.

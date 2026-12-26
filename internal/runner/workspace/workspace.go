@@ -11,7 +11,7 @@
 //	<root>/tasks/<task id>/sessions/<id>.usage  the token totals of that agent session
 //	<root>/tasks/<task id>/home/             home directory of the agent of the task
 //	<root>/tasks/<task id>/runs/<run id>/    brief.md, spool and state of one run, out/result.json
-//	<root>/caches/<owner>__<name>/           caches of the runs of a repository
+//	<root>/caches/<owner>__<name>/           caches of the runs of a repository, trimmed by TrimCaches
 //	<root>/tmp/<end of the run id>/          temporary folder of a run while its agent works
 //
 // Every path is built from a UUID, a number or a key derived from a validated

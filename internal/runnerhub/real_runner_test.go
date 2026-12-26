@@ -86,10 +86,11 @@ func TestRealRunnerAgainstTheHub(t *testing.T) {
 		AgentEnv:    []string{"FAKE_AGENT_ROOT"},
 		GitHubToken: func(context.Context) (string, error) { return "", nil },
 		ConnectURL:  e.wsURL("/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
-		Boundary: boundary.None{},
-		Adapters: []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},
-		Checker:  &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
-		Settle:   400 * time.Millisecond, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
+		Boundary:  boundary.None{},
+		DiskSpace: plentyOfSpace,
+		Adapters:  []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},
+		Checker:   &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
+		Settle:    400 * time.Millisecond, TermGrace: 600 * time.Millisecond, ShutdownGrace: 10 * time.Second,
 		QuietLimit: 300 * time.Millisecond, BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	})
 	if err != nil {
@@ -198,6 +199,7 @@ func TestRealRunnerReportsAWaitForTheLimit(t *testing.T) {
 	r, err := runner.New(runner.Options{
 		ConnectURL: e.wsURL("/v1/runner/connect"), Token: config.Secret(e.token), Version: "0.0.1-test", Workspace: ws,
 		Boundary:   boundary.None{},
+		DiskSpace:  plentyOfSpace,
 		Adapters:   []agent.Adapter{fakeAdapter{bin: buildFakeAgent(t)}},
 		Checker:    &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, MaxErrors: 3, LimitMinWait: 5 * time.Second}},
 		BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond, ShutdownGrace: 10 * time.Second,
@@ -237,3 +239,6 @@ func TestRealRunnerReportsAWaitForTheLimit(t *testing.T) {
 		t.Errorf("CheckFinished = %+v", got)
 	}
 }
+
+// plentyOfSpace keeps the disk of the host out of the test.
+func plentyOfSpace(string) (free, total uint64, err error) { return 1 << 40, 1 << 40, nil }

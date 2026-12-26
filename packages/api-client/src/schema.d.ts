@@ -5018,7 +5018,8 @@ export interface components {
         /**
          * @description Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
          *     host. `host_key`: the SSH host key does not verify. `network`: the Git
-         *     host cannot be reached. `disk`: the disk is full, read-only or broken.
+         *     host cannot be reached. `disk`: the disk is full or nearly full,
+         *     read-only or broken.
          *     `preflight`: the check of the host failed (agent program, required
          *     plugin or commit signing).
          * @enum {string}

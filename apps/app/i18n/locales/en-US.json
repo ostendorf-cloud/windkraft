@@ -643,7 +643,7 @@
       "login": "Git cannot sign in",
       "host_key": "Git does not trust the SSH host key",
       "network": "the Git host cannot be reached",
-      "disk": "the host cannot write",
+      "disk": "the disk of the host is full or cannot be written",
       "preflight": "the check of the host failed"
     },
     "message": {
@@ -1365,7 +1365,7 @@
         "login": "Git cannot sign in. Sign git in on the host of this runner, for example with gh auth setup-git. The runner checks again every minute.",
         "host_key": "Git does not trust the SSH host key. Put the right key of the Git host into known_hosts on the host of this runner. The runner checks again every minute.",
         "network": "The host of this runner cannot reach the Git host. Check its network, DNS and certificates. The runner checks again every minute.",
-        "disk": "The host of this runner cannot write. Free space on its disk or repair it. The runner checks again every minute.",
+        "disk": "The disk of this runner is full, nearly full or cannot be written. Free space on it or repair it. The runner checks again every minute.",
         "preflight": "The check of the host failed. Run windkraft-runner check there and fix what it reports. The runner checks again every minute."
       }
     },
@@ -1472,6 +1472,7 @@
       "plugins": "Install the plugins",
       "service": "Set up the services",
       "runner-check": "Check the runner and start it",
+      "old-caches": "Remove the old build cache",
       "sign-in": "Sign in to the agents",
       "smoke-run": "Try each agent program",
       "guard": "Check that windkraft set this host up",
@@ -1717,7 +1718,7 @@
       "login": "git sign-in failed",
       "host_key": "unknown SSH host key",
       "network": "Git host unreachable",
-      "disk": "disk not writable",
+      "disk": "disk full or not writable",
       "preflight": "check of the host failed"
     },
     "message": {

@@ -425,9 +425,11 @@ func (w *world) startRunner(token string) {
 		Home:       w.t.TempDir(),
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
 		Boundary: boundary.None{},
-		Adapters: []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
-		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT"},
-		Policy:   wire.Policy{Repositories: w.repositories},
+		// The disk of the host never decides about a test.
+		DiskSpace: func(string) (uint64, uint64, error) { return 1 << 40, 1 << 40, nil },
+		Adapters:  []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
+		AgentEnv:  []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT"},
+		Policy:    wire.Policy{Repositories: w.repositories},
 		// The login of gh of the host never enters a test.
 		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
 		Checker: &checks.Checker{

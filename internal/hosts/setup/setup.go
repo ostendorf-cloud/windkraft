@@ -119,6 +119,7 @@ func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login 
 		st.noteSent(st.step("plugins", st.pluginsCheck, st.pluginsApply)),
 		st.step("service", st.serviceCheck, st.serviceApply),
 		st.runnerCheckStep(),
+		st.oldCachesStep(),
 		ops.Step{Key: "sign-in", Check: func(ctx context.Context, _ *ops.Session) (bool, string, error) {
 			// The check of the runner passed, so the user has a complete login.
 			if err := s.opt.Registrar.SetHasLogin(ctx, hostID, true); err != nil {

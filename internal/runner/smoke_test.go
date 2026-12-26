@@ -51,6 +51,7 @@ func smokeRig(t *testing.T, mode, output string) (runner.Options, fakeAdapter, s
 		return append(os.Environ(), "FAKE_AGENT_DIR="+dir, "FAKE_AGENT_ROOT="+ws.Root(), "GIT_CONFIG_GLOBAL="+config, "GIT_CONFIG_NOSYSTEM=1")
 	}
 	options := runner.Options{
+		DiskSpace: plentyOfSpace,
 		Workspace: ws, AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT"}, TermGrace: time.Second, Boundary: boundary.None{},
 		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
 	}

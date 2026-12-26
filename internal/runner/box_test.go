@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -798,4 +799,42 @@ func realPnpm(t *testing.T) string {
 		t.Skip("mise has no pnpm")
 	}
 	return path
+}
+
+// A trim removes the caches of a repository that was not used for long: a run notes its use at its
+// start and at its end.
+func TestARunInABoxNotesTheUseOfItsCaches(t *testing.T) {
+	t.Parallel()
+	g, _ := boxedRig(t)
+	dir := filepath.Join(g.ws.Root(), "caches", "example__shop")
+	old := time.Now().Add(-48 * time.Hour)
+	age := func() {
+		t.Helper()
+		if err := os.Chtimes(dir, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	used := func() bool {
+		st, err := os.Stat(dir)
+		return err == nil && st.ModTime().After(old.Add(time.Hour))
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "cache"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	age()
+	start := newStart("mode=hang\n")
+	g.start()
+	g.srv.send(start)
+	g.srv.waitFor("output of the agent", func() bool { return len(g.srv.received[start.RunID]) > 0 })
+	if !used() {
+		t.Error("the start of the run did not note the use")
+	}
+	age()
+	g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: start.RunID})
+	g.srv.waitFinished(start.RunID, 1)
+	for deadline := time.Now().Add(20 * time.Second); !used(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the end of the run did not note the use")
+		}
+	}
 }

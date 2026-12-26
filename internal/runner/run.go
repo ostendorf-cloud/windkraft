@@ -829,6 +829,12 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	if r.finishStopped(run) {
 		return
 	}
+	// A run on a nearly full disk would fail halfway.
+	if problem := r.diskProblem(); problem != "" {
+		r.refuse(run, []string{problem}, failure{cause: gen.Disk})
+		r.wakeTrim()
+		return
+	}
 	var dir string
 	var err error
 	if f.InitiativeID != uuid.Nil {

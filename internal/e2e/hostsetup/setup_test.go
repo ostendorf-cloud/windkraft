@@ -40,11 +40,12 @@ const (
 )
 
 // unchanging are the steps that change nothing on the host, so a repeat does not say "already done"
-// for them: the system check, the plugins (none are chosen), the sign-in hint and the smoke run,
+// for them: the system check, the plugins (none are chosen), the old build cache (a new host has
+// none), the sign-in hint and the smoke run,
 // which runs every time. Every other step, a new one too, has to say it. A step that applied a
 // change does not say it, so this also proves that the second setup applied nothing, except
 // runner-check: its apply runs every time. The snapshots show that the files stayed as they were.
-var unchanging = []string{"connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "sign-in", "connected", "smoke-run"}
+var unchanging = []string{"connect", "privileges", "os", "arch", "systemd", "disk", "plugins", "old-caches", "sign-in", "connected", "smoke-run"}
 
 // startServer starts the server stack in this process and returns a client with an API token and the
 // address it listens on. publicURL is what a runner connects to.

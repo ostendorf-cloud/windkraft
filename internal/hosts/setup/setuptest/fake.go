@@ -133,6 +133,8 @@ type Host struct {
 	// KeyReads replaces the answer of the key script that reads the named authorized_keys file, and
 	// SudoLists that of sudo -l for the named account.
 	KeyReads, SudoLists map[string]hoststest.Answer
+	// OldGoCache says that the runner user has a Go build cache in its home.
+	OldGoCache bool
 	// RebootRequired says that an update waits for a reboot.
 	RebootRequired bool
 	// TableLoaded says that the table of windkraft is loaded.
@@ -330,6 +332,16 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		if !in || !bytes.Equal(file.content, stdin) {
 			return hoststest.Answer{Code: 1}
 		}
+		return ok
+	// Only as the runner user: the agents may change what is in its home.
+	case !asRoot && cmd == "test -d /var/lib/windkraft/.cache/go-build":
+		if !f.OldGoCache {
+			return hoststest.Answer{Code: 1}
+		}
+		return ok
+	case !asRoot && cmd == "rm -rf -- /var/lib/windkraft/.cache/go-build":
+		mutate()
+		f.OldGoCache = false
 		return ok
 	case cmd == "uname -m":
 		return hoststest.Answer{Out: f.Arch + "\n"}
