@@ -22,7 +22,7 @@ const texts = [
     count: '2-mal gemeldet',
     duplicateOf: 'Duplikat von',
     reopen: 'Wieder öffnen',
-    note: 'Eine andere Aufgabe hat das erneut gefunden:',
+    note: 'Eine andere Aufgabe ist erneut darauf gestoßen:',
   },
 ] as const
 

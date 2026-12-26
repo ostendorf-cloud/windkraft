@@ -35,7 +35,7 @@ const cases = [
   },
   {
     locale: 'de-DE',
-    text: `${name} hat den letzten Lauf nicht gestartet und gibt seinen Agenten keinen Lesezugriff. Die Aufgabe wechselt nicht von selbst zu einem Runner mit Lesezugriff. Du kannst sie zu einem anderen Runner verschieben.`,
+    text: `${name} hat den letzten Lauf nicht gestartet und gibt seinen Agenten keinen Lesezugriff. Von selbst wechselt die Aufgabe nicht zu einem Runner mit Lesezugriff. Du kannst sie aber zu einem anderen Runner verschieben.`,
     move: 'Zu einem anderen Runner verschieben',
   },
 ]

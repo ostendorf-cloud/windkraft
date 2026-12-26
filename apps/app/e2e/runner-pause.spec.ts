@@ -49,7 +49,7 @@ const cases = [
     check: 'Wird pausiert, noch 1 Prüfung',
     done: 'Pausiert: Der Rechner kann ausgeschaltet werden',
     notice:
-      'Die Aufgabe wartet auf einen Runner, der pausiert oder außerhalb seiner Zeiten ist. Sie geht weiter, wenn er fortgesetzt wird oder seine Zeiten beginnen.',
+      'Wartet auf einen Runner, der pausiert oder außerhalb seiner Zeiten ist. Weiter geht es, sobald er fortgesetzt wird oder seine Zeiten beginnen.',
     link: 'Runner öffnen',
   },
 ]
