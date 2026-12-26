@@ -612,7 +612,7 @@ test.describe('system comments with a code', () => {
     await expect(page.getByText('seine Freigabe gilt weiter')).toBeVisible()
     await expect(
       page.getByText(
-        'Dafür genügt schon eine geänderte Zeile aus dem Standard-Branch. Die Änderung wird erneut geprüft.',
+        'Dafür genügt schon eine geänderte Zeile aus dem Standard-Branch. Oder der Vergleich war nicht möglich. Die Änderung wird deshalb erneut geprüft.',
       ),
     ).toBeVisible()
     await expect(

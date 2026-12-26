@@ -161,7 +161,7 @@
       "visit_limit": "Die Aufgabe ist zu oft durch dieselben Schritte gelaufen.",
       "step_missing": "Der Schritt der Aufgabe existiert nicht mehr.",
       "stopped": "Eine Person hat den Lauf gestoppt.",
-      "runner_lost": "Der Runner der Aufgabe ist nicht mehr da. Wenn er wiederkommt, läuft die Aufgabe von selbst weiter. Du kannst sie auch auf einen anderen Runner verschieben.",
+      "runner_lost": "Der Runner der Aufgabe ist nicht mehr da. Wenn er wiederkommt, läuft die Aufgabe von selbst weiter. Du kannst sie auch zu einem anderen Runner verschieben.",
       "check_timeout": "Eine Prüfung hat ihr Zeitlimit überschritten.",
       "check_error": "Eine Prüfung konnte nicht ausgeführt werden.",
       "agent_blocked": "Der Agent kommt nicht weiter. Eine Person muss handeln.",
@@ -356,7 +356,7 @@
       "branch_named": "Der Branch der Aufgabe hat seinen Namen bekommen.",
       "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Weil der Branch schon auf dem Remote liegt, behält er seinen Namen.",
       "approval_kept": "Der Schritt läuft nicht erneut und seine Freigabe gilt weiter, weil der von Hand geschriebene Teil der Änderung gleich geblieben ist.",
-      "approval_outdated": "Nach der Freigabe hat sich der von Hand geschriebene Teil der Änderung oder eine Zeile daneben geändert, oder der Vergleich war nicht möglich. Dafür genügt schon eine geänderte Zeile aus dem Standard-Branch. Die Änderung wird erneut geprüft.",
+      "approval_outdated": "Nach der Freigabe hat sich der von Hand geschriebene Teil der Änderung oder eine Zeile daneben geändert. Dafür genügt schon eine geänderte Zeile aus dem Standard-Branch. Oder der Vergleich war nicht möglich. Die Änderung wird deshalb erneut geprüft.",
       "conflict_return": "Die Aufgabe wurde zurückgegeben, weil ihr Branch mit dem Standard-Branch in Konflikt steht. Für die Schritte, die jetzt erneut laufen, wird kein Besuch gezählt. Bisherige Rückgaben ohne gezählten Besuch:",
       "unchanged_return": "Die Änderung der Aufgabe ist dieselbe wie bei der letzten Prüfung. Deshalb wird auch für die Schritte, die jetzt erneut laufen, kein Besuch gezählt. Bisherige Rückgaben ohne gezählten Besuch:",
       "runner_deleted": "Der Runner der Aufgabe wurde gelöscht. Die Aufgabe läuft auf einem anderen Runner weiter.",
@@ -374,7 +374,7 @@
       "retried": "Erneut versucht von:",
       "moved": "Zu diesem Schritt verschoben von:",
       "task_not_created": "Im Ergebnis stand ein Projekt, das es nicht gibt, deshalb bleibt die Aufgabe eine Notiz.",
-      "restored_as": "Eine Aktion des Orchestrators wurde zurückgenommen. Die neue Aufgabe ist",
+      "restored_as": "Eine Aktion des Orchestrators wurde zurückgenommen. Die neue Aufgabe:",
       "restored_from": "Diese Aufgabe ersetzt eine abgebrochene:",
       "passed_on": "An eine Person weitergegeben:",
       "hold_task_canceled": "Die Zurückstellung ist beendet, weil die Aufgabe, auf die sie gewartet hat, abgebrochen wurde:"
@@ -425,7 +425,7 @@
     "mergeHeld": "Merge seit {time} angehalten: Der Standard-Branch ist rot.",
     "mergeHeldProject": "Projekt anzeigen",
     "createdBySystem": "Von windkraft angelegt",
-    "keptOnRunner": "{runner} hat den letzten Lauf nicht gestartet und gibt seinen Agenten keinen Lesezugriff. Von selbst wechselt die Aufgabe nicht zu einem Runner mit Lesezugriff. Du kannst sie aber auf einen anderen Runner verschieben.",
+    "keptOnRunner": "{runner} hat den letzten Lauf nicht gestartet und gibt seinen Agenten keinen Lesezugriff. Von selbst wechselt die Aufgabe nicht zu einem Runner mit Lesezugriff. Du kannst sie aber zu einem anderen Runner verschieben.",
     "runnerPaused": {
       "text": "Wartet auf einen Runner, der pausiert oder außerhalb seiner Zeiten ist. Weiter geht es, sobald er fortgesetzt wird oder seine Zeiten beginnen.",
       "link": "Runner öffnen"
@@ -436,7 +436,7 @@
       "backlogDescription": "Gib an, warum diese Aufgabe noch nicht starten soll. Solange sie zurückgestellt ist, startet der Orchestrator sie nicht. Du kannst sie trotzdem starten, damit endet die Zurückstellung.",
       "reason": "Grund",
       "until": "Bis diese Aufgabe erledigt ist",
-      "untilHint": "Wenn du eine Aufgabe wählst, endet die Zurückstellung, sobald diese erledigt oder abgebrochen ist. Ohne Aufgabe gilt sie, bis jemand sie beendet.",
+      "untilHint": "Wenn du eine Aufgabe wählst, endet die Zurückstellung, sobald die Aufgabe erledigt oder abgebrochen ist. Ohne Aufgabe gilt sie, bis jemand sie beendet.",
       "held": "Zurückgestellt: {reason}",
       "heading": "Zurückgestellt",
       "byPerson": "Von {name}, {time}",
@@ -2297,7 +2297,7 @@
     "choose": "Aufgabe {number} auswählen",
     "changed": "Release geändert",
     "inProject": "{project} · {release}",
-    "overview": "Hier stehen die offenen Releases, das zuletzt veröffentlichte jedes Projekts und ältere, die noch eine Entscheidung brauchen. Alle Releases eines Projekts siehst du, wenn du es auswählst. Archivierte Projekte fehlen.",
+    "overview": "Hier stehen die offenen Releases, die höchste veröffentlichte Version jedes Projekts und ältere, die noch eine Entscheidung brauchen. Alle Releases eines Projekts siehst du, wenn du es auswählst. Archivierte Projekte fehlen.",
     "emptyProject": {
       "title": "Keine Releases in {project}",
       "text": "Keine Aufgabe dieses Projekts ist für ein Release geplant, und keine Version ist als veröffentlicht markiert.",
@@ -2305,7 +2305,7 @@
     },
     "empty": {
       "title": "Noch keine Releases",
-      "text": "Hier siehst du, was für eine Version geplant ist. Wähle dazu in den Details einer Aufgabe ein Release oder markiere mehrere Aufgaben in der Aufgabenliste.",
+      "text": "Hier siehst du, welche Aufgaben für eine Version geplant sind. Wähle dazu in den Details einer Aufgabe ein Release oder markiere mehrere Aufgaben in der Aufgabenliste.",
       "action": "Aufgaben öffnen"
     },
     "group": {
@@ -3179,7 +3179,7 @@
     "addModel": "Modell hinzufügen",
     "remove": "Entfernen",
     "removeModel": "Modell {number} entfernen",
-    "price": "{models} Modelle: {runs} Läufe, bis zu {max} bei Widerspruch. Die Läufe zählen in Verbrauch und Budgets, nicht in den Limits der Aufgabe.",
+    "price": "{models} Modelle: {runs} Läufe, bis zu {max} bei Widerspruch. Die Läufe zählen beim Verbrauch und bei den Budgets mit, aber nicht bei den Limits der Aufgabe.",
     "noSetting": "In den Einstellungen sind keine Modelle festgelegt. Wähle sie deshalb hier.",
     "openSettings": "Einstellungen öffnen",
     "error": {
