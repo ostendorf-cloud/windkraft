@@ -139,6 +139,6 @@ test.describe('the sign-in page', () => {
 
   test('the color mode shows in German too', async ({ page }) => {
     await page.goto('/de-DE/login')
-    await expect(page.getByRole('button', { name: 'Darstellung: System. Wechseln zu Hell.' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Darstellung: System. Zu Hell wechseln.' })).toBeVisible()
   })
 })

@@ -32,7 +32,7 @@
     "language": "Sprache",
     "theme": "Darstellung",
     "languageNow": "Sprache: {name}",
-    "colorModeNow": "Darstellung: {mode}. Wechseln zu {next}."
+    "colorModeNow": "Darstellung: {mode}. Zu {next} wechseln."
   },
   "theme": {
     "system": "System",
@@ -63,37 +63,37 @@
     }
   },
   "errors": {
-    "network": "Der Server ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut.",
+    "network": "Der Server ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
     "code": {
       "unauthenticated": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
-      "session_required": "Das geht nur in der Web-App, nicht mit einem Token.",
-      "token_limit_reached": "Du hast 50 API-Tokens. Widerrufe eines, um ein neues zu erstellen.",
-      "login_not_allowed": "Dieses GitHub-Konto darf sich nicht anmelden.",
-      "origin_not_allowed": "Der Server erlaubt diese Adresse der App nicht.",
+      "session_required": "Das geht nur in der Web-App. Mit einem Token ist es nicht möglich.",
+      "token_limit_reached": "Du hast schon 50 API-Tokens. Widerrufe eines, bevor du ein neues erstellst.",
+      "login_not_allowed": "Mit diesem GitHub-Konto darfst du dich nicht anmelden.",
+      "origin_not_allowed": "Der Server lässt die App unter dieser Adresse nicht zu.",
       "forbidden": "Diese Anfrage ist nicht erlaubt.",
-      "not_found": "Der Eintrag existiert nicht mehr.",
+      "not_found": "Diesen Eintrag gibt es nicht mehr.",
       "validation_failed": "Die Eingabe ist nicht gültig.",
-      "conflict": "Der Eintrag wurde in der Zwischenzeit geändert. Lade die Seite neu und versuche es erneut.",
-      "invalid_state": "Das ist beim aktuellen Status nicht möglich.",
+      "conflict": "Inzwischen wurde der Eintrag geändert. Lade die Seite neu und versuche es erneut.",
+      "invalid_state": "Im aktuellen Status ist das nicht möglich.",
       "payload_too_large": "Die Anfrage ist zu groß.",
       "rate_limited": "Zu viele Anfragen. Warte einen Moment und versuche es erneut.",
       "internal": "Auf dem Server ist ein Fehler aufgetreten. Versuche es später erneut.",
       "unknown": "Etwas ist schiefgelaufen. Versuche es später erneut.",
-      "commits_may_be_lost": "Arbeit einer Aufgabe kann verloren gehen. Bestätige, um fortzufahren.",
-      "built_in_workflow": "Ein eingebauter Workflow ist schreibgeschützt. Nur was einen Schritt ausführt und sein Zeitlimit lassen sich ändern."
+      "commits_may_be_lost": "Dabei kann Arbeit an einer Aufgabe verloren gehen. Bestätige, wenn du trotzdem fortfahren willst.",
+      "built_in_workflow": "Eingebaute Workflows sind schreibgeschützt. Du kannst nur ändern, was einen Schritt ausführt und welches Zeitlimit er hat."
     },
     "settings": {
       "title": "Die App kann nicht starten",
-      "text": "Die Datei config.json fehlt oder ist ungültig. Bitte die Person, die windkraft betreibt, die Datei zu prüfen."
+      "text": "Die Datei config.json fehlt oder ist ungültig. Bitte wer windkraft betreibt, sie zu prüfen."
     },
     "page": {
       "title": "Diese Seite kann nicht angezeigt werden",
-      "text": "Versuche es erneut. Wenn das Problem bestehen bleibt, wende dich an die Person, die windkraft betreibt."
+      "text": "Versuche es erneut. Wenn das Problem bleibt, wende dich an die Person, die windkraft betreibt."
     },
     "toInbox": "Zum Posteingang",
     "unreachable": {
       "title": "Der Server ist nicht erreichbar",
-      "text": "Prüfe die Verbindung und versuche es erneut."
+      "text": "Prüfe deine Verbindung und versuche es erneut."
     },
     "field": {
       "required": "Dieses Feld ist erforderlich.",
@@ -101,35 +101,35 @@
       "too_long": "Der Text ist zu lang.",
       "too_short": "Der Text ist zu kurz.",
       "out_of_range": "Der Wert liegt außerhalb des erlaubten Bereichs.",
-      "not_unique": "Dieser Wert wird schon verwendet.",
+      "not_unique": "Diesen Wert gibt es schon.",
       "unknown_step": "Der Schritt existiert nicht.",
       "unknown_runner": "Der Runner existiert nicht.",
       "unknown_workflow": "Der Workflow existiert nicht.",
       "reserved_key": "Dieser Schlüssel ist reserviert.",
-      "outcomes_do_not_fit": "Die Ergebnisse passen nicht zum Schritt.",
-      "not_a_queue_step": "Der Schritt ist kein Warteschlangenschritt.",
-      "not_in_repository": "Der Pull Request liegt nicht im Repository.",
-      "in_use": "Der Eintrag wird verwendet und kann nicht geändert werden.",
+      "outcomes_do_not_fit": "Die Ergebnisse passen nicht zu diesem Schritt.",
+      "not_a_queue_step": "Dieser Schritt ist keine Warteschlange.",
+      "not_in_repository": "Der Pull Request gehört nicht zu diesem Repository.",
+      "in_use": "Das wird gerade verwendet und lässt sich deshalb nicht ändern.",
       "unknown": "Der Wert ist nicht gültig.",
       "unknown_project": "Das Projekt existiert nicht.",
       "archived_project": "Das Projekt ist archiviert.",
-      "invalid_repository_url": "Das ist keine gültige Adresse eines Repositorys.",
-      "invalid_ref": "Nutze einen Tag oder die vollständige Commit-ID.",
+      "invalid_repository_url": "Das ist keine gültige Repository-Adresse.",
+      "invalid_ref": "Gib einen Tag oder die vollständige Commit-ID an.",
       "unknown_provider_account": "Das Konto existiert nicht.",
-      "name_in_history": "Frühere Einträge nutzen diesen Namen noch. Wähle einen anderen.",
-      "provider_account_mismatch": "Das Konto gehört nicht zu diesem Anbieter.",
+      "name_in_history": "Diesen Namen tragen noch frühere Einträge. Wähle einen anderen.",
+      "provider_account_mismatch": "Dieses Konto gehört zu einem anderen Anbieter.",
       "invalid_model": "Der Modellname ist nicht gültig.",
       "invalid_thinking": "Die Denkstufe gibt es für diesen Anbieter und dieses Modell nicht.",
       "unknown_task": "Die Aufgabe existiert nicht.",
       "task_canceled": "Diese Aufgabe wurde abgebrochen. Wähle eine andere.",
       "dependency_cycle": "Diese Aufgaben würden aufeinander warten.",
-      "step_cycle": "Diese Schritte führen im Kreis, und keiner davon wartet. Einer von ihnen muss zu einem anderen Schritt führen.",
+      "step_cycle": "Diese Schritte bilden einen Kreis, in dem keiner wartet. Einer von ihnen muss zu einem Schritt außerhalb des Kreises führen.",
       "unknown_priority_group": "Die Prioritätsgruppe existiert nicht."
     }
   },
   "filters": {
     "all": "Alle",
-    "open": "Alle außer abgebrochen/erledigt",
+    "open": "Alle außer abgebrochenen und erledigten",
     "state": "Status",
     "priority": "Priorität",
     "project": "Projekt",
@@ -454,15 +454,15 @@
   "inbox": {
     "orchestrator": {
       "title": "Beim Orchestrator ({count})",
-      "empty": "Beim Orchestrator liegt nichts.",
-      "failed": "Die Aufgaben beim Orchestrator ließen sich nicht laden"
+      "empty": "Beim Orchestrator liegt gerade nichts.",
+      "failed": "Die Aufgaben beim Orchestrator konnten nicht geladen werden"
     },
     "done": {
       "title": "Erledigt ({count})",
-      "acknowledge": "Abhaken",
-      "acknowledgeAll": "Alle abhaken",
+      "acknowledge": "Als gesehen markieren",
+      "acknowledgeAll": "Alle als gesehen markieren",
       "doneAt": "Erledigt {time}",
-      "failed": "Die erledigten Aufgaben ließen sich nicht laden"
+      "failed": "Die erledigten Aufgaben konnten nicht geladen werden"
     },
     "reason": {
       "human_step": "Wartet auf deine Antwort",
@@ -472,7 +472,7 @@
     },
     "empty": {
       "title": "Nichts wartet auf dich",
-      "text": "Keine Aufgabe und kein Vorschlag braucht deine Entscheidung oder Aktion.",
+      "text": "Gerade gibt es nichts zu entscheiden. Neue Fragen, Freigaben und Vorschläge erscheinen hier.",
       "action": "Aufgaben öffnen"
     },
     "secret": {
@@ -482,13 +482,13 @@
         "github_login": "GitHub-Zugangsdaten von {runner}",
         "runner_token": "Token des Runners {runner}",
         "variable": "Variable {name} von {runner}",
-        "pattern": "Möglicher Fund ({name}) auf {runner}"
+        "pattern": "Mögliches Geheimnis ({name}) auf {runner}"
       },
       "text": {
         "github_login": "Widerrufe das Token auf GitHub und melde dich auf dem Runner neu an. Wenn windkraft die Zugangsdaten für die Hosts speichert, ersetze sie auch dort.",
         "runner_token": "Erstelle ein neues Token für den Runner und hinterlege es auf seinem Host.",
-        "variable": "Erzeuge dort, wo die Zugangsdaten herkommen, einen neuen Wert und setze ihn für den Runner-Dienst.",
-        "pattern": "windkraft kennt diese Zugangsdaten nicht. Ersetze sie, wenn sie echt sind."
+        "variable": "Erzeuge dort, wo die Zugangsdaten herkommen, einen neuen Wert und hinterlege ihn für den Runner-Dienst.",
+        "pattern": "Diese Zugangsdaten kennt windkraft nicht. Wenn sie echt sind, ersetze sie."
       }
     },
     "proposes": "Der Orchestrator schlägt etwas vor",
@@ -496,18 +496,18 @@
       "title": "Der Orchestrator schlägt vor: {operation}",
       "label": "Vorschlag des Orchestrators",
       "close": "Vorschlag schließen",
-      "gone": "Dieser Vorschlag ist nicht mehr offen. Schließe ihn und wähle einen anderen Eintrag."
+      "gone": "Dieser Vorschlag ist schon geschlossen. Schließe die Ansicht und wähle einen anderen Eintrag."
     },
     "personReason": {
       "passed_on": "An dich weitergegeben",
-      "action": "Diesen Schritt kann nur eine Person erledigen",
-      "person_only": "Diesen Schritt gibt nur eine angemeldete Person frei",
-      "limit": "Die Aufgabe hat ein Limit aufgebraucht",
+      "action": "Diesen Schritt kann nur ein Mensch erledigen",
+      "person_only": "Diesen Schritt kann nur eine angemeldete Person freigeben",
+      "limit": "Die Aufgabe hat ein Limit erreicht",
       "authority": "Der Orchestrator darf das nicht allein entscheiden",
-      "no_reaction": "Keine Reaktion des Orchestrators",
+      "no_reaction": "Der Orchestrator hat nicht reagiert",
       "orchestrator_limit": "Das Tageslimit des Orchestrators ist erreicht"
     },
-    "noReactionSince": "Keine Reaktion des Orchestrators seit {time}"
+    "noReactionSince": "Seit {time} reagiert der Orchestrator nicht"
   },
   "tasks": {
     "empty": {
@@ -521,10 +521,10 @@
     "placeholder": "Wörter oder Nummer",
     "empty": {
       "title": "Keine passende Aufgabe",
-      "text": "Keine Aufgabe passt hier zu „{words}“. Versuche andere oder weniger Wörter."
+      "text": "Zu „{words}“ gibt es hier keine Aufgabe. Versuche es mit anderen oder weniger Wörtern."
     },
     "hidden": {
-      "filters": "{count} weiterer Treffer ist durch die Filter ausgeblendet. | {count} weitere Treffer sind durch die Filter ausgeblendet.",
+      "filters": "Die Filter blenden {count} weiteren Treffer aus. | Die Filter blenden {count} weitere Treffer aus.",
       "board": "{count} weiterer Treffer liegt außerhalb dieses Boards. | {count} weitere Treffer liegen außerhalb dieses Boards.",
       "show": "Treffer anzeigen",
       "showList": "In der Aufgabenliste anzeigen"
@@ -561,12 +561,12 @@
       "invalid_result": "Ungültiges Ergebnis",
       "timeout": "Zeitlimit erreicht",
       "usage_limit": "Nutzungslimit erreicht",
-      "runner_error": "Fehler des Runners"
+      "runner_error": "Fehler im Runner"
     },
     "stop": {
       "button": "Lauf stoppen",
       "title": "Lauf stoppen?",
-      "lost": "Der Agentenprozess wird sofort beendet. Die Aufgabe steht danach unter „Braucht Aufmerksamkeit“, Grund: gestoppt. Der Lauf wird nicht wiederholt.",
+      "lost": "Der Agent wird sofort beendet. Die Aufgabe steht danach auf „Braucht Aufmerksamkeit“ mit dem Grund „gestoppt“, und der Lauf wird nicht wiederholt.",
       "confirm": "Lauf stoppen",
       "done": "Lauf gestoppt"
     }
@@ -687,8 +687,8 @@
   },
   "board": {
     "empty": {
-      "title": "Kein Board vorhanden",
-      "text": "Das Board zeigt die Aufgaben eines Projekts, eine Spalte pro Schritt seines Workflows. Lege zuerst ein Projekt an.",
+      "title": "Noch kein Board",
+      "text": "Das Board zeigt die Aufgaben eines Projekts mit einer Spalte für jeden Schritt seines Workflows. Lege zuerst ein Projekt an.",
       "action": "Projekte öffnen"
     }
   },
@@ -984,13 +984,13 @@
   },
   "respond": {
     "title": "Wartet auf deine Antwort",
-    "conflict": "Deine Antwort wurde nicht gesendet, weil sich die Aufgabe inzwischen geändert hat.",
-    "changed": "Diese Aufgabe hat sich geändert, während du sie offen hattest. Du siehst noch die alte Fassung. Lade die neue, bevor du antwortest.",
-    "showNew": "Neue Fassung zeigen",
+    "conflict": "Die Aufgabe wurde inzwischen geändert, deshalb ist deine Antwort nicht angekommen.",
+    "changed": "Die Aufgabe wurde geändert, während du sie offen hattest, und du siehst noch den alten Stand. Lade den neuen, bevor du antwortest.",
+    "showNew": "Neuen Stand anzeigen",
     "useAll": "Alle Empfehlungen übernehmen",
-    "decideYourself": "Entscheide selbst",
-    "decideYourselfHint": "Der Agent entscheidet diese Frage und nennt sie als Annahme.",
-    "decideAll": "Alle offenen Fragen selbst entscheiden",
+    "decideYourself": "Agent entscheiden lassen",
+    "decideYourselfHint": "Der Agent entscheidet diese Frage selbst und hält das als Annahme fest.",
+    "decideAll": "Alle offenen Fragen dem Agenten überlassen",
     "recommended": "Empfohlene Antwort",
     "useThis": "Diese Antwort übernehmen",
     "recommendedBadge": "Empfohlen",
@@ -998,13 +998,13 @@
     "choose": "Wähle eine Option.",
     "note": "Anmerkung (optional)",
     "comment": "Kommentar (optional)",
-    "commentApproval": "Kommentar (zum Ablehnen erforderlich)",
+    "commentApproval": "Kommentar (zum Ablehnen nötig)",
     "approve": "Freigeben",
     "reject": "Ablehnen",
     "send": "Antworten senden",
     "actionDone": "Erledigt",
     "done": "Antwort gesendet",
-    "cancelReason": "Grund der Ablehnung (optional)"
+    "cancelReason": "Warum lehnst du ab? (optional)"
   },
   "field": {
     "count": "{count} von {max} Zeichen"
@@ -1599,11 +1599,11 @@
   },
   "token": {
     "once": "Das ist das Token des Runners.",
-    "warning": "Du siehst dieses Token nicht noch einmal. Kopiere es jetzt und bewahre es sicher auf.",
+    "warning": "Das Token wird nur dieses eine Mal angezeigt. Kopiere es jetzt und bewahre es sicher auf.",
     "label": "Token",
     "copy": "Token kopieren",
     "copied": "Token kopiert",
-    "copyFailed": "Das Token ließ sich nicht kopieren. Markiere es und kopiere es von Hand.",
+    "copyFailed": "Das Token konnte nicht kopiert werden. Markiere es und kopiere es selbst.",
     "done": "Ich habe es kopiert",
     "command": "Befehl"
   },
@@ -1676,12 +1676,12 @@
   "push": {
     "label": "Auf diesem Gerät benachrichtigen",
     "hint": {
-      "device": "Zeigt auf diesem Gerät eine Benachrichtigung, wenn etwas auf dich wartet.",
-      "unsupported": "Dieser Browser kann keine Push-Benachrichtigungen anzeigen.",
-      "unconfigured": "Dieser Server verschickt keine Push-Benachrichtigungen. Wer windkraft betreibt, muss sie einrichten.",
-      "denied": "Benachrichtigungen sind für diese Seite in den Einstellungen des Browsers blockiert.",
-      "failed": "Die Einstellung ließ sich nicht ändern. Versuche es erneut.",
-      "install": "Füge windkraft auf dem iPhone oder iPad zum Home-Bildschirm hinzu und öffne es von dort, um Benachrichtigungen zu erhalten."
+      "device": "Du bekommst auf diesem Gerät eine Benachrichtigung, wenn etwas auf dich wartet.",
+      "unsupported": "Dieser Browser unterstützt keine Push-Benachrichtigungen.",
+      "unconfigured": "Dieser Server verschickt noch keine Push-Benachrichtigungen. Wer windkraft betreibt, muss sie erst einrichten.",
+      "denied": "Dein Browser blockiert Benachrichtigungen für diese Seite. Ändere das in seinen Einstellungen.",
+      "failed": "Die Einstellung konnte nicht geändert werden. Versuche es erneut.",
+      "install": "Für Benachrichtigungen auf dem iPhone oder iPad fügst du windkraft zum Home-Bildschirm hinzu und öffnest es von dort."
     },
     "reason": {
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
@@ -1691,22 +1691,22 @@
       "runner_not_ready": "Runner nicht bereit: {cause}",
       "runner_disconnected": "Runner nicht verbunden seit {time}",
       "secret_caught": "Geheimnis auf {runner} abgefangen",
-      "secret_github_login": "Geheimnis abgefangen: ersetze die GitHub-Zugangsdaten von {runner}",
-      "secret_runner_token": "Geheimnis abgefangen: ersetze das Runner-Token von {runner}",
-      "secret_variable": "Geheimnis abgefangen: ersetze {name} auf {runner}",
+      "secret_github_login": "Geheimnis abgefangen: Ersetze die GitHub-Zugangsdaten von {runner}",
+      "secret_runner_token": "Geheimnis abgefangen: Ersetze das Runner-Token von {runner}",
+      "secret_variable": "Geheimnis abgefangen: Ersetze {name} auf {runner}",
       "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus Zugangsdaten, die windkraft nicht kennt",
       "grouped": "{count} neue Benachrichtigungen",
       "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn",
       "proposal": "Der Orchestrator schlägt eine Aktion vor",
       "orchestrator_not_reacting": "Der Orchestrator reagiert nicht",
       "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht",
-      "orchestrator_failed_turns": "Der Orchestrator reagiert nicht: Seine Durchgänge sind fehlgeschlagen",
+      "orchestrator_failed_turns": "Der Orchestrator reagiert nicht, weil seine Durchgänge fehlschlagen",
       "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Sitzung meldet sich nicht",
       "usage_review": "Eine Verbrauchsprüfung ist fertig"
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",
-      "host_key": "unbekannter SSH-Host-Schlüssel",
+      "host_key": "SSH-Schlüssel des Hosts unbekannt",
       "network": "Git-Host nicht erreichbar",
       "disk": "Festplatte nicht beschreibbar",
       "preflight": "Prüfung des Hosts fehlgeschlagen"
@@ -1943,16 +1943,16 @@
   },
   "limits": {
     "title": "Limits",
-    "taskText": "Die Aufgabe hält vor ihrem nächsten Lauf an, sobald sie ein Limit erreicht. Ein leeres Feld nutzt den Standard aus den Einstellungen.",
+    "taskText": "Erreicht die Aufgabe eines dieser Limits, startet kein weiterer Lauf. Wenn ein Feld leer bleibt, gilt der Standard aus den Einstellungen.",
     "cost": "Kosten (USD)",
     "runs": "Läufe",
     "minutes": "Laufzeit (Minuten)",
     "defaultNone": "Standard: kein Limit",
     "defaultValue": "Standard: {value}",
     "problem": {
-      "cost": "Gib einen Betrag über null ein.",
-      "runs": "Gib eine ganze Zahl über null ein.",
-      "minutes": "Gib eine Zeit über null ein."
+      "cost": "Gib einen Betrag größer als null ein.",
+      "runs": "Gib eine ganze Zahl größer als null ein.",
+      "minutes": "Gib eine Dauer größer als null ein."
     }
   },
   "provider": {
@@ -1978,14 +1978,14 @@
   "overview": {
     "blockers": {
       "title": "Läufe sind blockiert",
-      "failed": "Was Läufe blockiert, konnte nicht gelesen werden.",
-      "billingUnknown": "Die Abrechnung des Kontos {account} ist unbekannt. Wähle, ob es ein Abo ist oder nach Verbrauch abrechnet.",
-      "apiWithoutBudget": "Das Konto {account} rechnet nach Verbrauch ab und hat kein Budget. Gib ihm ein Tages- oder Monatsbudget.",
-      "capacityWithoutAccount": "Der Runner {runner} hat kein Konto für {program}. Weise ihm ein Konto zu.",
+      "failed": "Die Gründe für blockierte Läufe konnten nicht geladen werden.",
+      "billingUnknown": "Für das Konto {account} fehlt die Art der Abrechnung. Wähle, ob es ein Abo ist oder nach Verbrauch abgerechnet wird.",
+      "apiWithoutBudget": "Das Konto {account} wird nach Verbrauch abgerechnet und hat noch kein Budget. Lege ein Tages- oder Monatsbudget fest.",
+      "capacityWithoutAccount": "Dem Runner {runner} fehlt ein Konto für {program}. Weise ihm eines zu.",
       "runnerNotReady": "Der Runner {runner} ist nicht bereit. {advice}",
-      "runnerDisconnected": "Der Runner {runner} ist seit {time} nicht verbunden. Prüfe, ob sein Host läuft und Netz hat.",
-      "runnerOutdated": "Der Runner {runner} (Version {version}) ist älter als der Server. Installiere auf seinem Host den Runner aus dem Release des Servers.",
-      "runnerOutdatedNoVersion": "Der Runner {runner} ist älter als der Server. Installiere auf seinem Host den Runner aus dem Release des Servers.",
+      "runnerDisconnected": "Der Runner {runner} ist seit {time} nicht verbunden. Prüfe, ob sein Host läuft und eine Netzwerkverbindung hat.",
+      "runnerOutdated": "Der Runner {runner} (Version {version}) ist älter als der Server. Installiere auf seinem Host den Runner aus demselben Release wie der Server.",
+      "runnerOutdatedNoVersion": "Der Runner {runner} ist älter als der Server. Installiere auf seinem Host den Runner aus demselben Release wie der Server.",
       "openProviders": "Zu den Anbietern",
       "openRunners": "Zu den Runnern",
       "openSettings": "Zu den Einstellungen"
@@ -1999,24 +1999,24 @@
       "30d": "Letzte 30 Tage"
     },
     "compact": "Kompakt",
-    "compactHint": "Zahlen und Listen ohne Diagramme",
+    "compactHint": "Nur Zahlen und Listen, ohne Diagramme",
     "needsYou": {
       "title": "Braucht dich",
       "titleWithCount": "Braucht dich ({count})",
-      "showAll": "Alle im Posteingang zeigen",
+      "showAll": "Alle im Posteingang anzeigen",
       "more": "{count} weitere im Posteingang",
       "empty": {
         "title": "Nichts wartet auf dich",
-        "text": "Ein Agent, der deine Antwort oder Freigabe braucht, erscheint hier. Im Moment braucht dich nichts."
+        "text": "Sobald ein Agent eine Antwort oder Freigabe von dir braucht, steht die Aufgabe hier."
       }
     },
     "stats": {
       "title": "Agenten und Verbrauch",
       "waiting": "Warten auf dich",
-      "working": "Arbeiten",
+      "working": "Arbeiten gerade",
       "done": "Erledigt, noch nicht gesehen",
       "runs": "Fertige Läufe",
-      "runsHint": "Im Zeitraum",
+      "runsHint": "Im gewählten Zeitraum",
       "tokens": "{tokens} Tokens",
       "cost": "Kosten {cost}",
       "budgetToday": "{percent} des Tagesbudgets",
@@ -2025,37 +2025,37 @@
       "noUsage": "Kein Verbrauch in diesem Zeitraum",
       "empty": {
         "title": "Noch kein Verbrauch",
-        "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er beendet wurde."
+        "text": "Sobald ein Lauf beendet ist, siehst du hier seinen Verbrauch."
       }
     },
     "hosts": {
       "title": "Runner",
       "empty": {
         "title": "Keine Runner gefunden",
-        "text": "Ein Runner ist ein Rechner, auf dem die Agenten für deine Aufgaben laufen. Lege unter Runner einen an.",
+        "text": "Ein Runner ist ein Rechner, auf dem die Agenten deine Aufgaben bearbeiten. Lege den ersten auf der Seite Runner an.",
         "action": "Runner öffnen"
       },
-      "noRuns": "Kein Lauf auf diesem Host",
-      "sorting": "Nachricht wird einsortiert",
+      "noRuns": "Auf diesem Host läuft nichts",
+      "sorting": "Eine Nachricht wird einsortiert",
       "runs": "Läufe auf diesem Host",
       "history": "Verlauf von {name}: CPU {cpu}",
       "cpu": "CPU",
       "memory": "Arbeitsspeicher",
       "disk": "Festplatte",
       "noMetrics": "Noch keine Messung",
-      "runsFailed": "Die laufenden Sitzungen ließen sich nicht laden"
+      "runsFailed": "Die laufenden Sitzungen konnten nicht geladen werden"
     },
     "usage": {
       "title": "Konten",
-      "chartLabel": "{name}: Tokens über die Zeit, letzter Block {latest}",
+      "chartLabel": "{name}: Tokens im Zeitverlauf, letzter Abschnitt {latest}",
       "noPoints": "In diesem Zeitraum gibt es keinen Verbrauch.",
-      "hint": "Tokens pro Zeitabschnitt, externe Sitzungen eingeschlossen. Der Prozentwert eines Budgets sind die geschätzten Kosten der Läufe im Verhältnis dazu: Externe Sitzungen zählen in keinem Budget. Die Limits sind der letzte Stand, den ein Runner gemeldet hat.",
+      "hint": "Das Diagramm zeigt die Tokens pro Zeitabschnitt, auch die aus externen Sitzungen. Beim Budget siehst du, wie viel Prozent davon die geschätzten Kosten der Läufe ausmachen. Externe Sitzungen zählen in keinem Budget. Die Limits zeigen den letzten Stand, den ein Runner gemeldet hat.",
       "show": "Verbrauch anzeigen",
       "noRunner": "Noch auf keinem Runner",
-      "failed": "Die Konten konnten nicht geladen werden. Der Verbrauch wird weiterhin angezeigt.",
+      "failed": "Die Konten konnten nicht geladen werden. Den Verbrauch siehst du trotzdem.",
       "empty": {
         "title": "Noch keine Konten",
-        "text": "Ein Konto ist die Anmeldung, mit der ein Agentenprogramm arbeitet. Lege eines unter Anbieter an.",
+        "text": "Ein Konto ist die Anmeldung, mit der ein Agentenprogramm arbeitet. Lege dein erstes auf der Seite Anbieter an.",
         "action": "Anbieter öffnen"
       }
     },
@@ -2063,7 +2063,7 @@
       "title": "Verbrauchsprüfung",
       "link": "Prüfung öffnen",
       "all": "Alle Prüfungen",
-      "failed": "Die Verbrauchsprüfung ließ sich nicht laden"
+      "failed": "Die Verbrauchsprüfung konnte nicht geladen werden"
     }
   },
   "statusLine": {
@@ -2087,34 +2087,34 @@
       "antigravity": "Antigravity"
     },
     "title": "Bei {agent} auf {runner} anmelden",
-    "description": "Der Runner startet die Anmeldung von {agent} auf seinem Rechner. Du gibst beim Anbieter einen Einmalcode ein. Kein Passwort und kein Token läuft über windkraft.",
-    "starting": "Warte, bis {agent} den Link und den Code ausgibt.",
+    "description": "Der Runner startet auf seinem Rechner die Anmeldung von {agent}. Du gibst dann beim Anbieter einen Einmalcode ein. Passwörter und Tokens laufen dabei nicht über windkraft.",
+    "starting": "{agent} erzeugt gerade den Link und den Code.",
     "step": {
       "open": "Öffne diesen Link in deinem Browser und melde dich an:",
-      "enter": "Gib den Code unten ein, sobald die Seite danach fragt."
+      "enter": "Wenn die Seite danach fragt, gib diesen Code ein:"
     },
     "code": "Einmalcode",
     "copy": "Kopieren",
     "copied": "Code kopiert.",
-    "copyFailed": "Der Code ließ sich nicht kopieren. Markiere ihn und kopiere ihn von Hand.",
-    "warning": "Dieser Code gilt nur für die Anmeldung, die du gerade hier gestartet hast. Hat dir eine Website oder eine andere Person einen Code gegeben, gib ihn nicht ein.",
+    "copyFailed": "Der Code konnte nicht kopiert werden. Markiere ihn und kopiere ihn selbst.",
+    "warning": "Der Code gilt nur für die Anmeldung, die du gerade hier gestartet hast. Wenn dir eine Website oder eine andere Person einen Code gegeben hat, gib ihn nicht ein.",
     "left": "Der Code gilt noch {time} Minuten.",
     "done": "{agent} ist angemeldet.",
     "close": "Schließen",
     "check": "Erneut prüfen",
-    "startFailed": "Die Anmeldung ist nicht gestartet. Prüfe, ob der Runner verbunden ist, und versuche es erneut.",
-    "lost": "Diese Anmeldung gibt es nicht mehr. Versuche es erneut, um einen neuen Code zu bekommen.",
+    "startFailed": "Die Anmeldung konnte nicht gestartet werden. Prüfe, ob der Runner verbunden ist, und versuche es erneut.",
+    "lost": "Diese Anmeldung gibt es nicht mehr. Versuche es erneut, dann bekommst du einen neuen Code.",
     "end": {
       "failed": "Die Anmeldung ist fehlgeschlagen. Versuche es erneut.",
-      "noPrompt": "{agent} hat innerhalb von 30 Sekunden weder Link noch Code ausgegeben. Vielleicht ist die Geräteanmeldung in den Einstellungen des Kontos beim Anbieter aus. Schalte sie dort ein und versuche es erneut.",
-      "disconnected": "Der Runner hat die Verbindung verloren, die Anmeldung ist beendet. Versuche es erneut, wenn der Runner verbunden ist.",
+      "noPrompt": "{agent} hat innerhalb von 30 Sekunden weder Link noch Code ausgegeben. Vielleicht ist die Geräteanmeldung für dein Konto beim Anbieter ausgeschaltet. Schalte sie in den Kontoeinstellungen dort ein und versuche es erneut.",
+      "disconnected": "Die Anmeldung wurde beendet, weil der Runner die Verbindung verloren hat. Sobald er wieder verbunden ist, kannst du es erneut versuchen.",
       "expired": "Der Code ist nach 15 Minuten abgelaufen. Starte die Anmeldung neu.",
       "canceled": "Die Anmeldung wurde abgebrochen."
     },
     "help": {
       "title": "Bei {agent} auf {runner} anmelden",
-      "description": "Führe diesen Befehl auf dem Rechner des Runners aus, als der Benutzer, der den Runner betreibt. Wähle danach Erneut prüfen.",
-      "why": "{agent} verlangt, dass du einen Code in das Programm zurückfügst. windkraft leitet keinen Code weiter, darum läuft diese Anmeldung auf dem Rechner selbst.",
+      "description": "Führe diesen Befehl auf dem Rechner des Runners als der Benutzer aus, unter dem der Runner läuft. Wähle danach „Erneut prüfen“.",
+      "why": "Bei {agent} musst du einen Code im Programm selbst eingeben. Weil windkraft keine Codes weiterleitet, meldest du dich direkt auf dem Rechner an.",
       "titleAccount": "Konto {account} von {agent} auf {runner} anmelden"
     },
     "titleAccount": "Konto {account} von {agent} auf {runner} anmelden"
@@ -2753,7 +2753,7 @@
     "byOrchestrator": "Vom Orchestrator hinzugefügt"
   },
   "reports": {
-    "title": "Wiederholte Meldungen",
+    "title": "Mehrfach gemeldet",
     "duplicateOf": "Duplikat von",
     "count": "{count}-mal gemeldet",
     "closed": "Als Duplikat geschlossen"
@@ -2761,10 +2761,10 @@
   "incoming": {
     "titleWithCount": "Issues ({count})",
     "by": "von {author}",
-    "labels": "Labels des Issues",
+    "labels": "Labels am Issue",
     "start": "Starten",
     "ignore": "Ignorieren",
-    "startLabel": "Eine Aufgabe für {title} starten",
+    "startLabel": "Aufgabe für {title} starten",
     "openTask": "Aufgabe öffnen",
     "openIssue": "Issue öffnen",
     "newTab": "(öffnet in einem neuen Tab)",
@@ -2779,15 +2779,15 @@
       "action": "Zu den Quellen",
       "waiting": {
         "title": "Nichts wartet auf dich",
-        "text": "Neue Issues deiner Quellen erscheinen hier, wenn keine Regel sie von selbst startet. Lege in den Einstellungen eine Quelle an."
+        "text": "Hier erscheinen neue Issues aus deinen Quellen, für die keine Regel von selbst eine Aufgabe startet. Quellen legst du in den Einstellungen an."
       },
       "started": {
         "title": "Noch kein Issue gestartet",
-        "text": "Ein Issue, das eine Aufgabe gestartet hat, erscheint hier mit einem Link zur Aufgabe."
+        "text": "Hier stehen die Issues, aus denen eine Aufgabe wurde, jeweils mit einem Link zu ihr."
       },
       "ignored": {
         "title": "Kein Issue ignoriert",
-        "text": "Ein Issue, das du ignoriert hast oder das geschlossen wurde, während es wartete, erscheint hier."
+        "text": "Hier stehen die Issues, die du ignoriert hast oder die geschlossen wurden, während sie gewartet haben."
       }
     }
   },
@@ -3392,10 +3392,10 @@
       "project": "Projekt"
     },
     "skipReason": {
-      "no_front_matter": "Die Datei beginnt nicht mit Front Matter.",
+      "no_front_matter": "Am Anfang der Datei fehlt das Front Matter.",
       "unknown_status": "Der Status fehlt oder ist unbekannt.",
       "too_large": "Die Datei ist größer als 64 KiB.",
-      "over_limit": "Die Datei passte nicht mehr hinein: windkraft liest aus einem Repository höchstens 300 Einträge und eine begrenzte Menge Text."
+      "over_limit": "Die Datei wurde nicht mehr gelesen, weil windkraft aus einem Repository höchstens 300 Einträge und eine begrenzte Menge Text liest."
     },
     "filter": {
       "scope": "Geltungsbereich",
@@ -3407,30 +3407,30 @@
     "empty": {
       "none": {
         "title": "Noch keine Entscheidungen",
-        "text": "Ein Lauf liest die Dateien in decisions/ auf dem Standard-Branch des Repositorys seines Projekts. Starte eine Aufgabe, dann erscheinen seine Entscheidungen hier.",
+        "text": "Bei jedem Lauf liest windkraft die Dateien in decisions/ auf dem Standard-Branch im Repository des Projekts. Starte eine Aufgabe, dann erscheinen die Entscheidungen hier.",
         "action": "Projekte öffnen"
       },
       "noIndex": {
         "title": "Noch nicht gelesen",
-        "text": "windkraft hat dieses Repository noch nicht gelesen. Der nächste Lauf in diesem Projekt liest decisions/ und CONCEPT.md vom Standard-Branch.",
+        "text": "windkraft hat dieses Repository noch nicht gelesen. Beim nächsten Lauf im Projekt liest es decisions/ und CONCEPT.md vom Standard-Branch.",
         "action": "Aufgaben öffnen"
       },
       "noRecords": {
         "title": "Keine Entscheidungen",
-        "text": "Auf dem Standard-Branch dieses Repositorys lag in decisions/ keine lesbare Datei. Ein dort gemergter Eintrag erscheint nach dem nächsten Lauf.",
+        "text": "Auf dem Standard-Branch gab es in decisions/ keine lesbare Datei. Wenn du dort einen Eintrag mergst, erscheint er nach dem nächsten Lauf.",
         "action": "Alle Projekte anzeigen"
       },
       "filtered": {
         "title": "Nichts gefunden",
-        "text": "Keine Entscheidung passt zu diesen Filtern. Versuche andere Wörter oder weniger Filter."
+        "text": "Zu diesen Filtern gibt es keine Entscheidung. Versuche es mit anderen Wörtern oder weniger Filtern."
       }
     },
     "concept": {
       "title": "Konzept",
       "read": "Gelesen am {time}, Commit {commit}",
       "none": "Dieses Repository hat keine CONCEPT.md im Wurzelverzeichnis.",
-      "noIndex": "Das Konzept ist noch nicht gelesen. Der nächste Lauf in diesem Projekt liest es.",
-      "skipped": "Nicht gelesene Dateien"
+      "noIndex": "Das Konzept wurde noch nicht gelesen. Das passiert beim nächsten Lauf in diesem Projekt.",
+      "skipped": "Diese Dateien wurden nicht gelesen"
     },
     "detail": {
       "all": "Alle Entscheidungen",

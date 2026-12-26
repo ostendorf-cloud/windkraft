@@ -250,10 +250,10 @@ describe('the service worker', () => {
       'github_login',
       '',
       'replace the GitHub login of build-01',
-      'ersetze die GitHub-Zugangsdaten von build-01',
+      'Ersetze die GitHub-Zugangsdaten von build-01',
     ],
-    ['runner_token', '', 'replace the runner token of build-01', 'ersetze das Runner-Token von build-01'],
-    ['variable', 'DB_PASSWORD', 'replace DB_PASSWORD on build-01', 'ersetze DB_PASSWORD auf build-01'],
+    ['runner_token', '', 'replace the runner token of build-01', 'Ersetze das Runner-Token von build-01'],
+    ['variable', 'DB_PASSWORD', 'replace DB_PASSWORD on build-01', 'Ersetze DB_PASSWORD auf build-01'],
     ['pattern', 'npm token', 'build-01: npm token, from a login', 'build-01 abgefangen: npm token'],
   ])('names the login of a caught secret from %s, with and without a task', (source, name, en, de) => {
     const secret = { source, name, runner: 'build-01' }
