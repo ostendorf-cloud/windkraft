@@ -1,5 +1,20 @@
 # Changelog
 
+## [v0.14.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.13.0...v0.14.0) (2026-12-26)
+
+### Breaking Changes
+
+- **incoming:** give a source to the person who adds it ([#536](https://github.com/ostendorf-cloud/windkraft/pull/536))
+
+### Features
+
+- **app:** split the settings into tabs ([#535](https://github.com/ostendorf-cloud/windkraft/pull/535))
+
+### Bug Fixes
+
+- **runner:** limit the build caches and refuse a nearly full disk ([#537](https://github.com/ostendorf-cloud/windkraft/pull/537))
+- **workflow:** keep a requested draft and wait for it at the merge ([#533](https://github.com/ostendorf-cloud/windkraft/pull/533))
+
 ## [v0.13.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.12.0...v0.13.0) (2026-12-26)
 
 ### Features
