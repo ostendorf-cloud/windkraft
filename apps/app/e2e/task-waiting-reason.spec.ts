@@ -46,8 +46,8 @@ const locales = [
   {
     locale: 'de-DE',
     texts: {
-      bound: `Wartet auf einen freien Slot auf ${name}. Die Aufgabe wechselt, sobald ein anderer Runner, der sie übernehmen darf, einen freien Slot hat.`,
-      unpushed: `Wartet auf einen freien Slot auf ${name}. Die Aufgabe bleibt dort, weil ihr letzter Lauf vielleicht nicht gepushte Arbeit hinterlassen hat.`,
+      bound: `Wartet auf einen freien Slot auf ${name}. Die Aufgabe wechselt, sobald ein anderer Runner, der sie übernehmen darf, einen Slot frei hat.`,
+      unpushed: `Wartet auf einen freien Slot auf ${name}. Die Aufgabe bleibt dort, weil bei ihrem letzten Lauf Arbeit liegen geblieben sein kann, die nicht gepusht ist.`,
       unbound: 'Wartet auf einen freien Slot.',
       other: `Wartet auf ${name}: pausiert nach einem Nutzungslimit.`,
       otherUnbound: 'Wartet: kein Runner konnte den Lauf übernehmen.',

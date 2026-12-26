@@ -241,7 +241,7 @@ for (const scheme of ['light', 'dark'] as const) {
     }
     await fill(request, 'mode=external&session=working')
     await page.goto('/de-DE/chat')
-    await expect(page.getByTestId('chat-state')).toContainText(/bearbeitet seit .*2026.* das Neue/)
+    await expect(page.getByTestId('chat-state')).toContainText(/bearbeitet seit .*2026.*, was neu hinzugekommen ist/)
     expect(await sideways(page)).toBe(0)
   })
 

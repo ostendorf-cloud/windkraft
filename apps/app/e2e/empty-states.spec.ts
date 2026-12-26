@@ -68,7 +68,7 @@ test('usage: a range without a run says so and the charts stay out', async ({ pa
 test('the same pages in German say what to do', async ({ page }) => {
   await page.goto('/de-DE/projects')
   await expect(page.getByText('Keine Projekte gefunden')).toBeVisible()
-  await expect(main(page)).toContainText('Aufgaben gehören zu einem Projekt')
+  await expect(main(page)).toContainText('Weil jede Aufgabe zu einem Projekt gehört')
   await expect(main(page)).not.toContainText(/\bAPI\b/)
 })
 

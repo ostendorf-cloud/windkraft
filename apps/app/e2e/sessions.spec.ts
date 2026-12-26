@@ -522,7 +522,7 @@ test.describe('system comments with a code', () => {
   test('a known code shows the text of the app in the language of the person', async ({ page }) => {
     await page.goto(`/de-DE/tasks/${taskId(1)}`)
     await expect(
-      page.getByText('Der Lauf wurde an einem Nutzungslimit angehalten. Er startet nach der Pause neu.'),
+      page.getByText('Der Lauf wurde an einem Nutzungslimit angehalten. Nach der Pause startet er erneut.'),
     ).toBeVisible()
     // An unknown code and no code show the body of the server.
     await expect(page.getByText('A note of a kind the app does not know.')).toBeVisible()
@@ -567,7 +567,7 @@ test.describe('system comments with a code', () => {
   for (const scheme of ['light', 'dark'] as const) {
     for (const [locale, text] of [
       ['en-US', 'The runner found a secret in this run and kept it back.'],
-      ['de-DE', 'Der Runner hat in diesem Lauf ein Geheimnis gefunden und zurückgehalten.'],
+      ['de-DE', 'Der Runner hat in diesem Lauf ein Geheimnis gefunden und es zurückgehalten.'],
     ] as const) {
       test(`a caught secret stays inside a phone, ${scheme} ${locale}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: scheme })
@@ -588,7 +588,7 @@ test.describe('system comments with a code', () => {
       ['en-US', 'Work that was not pushed stays on the old runner until the task is done or canceled.'],
       [
         'de-DE',
-        'Nicht gepushte Arbeit bleibt auf dem alten Runner, bis die Aufgabe erledigt oder abgebrochen ist.',
+        'Was nicht gepusht ist, bleibt auf dem alten Runner, bis die Aufgabe erledigt oder abgebrochen ist.',
       ],
     ] as const) {
       test(`the runner that keeps work stays inside a phone, ${scheme} ${locale}`, async ({ page }) => {
@@ -609,12 +609,12 @@ test.describe('system comments with a code', () => {
     await page.goto(`/de-DE/tasks/${taskId(1)}`)
     await expect(page.getByText('Der Lauf ist fehlgeschlagen und wird einmal wiederholt.')).toBeVisible()
     await expect(page.getByText('Das Ergebnis hat eine neue Aufgabe angelegt.')).toBeVisible()
-    await expect(page.getByText('Die Freigabe dieses Schritts gilt weiter')).toBeVisible()
+    await expect(page.getByText('seine Freigabe gilt weiter')).toBeVisible()
     await expect(
-      page.getByText('Eine geänderte Zeile aus dem Standard-Branch genügt. Er wird erneut geprüft.'),
+      page.getByText('Dafür genügt schon eine geänderte Zeile aus dem Standard-Branch. Die Änderung wird erneut geprüft.'),
     ).toBeVisible()
     await expect(
-      page.getByText('Die Aufgabe läuft auf einem anderen Runner vom gepushten Branch aus weiter.'),
+      page.getByText('Die Aufgabe läuft auf einem anderen Runner mit dem gepushten Branch weiter.'),
     ).toBeVisible()
     await expect(page.getByText('Der Schritt der Aufgabe existiert nicht mehr.')).toBeVisible()
   })
