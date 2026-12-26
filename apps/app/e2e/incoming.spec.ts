@@ -211,7 +211,7 @@ test.describe('sources', () => {
       edit: 'Shop issues bearbeiten',
       repository: 'Repository',
       save: 'Speichern',
-      message: 'Diese Quelle hat Einträge, deshalb lässt sich ihr Repository nicht ändern.',
+      message: 'Diese Quelle hat bereits Einträge. Deshalb kannst du das Repository nicht mehr ändern.',
       general: 'Lade die Seite neu',
     },
   ]) {

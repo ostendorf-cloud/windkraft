@@ -1343,7 +1343,7 @@ test.describe('settings', () => {
     await request.post(`${apiOrigin}/__mock/orchestrator-off`)
     for (const [locale, quiet, name] of [
       ['en-US', 'Quiet hours', 'Also notify me about what is with the orchestrator'],
-      ['de-DE', 'Ruhezeiten', 'Mich auch über das benachrichtigen'],
+      ['de-DE', 'Ruhezeiten', 'Mich auch über Einträge beim Orchestrator'],
     ] as const) {
       await page.goto(`/${locale}/settings`)
       await expect(page.getByRole('switch', { name: quiet })).toBeVisible()

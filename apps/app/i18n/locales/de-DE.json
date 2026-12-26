@@ -708,27 +708,27 @@
       "running": "Der Scheduler läuft.",
       "paused": "Der Scheduler ist pausiert.",
       "waiting": "{count} Aufgabe wartet auf einen freien Slot. | {count} Aufgaben warten auf einen freien Slot.",
-      "text": "Pausiere den Scheduler, damit keine neue Arbeit beginnt: Es startet kein neuer Lauf und keine neue Prüfung. Läufe, die schon laufen, enden normal.",
+      "text": "Wenn du den Scheduler pausierst, starten keine neuen Läufe oder Prüfungen. Bereits gestartete Läufe gehen normal zu Ende.",
       "pause": "Pausieren",
       "resume": "Fortsetzen",
       "pauseTitle": "Scheduler pausieren?",
-      "pauseLost": "Es startet kein neuer Lauf und keine neue Prüfung, bis du fortsetzt. Laufende Läufe enden normal.",
+      "pauseLost": "Bis du den Scheduler fortsetzt, starten keine neuen Läufe oder Prüfungen. Bereits gestartete Läufe gehen normal zu Ende.",
       "pausedDone": "Scheduler pausiert",
       "resumedDone": "Scheduler fortgesetzt",
       "slotsTitle": "Slots",
       "noSlots": "Noch kein Runner hat Slots. Registriere einen Runner und gib ihm Slots für ein Agentenprogramm.",
-      "slotsOf": "{running} von {slots} laufen",
+      "slotsOf": "{running} von {slots} belegt",
       "limitsTitle": "Pausen nach einem Nutzungslimit",
       "noLimits": "Im Moment ist kein Konto pausiert.",
-      "limitUntil": "{type} auf {account} ist bis {time} pausiert",
+      "limitUntil": "{type} ist für das Konto {account} bis {time} pausiert",
       "budgetsTitle": "Durch ein Budget gestoppt",
       "noBudgetStops": "Kein Konto hat sein Budget aufgebraucht.",
-      "budgetUntil": "{account} hat {spent} von {budget} ausgegeben und startet bis {time} keinen neuen Lauf",
-      "budgetUntilDay": "{account} hat {spent} von seinem Tagesbudget {budget} ausgegeben und startet bis {time} keinen neuen Lauf"
+      "budgetUntil": "Für das Konto {account} wurden {spent} von {budget} ausgegeben. Bis {time} starten keine neuen Läufe.",
+      "budgetUntilDay": "Für das Konto {account} wurden heute {spent} von {budget} ausgegeben. Bis {time} starten keine neuen Läufe."
     },
     "suggestions": {
       "title": "Vorschläge",
-      "text": "Wenn ein Agent bei der Arbeit etwas findet, das sich verbessern ließe, kann er es vorschlagen. Wähle für jede Art von Idee das Projekt, in dem daraus eine neue Aufgabe entsteht.",
+      "text": "Wähle für jede Art von Vorschlag ein Projekt. Hat ein Agent bei der Arbeit eine Idee, legt er dafür in diesem Projekt eine neue Aufgabe an.",
       "none": "Keines",
       "save": "Speichern",
       "done": "Einstellungen gespeichert",
@@ -737,26 +737,26 @@
       "target": {
         "tool": {
           "label": "Ideen zu windkraft selbst",
-          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er eine Idee für windkraft selbst hat, zum Beispiel einen fehlenden Button oder einen schwer verständlichen Text. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+          "hint": "Der Agent schlägt eine Änderung an windkraft vor, etwa einen fehlenden Button oder einen verständlicheren Text. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
         },
         "prompt": {
           "label": "Ideen zu Prompts",
-          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er findet, dass der Prompt eines Workflow-Schritts sich ändern sollte, zum Beispiel weil die Anweisung leicht misszuverstehen war. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+          "hint": "Der Agent schlägt vor, den Prompt eines Workflow-Schritts zu ändern, etwa weil eine Anweisung missverständlich ist. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
         },
         "skill": {
           "label": "Ideen zu Skills",
-          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er sich einen neuen oder besseren Skill wünscht, zum Beispiel für einen Testaufbau, den er selbst herausfinden musste. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+          "hint": "Der Agent schlägt einen neuen oder besseren Skill vor, etwa weil er selbst herausfinden musste, wie man die Tests einrichtet. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
         }
       }
     },
     "appearance": {
       "title": "Sprache und Darstellung",
-      "text": "Wähle die Sprache und die Darstellung der App. Beides merkt sich dieser Browser, und das Kontomenü in der Seitenleiste bietet dieselben zwei Auswahlen."
+      "text": "Wähle Sprache und Darstellung der App. Dieser Browser speichert beides. Du kannst die Einstellungen auch im Kontomenü in der Seitenleiste ändern."
     },
     "tokens": {
       "title": "API-Tokens",
-      "text": "Mit einem Token nutzt ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten, zum Beispiel um Aufgaben mit dem Kommandozeilenprogramm anzulegen. Für manches braucht es dich in der Web-App, zum Beispiel um ein Konzept freizugeben.",
-      "empty": "Du hast keine API-Tokens. Erstelle eins, damit sich ein Tool als du anmelden kann.",
+      "text": "Mit einem API-Token kann ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten nutzen und zum Beispiel mit dem Befehl windkraft Aufgaben anlegen. Manche Aktionen kannst du nur selbst in der Web-App ausführen, etwa ein Konzept freigeben.",
+      "empty": "Du hast noch kein API-Token. Erstelle eins, damit sich ein Tool in deinem Namen anmelden kann.",
       "new": "Neues Token",
       "name": "Name",
       "created": "Erstellt: {time}",
@@ -768,7 +768,7 @@
       "revoke": "Widerrufen",
       "revokeLabel": "Das Token {name} widerrufen",
       "revokeTitle": "Das Token {name} widerrufen?",
-      "revokeLost": "Jedes Skript, das dieses Token nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen.",
+      "revokeLost": "Skripte, die dieses Token nutzen, verlieren sofort den Zugriff. Das lässt sich nicht rückgängig machen.",
       "revoked": "Token widerrufen",
       "list": "Deine API-Tokens",
       "create": {
@@ -776,8 +776,8 @@
         "description": "Das Token hat deine Rechte. Du siehst es einmal, direkt nach dem Erstellen.",
         "submit": "Token erstellen",
         "tokenTitle": "Dein neues API-Token",
-        "tokenHint": "Das ist dein API-Token. Bewahre es in einer Datei auf, die nur du lesen kannst.",
-        "nameHint": "Wofür das Token ist, zum Beispiel claude.",
+        "tokenHint": "Speichere das API-Token in einer Datei, die nur du lesen kannst.",
+        "nameHint": "Gib an, wofür du das Token nutzt, zum Beispiel claude.",
         "expires": "Läuft ab",
         "expiresHint": "Nach diesem Zeitpunkt funktioniert das Token nicht mehr."
       },
@@ -790,8 +790,8 @@
     },
     "budgets": {
       "title": "Budgets",
-      "text": "Lege für ein Konto, das pro Token zahlt, ein Tages- oder ein Monatsbudget fest, oder beide. Erreichen die geschätzten Kosten seiner Läufe im laufenden UTC-Tag oder -Monat ein Budget, startet auf seinen Runnern kein neuer Lauf, bis der Tag oder der Monat endet. Laufende Läufe werden beendet. Ein Konto mit Abo braucht kein Budget.",
-      "none": "Kein Konto hat ein Budget. Füge eins hinzu, um die Ausgaben eines Kontos zu begrenzen.",
+      "text": "Wenn du pro Token zahlst, lege für das Konto ein Tagesbudget, ein Monatsbudget oder beides fest. Erreichen die geschätzten Kosten der Läufe für den aktuellen Tag das Tagesbudget, starten auf den Runnern des Kontos bis zum nächsten Tag keine neuen Läufe. Für das Monatsbudget gilt das Gleiche bis zum nächsten Monat. Beide Zeiträume richten sich nach UTC. Bereits gestartete Läufe gehen normal zu Ende. Für ein Abo brauchst du kein Budget.",
+      "none": "Noch kein Konto hat ein Budget. Füge ein Budget hinzu, um die Ausgaben für ein Konto zu begrenzen.",
       "account": "Konto",
       "monthly": "Monatsbudget (USD)",
       "daily": "Tagesbudget (USD)",
@@ -802,7 +802,7 @@
       "spent": "Diesen Monat ausgegeben: {spent} von {budget}",
       "spentToday": "Heute ausgegeben: {spent} von {budget}",
       "problem": {
-        "account": "Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, höchstens 60.",
+        "account": "Verwende höchstens 60 Zeichen. Erlaubt sind Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
         "duplicate": "Dieses Konto steht zweimal in der Liste.",
         "monthly": "Gib einen Betrag über null ein.",
         "none": "Gib einen Tages- oder einen Monatsbetrag ein.",
@@ -811,35 +811,35 @@
     },
     "limits": {
       "title": "Aufgabenlimits",
-      "text": "Die Limits jeder Aufgabe. Eine Aufgabe, die eines erreicht, hält vor ihrem nächsten Lauf an und wartet im Posteingang. Die Kosten sind eine Schätzung und zählen nur Agenten, die den Verbrauch melden. Lass ein Feld leer für kein Limit. Eine Aufgabe kann eigene Limits setzen.",
+      "text": "Lege fest, welche Limits für alle Aufgaben gelten. Erreicht eine Aufgabe ein Limit, wartet sie vor dem nächsten Lauf im Posteingang. Für die Kostenschätzung zählen nur Agenten, die ihren Verbrauch melden. Ein leeres Feld bedeutet kein Limit. Für einzelne Aufgaben kannst du eigene Limits festlegen.",
       "save": "Limits speichern",
       "done": "Limits gespeichert"
     },
     "notifications": {
-      "orchestrator": "Mich auch über das benachrichtigen, was beim Orchestrator liegt, und über nicht bereite oder nicht verbundene Runner",
-      "orchestratorText": "Was beim Orchestrator liegt, geht nur an deinen Webhook, ohne Push. Nicht bereite oder nicht verbundene Runner senden auch einen Push.",
+      "orchestrator": "Mich auch über Einträge beim Orchestrator und über Runner benachrichtigen, die nicht bereit oder nicht verbunden sind",
+      "orchestratorText": "Für Einträge beim Orchestrator bekommst du nur eine Nachricht über den Webhook. Ist ein Runner nicht bereit oder nicht verbunden, benachrichtigt dich windkraft per Push.",
       "title": "Benachrichtigungen",
-      "text": "Wähle, wo windkraft dir meldet, dass eine Aufgabe auf dich wartet oder erledigt ist. Jede Aufgabe erscheint außerdem im Posteingang, egal was du hier wählst.",
+      "text": "Wähle, wie du erfährst, dass eine Aufgabe auf dich wartet oder erledigt ist. Im Posteingang siehst du die Aufgabe in jedem Fall.",
       "webhook": {
         "title": "Webhook",
-        "text": "windkraft schickt eine signierte JSON-Nachricht an diese Adresse, wenn eine Aufgabe eine Person braucht oder erledigt ist. Die Adresse muss mit https:// beginnen und aus dem Internet erreichbar sein.",
+        "text": "Wenn eine Aufgabe auf eine Person wartet oder erledigt ist, sendet windkraft eine signierte JSON-Nachricht an diese Adresse. Sie muss mit https:// beginnen und aus dem Internet erreichbar sein.",
         "url": "Adresse",
-        "urlHint": "Lass den Schalter aus, um die Adresse zu behalten, ohne dorthin zu senden.",
+        "urlHint": "Wenn du den Schalter ausgeschaltet lässt, bleibt die Adresse gespeichert, ohne dass windkraft Nachrichten dorthin sendet.",
         "enabled": "Benachrichtigungen an diese Adresse senden",
         "secret": "Geheimnis",
-        "secretOnce": "Das ist das Geheimnis, mit dem jede Nachricht signiert wird. Kopiere es jetzt: Es wird nicht wieder angezeigt. Erzeuge ein neues, wenn du es verlierst.",
+        "secretOnce": "Mit diesem Geheimnis signiert windkraft jede Nachricht. Kopiere es jetzt, denn du siehst es nur einmal. Falls du es verlierst, kannst du ein neues erzeugen.",
         "latest": "Letzte Zustellung:",
         "none": "noch keine.",
         "delivered": "zugestellt am {time}.",
-        "pending": "fehlgeschlagen mit {error} am {time}. windkraft versucht es erneut.",
-        "failed": "fehlgeschlagen mit {error} am {time}. windkraft versucht es nicht erneut.",
-        "unknown": "einem unbekannten Fehler",
+        "pending": "am {time} fehlgeschlagen ({error}). windkraft versucht es erneut.",
+        "failed": "am {time} fehlgeschlagen ({error}). windkraft versucht es nicht erneut.",
+        "unknown": "unbekannter Fehler",
         "create": "Adresse speichern",
         "save": "Änderungen speichern",
         "rotate": "Neues Geheimnis erzeugen",
         "delete": "Webhook löschen",
         "deleteTitle": "Den Webhook löschen?",
-        "deleteLost": "windkraft sendet nicht mehr an diese Adresse. Nachrichten, die darauf warten, entfallen.",
+        "deleteLost": "windkraft sendet keine Nachrichten mehr an diese Adresse. Noch ausstehende Nachrichten werden verworfen.",
         "saved": "Webhook gespeichert",
         "deleted": "Webhook gelöscht",
         "problem": {
@@ -850,12 +850,12 @@
         },
         "copy": "Geheimnis kopieren",
         "copied": "Geheimnis kopiert",
-        "copyFailed": "Das Geheimnis ließ sich nicht kopieren. Markiere es und kopiere es von Hand.",
+        "copyFailed": "Das Geheimnis konnte nicht kopiert werden. Markiere es und kopiere es von Hand.",
         "dismiss": "Ich habe es kopiert",
         "waiting": "wartet auf den Versand.",
-        "gone": "der Webhook wurde ausgeschaltet oder gelöscht"
+        "gone": "Webhook ausgeschaltet oder gelöscht"
       },
-      "held": "Während der Ruhezeiten und deiner Abwesenheit werden nur dringende Nachrichten gepusht. Der Webhook wird nicht zurückgehalten.",
+      "held": "Während der Ruhezeiten und in deiner Abwesenheit bekommst du nur dringende Nachrichten per Push. Über den Webhook bekommst du weiterhin alle Nachrichten.",
       "quiet": {
         "title": "Ruhezeiten",
         "from": "Von",
@@ -878,15 +878,15 @@
     },
     "runnerLogin": {
       "title": "GitHub-Zugangsdaten der Runner-Hosts",
-      "text": "windkraft speichert die Zugangsdaten eines GitHub-Kontos verschlüsselt und schreibt sie auf die Hosts, die es einrichtet. Ein von Hand installierter Runner behält die Zugangsdaten seines Rechners.",
-      "tokenAdvice": "Nimm ein Token, das auf die Repositories begrenzt ist, die die Runner brauchen. Es erreicht jeden Host, und ein Agent auf einem Host kann es lesen.",
+      "text": "windkraft speichert die Zugangsdaten für ein GitHub-Konto verschlüsselt und überträgt sie auf alle Hosts, die windkraft einrichtet. Installierst du einen Runner von Hand, behält er die Zugangsdaten des Rechners.",
+      "tokenAdvice": "Beschränke das Token auf die Repositories, die deine Runner brauchen. Jeder Host erhält das Token und ein Agent auf dem Host kann es lesen.",
       "field": {
         "git_name": "Git-Name",
         "git_email": "Git-E-Mail",
         "gh_token": "GitHub-Token",
         "signing_key": "Signierschlüssel"
       },
-      "stored": "Gespeichert. Es wird nie wieder angezeigt.",
+      "stored": "Gespeichert. Das Token wird nicht mehr angezeigt.",
       "notStored": "Nicht gespeichert",
       "signingHint": "Trage diesen öffentlichen Schlüssel bei GitHub als Signierschlüssel ein.",
       "plugins": "Plugins",
@@ -897,16 +897,16 @@
       "clearLabel": "{field} leeren",
       "cleared": "Geleert",
       "clearTitle": "{field} leeren?",
-      "clearText": "Diese Hosts verlieren den Wert, und Läufe dort schlagen fehl, bis ein neuer gespeichert ist: {hosts}.",
+      "clearText": "Auf {hosts} wird der Wert gelöscht. Bis du einen neuen Wert speicherst, schlagen Läufe dort fehl.",
       "clearNoHosts": "Noch kein Host hat Zugangsdaten von windkraft.",
       "delete": "Zugangsdaten löschen",
       "deleteTitle": "Die gespeicherten Zugangsdaten löschen?",
       "deleted": "Zugangsdaten gelöscht",
-      "deleteText": "Diese Hosts behalten ihre Kopie, und erst das Widerrufen des Tokens bei GitHub beendet seinen Zugriff: {hosts}.",
-      "deleteNoHosts": "Kein Host hat Zugangsdaten von windkraft, auf keinem Host bleibt also etwas.",
+      "deleteText": "Auf {hosts} bleibt eine Kopie der Zugangsdaten gespeichert. Der Zugriff endet erst, wenn du das Token bei GitHub widerrufst.",
+      "deleteNoHosts": "Kein Host hat Zugangsdaten von windkraft erhalten. Deshalb bleibt auf keinem Host eine Kopie zurück.",
       "hostsUnknown": {
-        "loading": "Die Hosts werden noch gelesen. Warte, bevor du bestätigst.",
-        "failed": "Die Hosts konnten nicht gelesen werden, daher ist unbekannt, welche Hosts das betrifft. Schließe diesen Dialog und öffne ihn erneut."
+        "loading": "Warte mit dem Bestätigen, bis die Hosts geladen sind.",
+        "failed": "Die Hosts konnten nicht geladen werden. Daher ist unklar, welche Hosts betroffen sind. Schließe den Dialog und öffne ihn erneut."
       },
       "saved": "Zugangsdaten gespeichert",
       "privateKey": "Privater Schlüssel",
@@ -918,18 +918,18 @@
       },
       "dialog": {
         "title": "GitHub-Zugangsdaten ändern",
-        "description": "Ein leeres Feld bleibt, wie es ist.",
+        "description": "Lass die Felder leer, die du nicht ändern möchtest.",
         "submit": "Speichern",
-        "hosts": "Diese Hosts bekommen die Änderung jetzt, und dort von Hand eingetragene Zugangsdaten werden überschrieben: {hosts}."
+        "hosts": "windkraft überträgt die Änderung sofort auf {hosts} und überschreibt dort auch Zugangsdaten, die du von Hand eingetragen hast."
       }
     },
     "opinions": {
       "title": "Modelle für Meinungen",
-      "text": "Wähle die 2 bis 5 Modelle, die gefragt werden, wenn du mehrere Modelle zu einer Aufgabe fragst. Jede Runde kostet mehrere Läufe.",
-      "none": "Keine Modelle festgelegt. Du wählst sie dann bei jeder Runde, und keine Runde startet von selbst.",
+      "text": "Wähle 2 bis 5 Modelle, die du nach ihrer Meinung zu einer Aufgabe fragen möchtest. Für jede Runde sind mehrere Läufe nötig.",
+      "none": "Du hast noch keine Modelle festgelegt. Deshalb wählst du sie für jede Runde einzeln aus und keine Runde startet automatisch.",
       "save": "Modelle speichern",
       "done": "Modelle gespeichert",
-      "auto": "Jeder neue Konzepttext startet von selbst eine Runde. Mit 3 Modellen sind das bis zu 8 Läufe pro Text, und ein neu geschriebener Text startet erneut."
+      "auto": "Für jeden neuen Konzepttext startet automatisch eine Runde, auch nach einer Überarbeitung. Bei 3 Modellen sind das bis zu 8 Läufe pro Text."
     },
     "decisions": {
       "title": "Globale Entscheidungen",
@@ -943,17 +943,17 @@
     },
     "usageReview": {
       "title": "Verbrauchsprüfung",
-      "text": "Wähle, ob windkraft seinen Verbrauch jede Woche prüft und welches Modell das tut. Jede Prüfung ist ein Agentenlauf und kostet Tokens.",
+      "text": "Lege fest, ob windkraft den Verbrauch wöchentlich prüft und welches Modell dafür zum Einsatz kommt. Jede Prüfung kostet Tokens für einen Agentenlauf.",
       "weekly": "Den Verbrauch jeden Montag um 06:00 UTC prüfen",
       "own": "Anbieter, Konto und Modell wählen",
-      "ownHint": "Ohne Auswahl läuft eine Prüfung mit dem Standard der Installation, sonst mit einem beliebigen Konto.",
+      "ownHint": "Ohne eigene Auswahl gilt der Standard der Installation. Ist kein Standard festgelegt, läuft die Prüfung mit einem beliebigen Konto.",
       "save": "Verbrauchsprüfung speichern",
       "done": "Die Einstellung zur Verbrauchsprüfung wurde gespeichert"
     },
     "reporters": {
       "title": "Rechner, die Verbrauch melden",
-      "text": "Lege einen Rechner an, damit die Tokens seiner Claude-Code-Sitzungen außerhalb von windkraft zählen. Er sendet das Modell, die Token-Zahlen und gehashte Anfrage- und Sitzungs-IDs, nie einen Prompt, einen Pfad oder einen Projektnamen. In keinem Budget zählt er.",
-      "empty": "Kein Rechner meldet Verbrauch. Lege einen an und führe dort den Befehl aus, den du dann siehst.",
+      "text": "Lege einen Rechner an, damit windkraft auch die Tokens deiner Claude-Code-Sitzungen außerhalb von windkraft zählt. Der Rechner meldet das Modell, die Anzahl der Tokens und die Hashwerte der Anfrage- und Sitzungs-IDs. Prompts, Pfade und Projektnamen überträgt er nie. Dieser Verbrauch zählt für kein Budget.",
+      "empty": "Noch kein Rechner meldet seinen Verbrauch. Lege einen Rechner an und führe dort den angezeigten Befehl aus.",
       "list": "Deine Rechner, die Verbrauch melden",
       "new": "Rechner anlegen",
       "name": "Name",
@@ -963,15 +963,15 @@
       "revoke": "Widerrufen",
       "revokeLabel": "Den Rechner {name} widerrufen",
       "revokeTitle": "Den Rechner {name} widerrufen?",
-      "revokeLost": "Sein Token funktioniert sofort nicht mehr, und er meldet nichts mehr. Der gemeldete Verbrauch bleibt. Das lässt sich nicht rückgängig machen.",
+      "revokeLost": "Das Token wird sofort ungültig. Der Rechner kann damit keinen Verbrauch mehr melden. Der bisher gemeldete Verbrauch bleibt erhalten. Das lässt sich nicht rückgängig machen.",
       "revoked": "Rechner widerrufen",
       "create": {
         "title": "Rechner anlegen",
-        "description": "Du bekommst ein Token für diesen Rechner. Es kann nur Verbrauch hinzufügen. Du siehst es einmal.",
+        "description": "Du erhältst ein Token, mit dem der Rechner nur Verbrauch melden kann. Du siehst es nur einmal.",
         "submit": "Rechner anlegen",
-        "nameHint": "Woran du den Rechner erkennst, zum Beispiel laptop.",
+        "nameHint": "Wähle einen Namen, an dem du den Rechner erkennst, zum Beispiel laptop.",
         "account": "Anbieterkonto",
-        "accountHint": "Das Konto, mit dem Claude Code auf diesem Rechner angemeldet ist. Seine Sitzungen zählen dort.",
+        "accountHint": "Wähle das Konto, mit dem du auf diesem Rechner bei Claude Code angemeldet bist. Der Verbrauch der Sitzungen zählt für dieses Konto.",
         "tokenTitle": "Das Token des Rechners",
         "tokenHint": "Führe den Befehl auf diesem Rechner aus und füge das Token ein, wenn er danach fragt."
       }
@@ -2803,9 +2803,9 @@
   },
   "source": {
     "title": "Quellen",
-    "text": "Woher neue Issues kommen: ein GitHub-Repository oder ein Linear-Team. Nur du siehst deine Quellen und deren Issues, und windkraft schaltet eine Quelle aus, wenn du sie nicht mehr lesen darfst. Ein Issue wird zu einem Eintrag auf der Seite Issues. Eine Regel startet eine Aufgabe von selbst oder lässt den Eintrag auf dich warten. Ohne Triage-Freigabe im Workflow liegt die Aufgabe einer Regel im Backlog. windkraft schreibt einen Status-Kommentar ans Issue und ändert ihn, wenn sich die Aufgabe bewegt.",
-    "empty": "Noch keine Quelle. Füge ein Repository oder ein Team hinzu, um dessen Issues zu bekommen.",
-    "noKinds": "Auf diesem Server ist keine Art von Quelle eingerichtet. Wer windkraft betreibt, muss zuerst die Zugangsdaten der GitHub App oder von Linear setzen.",
+    "text": "Füge ein GitHub-Repository oder ein Linear-Team als Quelle hinzu. Nur du siehst deine Quellen und deren Issues. Verlierst du den Lesezugriff, schaltet windkraft die Quelle aus. Jedes neue Issue erscheint auf der Seite „Issues“. Deine Regel legt fest, ob windkraft automatisch eine Aufgabe startet oder der Eintrag auf dich wartet. Fehlt im Workflow die Triage-Freigabe, wartet die automatisch angelegte Aufgabe im Backlog. windkraft kommentiert das Issue einmal und aktualisiert den Kommentar, sobald sich der Status der Aufgabe ändert.",
+    "empty": "Du hast noch keine Quelle. Füge ein Repository oder ein Team hinzu, um neue Issues zu sehen.",
+    "noKinds": "Auf diesem Server sind noch keine Quellen eingerichtet. Wer windkraft betreibt, muss zuerst die Zugangsdaten für die GitHub App oder für Linear hinterlegen.",
     "list": "Quellen",
     "new": "Quelle hinzufügen",
     "off": "Aus",
@@ -2830,15 +2830,15 @@
     },
     "create": {
       "title": "Quelle hinzufügen",
-      "description": "Wähle, woher Issues kommen und welche Issues von selbst eine Aufgabe starten.",
+      "description": "Wähle die Quelle und lege fest, für welche Issues windkraft automatisch eine Aufgabe startet.",
       "submit": "Hinzufügen",
       "done": "Quelle hinzugefügt"
     },
     "edit": {
       "open": "Bearbeiten",
       "title": "Quelle bearbeiten",
-      "description": "Ändere die Regel oder das Projekt. Die Art bleibt, und das Repository auch, sobald die Quelle Einträge hat.",
-      "repositoryFixed": "Diese Quelle hat Einträge, deshalb lässt sich ihr Repository nicht ändern. Lege für das andere Repository eine neue Quelle an.",
+      "description": "Du kannst die Regel oder das Projekt ändern. Die Art der Quelle steht fest. Das Repository kannst du nur ändern, solange die Quelle noch keine Einträge hat.",
+      "repositoryFixed": "Diese Quelle hat bereits Einträge. Deshalb kannst du das Repository nicht mehr ändern. Lege für ein anderes Repository eine neue Quelle an.",
       "submit": "Speichern",
       "done": "Quelle gespeichert"
     },
@@ -2846,16 +2846,16 @@
       "kind": "Art",
       "name": "Name",
       "repository": "Repository",
-      "repositoryHint": "Als Besitzer/Name geschrieben. Du brauchst Lesezugriff, und die GitHub App muss darauf installiert sein.",
+      "repositoryHint": "Gib das Repository im Format Besitzer/Name an. Du brauchst Lesezugriff auf das Repository und die GitHub App muss dort installiert sein.",
       "team": "Linear-Team-ID",
-      "teamHint": "Die ID des Teams, nicht sein Kürzel. Du brauchst Lesezugriff, und wer windkraft betreibt, muss deine Linear-E-Mail-Adresse eingetragen haben.",
+      "teamHint": "Gib die ID des Teams an, nicht das Kürzel. Du brauchst Lesezugriff auf das Team. Wer windkraft betreibt, muss deine Linear-E-Mail-Adresse hinterlegt haben.",
       "linearProject": "Linear-Projekt-ID",
-      "linearProjectHint": "Optional. Leer lassen für alle Projekte des Teams.",
+      "linearProjectHint": "Lass das Feld leer, um alle Projekte des Teams einzubeziehen.",
       "project": "Projekt",
-      "projectHint": "Das Projekt, in dem die Aufgaben dieser Quelle landen.",
+      "projectHint": "In diesem Projekt legt windkraft die Aufgaben für Issues aus der Quelle an.",
       "projectByRepository": "Das Projekt mit diesem Repository",
       "labels": "Labels, die eine Aufgabe starten",
-      "labelsHint": "Eins pro Zeile oder durch Kommas getrennt. Leer lassen, damit jedes Issue auf dich wartet.",
+      "labelsHint": "Trenne die Labels durch Kommas oder schreibe jedes in eine eigene Zeile. Lass das Feld leer, damit jedes Issue auf dich wartet.",
       "authors": "Autoren, die eine Aufgabe starten",
       "authorsHintGithub": "GitHub-Benutzernamen, einer pro Zeile oder durch Kommas getrennt.",
       "authorsHintLinear": "E-Mail-Adressen von Linear-Nutzern, eine pro Zeile oder durch Kommas getrennt.",
