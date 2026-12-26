@@ -1,5 +1,19 @@
 # Changelog
 
+## [v0.13.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.12.0...v0.13.0) (2026-12-26)
+
+### Features
+
+- **usage:** show sessions outside windkraft ([#522](https://github.com/ostendorf-cloud/windkraft/pull/522))
+
+### Bug Fixes
+
+- **app:** rewrite the German texts of tasks, sessions, releases and chat ([#530](https://github.com/ostendorf-cloud/windkraft/pull/530))
+- **app:** name the agent program in the sign-in help ([#528](https://github.com/ostendorf-cloud/windkraft/pull/528))
+- **app:** unify German terms and rewrite the texts of the main pages ([#526](https://github.com/ostendorf-cloud/windkraft/pull/526))
+- **landing:** write the German text again ([#523](https://github.com/ostendorf-cloud/windkraft/pull/523))
+- **push:** sign the VAPID subject with a single mailto: prefix ([#520](https://github.com/ostendorf-cloud/windkraft/pull/520))
+
 ## [v0.12.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.11.0...v0.12.0) (2026-12-25)
 
 ### Features
