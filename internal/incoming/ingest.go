@@ -190,15 +190,21 @@ func (s *Service) ingestOne(ctx context.Context, kind string, owner uuid.UUID, i
 		if !found || !src.Enabled || (!exists && !is.Open) {
 			return nil
 		}
-		item, err := q.UpsertIncomingItem(ctx, upsertParams(src, is))
-		if err != nil {
-			return fmt.Errorf("upsert item: %w", err)
-		}
-		// A delivery at the same time may have made the item through another source.
-		if item.SourceID != src.ID {
-			if src, err = q.LoadSource(ctx, item.SourceID); err != nil {
-				return fmt.Errorf("load source: %w", err)
+		item := known
+		if covered || sameRepositoryOrTeam(src, is) {
+			item, err = q.UpsertIncomingItem(ctx, upsertParams(src, is))
+			if err != nil {
+				return fmt.Errorf("upsert item: %w", err)
 			}
+			// A delivery at the same time may have made the item through another source.
+			if item.SourceID != src.ID {
+				if src, err = q.LoadSource(ctx, item.SourceID); err != nil {
+					return fmt.Errorf("load source: %w", err)
+				}
+			}
+		} else if is.Open || item.State != StateWaiting {
+			// Only a closure can still change the item, and only its state.
+			return nil
 		}
 		result = "ok"
 		switch {
@@ -216,6 +222,15 @@ func (s *Service) ingestOne(ctx context.Context, kind string, owner uuid.UUID, i
 		return nil
 	})
 	return result, err
+}
+
+// Read access in Linear applies to the whole team, across projects.
+func sameRepositoryOrTeam(src sqlcgen.Source, is Issue) bool {
+	key := src.ExternalKey
+	if src.Kind == KindLinear {
+		key, _ = SplitKey(key)
+	}
+	return key == is.SourceKey
 }
 
 // itemEvent tells the owner of an item that it changed, and nobody else.

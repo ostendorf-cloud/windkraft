@@ -10,9 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
 )
 
@@ -362,5 +365,72 @@ func TestIncomingReconcileFeedsOnlyTheOwner(t *testing.T) {
 
 	if mine, theirs := a.items("").Items, b.items("").Items; len(mine) != 1 || len(theirs) != 0 {
 		t.Errorf("items = %d and %d, want 1 and 0", len(mine), len(theirs))
+	}
+}
+
+func TestIncomingIssueChangesRepository(t *testing.T) {
+	t.Parallel()
+	a := newIncomingEnv(t, incomingOptions{github: true})
+	_, proj := a.githubSource("go")
+	b := a.second()
+	decode[gen.Source](t, b.do(http.MethodPost, "/sources", map[string]any{
+		"kind": "github", "name": "API", "repository": "example/api", "project_id": proj.Id,
+	}), http.StatusCreated)
+	if rec := a.githubHook("issues", "opened"); rec.Code != http.StatusNoContent {
+		t.Fatalf("hook = %d: %s", rec.Code, rec.Body)
+	}
+	before := a.items("waiting").Items
+	if len(before) != 1 {
+		t.Fatalf("waiting items = %+v", before)
+	}
+	a.stub.SetInstalled("example/web", false)
+	a.svc.Reconcile(t.Context())
+
+	send := func(action string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{
+			"action": action, "repository": map[string]string{"full_name": "example/api"},
+			"issue": map[string]any{
+				"node_id": "I_node1", "number": 45, "html_url": "https://github.com/example/api/issues/45",
+				"title": "New title", "body": "New body", "state": "open", "user": map[string]string{"login": "hubot"},
+				"labels": []map[string]string{{"name": "go"}},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := a.hook("github", body, map[string]string{"X-GitHub-Event": "issues", "X-Hub-Signature-256": "sha256=" + mac(githubSecret, body)})
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("hook = %d: %s", rec.Code, rec.Body)
+		}
+	}
+	send("edited")
+	b.wantIssueText("New title", "New body")
+	if diff := cmp.Diff(before, a.items("").Items); diff != "" {
+		t.Errorf("after edit (-want +got):\n%s", diff)
+	}
+
+	changes := a.bus.Subscribe(t.Context())
+	send("closed")
+	before[0].State = "ignored"
+	if diff := cmp.Diff(before, a.items("").Items, cmpopts.IgnoreFields(gen.IncomingItem{}, "UpdatedAt")); diff != "" {
+		t.Errorf("after close (-want +got):\n%s", diff)
+	}
+	other := b.items("ignored").Items
+	if len(other) != 1 {
+		t.Fatalf("ignored items of the second person = %+v", other)
+	}
+	owners := map[uuid.UUID]uuid.UUID{before[0].Id: a.user.ID, other[0].Id: b.user.ID}
+	for range len(owners) {
+		select {
+		case event := <-changes:
+			owner, ok := owners[event.ID]
+			delete(owners, event.ID)
+			if !ok || event.Kind != events.KindIncoming || event.UserID == nil || *event.UserID != owner {
+				t.Errorf("event = %+v, want incoming for %s", event, owner)
+			}
+		default:
+			t.Fatal("missing incoming event")
+		}
 	}
 }

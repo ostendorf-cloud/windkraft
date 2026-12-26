@@ -780,7 +780,7 @@ func (e *incomingEnv) linearHook(team, project string, labels ...string) {
 		ls = append(ls, map[string]string{"name": l})
 	}
 	issue := map[string]any{
-		"id": "lin-1", "identifier": "ENG-12", "number": 12, "title": "Moves", "url": "https://linear.app/x/issue/ENG-12",
+		"id": "lin-1", "identifier": "ENG-12", "number": 12, "title": "In " + team, "description": "Project " + project, "url": "https://linear.app/x/issue/ENG-12",
 		"teamId": team, "state": map[string]any{"type": "started"}, "labels": ls,
 	}
 	if project != "" {
@@ -820,6 +820,14 @@ func (e *incomingEnv) one(source string, tasks int) {
 	}
 }
 
+func (e *incomingEnv) wantIssueText(title, body string) {
+	e.t.Helper()
+	items := e.items("").Items
+	if len(items) != 1 || items[0].Title != title || items[0].Body != body {
+		e.t.Errorf("items = %+v, want one with title %q and body %q", items, title, body)
+	}
+}
+
 func TestIncomingLinearIssueKeepsItsItem(t *testing.T) {
 	t.Parallel()
 	newEnv := func(t *testing.T) (*incomingEnv, gen.Project) {
@@ -848,14 +856,31 @@ func TestIncomingLinearIssueKeepsItsItem(t *testing.T) {
 		e.one("Team", 1)
 	})
 
-	// An issue that left every source is kept up to date, and no rule starts it.
 	t.Run("leaves every source", func(t *testing.T) {
 		t.Parallel()
 		e, proj := newEnv(t)
 		e.linearSource(proj.Id, "Project", "team-1", "proj-1")
 		e.linearHook("team-1", "proj-1")
-		e.linearHook("team-2", "", "go")
+		e.linearHook("team-1", "proj-2", "go")
 		e.one("Project", 0)
+		e.wantIssueText("In team-1", "Project proj-2")
+
+		e.linearHook("team-2", "proj-3", "go")
+		e.svc.Reconcile(t.Context())
+		e.one("Project", 0)
+		e.wantIssueText("In team-1", "Project proj-2")
+
+		other := e.linearSource(proj.Id, "Other", "team-2", "")
+		path := "/sources/" + other.Id.String()
+		decode[gen.Source](t, e.do(http.MethodPatch, path, map[string]any{"enabled": false}), http.StatusOK)
+		e.linearHook("team-2", "proj-3", "go")
+		e.one("Project", 0)
+		e.wantIssueText("In team-1", "Project proj-2")
+
+		decode[gen.Source](t, e.do(http.MethodPatch, path, map[string]any{"enabled": true}), http.StatusOK)
+		e.linearHook("team-2", "proj-3")
+		e.one("Project", 0)
+		e.wantIssueText("In team-2", "Project proj-3")
 	})
 
 	t.Run("two deliveries at the same time", func(t *testing.T) {
