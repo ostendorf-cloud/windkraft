@@ -569,11 +569,21 @@ test.describe('with a session', () => {
     )
     expect(overflow).toBeLessThanOrEqual(0)
 
-    // The mock server still holds a single choice, so only the body is checked.
+    // The mock server still holds a single choice and would refuse the answer, so the test gives it:
+    // the task as the mock holds it.
+    await page.route(`**/tasks/${taskId(4)}/respond`, async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback()
+      const url = route
+        .request()
+        .url()
+        .replace(/\/respond$/, '')
+      await route.fulfill({ response: await route.fetch({ url, method: 'GET' }) })
+    })
     const request = page.waitForRequest((r) => r.url().endsWith('/respond') && r.method() === 'POST')
     await page.getByRole('button', { name: 'Send answers' }).click()
     const body = (await request).postDataJSON() as { answers: Record<string, unknown>[] }
     expect(body.answers).toContainEqual({ question_id: 'q3', none_selected: true })
+    await expect(page.getByText('Response sent')).toBeVisible()
   })
 
   test('the app can be added to the Home Screen: the manifest and its icons load', async ({ page }) => {
