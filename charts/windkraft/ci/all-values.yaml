@@ -34,6 +34,9 @@ api:
   githubAppSecretName: "windkraft-github-app"
   githubApiUrl: "https://ghes.example.com/api/v3"
   linearSecretName: "windkraft-linear"
+  linearUsers:
+    octocat: "octocat@example.com"
+    hubot: "hubot@example.com"
   databaseUrlSecretName: "windkraft-database"
   hostsSecretName: "windkraft-hosts"
   allowedLogins: ["octocat", "hubot"]

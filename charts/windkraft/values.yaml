@@ -68,6 +68,8 @@ api:
   linearApiKeyKey: "api-key"
   # -- Key in that Secret for the webhook secret (`WINDKRAFT_LINEAR_WEBHOOK_SECRET`).
   linearWebhookSecretKey: "webhook-secret"
+  # -- The Linear email of each GitHub login (`WINDKRAFT_LINEAR_USERS`), for example `octocat: octocat@example.com`. A person without an entry can add no Linear source. Used only with `linearSecretName`.
+  linearUsers: {}
   # -- Name of the existing Secret that holds the PostgreSQL connection string (`WINDKRAFT_DATABASE_URL`).
   databaseUrlSecretName: ""
   # -- Key in that Secret.
