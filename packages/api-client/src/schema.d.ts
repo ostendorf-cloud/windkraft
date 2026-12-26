@@ -2814,17 +2814,29 @@ export interface paths {
         };
         /**
          * List the sources of issues
-         * @description Returns the sources, ordered by name, and the kinds this installation
-         *     has credentials for. A kind without credentials is off and cannot be
+         * @description Returns your sources, ordered by name, and the kinds this installation
+         *     has credentials for. A source belongs to the person who added it, and
+         *     nobody else sees it. A kind without credentials is off and cannot be
          *     added.
+         *
+         *     windkraft switches a source off when its owner may no longer sign in or
+         *     read its repository or team. It checks this about every 10 minutes.
          */
         get: operations["listSources"];
         put?: never;
         /**
          * Add a source
-         * @description Adds one GitHub repository or one Linear team. For GitHub the project
-         *     defaults to the project whose repository is the same. A source waits
-         *     for a person unless `start_labels` or `start_authors` say otherwise.
+         * @description Adds one GitHub repository or one Linear team as your source. For GitHub
+         *     the project defaults to the project whose repository is the same. A
+         *     source waits for a person unless `start_labels` or `start_authors` say
+         *     otherwise.
+         *
+         *     You must be able to read the repository or team, also for a source that
+         *     is added switched off. Otherwise the answer is `validation_failed` with
+         *     `not_readable` on `repository` or `team_id`. When the access cannot be
+         *     checked, the answer is `invalid_state`. A repository or team that you
+         *     have a source for already is `not_unique`. Another person may have one
+         *     too.
          */
         post: operations["createSource"];
         delete?: never;
@@ -2842,14 +2854,18 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get a source */
+        /**
+         * Get a source
+         * @description The source of another person is answered with `not_found`, like an unknown one.
+         */
         get: operations["getSource"];
         put?: never;
         post?: never;
         /**
          * Delete a source
          * @description Deletes a source that has no items. A source with items is answered with
-         *     `conflict`: switch it off with `enabled` `false` instead.
+         *     `conflict`: switch it off with `enabled` `false` instead. The source of
+         *     another person is answered with `not_found`.
          */
         delete: operations["deleteSource"];
         options?: never;
@@ -2859,6 +2875,10 @@ export interface paths {
          * @description Changes the fields that are sent. The kind never changes. A GitHub source
          *     with items refuses another repository with `conflict`: add a new source
          *     instead. The same repository in another case is no change.
+         *
+         *     Another repository or team, and switching the source on, need read
+         *     access, as for adding it. The source of another person is answered with
+         *     `not_found`.
          */
         patch: operations["updateSource"];
         trace?: never;
@@ -2872,8 +2892,8 @@ export interface paths {
         };
         /**
          * List incoming items
-         * @description Returns the items of all sources, newest first, with the number of
-         *     items that wait for a person.
+         * @description Returns the items of your sources, newest first, with the number of your
+         *     items that wait for a decision.
          */
         get: operations["listIncomingItems"];
         put?: never;
@@ -2900,7 +2920,8 @@ export interface paths {
          * @description Creates a task in state `new` in the project of the source. The task has
          *     `created_by` `user` with the person. Only a session may call it: a call
          *     with a token is answered with `session_required`. An item that is not
-         *     waiting is answered with `invalid_state`.
+         *     waiting is answered with `invalid_state`. The item of another person is
+         *     answered with `not_found`. The task is visible to everyone.
          */
         post: operations["acceptIncomingItem"];
         delete?: never;
@@ -2924,7 +2945,8 @@ export interface paths {
          * Ignore a waiting item
          * @description Only a session may call it: a call with a token is answered with
          *     `session_required`. An item that is not waiting is answered with
-         *     `invalid_state`.
+         *     `invalid_state`. The item of another person is answered with
+         *     `not_found`.
          */
         post: operations["ignoreIncomingItem"];
         delete?: never;
@@ -4259,7 +4281,7 @@ export interface components {
          * @example unknown_step
          * @enum {string}
          */
-        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "unknown_step" | "unknown_provider_account" | "name_in_history" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "unknown_priority_group" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle" | "step_cycle";
+        FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "not_readable" | "unknown_step" | "unknown_provider_account" | "name_in_history" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "unknown_priority_group" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle" | "step_cycle";
         User: {
             /** Format: uuid */
             id: string;

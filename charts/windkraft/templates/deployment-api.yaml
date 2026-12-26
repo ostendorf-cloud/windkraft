@@ -112,6 +112,14 @@ spec:
                 secretKeyRef:
                   name: {{ . }}
                   key: {{ $.Values.api.linearWebhookSecretKey }}
+            {{- with $.Values.api.linearUsers }}
+            {{- $users := list }}
+            {{- range $login, $email := . }}
+            {{- $users = append $users (printf "%s=%s" $login $email) }}
+            {{- end }}
+            - name: WINDKRAFT_LINEAR_USERS
+              value: {{ join "," $users | quote }}
+            {{- end }}
             {{- end }}
             {{- with .Values.api.githubChecksAppId }}
             - name: WINDKRAFT_GITHUB_CHECKS_APP_ID

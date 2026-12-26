@@ -38,6 +38,16 @@ const MaxBodyBytes = 64 * 1024
 // right.
 var ErrBadSignature = errors.New("incoming: the signature does not match")
 
+// ErrNotInstalled is the error of CanRead when the GitHub App is not installed
+// on the repository, so the access of a person is unknown.
+var ErrNotInstalled = errors.New("incoming: the GitHub App is not installed on the repository")
+
+// Reader is a person whose read access is asked: who they are on GitHub.
+type Reader struct {
+	GitHubID int64
+	Login    string
+}
+
 // Issue is an issue of an external system, as an adapter reads it.
 type Issue struct {
 	// SourceKey is the external key of the source the issue belongs to: owner/repo
@@ -62,6 +72,9 @@ type Issue struct {
 // Adapter speaks to one system.
 type Adapter interface {
 	Kind() string
+	// CanRead reports whether the person may read the place with this external
+	// key. False is a definite no. An error means that it could not be checked.
+	CanRead(ctx context.Context, externalKey string, who Reader) (bool, error)
 	// Verify checks the signature of a delivery. It returns ErrBadSignature.
 	Verify(r *http.Request, body []byte) error
 	// Parse reads a verified delivery. It returns no issue for an event it

@@ -75,6 +75,7 @@ Kubernetes: `>=1.30.0-0`
 | api.instanceLabel | string | `""` | Short label of this installation, for example `stage`, at most 20 characters (`WINDKRAFT_INSTANCE_LABEL`). The web app and `windkraft status` show it. Anyone who reaches the API can read it. Empty shows none. |
 | api.linearApiKeyKey | string | `"api-key"` | Key in that Secret for the API key (`WINDKRAFT_LINEAR_API_KEY`). |
 | api.linearSecretName | string | `""` | Name of the existing Secret that holds the Linear API key and the secret of the Linear webhook. Empty switches Linear issues off. |
+| api.linearUsers | object | `{}` | The Linear email of each GitHub login (`WINDKRAFT_LINEAR_USERS`), for example `octocat: octocat@example.com`. A person without an entry can add no Linear source. Used only with `linearSecretName`. |
 | api.linearWebhookSecretKey | string | `"webhook-secret"` | Key in that Secret for the webhook secret (`WINDKRAFT_LINEAR_WEBHOOK_SECRET`). |
 | api.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`WINDKRAFT_LOG_LEVEL`). |
 | api.migrationDeadlineSeconds | int | `240` |  |

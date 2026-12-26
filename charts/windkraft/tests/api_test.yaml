@@ -204,6 +204,7 @@ tests:
       api.githubAppSecretName: windkraft-github-app
       api.githubApiUrl: https://ghes.example.com/api/v3
       api.linearSecretName: windkraft-linear
+      api.linearUsers: { octocat: octocat@example.com, hubot: hubot@example.com }
     asserts:
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_GITHUB_APP_ID, value: "123456" } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: WINDKRAFT_GITHUB_API_URL, value: "https://ghes.example.com/api/v3" } }
@@ -227,6 +228,9 @@ tests:
           content:
             name: WINDKRAFT_LINEAR_WEBHOOK_SECRET
             valueFrom: { secretKeyRef: { name: windkraft-linear, key: webhook-secret } }
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: WINDKRAFT_LINEAR_USERS, value: "hubot=hubot@example.com,octocat=octocat@example.com" }
 
   - it: needs the Secret of the GitHub App when an App ID is set
     set: { api.githubAppId: "123456" }

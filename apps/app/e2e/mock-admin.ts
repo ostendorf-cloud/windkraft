@@ -1421,6 +1421,9 @@ export function createAdmin(seed: Seed) {
         errors.push({ field: 'repository', code: 'invalid_format' })
       if (body.kind === 'github' && sources.some((item) => item.repository === body.repository))
         errors.push({ field: 'repository', code: 'not_unique' })
+      // The one repository the signed-in person cannot read.
+      if (body.kind === 'github' && body.repository === 'example/private-api')
+        errors.push({ field: 'repository', code: 'not_readable' })
       if (errors.length > 0) return invalid(errors)
       const created: Schemas['Source'] = {
         id: next(),

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 )
 
@@ -113,6 +115,51 @@ func TestLoadIncomingErrors(t *testing.T) {
 			}
 			if strings.Contains(err.Error(), "not a key") {
 				t.Errorf("the error quotes the key: %v", err)
+			}
+		})
+	}
+}
+
+func TestLoadLinearUsers(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, raw string
+		want      map[string]string
+		wantErr   string
+	}{
+		{name: "empty", raw: ""},
+		{name: "one", raw: "octocat=octocat@example.com", want: map[string]string{"octocat": "octocat@example.com"}},
+		{
+			name: "several, logins in lower case", raw: " Octocat = o@example.com , hubot=h@example.com ",
+			want: map[string]string{"octocat": "o@example.com", "hubot": "h@example.com"},
+		},
+		{name: "no equals sign", raw: "octocat o@example.com", wantErr: "entry 1"},
+		{name: "wrong login", raw: "octocat=o@example.com,not a login=x@example.com", wantErr: "entry 2"},
+		{name: "no login", raw: "=o@example.com", wantErr: "entry 1"},
+		{name: "no email address", raw: "octocat=secretname", wantErr: `"octocat" has no email address`},
+		{name: "twice", raw: "octocat=o@example.com,OctoCat=p@example.com", wantErr: `"octocat" is named twice`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env := validEnv()
+			env["WINDKRAFT_LINEAR_USERS"] = tt.raw
+
+			cfg, err := config.Load(lookup(env))
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), "WINDKRAFT_LINEAR_USERS") || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("error = %v, want the setting and %q", err, tt.wantErr)
+				}
+				if strings.Contains(err.Error(), "@example.com") || strings.Contains(err.Error(), "secretname") {
+					t.Errorf("error repeats the address: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if diff := cmp.Diff(tt.want, cfg.Incoming.Linear.Users); diff != "" {
+				t.Errorf("users (-want +got):\n%s", diff)
 			}
 		})
 	}

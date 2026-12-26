@@ -41,6 +41,8 @@ type Event struct {
 	ID        uuid.UUID
 	TaskID    *uuid.UUID
 	ProjectID *uuid.UUID
+	// UserID names the only person who may get the event. Nil is everyone.
+	UserID *uuid.UUID
 }
 
 // Bus delivers events to subscribers.

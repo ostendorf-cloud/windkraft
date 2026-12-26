@@ -4,6 +4,8 @@ package incoming_test
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -281,5 +283,125 @@ func TestDescriptionKeepsTheTextAsData(t *testing.T) {
 	}
 	if !strings.Contains(got, "https://x/1") {
 		t.Errorf("the link is missing: %q", got)
+	}
+}
+
+func TestGitHubCanRead(t *testing.T) {
+	t.Parallel()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	who := incoming.Reader{GitHubID: 7, Login: "octocat"}
+	answer := func(permission string, id int) string {
+		return fmt.Sprintf(`{"permission":%q,"user":{"id":%d}}`, permission, id)
+	}
+	for _, tt := range []struct {
+		name         string
+		installation int
+		status       int
+		body         string
+		want         bool
+		err          bool
+		notInstalled bool
+	}{
+		{name: "read", status: 200, body: answer("read", 7), want: true},
+		{name: "write", status: 200, body: answer("write", 7), want: true},
+		{name: "admin", status: 200, body: answer("admin", 7), want: true},
+		{name: "none", status: 200, body: answer("none", 7)},
+		{name: "another account", status: 200, body: answer("admin", 8)},
+		{name: "no account", status: 200, body: `{"permission":"read"}`},
+		{name: "unknown login", status: 404},
+		{name: "not installed", installation: 404, err: true, notInstalled: true},
+		{name: "renamed", installation: 301, err: true, notInstalled: true},
+		{name: "the installation fails", installation: 500, err: true},
+		{name: "unauthorized", status: 401, err: true},
+		{name: "forbidden", status: 403, err: true},
+		{name: "rate limited", status: 429, err: true},
+		{name: "server error", status: 500, err: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/o/r/installation":
+					if tt.installation != 0 {
+						w.WriteHeader(tt.installation)
+						return
+					}
+					_, _ = io.WriteString(w, `{"id":1}`)
+				case "/app/installations/1/access_tokens":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = io.WriteString(w, `{"token":"t","expires_at":"2999-01-01T00:00:00Z"}`)
+				case "/repos/o/r/collaborators/octocat/permission":
+					w.WriteHeader(tt.status)
+					_, _ = io.WriteString(w, tt.body)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			client := srv.Client()
+			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			g := incoming.NewGitHub(incoming.GitHubOptions{AppID: "1", Key: key, APIURL: srv.URL, Client: client})
+
+			got, err := g.CanRead(t.Context(), "o/r", who)
+
+			if got != tt.want || (err != nil) != tt.err || errors.Is(err, incoming.ErrNotInstalled) != tt.notInstalled {
+				t.Errorf("CanRead = %v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestLinearCanRead(t *testing.T) {
+	t.Parallel()
+	answer := func(visibility string, member, full bool) string {
+		members := ""
+		if member {
+			members = `{"id":"u1"}`
+		}
+		return fmt.Sprintf(`{"data":{"teams":{"nodes":[{"id":"team-1","visibility":%q,"members":{"nodes":[%s]}}]},"users":{"nodes":[{"id":"u1","canAccessAnyPublicTeam":%t}]}}}`,
+			visibility, members, full)
+	}
+	for _, tt := range []struct {
+		name  string
+		login string
+		body  string
+		want  bool
+		err   bool
+	}{
+		{name: "member of a private team", login: "Octocat", body: answer("private", true, true), want: true},
+		{name: "member of a restricted team", login: "octocat", body: answer("restricted", true, true), want: true},
+		{name: "public team", login: "octocat", body: answer("public", false, true), want: true},
+		{name: "guest on a public team", login: "octocat", body: answer("public", false, false)},
+		{name: "private team", login: "octocat", body: answer("private", false, true)},
+		{name: "restricted team", login: "octocat", body: answer("restricted", false, true)},
+		{name: "no such team", login: "octocat", body: `{"data":{"teams":{"nodes":[]},"users":{"nodes":[{"id":"u1","canAccessAnyPublicTeam":true}]}}}`},
+		{name: "no such user", login: "octocat", body: `{"data":{"teams":{"nodes":[{"id":"team-1","visibility":"public","members":{"nodes":[]}}]},"users":{"nodes":[]}}}`},
+		{name: "no entry asks nobody", login: "hubot"},
+		{name: "a GraphQL error is no answer", login: "octocat", body: `{"errors":[{"message":"boom"}]}`, err: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.body == "" {
+					t.Error("asked Linear")
+				}
+				raw, _ := io.ReadAll(r.Body)
+				if !strings.Contains(string(raw), `"email":"octocat@example.com"`) || !strings.Contains(string(raw), `"team":"team-1"`) {
+					t.Errorf("request = %s", raw)
+				}
+				_, _ = io.WriteString(w, tt.body)
+			}))
+			t.Cleanup(srv.Close)
+			l := incoming.NewLinear(incoming.LinearOptions{APIURL: srv.URL, Client: srv.Client(), Users: map[string]string{"octocat": "octocat@example.com"}})
+
+			got, err := l.CanRead(t.Context(), "team-1/project-1", incoming.Reader{Login: tt.login})
+
+			if got != tt.want || (err != nil) != tt.err {
+				t.Errorf("CanRead = %v, %v", got, err)
+			}
+		})
 	}
 }

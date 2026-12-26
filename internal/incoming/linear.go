@@ -39,6 +39,8 @@ type Linear struct {
 	api    string
 	client *http.Client
 	now    func() time.Time
+	// users is the Linear email of each GitHub login in lower case.
+	users map[string]string
 }
 
 // LinearOptions are the inputs of the Linear adapter.
@@ -48,11 +50,14 @@ type LinearOptions struct {
 	APIURL        string
 	Client        *http.Client
 	Now           func() time.Time
+	// Users names the Linear email of each GitHub login in lower case. A person
+	// without an entry may read no team.
+	Users map[string]string
 }
 
 // NewLinear returns the adapter.
 func NewLinear(o LinearOptions) *Linear {
-	l := &Linear{key: o.APIKey, secret: []byte(o.WebhookSecret), api: o.APIURL, client: o.Client, now: o.Now}
+	l := &Linear{key: o.APIKey, secret: []byte(o.WebhookSecret), api: o.APIURL, client: o.Client, now: o.Now, users: o.Users}
 	if l.client == nil {
 		l.client = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
@@ -202,6 +207,55 @@ const linearListQuery = `query($filter: IssueFilter, $after: String) {
 func SplitKey(key string) (team, project string) {
 	team, project, _ = strings.Cut(key, "/")
 	return team, project
+}
+
+type linearNode struct {
+	ID string `json:"id"`
+}
+
+const linearAccessQuery = `query($team: ID!, $email: String!) {
+  teams(filter: {id: {eq: $team}}) { nodes { id visibility members(filter: {email: {eqIgnoreCase: $email}}, first: 1) { nodes { id } } } }
+  users(filter: {email: {eqIgnoreCase: $email}}) { nodes { id canAccessAnyPublicTeam } }
+}`
+
+// CanRead looks up the Linear user of the person. They may read a team they are
+// a member of, and a public team unless Linear limits them to their teams, as it
+// does for guests. A private or restricted team needs membership.
+func (l *Linear) CanRead(ctx context.Context, externalKey string, who Reader) (bool, error) {
+	email := l.users[strings.ToLower(who.Login)]
+	if email == "" {
+		return false, nil
+	}
+	team, _ := SplitKey(externalKey)
+	var data struct {
+		Teams struct {
+			Nodes []struct {
+				ID         string `json:"id"`
+				Visibility string `json:"visibility"`
+				Members    struct {
+					Nodes []linearNode `json:"nodes"`
+				} `json:"members"`
+			} `json:"nodes"`
+		} `json:"teams"`
+		Users struct {
+			Nodes []struct {
+				ID                     string `json:"id"`
+				CanAccessAnyPublicTeam bool   `json:"canAccessAnyPublicTeam"`
+			} `json:"nodes"`
+		} `json:"users"`
+	}
+	if err := l.query(ctx, linearAccessQuery, map[string]any{"team": team, "email": email}, &data); err != nil {
+		return false, err
+	}
+	for _, t := range data.Teams.Nodes {
+		for _, u := range data.Users.Nodes {
+			member := slices.Contains(t.Members.Nodes, linearNode{ID: u.ID})
+			if member || (t.Visibility == "public" && u.CanAccessAnyPublicTeam) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // List returns the open issues of the team, and of the project when the

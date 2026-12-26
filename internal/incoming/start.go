@@ -12,7 +12,6 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
-	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -82,7 +81,7 @@ func start(ctx context.Context, tx *engine.Tx, src sqlcgen.Source, item sqlcgen.
 	if err != nil {
 		return item, fmt.Errorf("start item: %w", err)
 	}
-	tx.Publish(events.Event{Kind: events.KindIncoming, ID: out.ID})
+	tx.Publish(itemEvent(out))
 	return out, nil
 }
 

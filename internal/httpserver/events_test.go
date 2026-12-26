@@ -203,3 +203,61 @@ func TestEventStreamEndsWhenTheClientGoes(t *testing.T) {
 	cancel()
 	untilClosed(t, lines)
 }
+
+// asUser accepts every session as this user.
+type asUser struct{ id uuid.UUID }
+
+func (asUser) CheckSession(context.Context, string) error { return nil }
+
+func (a asUser) Authenticate(context.Context, string) (auth.User, uuid.UUID, error) {
+	return auth.User{ID: a.id}, uuid.Nil, nil
+}
+
+func (asUser) SessionCookieName() string { return "__Host-session" }
+
+// sent is a bus that has these events for a subscriber and then closes.
+type sent []events.Event
+
+func (sent) Publish(events.Event) {}
+
+func (s sent) Subscribe(context.Context) <-chan events.Event {
+	ch := make(chan events.Event, len(s))
+	for _, e := range s {
+		ch <- e
+	}
+	close(ch)
+	return ch
+}
+
+// An event of one person, for example about their incoming item, reaches no
+// other. An event without a person reaches everyone.
+func TestEventStreamKeepsTheEventsOfAPersonToThem(t *testing.T) {
+	t.Parallel()
+	owner, other := uuid.New(), uuid.New()
+	mine, everyones := uuid.New(), uuid.New()
+	bus := sent{{Kind: events.KindIncoming, ID: mine, UserID: &owner}, {Kind: events.KindTask, ID: everyones}}
+	for _, tt := range []struct {
+		name string
+		user uuid.UUID
+		mine bool
+	}{{"the owner", owner, true}, {"another user", other, false}} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			h, _, _ := newTestHandler(t, func(o *httpserver.Options) { o.Events, o.Sessions = bus, asUser{id: tt.user} })
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v1/events", nil)
+			req.Host = testHost
+			req.Header.Set("Cookie", "__Host-session=x")
+			rec := httptest.NewRecorder()
+
+			h.ServeHTTP(rec, req)
+
+			got := rec.Body.String()
+			if strings.Contains(got, mine.String()) != tt.mine || !strings.Contains(got, everyones.String()) {
+				t.Errorf("status %d, stream = %q", rec.Code, got)
+			}
+			if strings.Contains(got, "user_id") || strings.Contains(got, owner.String()) {
+				t.Errorf("the event names the owner: %q", got)
+			}
+		})
+	}
+}

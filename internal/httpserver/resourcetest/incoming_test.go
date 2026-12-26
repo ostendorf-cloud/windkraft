@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -63,6 +64,32 @@ type linearFake struct {
 	comments map[string]string
 	edits    int
 	creates  int
+	// teams overrides the default, a public team without members. guests are
+	// the emails of users who may not access public teams.
+	teams  map[string]linearTeam
+	guests map[string]bool
+}
+
+type linearTeam struct {
+	visibility string
+	members    []string
+}
+
+// access answers the query of the read access: every email is a user with the
+// same ID as the email.
+func (l *linearFake) access(team, email string) map[string]any {
+	t, ok := l.teams[team]
+	if !ok {
+		t = linearTeam{visibility: "public"}
+	}
+	members := []map[string]string{}
+	if slices.Contains(t.members, email) {
+		members = append(members, map[string]string{"id": email})
+	}
+	return map[string]any{
+		"teams": map[string]any{"nodes": []map[string]any{{"id": team, "visibility": t.visibility, "members": map[string]any{"nodes": members}}}},
+		"users": map[string]any{"nodes": []map[string]any{{"id": email, "canAccessAnyPublicTeam": !l.guests[email]}}},
+	}
 }
 
 func (l *linearFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +106,8 @@ func (l *linearFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var data map[string]any
 	switch {
+	case strings.Contains(in.Query, "canAccessAnyPublicTeam"):
+		data = l.access(fmt.Sprint(in.Variables["team"]), fmt.Sprint(in.Variables["email"]))
 	case strings.Contains(in.Query, "commentCreate"):
 		l.creates++
 		id := fmt.Sprintf("c%d", l.creates)
@@ -100,10 +129,14 @@ type incomingEnv struct {
 	svc    *incoming.Service
 	stub   *githubstub.Stub
 	linear *linearFake
+	// refused are the logins that may no longer sign in.
+	refused *sync.Map
 }
 
 type incomingOptions struct {
 	github, linear bool
+	// linearUsers replaces the default map of LINEAR_USERS.
+	linearUsers map[string]string
 }
 
 func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
@@ -121,7 +154,7 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	eng := engine.NewService(engine.Options{Pool: pool, Bus: bus, Logger: logger, AppURL: origin})
 
-	stub := githubstub.New(githubstub.Config{})
+	stub := githubstub.New(githubstub.Config{User: githubstub.User{ID: 1, Login: "tester"}})
 	ghServer := httptest.NewServer(stub.Handler())
 	t.Cleanup(ghServer.Close)
 	linear := &linearFake{comments: map[string]string{}}
@@ -138,10 +171,19 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 		adapters = append(adapters, incoming.NewGitHub(incoming.GitHubOptions{AppID: "77", Key: key, WebhookSecret: githubSecret, APIURL: ghServer.URL, Client: ghServer.Client()}))
 	}
 	if o.linear {
-		adapters = append(adapters, incoming.NewLinear(incoming.LinearOptions{APIKey: "lin_key", WebhookSecret: linearSecret, APIURL: linServer.URL, Client: linServer.Client()}))
+		users := o.linearUsers
+		if users == nil {
+			users = map[string]string{"tester": "tester@example.com", "hubot": "hubot@example.com"}
+		}
+		adapters = append(adapters, incoming.NewLinear(incoming.LinearOptions{
+			APIKey: "lin_key", WebhookSecret: linearSecret, APIURL: linServer.URL, Client: linServer.Client(),
+			Users: users,
+		}))
 	}
+	refused := &sync.Map{}
 	svc := incoming.New(incoming.Options{
 		Engine: eng, Adapters: adapters, Logger: logger, Backoff: []time.Duration{time.Millisecond, time.Millisecond},
+		Allowed: func(_ int64, login string) bool { _, no := refused.Load(login); return !no },
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -159,8 +201,28 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	e.h, e.logs, e.svc, e.bus = h, logs, eng, bus
-	return &incomingEnv{env: e, svc: svc, stub: stub, linear: linear}
+	e.h, e.logs, e.svc, e.bus, e.api, e.logger = h, logs, eng, bus, api, logger
+	return &incomingEnv{env: e, svc: svc, stub: stub, linear: linear, refused: refused}
+}
+
+// second signs in another person on the same server.
+func (e *incomingEnv) second() *incomingEnv {
+	e.t.Helper()
+	user := auth.User{ID: uuid.New(), Login: "hubot"}
+	e.exec(`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES ($1, 2, 'hubot', 'https://example.com/b.png', now(), now())`, user.ID)
+	e.stub.AddUser(githubstub.User{ID: 2, Login: "hubot"})
+	h, err := httpserver.New(httpserver.Options{
+		Logger: e.logger, Metrics: httpserver.NewMetrics(), Database: e.pool, AllowedOrigins: []string{origin}, AllowedHosts: []string{host},
+		API: e.api, Events: e.bus, Sessions: allowAll{user: user}, Tokens: tokenAuth{user: user}, Incoming: e.svc, Orchestrator: e.api.Orchestrator(),
+	})
+	if err != nil {
+		e.t.Fatalf("New: %v", err)
+	}
+	base := *e.env
+	base.h, base.user = h, user
+	other := *e
+	other.env = &base
+	return &other
 }
 
 func mac(secret string, body []byte) string {
@@ -718,7 +780,7 @@ func (e *incomingEnv) linearHook(team, project string, labels ...string) {
 		ls = append(ls, map[string]string{"name": l})
 	}
 	issue := map[string]any{
-		"id": "lin-1", "identifier": "ENG-12", "number": 12, "title": "Moves", "url": "https://linear.app/x/issue/ENG-12",
+		"id": "lin-1", "identifier": "ENG-12", "number": 12, "title": "In " + team, "description": "Project " + project, "url": "https://linear.app/x/issue/ENG-12",
 		"teamId": team, "state": map[string]any{"type": "started"}, "labels": ls,
 	}
 	if project != "" {
@@ -758,6 +820,14 @@ func (e *incomingEnv) one(source string, tasks int) {
 	}
 }
 
+func (e *incomingEnv) wantIssueText(title, body string) {
+	e.t.Helper()
+	items := e.items("").Items
+	if len(items) != 1 || items[0].Title != title || items[0].Body != body {
+		e.t.Errorf("items = %+v, want one with title %q and body %q", items, title, body)
+	}
+}
+
 func TestIncomingLinearIssueKeepsItsItem(t *testing.T) {
 	t.Parallel()
 	newEnv := func(t *testing.T) (*incomingEnv, gen.Project) {
@@ -786,14 +856,31 @@ func TestIncomingLinearIssueKeepsItsItem(t *testing.T) {
 		e.one("Team", 1)
 	})
 
-	// An issue that left every source is kept up to date, and no rule starts it.
 	t.Run("leaves every source", func(t *testing.T) {
 		t.Parallel()
 		e, proj := newEnv(t)
 		e.linearSource(proj.Id, "Project", "team-1", "proj-1")
 		e.linearHook("team-1", "proj-1")
-		e.linearHook("team-2", "", "go")
+		e.linearHook("team-1", "proj-2", "go")
 		e.one("Project", 0)
+		e.wantIssueText("In team-1", "Project proj-2")
+
+		e.linearHook("team-2", "proj-3", "go")
+		e.svc.Reconcile(t.Context())
+		e.one("Project", 0)
+		e.wantIssueText("In team-1", "Project proj-2")
+
+		other := e.linearSource(proj.Id, "Other", "team-2", "")
+		path := "/sources/" + other.Id.String()
+		decode[gen.Source](t, e.do(http.MethodPatch, path, map[string]any{"enabled": false}), http.StatusOK)
+		e.linearHook("team-2", "proj-3", "go")
+		e.one("Project", 0)
+		e.wantIssueText("In team-1", "Project proj-2")
+
+		decode[gen.Source](t, e.do(http.MethodPatch, path, map[string]any{"enabled": true}), http.StatusOK)
+		e.linearHook("team-2", "proj-3")
+		e.one("Project", 0)
+		e.wantIssueText("In team-2", "Project proj-3")
 	})
 
 	t.Run("two deliveries at the same time", func(t *testing.T) {

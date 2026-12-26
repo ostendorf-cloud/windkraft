@@ -90,6 +90,9 @@ func eventsHandler(bus events.Bus, keepAlive time.Duration, perUser int) http.Ha
 				if !ok {
 					return
 				}
+				if e.UserID != nil && *e.UserID != user.ID {
+					continue
+				}
 				if err := write(func() error { return writeEvent(w, e) }); err != nil {
 					return
 				}

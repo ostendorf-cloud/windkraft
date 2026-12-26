@@ -64,7 +64,11 @@ async function toggle(source: Schemas['Source']) {
     await mutations.updateSource.mutateAsync({ id: source.id, changes: { enabled: !source.enabled } })
     notify.success(source.enabled ? t('source.disabled') : t('source.enabledDone'))
   } catch (error) {
-    notify.failure(error)
+    // A refusal names a field of the source, for example a place the person cannot read. There is no form
+    // here, so the toast says what the field would.
+    const [field] = Object.values(describeFailure(error).fields)
+    if (field) notify.error(t(field))
+    else notify.failure(error)
   }
 }
 

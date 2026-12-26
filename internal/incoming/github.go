@@ -218,6 +218,40 @@ func (g *GitHub) Report(ctx context.Context, src sqlcgen.Source, item sqlcgen.In
 	return strconv.FormatInt(out.ID, 10), nil
 }
 
+// CanRead asks GitHub for the permission of the login on the repository. The
+// ID of the account must be the one of the person, so a login that another
+// account took over counts for nothing.
+func (g *GitHub) CanRead(ctx context.Context, repo string, who Reader) (bool, error) {
+	var out struct {
+		Permission string `json:"permission"`
+		User       *struct {
+			ID int64 `json:"id"`
+		} `json:"user"`
+	}
+	path := "/collaborators/" + url.PathEscape(who.Login) + "/permission"
+	status, err := g.repoCall(ctx, repo, http.MethodGet, path, nil, &out)
+	if status == http.StatusNotFound {
+		// The cached token may be of an installation that no longer has the
+		// repository: look again before this counts as a no.
+		g.mu.Lock()
+		id := g.installs[repo]
+		g.mu.Unlock()
+		g.forget(repo, id)
+		status, err = g.repoCall(ctx, repo, http.MethodGet, path, nil, &out)
+		if status == http.StatusNotFound {
+			return false, nil
+		}
+	}
+	if err != nil {
+		return false, err
+	}
+	switch out.Permission {
+	case "read", "write", "admin":
+		return out.User != nil && out.User.ID == who.GitHubID, nil
+	}
+	return false, nil
+}
+
 // repoCall calls a path below /repos/{owner}/{repo} with an installation token.
 // It returns the status of that call, and 0 when the call was not reached.
 func (g *GitHub) repoCall(ctx context.Context, repo, method, path string, in, out any) (int, error) {
@@ -271,7 +305,12 @@ func (g *GitHub) installation(ctx context.Context, repo string) (int64, error) {
 	var out struct {
 		ID int64 `json:"id"`
 	}
-	if _, err := g.do(ctx, http.MethodGet, "/repos/"+repo+"/installation", jwt, nil, &out); err != nil {
+	status, err := g.do(ctx, http.MethodGet, "/repos/"+repo+"/installation", jwt, nil, &out)
+	// GitHub answers 301 for a repository that was renamed.
+	if status == http.StatusNotFound || status == http.StatusMovedPermanently {
+		return 0, fmt.Errorf("find the installation of the App: %w: %w", ErrNotInstalled, err)
+	}
+	if err != nil {
 		return 0, fmt.Errorf("find the installation of the App: %w", err)
 	}
 	g.mu.Lock()

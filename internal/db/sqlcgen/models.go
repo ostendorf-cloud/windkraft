@@ -273,6 +273,7 @@ type IncomingItem struct {
 	ReportedStatus  *string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	OwnerUserID     uuid.UUID
 }
 
 type Initiative struct {
@@ -1043,6 +1044,7 @@ type Source struct {
 	ReconciledAt *time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	OwnerUserID  uuid.UUID
 }
 
 type SplitPrice struct {

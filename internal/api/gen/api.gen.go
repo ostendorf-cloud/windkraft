@@ -509,6 +509,7 @@ const (
 	NameInHistory           FieldErrorCode = "name_in_history"
 	NotAQueueStep           FieldErrorCode = "not_a_queue_step"
 	NotInRepository         FieldErrorCode = "not_in_repository"
+	NotReadable             FieldErrorCode = "not_readable"
 	NotUnique               FieldErrorCode = "not_unique"
 	OutOfRange              FieldErrorCode = "out_of_range"
 	OutcomesDoNotFit        FieldErrorCode = "outcomes_do_not_fit"
@@ -552,6 +553,8 @@ func (e FieldErrorCode) Valid() bool {
 	case NotAQueueStep:
 		return true
 	case NotInRepository:
+		return true
+	case NotReadable:
 		return true
 	case NotUnique:
 		return true

@@ -150,6 +150,16 @@
           "type": "string",
           "minLength": 1
         },
+        "linearUsers": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[^,]*@[^,]*$"
+          }
+        },
         "databaseUrlSecretName": {
           "type": "string"
         },

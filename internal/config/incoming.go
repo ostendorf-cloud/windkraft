@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 )
@@ -53,6 +54,9 @@ type Linear struct {
 	WebhookSecret Secret
 	// APIURL is the GraphQL endpoint, for tests.
 	APIURL string
+	// Users is the Linear email of each GitHub login in lower case. A person
+	// without an entry may add no Linear source.
+	Users map[string]string
 }
 
 // Enabled reports whether Linear issues are on.
@@ -112,7 +116,36 @@ func loadIncoming(r *reader) Incoming {
 		r.fail("LINEAR_API_KEY", errors.New("set the API key and the webhook secret together, or neither"))
 	}
 	checkHTTPURL(r, "LINEAR_API_URL", l.APIURL)
+	in.Linear.Users = loadLinearUsers(r)
 	return in
+}
+
+// loadLinearUsers reads LINEAR_USERS: entries login=email, separated by
+// commas. An error names the login or the place of the entry, never the email.
+func loadLinearUsers(r *reader) map[string]string {
+	const name = "LINEAR_USERS"
+	var users map[string]string
+	for i, entry := range splitList(r.value(name, "")) {
+		login, email, found := strings.Cut(entry, "=")
+		login, email = strings.TrimSpace(login), strings.TrimSpace(email)
+		switch {
+		case !found || !loginPattern.MatchString(login):
+			r.fail(name, fmt.Errorf("entry %d is not login=email with a GitHub login", i+1))
+		case !strings.Contains(email, "@"):
+			r.fail(name, fmt.Errorf("the entry of %q has no email address", login))
+		default:
+			login = strings.ToLower(login)
+			if _, twice := users[login]; twice {
+				r.fail(name, fmt.Errorf("%q is named twice", login))
+				continue
+			}
+			if users == nil {
+				users = map[string]string{}
+			}
+			users[login] = email
+		}
+	}
+	return users
 }
 
 func checkHTTPURL(r *reader, name, raw string) {

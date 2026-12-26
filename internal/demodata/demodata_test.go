@@ -343,6 +343,37 @@ func TestAPersonThatSignedInDoesNotCount(t *testing.T) {
 	}
 }
 
+// A source is only its owner's to see, so a person who signed in before the
+// load owns the demo sources, and else a demo person does.
+func TestLoadGivesTheSourcesToThePerson(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		signedIn []string
+		want     string
+	}{
+		{"nobody signed in", nil, "demo_anna"},
+		{"the first who signed in", []string{"octocat", "hubot"}, "octocat"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			pool := newPool(t)
+			for i, login := range tt.signedIn {
+				if _, err := pool.Exec(t.Context(), `INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at)
+					VALUES (uuidv7(), $1, $2, '', now() + make_interval(secs => $3), now())`, i+1, login, i+1); err != nil {
+					t.Fatalf("insert %s: %v", login, err)
+				}
+			}
+			mustLoad(t, pool)
+			got := values(t, pool, `SELECT DISTINCT u.github_login FROM users u
+				JOIN (SELECT owner_user_id FROM sources UNION ALL SELECT owner_user_id FROM incoming_items) o ON o.owner_user_id = u.id`)
+			if len(got) != 1 || got[0] != tt.want {
+				t.Errorf("owners = %v, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestAnErrorRollsEverythingBack(t *testing.T) {
 	t.Parallel()
 	pool := newPool(t)
