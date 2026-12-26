@@ -87,7 +87,7 @@ func (a AccountInfo) Quota(now time.Time) *int {
 type Candidate struct {
 	// Account is nil when the account has no row.
 	Account *AccountInfo
-	// HasBudget is true when the account has a monthly budget.
+	// HasBudget is true when the account has a daily or a monthly budget.
 	HasBudget bool
 	// SignInState and SignInKind are what the runner reported for the host of the capacity.
 	// An empty or unknown state counts as not known and never blocks.
@@ -95,7 +95,7 @@ type Candidate struct {
 	SignInKind  string
 	// Paused is true while a usage limit pause applies to the account and the agent type.
 	Paused bool
-	// BudgetSpent is true when the account spent its budget this month.
+	// BudgetSpent is true when the account spent its daily or its monthly budget.
 	BudgetSpent bool
 	// ProjectPrivate is true when the repository of the project is private.
 	ProjectPrivate bool
