@@ -375,7 +375,7 @@ test('a long unbroken account name stays inside its card, in German and dark at 
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/de-DE')
   await expect(page.getByRole('heading', { name: 'Konten', level: 2 })).toBeVisible()
-  await expect(page.getByText('kein Konto, startet keinen Lauf')).toBeVisible()
+  await expect(page.getByText('Kein Konto zugewiesen, keine Läufe möglich')).toBeVisible()
   const parts = [
     page.getByTestId('overview-host').first(),
     page.getByTestId('provider-tile').filter({ hasText: name }),

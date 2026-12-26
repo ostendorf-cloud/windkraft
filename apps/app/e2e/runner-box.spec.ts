@@ -26,7 +26,7 @@ const texts = {
   },
   'de-DE': {
     off: 'Agenten laufen ohne Box',
-    offText: 'können die Anmeldungen des Runners lesen',
+    offText: 'können die Zugangsdaten des Runners lesen',
     unavailable: 'Dieser Runner lehnt Läufe ab',
     earlier: 'Dieser Runner stammt aus einem früheren Release.',
     link: 'Anleitung zum Upgrade',

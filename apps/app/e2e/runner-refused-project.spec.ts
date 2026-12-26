@@ -7,7 +7,7 @@ const reason = `mise install failed in the repository: ${'y'.repeat(200)}`
 
 const cases = [
   { locale: 'en-US', line: `Refuses runs of ${project} until `, details: 'Show details' },
-  { locale: 'de-DE', line: `keine Läufe von ${project} an`, details: 'Details zeigen' },
+  { locale: 'de-DE', line: `keine Läufe für das Projekt ${project} an`, details: 'Details zeigen' },
 ]
 
 for (const text of cases) {

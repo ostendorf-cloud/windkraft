@@ -621,7 +621,7 @@
     "lastSeen": "Zuletzt gesehen {time}",
     "empty": {
       "title": "Keine Runner gefunden",
-      "text": "Ein Runner ist ein Rechner, auf dem die Agenten für deine Aufgaben laufen. Registriere hier einen und starte ihn auf dem Rechner mit dem Token, das du bekommst."
+      "text": "Auf einem Runner arbeiten die Agenten an deinen Aufgaben. Registriere hier einen Runner und starte ihn mit dem neuen Token auf deinem Rechner."
     },
     "metrics": {
       "unknown": "–",
@@ -629,8 +629,8 @@
     },
     "status": {
       "notReady": "Nicht bereit: {cause}",
-      "refused": "Nimmt keine Läufe an bis {time}",
-      "refusedProject": "Nimmt bis {time} keine Läufe von {project} an",
+      "refused": "Nimmt bis {time} keine Läufe an",
+      "refusedProject": "Nimmt bis {time} keine Läufe für das Projekt {project} an",
       "disconnected": "Nicht verbunden seit {time}"
     },
     "slots": "{used} von {n} Slots | {used} von {n} Slot | {used} von {n} Slots",
@@ -643,15 +643,15 @@
       "login": "Git kann sich nicht anmelden",
       "host_key": "Git vertraut dem SSH-Host-Schlüssel nicht",
       "network": "der Git-Host ist nicht erreichbar",
-      "disk": "die Festplatte des Hosts ist voll oder nicht beschreibbar",
+      "disk": "die Festplatte des Hosts ist voll, fast voll oder nicht beschreibbar",
       "preflight": "die Prüfung des Hosts ist fehlgeschlagen"
     },
     "message": {
-      "versionMismatch": "{program} {version} ist nicht die geprüfte Version {verified}",
+      "versionMismatch": "Für {program} ist Version {verified} geprüft. Installiert ist Version {version}.",
       "programUnavailable": "{program} fehlt oder startet nicht",
       "notSignedIn": "{program} ist nicht angemeldet",
-      "pluginMissing": "Das verlangte Plugin {plugin} fehlt",
-      "pluginVersion": "Das verlangte Plugin {plugin} hat nicht die Version {version}",
+      "pluginMissing": "Das erforderliche Plugin {plugin} fehlt",
+      "pluginVersion": "Das erforderliche Plugin {plugin} hat nicht die Version {version}",
       "gitMissing": "git fehlt oder startet nicht",
       "ghMissing": "gh fehlt",
       "ghLogin": "gh ist nicht angemeldet",
@@ -670,7 +670,7 @@
       "done": "Pausiert: Der Rechner kann ausgeschaltet werden"
     },
     "outside": {
-      "runsLeft": "{count} Lauf läuft noch. | {count} Läufe laufen noch.",
+      "runsLeft": "Noch {count} Lauf ist aktiv. | Noch {count} Läufe sind aktiv.",
       "checksLeft": "{count} Prüfung läuft noch. | {count} Prüfungen laufen noch.",
       "done": "Der Rechner kann ausgeschaltet werden.",
       "again": "Nimmt wieder Arbeit an: {time}."
@@ -1256,62 +1256,62 @@
     "create": {
       "button": "Neuer Runner",
       "title": "Neuer Runner",
-      "description": "Registriere einen Rechner, auf dem Agenten laufen. Du bekommst einmal ein Token. Damit startest du den Runner auf dem Rechner.",
+      "description": "Registriere den Rechner, auf dem die Agenten arbeiten sollen. Du siehst das Token nur einmal und brauchst es, um den Runner auf dem Rechner zu starten.",
       "submit": "Runner anlegen",
       "tokenTitle": "Token des neuen Runners"
     },
     "edit": {
       "button": "Bearbeiten",
       "title": "Runner bearbeiten",
-      "description": "Ändere Name, Runner-Priorität, Slots oder Zeiten. Ein pausierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
+      "description": "Ändere den Namen, die Runner-Priorität, die Slots oder die Zeiten. Wenn du den Runner pausierst, schließt er bereits gestartete Läufe ab und nimmt keine neue Arbeit an.",
       "submit": "Speichern",
       "done": "Runner gespeichert"
     },
     "field": {
       "name": "Name",
       "priority": "Runner-Priorität",
-      "priorityHint": "Sind mehrere Runner für eine Aufgabe frei, bekommt sie der mit der höheren Zahl. -100 bis 100, 0 ist normal.",
+      "priorityHint": "Sind mehrere Runner frei, bekommt der Runner mit der höchsten Zahl die Aufgabe. Du kannst einen Wert von -100 bis 100 wählen. Der Standard ist 0.",
       "slots": "Slots",
-      "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
+      "slotsHint": "Lege für jedes Agentenprogramm fest, wie viele Läufe der Runner gleichzeitig ausführen darf.",
       "slotsFor": "Slots für {type}",
       "readAccess": "Lesezugriff für Agenten",
-      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen.",
+      "readAccessHint": "Agenten auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows in windkraft lesen.",
       "slotsForAccount": "Slots für {type}, Konto {account}"
     },
     "rotate": {
       "button": "Token ersetzen",
       "title": "Token von {name} ersetzen?",
-      "lost": "Das alte Token gilt ab sofort nicht mehr, und der Runner wird getrennt. Hinterlege das neue Token auf dem Runner, sonst kann er sich nicht wieder verbinden.",
+      "lost": "Das alte Token wird sofort ungültig und die Verbindung zum Runner wird getrennt. Hinterlege das neue Token auf dem Runner, damit er sich wieder verbinden kann.",
       "confirm": "Token ersetzen",
       "tokenTitle": "Neues Token von {name}"
     },
     "box": {
       "off": {
         "title": "Agenten laufen ohne Box",
-        "text": "Die Einstellungen dieses Runners erlauben das. Seine Agenten können die Anmeldungen des Runners lesen."
+        "text": "Dieser Runner ist so eingestellt, dass Agenten ohne Box arbeiten dürfen. Sie können die Zugangsdaten des Runners lesen."
       },
       "unavailable": {
         "title": "Dieser Runner lehnt Läufe ab",
-        "text": "Er kann die Box nicht aufbauen, in der Agenten laufen."
+        "text": "Der Runner kann die Box für die Agenten nicht einrichten."
       },
       "reason": "Grund: {reason}",
-      "earlier": "Dieser Runner stammt aus einem früheren Release. Vor dem Update: Unter Linux braucht die nächste Version bubblewrap und auf von Hand eingerichteten Hosts eine Unit ohne RestrictSUIDSGID und ProtectKernelTunables.",
+      "earlier": "Dieser Runner stammt aus einem früheren Release. Unter Linux braucht die nächste Version bubblewrap. Installiere es vor dem Update. Hast du den Host von Hand eingerichtet, entferne vorher auch RestrictSUIDSGID und ProtectKernelTunables aus der systemd-Unit des Runners.",
       "upgradeGuide": "Anleitung zum Upgrade"
     },
     "version": "Version {version}",
     "noCapacity": "keine Slots",
     "problems": "Probleme des Runners",
-    "refused": "Nimmt keine Läufe an bis {time}: {reason}",
-    "refusedProject": "Nimmt bis {time} keine Läufe von {project} an: {reason}",
+    "refused": "Nimmt bis {time} keine Läufe an: {reason}",
+    "refusedProject": "Nimmt bis {time} keine Läufe für das Projekt {project} an: {reason}",
     "start": {
       "title": "Runner starten",
-      "text": "Führe diesen Befehl auf dem Rechner des Runners aus. Speichere vorher das Token in der Datei, die der Befehl nennt.",
+      "text": "Speichere das Token auf dem Rechner des Runners in der Datei, die im Befehl steht. Führe dann dort den Befehl aus.",
       "docs": "Dokumentation des Runners lesen"
     },
     "metrics": {
       "button": "Metriken",
       "title": "Metriken von {name}",
-      "description": "CPU, Arbeitsspeicher und die Festplatte des Arbeitsverzeichnisses dieses Runners, wie der Runner sie gemeldet hat. Der Verlauf wird so lange aufbewahrt wie der Verbrauch der Läufe.",
+      "description": "Der Runner meldet die CPU-Auslastung und die Belegung des Arbeitsspeichers und der Festplatte, auf der sein Arbeitsverzeichnis liegt. windkraft speichert den Verlauf genauso lange wie den Verbrauch der Läufe.",
       "rangeLabel": "Zeitraum",
       "range": {
         "1h": "Letzte Stunde",
@@ -1340,33 +1340,33 @@
       "againText": "Der Runner ist schon angemeldet. Eine neue Anmeldung ersetzt die jetzige.",
       "how": "So meldest du dich an",
       "check": "Erneut prüfen",
-      "checking": "Der Runner liest den Anmeldestatus erneut.",
+      "checking": "Der Runner prüft die Anmeldung erneut.",
       "badgeChecking": "Anmeldung wird geprüft",
-      "outdated": "Der Runner ist zu alt für dieses Konto. Aktualisiere den Runner."
+      "outdated": "Diese Version des Runners unterstützt das Konto noch nicht. Aktualisiere den Runner."
     },
     "delete": {
       "button": "Löschen",
       "hint": "Pausiere den Runner, bevor du ihn löschst.",
       "title": "Runner {name} löschen?",
-      "text": "Sein Token gilt nicht mehr und Projekte führen ihn nicht mehr auf. Sitzungen und Verbrauch bleiben unter seinem Namen. Dateien auf seinem Rechner bleiben. Das lässt sich nicht rückgängig machen.",
-      "atRisk": "Arbeit dieser Aufgaben liegt vielleicht nur auf diesem Runner. Wenn du ihn löschst, geht sie verloren.",
+      "text": "Das Token wird ungültig und der Runner verschwindet aus den Projekten. Sitzungen und Verbrauch bleiben unter dem Namen des Runners erhalten. Die Dateien auf dem Rechner bleiben unverändert. Das lässt sich nicht rückgängig machen.",
+      "atRisk": "Änderungen an den folgenden Aufgaben sind möglicherweise nur auf diesem Runner gespeichert. Wenn du ihn löschst, gehen diese Änderungen verloren.",
       "confirm": "Runner löschen",
       "anyway": "Trotzdem löschen",
       "done": "Runner gelöscht"
     },
     "accounts": {
       "list": "Konten der Agentenprogramme",
-      "none": "kein Konto, startet keinen Lauf",
+      "none": "Kein Konto zugewiesen, keine Läufe möglich",
       "put": "Unter Anbieter zuweisen"
     },
     "notReady": {
       "since": "Nicht bereit seit {time}: {reason}",
       "advice": {
-        "login": "Git kann sich nicht anmelden. Melde Git auf dem Host dieses Runners an, zum Beispiel mit gh auth setup-git. Der Runner prüft jede Minute erneut.",
-        "host_key": "Git vertraut dem SSH-Host-Schlüssel nicht. Trage auf dem Host dieses Runners den richtigen Schlüssel des Git-Hosts in known_hosts ein. Der Runner prüft jede Minute erneut.",
-        "network": "Der Host dieses Runners erreicht den Git-Host nicht. Prüfe Netzwerk, DNS und Zertifikate. Der Runner prüft jede Minute erneut.",
-        "disk": "Die Festplatte dieses Runners ist voll, fast voll oder nicht beschreibbar. Schaffe Platz oder repariere sie. Der Runner prüft jede Minute erneut.",
-        "preflight": "Die Prüfung des Hosts ist fehlgeschlagen. Führe dort windkraft-runner check aus und behebe, was der Befehl meldet. Der Runner prüft jede Minute erneut."
+        "login": "Git kann sich nicht anmelden. Richte auf dem Host dieses Runners die Anmeldung für Git ein, zum Beispiel mit gh auth setup-git. Der Runner prüft jede Minute erneut, ob er bereit ist.",
+        "host_key": "Git vertraut dem SSH-Host-Schlüssel nicht. Trage auf dem Host dieses Runners den richtigen Schlüssel des Git-Hosts in known_hosts ein. Der Runner prüft jede Minute erneut, ob er bereit ist.",
+        "network": "Der Git-Host ist nicht erreichbar. Prüfe auf dem Host dieses Runners die Netzwerkverbindung, das DNS und die Zertifikate. Der Runner prüft jede Minute erneut, ob er bereit ist.",
+        "disk": "Die Festplatte ist voll, fast voll oder nicht beschreibbar. Schaffe auf dem Host dieses Runners Platz oder repariere die Festplatte. Der Runner prüft jede Minute erneut, ob er bereit ist.",
+        "preflight": "Die Prüfung des Hosts ist fehlgeschlagen. Führe auf dem Host dieses Runners windkraft-runner check aus und behebe die gemeldeten Probleme. Der Runner prüft jede Minute erneut, ob er bereit ist."
       }
     },
     "pause": {
@@ -1380,14 +1380,14 @@
     "hours": {
       "title": "Zeiten",
       "switch": "Nur zu bestimmten Zeiten",
-      "hint": "Außerhalb dieser Zeiten startet kein neuer Lauf und keine neue Prüfung, laufende Arbeit wird fertig. 00:00 bis 00:00 ist der ganze Tag. Ein Ende vor dem Beginn liegt am nächsten Tag.",
+      "hint": "Außerhalb dieser Zeiten startet der Runner keine neuen Läufe oder Prüfungen. Bereits begonnene Arbeit schließt er ab. Mit 00:00 bis 00:00 wählst du den ganzen Tag. Liegt die Endzeit vor der Startzeit, endet der Zeitraum am nächsten Tag.",
       "days": "Wochentage",
       "from": "Beginn",
       "to": "Ende",
       "add": "Zeiten hinzufügen",
       "remove": "Zeiten {number} entfernen",
       "zone": "Zeitzone",
-      "zoneHint": "Ein IANA-Name, zum Beispiel Europe/Berlin."
+      "zoneHint": "Gib den IANA-Namen der Zeitzone an, zum Beispiel Europe/Berlin."
     }
   },
   "host": {
