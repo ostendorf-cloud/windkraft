@@ -84,7 +84,7 @@
     },
     "settings": {
       "title": "Die App kann nicht starten",
-      "text": "Die Datei config.json fehlt oder ist ungültig. Bitte wer windkraft betreibt, sie zu prüfen."
+      "text": "Die Datei config.json fehlt oder ist ungültig. Bitte die Person, die windkraft betreibt, sie zu prüfen."
     },
     "page": {
       "title": "Diese Seite kann nicht angezeigt werden",
@@ -598,7 +598,7 @@
     },
     "empty": {
       "title": "Keine Workflows gefunden",
-      "text": "Ein Workflow listet die Schritte, die eine Aufgabe durchläuft, zum Beispiel Plan, Umsetzung und Review. Ein Workflow kommt mit windkraft, ist eine Kopie davon oder stammt aus einer YAML-Datei, die wer windkraft betreibt mit dem Befehl windkraft importiert. Wähle ihn dann in einem Projekt."
+      "text": "Ein Workflow listet die Schritte, die eine Aufgabe durchläuft, zum Beispiel Plan, Umsetzung und Review. Ein Workflow kommt mit windkraft, ist eine Kopie davon oder stammt aus einer YAML-Datei. Diese importiert, wer windkraft betreibt, mit dem Befehl windkraft. Wähle ihn dann in einem Projekt."
     },
     "checkAction": {
       "wait_for_ci": "Auf CI warten",
@@ -1239,7 +1239,7 @@
     "delete": {
       "button": "Workflow löschen",
       "title": "Workflow {name} löschen?",
-      "description": "Er verschwindet aus der Liste und lässt sich nicht wiederherstellen. Erledigte Aufgaben zeigen seine Schritte weiterhin.",
+      "description": "Er verschwindet aus der Liste und lässt sich nicht wiederherstellen. Abgeschlossene Aufgaben zeigen seine Schritte weiterhin.",
       "done": "Workflow gelöscht"
     }
   },
@@ -1706,7 +1706,7 @@
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",
-      "host_key": "SSH-Schlüssel des Hosts unbekannt",
+      "host_key": "SSH-Schlüssel des Git-Hosts unbekannt",
       "network": "Git-Host nicht erreichbar",
       "disk": "Festplatte nicht beschreibbar",
       "preflight": "Prüfung des Hosts fehlgeschlagen"
@@ -2893,7 +2893,7 @@
     "noWayBack": {
       "not_done": "Es wurde nichts getan, also gibt es nichts zurückzunehmen.",
       "no_way_back": "Diese Aktion lässt sich nicht zurücknehmen.",
-      "task_finished": "Die Aufgabe ist erledigt, deshalb bleibt die Aktion bestehen.",
+      "task_finished": "Die Aufgabe ist beendet, deshalb bleibt die Aktion bestehen.",
       "task_in_backlog": "Die Aufgabe liegt im Backlog. Starte sie zuerst und nimm die Aktion dann zurück.",
       "merged": "Die Arbeit ist gemergt, deshalb bleibt die Aktion bestehen.",
       "step_not_agent": "Der Workflow hat keinen Agentenschritt, zu dem die Aufgabe zurück kann.",

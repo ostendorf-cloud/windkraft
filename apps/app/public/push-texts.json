@@ -23,7 +23,7 @@
     },
     "causes": {
       "login": "Git-Anmeldung fehlgeschlagen",
-      "host_key": "SSH-Schlüssel des Hosts unbekannt",
+      "host_key": "SSH-Schlüssel des Git-Hosts unbekannt",
       "network": "Git-Host nicht erreichbar",
       "disk": "Festplatte nicht beschreibbar",
       "preflight": "Prüfung des Hosts fehlgeschlagen"
