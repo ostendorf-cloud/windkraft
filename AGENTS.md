@@ -28,6 +28,7 @@ Change all of them in the same pull request, or say in the pull request why one 
 - A new migration may have a lower version than one on `main` only when no migration on `main` with a higher version touches a table, constraint, index, function, other object or data that it touches. Reading counts as touching, and so does a foreign key to a table. Otherwise it gets a new timestamp. `TestMigrationsGiveOneSchemaInEitherOrder` compares the schema of both orders, not the data.
 - Build output goes to `bin/` or `.tmp/` and is never committed (task #589).
 - No agent approves a concept, in no client (`decisions/0002`).
+- [`apps/app/i18n/AGENTS.md`](apps/app/i18n/AGENTS.md) is the list of German words for the app, the landing page and the docs.
 
 ## Where the rest is
 

@@ -288,7 +288,7 @@ test('the failures of a runner lead to their tasks, and back without a filter', 
 
 test('the results in German', async ({ page }) => {
   await page.goto('/de-DE/activity?view=results')
-  await expect(page.getByTestId('results-returns')).toContainText('Alle Rücksendungen')
+  await expect(page.getByTestId('results-returns')).toContainText('Alle Rückgaben')
   await expect(page.getByTestId('results-rounds')).toContainText('Zu wenige für Prozent')
 })
 
@@ -652,7 +652,7 @@ test.describe('the view Orchestrator', () => {
     await page.setViewportSize({ width: 360, height: 800 })
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.goto('/de-DE/activity?view=orchestrator')
-    await expect(page.getByTestId('orchestrator-turns')).toContainText('Sitzung außerhalb')
+    await expect(page.getByTestId('orchestrator-turns')).toContainText('Externe Sitzung')
     await expect(page.getByTestId('orchestrator-decisions')).toContainText('Befugnis jetzt')
     await expect(page.getByTestId('orchestrator-answers')).toContainText('Weitergegebene Aufgaben')
     const overflow = await page.evaluate(

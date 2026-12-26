@@ -157,7 +157,7 @@ test.describe('with a session', () => {
 
   for (const [locale, note] of [
     ['en-US', /GitHub's API limit is reached\. The check goes on by itself at .*10.*\./],
-    ['de-DE', /Das API-Limit von GitHub ist erreicht\. Der Check läuft um .*:10 von selbst weiter\./],
+    ['de-DE', /Das API-Limit von GitHub ist erreicht\. Die Prüfung läuft um .*:10 von selbst weiter\./],
   ] as const) {
     test(`a check that waits for the limit of GitHub says so at phone width, ${locale}`, async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 740 })
@@ -705,7 +705,7 @@ test.describe('with a session', () => {
 
   for (const [locale, decideAll] of [
     ['en-US', 'Decide all open questions'],
-    ['de-DE', 'Alle offenen Fragen selbst entscheiden'],
+    ['de-DE', 'Alle offenen Fragen dem Agenten überlassen'],
   ] as const) {
     for (const [view, path] of [
       ['task page', `/tasks/${taskId(4)}`],
@@ -1030,7 +1030,7 @@ test.describe('a conflict', () => {
     await expect(page.getByRole('button', { name: 'Freigeben' })).toBeVisible()
     await request.post(`${apiOrigin}/__mock/replace-text/${taskId(3)}`)
     await page.getByRole('button', { name: 'Freigeben' }).click()
-    await expect(page.getByRole('button', { name: 'Neue Fassung zeigen' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Neuen Stand anzeigen' })).toBeVisible()
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth),
     ).toBe(0)

@@ -540,7 +540,7 @@ test.describe('external sessions', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/de-DE/usage')
     const card = page.getByTestId('usage-external')
-    await expect(card.getByRole('heading', { name: 'Externe Sessions' })).toBeVisible()
+    await expect(card.getByRole('heading', { name: 'Externe Sitzungen' })).toBeVisible()
     const box = await card.getByText(long).boundingBox()
     expect(box!.x + box!.width).toBeLessThanOrEqual(390)
     const overflow = await page.evaluate(

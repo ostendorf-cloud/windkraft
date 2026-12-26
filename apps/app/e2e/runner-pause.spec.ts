@@ -47,7 +47,7 @@ const cases = [
     resumed: 'Runner fortgesetzt',
     runs: 'Wird pausiert, noch 2 Läufe',
     check: 'Wird pausiert, noch 1 Prüfung',
-    done: 'Pausiert: Die Maschine kann ausgeschaltet werden',
+    done: 'Pausiert: Der Rechner kann ausgeschaltet werden',
     notice:
       'Die Aufgabe wartet auf einen Runner, der pausiert oder außerhalb seiner Zeiten ist. Sie geht weiter, wenn er fortgesetzt wird oder seine Zeiten beginnen.',
     link: 'Runner öffnen',
