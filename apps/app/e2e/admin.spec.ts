@@ -1205,6 +1205,24 @@ test.describe('runners', () => {
     await expect(dialog).toHaveCount(0)
   })
 
+  for (const [locale, button, title] of [
+    ['en-US', 'How to sign in', 'Sign in to Claude Code on workstation'],
+    ['de-DE', 'So meldest du dich an', 'Bei Claude Code auf workstation anmelden'],
+  ] as const) {
+    test(`the help for the sign-in names the program in its reason, ${locale}`, async ({ page }) => {
+      await changeRunners(page, (runner) => {
+        runner.capacity[0]!.sign_in = { ...runner.capacity[0]!.sign_in, state: 'signed_out', ends_at: null }
+      })
+      await page.goto(`/${locale}/runners`)
+      await page.getByRole('button', { name: button }).first().click()
+      const dialog = page.getByRole('dialog', { name: title })
+      // Only the paragraph of the reason: the title of the dialog names the program too.
+      await expect(dialog.getByRole('paragraph').filter({ hasText: 'windkraft' })).toContainText(
+        'Claude Code',
+      )
+    })
+  }
+
   test('a program without slots is hidden and a warning is a short hint', async ({ page }) => {
     const warning = 'warning: codex is version 0.180.0, windkraft was verified with 0.179.0'
     await changeRunners(page, (runner) => {
