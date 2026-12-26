@@ -724,7 +724,7 @@
       "budgetsTitle": "Durch ein Budget gestoppt",
       "noBudgetStops": "Kein Konto hat sein Budget aufgebraucht.",
       "budgetUntil": "Für das Konto {account} wurden {spent} von {budget} ausgegeben. Bis {time} starten keine neuen Läufe.",
-      "budgetUntilDay": "Für das Konto {account} wurden heute {spent} von {budget} ausgegeben. Bis {time} starten keine neuen Läufe."
+      "budgetUntilDay": "Für das Konto {account} wurden heute {spent} von {budget} ausgegeben. Das Tagesbudget ist aufgebraucht. Bis {time} starten keine neuen Läufe."
     },
     "suggestions": {
       "title": "Vorschläge",
@@ -737,7 +737,7 @@
       "target": {
         "tool": {
           "label": "Ideen zu windkraft selbst",
-          "hint": "Der Agent schlägt eine Änderung an windkraft vor, etwa einen fehlenden Button oder einen verständlicheren Text. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
+          "hint": "Der Agent schlägt zum Beispiel vor, in windkraft einen fehlenden Button zu ergänzen oder einen Text verständlicher zu formulieren. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
         },
         "prompt": {
           "label": "Ideen zu Prompts",
@@ -905,7 +905,7 @@
       "deleteText": "Auf {hosts} bleibt eine Kopie der Zugangsdaten gespeichert. Der Zugriff endet erst, wenn du das Token bei GitHub widerrufst.",
       "deleteNoHosts": "Kein Host hat Zugangsdaten von windkraft erhalten. Deshalb bleibt auf keinem Host eine Kopie zurück.",
       "hostsUnknown": {
-        "loading": "Warte mit dem Bestätigen, bis die Hosts geladen sind.",
+        "loading": "Die Hosts werden noch geladen. Warte mit dem Bestätigen, bis die Liste vollständig ist.",
         "failed": "Die Hosts konnten nicht geladen werden. Daher ist unklar, welche Hosts betroffen sind. Schließe den Dialog und öffne ihn erneut."
       },
       "saved": "Zugangsdaten gespeichert",
@@ -926,7 +926,7 @@
     "opinions": {
       "title": "Modelle für Meinungen",
       "text": "Wähle 2 bis 5 Modelle, die du nach ihrer Meinung zu einer Aufgabe fragen möchtest. Für jede Runde sind mehrere Läufe nötig.",
-      "none": "Du hast noch keine Modelle festgelegt. Deshalb wählst du sie für jede Runde einzeln aus und keine Runde startet automatisch.",
+      "none": "Du hast noch keine Modelle festgelegt. Deshalb wählst du sie für jede Runde einzeln aus. Keine Runde startet automatisch.",
       "save": "Modelle speichern",
       "done": "Modelle gespeichert",
       "auto": "Für jeden neuen Konzepttext startet automatisch eine Runde, auch nach einer Überarbeitung. Bei 3 Modellen sind das bis zu 8 Läufe pro Text."
@@ -952,7 +952,7 @@
     },
     "reporters": {
       "title": "Rechner, die Verbrauch melden",
-      "text": "Lege einen Rechner an, damit windkraft auch die Tokens deiner Claude-Code-Sitzungen außerhalb von windkraft zählt. Der Rechner meldet das Modell, die Anzahl der Tokens und die Hashwerte der Anfrage- und Sitzungs-IDs. Prompts, Pfade und Projektnamen überträgt er nie. Dieser Verbrauch zählt für kein Budget.",
+      "text": "Lege hier einen Rechner an, um auch die Tokens der Claude-Code-Sitzungen zu zählen, die dort außerhalb von windkraft laufen. Der Rechner meldet das Modell, die Anzahl der Tokens und die Hashwerte der Anfrage- und Sitzungs-IDs. Prompts, Pfade und Projektnamen überträgt er nie. Dieser Verbrauch zählt für kein Budget.",
       "empty": "Noch kein Rechner meldet seinen Verbrauch. Lege einen Rechner an und führe dort den angezeigten Befehl aus.",
       "list": "Deine Rechner, die Verbrauch melden",
       "new": "Rechner anlegen",
@@ -1194,7 +1194,7 @@
       "keyHint": "Verwende Kleinbuchstaben, Ziffern und Unterstriche, zum Beispiel review. Nach dem Speichern kannst du den Schlüssel nicht mehr ändern.",
       "type": "Typ",
       "maxVisits": "Höchstzahl der Besuche",
-      "maxVisitsHint": "Lege fest, wie oft eine Aufgabe in diesen Schritt kommen darf. Ohne Zahl gibt es kein Limit. Runden zur Konfliktlösung zählen nicht. Das gilt auch für Runden, in denen sich am Ergebnis der Aufgabe nichts ändert.",
+      "maxVisitsHint": "Lege fest, wie oft eine Aufgabe diesen Schritt durchlaufen darf. Lässt du das Feld leer, gibt es kein Limit. Runden zur Konfliktlösung und Runden ohne Änderungen am bisherigen Stand der Aufgabe zählen nicht.",
       "skipForUsers": "Für Aufgaben von Personen überspringen",
       "skipForUsersHint": "Hat eine Person die Aufgabe angelegt, geht es direkt mit dem nächsten Schritt weiter.",
       "emptyDefault": "Gib die Zeit in Sekunden an. Lässt du das Feld leer, gilt der Standard."
@@ -1237,7 +1237,7 @@
     "compare": {
       "button": "Mit aktuellem Standard vergleichen",
       "title": "Änderungen in {name}",
-      "hint": "Du vergleichst deine Kopie mit der aktuellen Version von {name}. Die Kopie basiert auf Revision {revision}. windkraft vergleicht die Einstellungen für die Läufe nicht mit.",
+      "hint": "Du vergleichst deine Kopie mit der aktuellen Version von {name}. Die Kopie basiert auf Revision {revision}. Die Einstellungen für die Läufe sind vom Vergleich ausgenommen.",
       "equal": "Die Texte sind dieselben wie in {name}.",
       "order": "Reihenfolge der Schritte",
       "step": "Schritt {key}",
@@ -1295,7 +1295,7 @@
         "text": "Der Runner kann die Box für die Agenten nicht einrichten."
       },
       "reason": "Grund: {reason}",
-      "earlier": "Dieser Runner stammt aus einem früheren Release. Unter Linux braucht die nächste Version bubblewrap. Installiere es vor dem Update. Hast du den Host von Hand eingerichtet, entferne vorher auch RestrictSUIDSGID und ProtectKernelTunables aus der systemd-Unit des Runners.",
+      "earlier": "Dieser Runner stammt aus einem früheren Release. Unter Linux braucht die nächste Version bubblewrap. Installiere es vor dem Update. Hast du den Linux-Host von Hand eingerichtet, entferne vorher auch RestrictSUIDSGID und ProtectKernelTunables aus der systemd-Unit des Runners.",
       "upgradeGuide": "Anleitung zum Upgrade"
     },
     "version": "Version {version}",
@@ -1364,7 +1364,7 @@
       "advice": {
         "login": "Git kann sich nicht anmelden. Richte auf dem Host dieses Runners die Anmeldung für Git ein, zum Beispiel mit gh auth setup-git. Der Runner prüft jede Minute erneut, ob er bereit ist.",
         "host_key": "Git vertraut dem SSH-Host-Schlüssel nicht. Trage auf dem Host dieses Runners den richtigen Schlüssel des Git-Hosts in known_hosts ein. Der Runner prüft jede Minute erneut, ob er bereit ist.",
-        "network": "Der Git-Host ist nicht erreichbar. Prüfe auf dem Host dieses Runners die Netzwerkverbindung, das DNS und die Zertifikate. Der Runner prüft jede Minute erneut, ob er bereit ist.",
+        "network": "Der Git-Host ist nicht erreichbar. Prüfe auf dem Host dieses Runners die Netzwerkverbindung, die DNS-Einstellungen und die Zertifikate. Der Runner prüft jede Minute erneut, ob er bereit ist.",
         "disk": "Die Festplatte ist voll, fast voll oder nicht beschreibbar. Schaffe auf dem Host dieses Runners Platz oder repariere die Festplatte. Der Runner prüft jede Minute erneut, ob er bereit ist.",
         "preflight": "Die Prüfung des Hosts ist fehlgeschlagen. Führe auf dem Host dieses Runners windkraft-runner check aus und behebe die gemeldeten Probleme. Der Runner prüft jede Minute erneut, ob er bereit ist."
       }
@@ -1575,7 +1575,7 @@
         "limit_pause": "Das Konto hat ein Nutzungslimit erreicht. Nach der Pause starten wieder Läufe.",
         "budget_spent": "Das Budget des Kontos ist aufgebraucht. Erhöhe es in den Einstellungen oder warte, bis der nächste Tag oder Monat beginnt.",
         "below_reserve": "Das verbleibende Limit hat die Reserve erreicht oder unterschritten. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite „Anbieter“.",
-        "outsideHours": "Der Runner ist außerhalb seiner Arbeitszeiten. Er nimmt ab {time} wieder Arbeit an."
+        "outsideHours": "Der Runner nimmt nur zu bestimmten Zeiten Arbeit an. Die nächste Arbeitszeit beginnt am {time}."
       },
       "account": {
         "label": "Konto für {program}",
@@ -2178,7 +2178,7 @@
       "attached": "Konto dem Runner zugewiesen",
       "detached": "Zuweisung aufgehoben",
       "replaceTitle": "Konto auf {runner} ersetzen?",
-      "replaceText": "Der Runner nutzt für dieses Programm bereits ein anderes Konto. Künftig nutzt er stattdessen {account}. Bereits gestartete Läufe gehen normal zu Ende.",
+      "replaceText": "Der Runner nutzt für dieses Programm bereits ein anderes Konto. Du ersetzt es durch {account}. Bereits gestartete Läufe gehen normal zu Ende.",
       "replace": "Konto ersetzen",
       "removeTitle": "Konto {name} entfernen?",
       "removeText": "windkraft hebt die Zuweisung zu {count} Runner auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende. | windkraft hebt die Zuweisung zu {count} Runnern auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende.",
