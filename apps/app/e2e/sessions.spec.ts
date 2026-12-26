@@ -611,7 +611,9 @@ test.describe('system comments with a code', () => {
     await expect(page.getByText('Das Ergebnis hat eine neue Aufgabe angelegt.')).toBeVisible()
     await expect(page.getByText('seine Freigabe gilt weiter')).toBeVisible()
     await expect(
-      page.getByText('Dafür genügt schon eine geänderte Zeile aus dem Standard-Branch. Die Änderung wird erneut geprüft.'),
+      page.getByText(
+        'Dafür genügt schon eine geänderte Zeile aus dem Standard-Branch. Die Änderung wird erneut geprüft.',
+      ),
     ).toBeVisible()
     await expect(
       page.getByText('Die Aufgabe läuft auf einem anderen Runner mit dem gepushten Branch weiter.'),
