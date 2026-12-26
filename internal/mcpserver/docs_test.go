@@ -29,7 +29,7 @@ func TestDocsListEveryTool(t *testing.T) {
 
 	for page, heading := range map[string]string{
 		"../../docs/02.guides/11.connect-an-ai-client.md":    "## The tools",
-		"../../docs/de/02.guides/11.connect-an-ai-client.md": "## Die Werkzeuge",
+		"../../docs/de/02.guides/11.connect-an-ai-client.md": "## Die Tools",
 	} {
 		got := toolsOfTable(t, page, heading)
 		slices.Sort(got)
