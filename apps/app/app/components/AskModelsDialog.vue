@@ -6,7 +6,7 @@ const props = defineProps<{ taskId: string }>()
 const open = defineModel<boolean>('open', { required: true })
 
 const { t } = useI18n()
-const localePath = useLocalePath()
+const settingsLink = useSettingsLink()
 const notify = useNotify()
 const mutations = useTaskMutations()
 const settings = useSettingsQuery()
@@ -81,7 +81,7 @@ async function submit() {
     >
       <p v-if="filled && !hasSetting" class="text-sm text-muted-foreground">
         {{ t('opinions.noSetting') }}
-        <NuxtLink :to="localePath('/settings')" class="text-primary underline underline-offset-4">{{
+        <NuxtLink :to="settingsLink('opinions')" class="text-primary underline underline-offset-4">{{
           t('opinions.openSettings')
         }}</NuxtLink>
       </p>

@@ -17,7 +17,7 @@ test.describe('decisions', () => {
     await page.getByRole('combobox', { name: 'Project' }).selectOption({ label: name })
     await expect(page.getByText('Not read yet')).toBeVisible()
 
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     const select = page.getByLabel('Project with the global decisions')
     await select.selectOption({ label: name })
     await page.getByRole('button', { name: 'Save the global project' }).click()

@@ -161,7 +161,7 @@ test.describe('the settings', () => {
   test.use({ allowStatuses: [404] })
 
   test('a person sets the minutes without a reaction', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     const field = page.getByLabel('Minutes without a reaction')
     await expect(field).toHaveValue('60')
     await field.fill('15')

@@ -77,7 +77,7 @@ test.describe('sources', () => {
   test.use({ allowStatuses: [404, 409, 422] })
 
   test('a source is added with its rule, switched off and deleted', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=connections')
     await expect(page.getByText('No source yet.')).toBeVisible()
     await page.getByRole('button', { name: 'Add a source' }).click()
     const dialog = page.getByRole('dialog', { name: 'Add a source' })
@@ -110,7 +110,7 @@ test.describe('sources', () => {
   })
 
   test('a Linear source needs a team and a project', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=connections')
     await page.getByRole('button', { name: 'Add a source' }).click()
     const dialog = page.getByRole('dialog', { name: 'Add a source' })
     await dialog.getByLabel('Kind').selectOption('linear')
@@ -180,7 +180,7 @@ test.describe('sources', () => {
           await route.fallback()
         }
       })
-      await page.goto(`/${locale}/settings`)
+      await page.goto(`/${locale}/settings?tab=connections`)
       await page.getByRole('button', { name: edit }).click()
       const dialog = page.getByRole('dialog')
       const field = dialog.getByLabel(repository, { exact: true })

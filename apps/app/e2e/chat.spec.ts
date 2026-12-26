@@ -149,7 +149,12 @@ test('the state line says what the orchestrator does', async ({ page, request })
   await fill(request, 'mode=off')
   await page.reload()
   await expect(state).toContainText('The orchestrator is off.')
-  await expect(state.getByRole('link', { name: 'Open the settings' })).toBeVisible()
+  // The state above the chat and the text field both lead to the card.
+  for (const link of [
+    state.getByRole('link', { name: 'Open the settings' }),
+    page.locator('form').getByRole('link', { name: 'Open the settings' }),
+  ])
+    await expect(link).toHaveAttribute('href', '/en-US/settings#orchestrator')
   await expect(page.getByRole('button', { name: 'What did you mean?' })).toHaveCount(0)
 })
 
@@ -298,7 +303,7 @@ test.describe('the settings of the turns', () => {
   test.use({ allowStatuses: [404, 409] })
 
   test('a person switches to built in, sets the models and the limit', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     await page.getByLabel('Mode', { exact: true }).selectOption('built-in')
     await expect(page.getByLabel('Mode', { exact: true })).toHaveValue('built-in')
     const form = page.getByRole('form', { name: 'Models' })
@@ -322,7 +327,7 @@ test.describe('the settings of the turns', () => {
   test('a person adds, changes, turns off and deletes rules', async ({ page, request }) => {
     await request.post(`${apiOrigin}/__mock/rules`)
     await page.setViewportSize({ width: 360, height: 740 })
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     const rules = page.getByRole('region', { name: 'Your rules' })
     await expect(rules.getByRole('listitem')).toHaveCount(2)
     await expect(rules.getByText(longTitle)).toBeVisible()
@@ -360,7 +365,7 @@ test.describe('the settings of the turns', () => {
 
   test('a person adds several rules at once and exports them', async ({ page, request }) => {
     await request.post(`${apiOrigin}/__mock/rules`)
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=orchestrator')
     const rules = page.getByRole('region', { name: 'Your rules' })
     await expect(rules.getByRole('listitem')).toHaveCount(2)
     const sent: unknown[] = []
@@ -448,7 +453,7 @@ test.describe('the settings of the turns', () => {
             })
           : route.fallback(),
       )
-      await page.goto('/en-US/settings')
+      await page.goto('/en-US/settings?tab=orchestrator')
       await page.getByRole('button', { name: 'Add several rules' }).click()
       const dialog = page.getByRole('dialog')
       const pasted = '## git@github.com:example/shop-api.git\n- Releases wait for a person.'
@@ -479,7 +484,7 @@ test.describe('the settings of the turns', () => {
         await request.post(`${apiOrigin}/__mock/rules`)
         await page.emulateMedia({ colorScheme: scheme })
         await page.setViewportSize({ width: 360, height: 740 })
-        await page.goto(`/${locale}/settings`)
+        await page.goto(`/${locale}/settings?tab=orchestrator`)
         await page.getByRole('button', { name: open }).click()
         const dialog = page.getByRole('dialog')
         await dialog.getByLabel(name, { exact: true }).fill(`${longTitle}\n${'x'.repeat(501)}`)

@@ -20,6 +20,7 @@ import {
   type Messages,
 } from './i18n-check-lib.ts'
 import { decisionScopes, decisionStatuses, skipReasons } from '../app/utils/decisions.ts'
+import { settingsTabs } from '../app/utils/settings-tabs.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const sourceLocale = 'en-US'
@@ -31,6 +32,7 @@ const families: Family[] = [
   { prefix: 'decisions.status', values: decisionStatuses },
   { prefix: 'decisions.scopeName', values: decisionScopes },
   { prefix: 'decisions.skipReason', values: skipReasons },
+  { prefix: 'settings.tabs', values: settingsTabs, extra: ['label'] },
   { prefix: 'task.stepStatus', values: contract.stepStatuses },
   { prefix: 'task.attention', values: contract.attentionReasons },
   { prefix: 'task.priority', values: contract.priorities },

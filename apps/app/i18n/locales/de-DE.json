@@ -332,7 +332,7 @@
     },
     "openTerminal": "Terminal öffnen",
     "repeatingChecks": "Fehlgeschlagene Checks laufen noch einmal: {checks}",
-    "waitingBlocked": "Diese Konten nehmen gerade keinen Lauf an: {accounts}. Ändern kannst du das unter Einstellungen, Anbieter-Konten.",
+    "waitingBlocked": "Diese Konten nehmen gerade keinen Lauf an: {accounts}. Unter Anbieter lässt sich das ändern.",
     "waitingReason": {
       "slot": "Wartet auf einen freien Slot.",
       "slotOn": "Wartet auf einen freien Slot auf {runner}. Die Aufgabe wechselt, sobald ein anderer Runner, der sie übernehmen darf, einen Slot frei hat.",
@@ -694,6 +694,14 @@
   },
   "settings": {
     "account": "Konto",
+    "tabs": {
+      "label": "Bereiche der Einstellungen",
+      "general": "Allgemein",
+      "work": "Arbeit",
+      "orchestrator": "Orchestrator",
+      "usage": "Verbrauch",
+      "connections": "Verbindungen"
+    },
     "scheduler": {
       "title": "Scheduler",
       "running": "Der Scheduler läuft.",

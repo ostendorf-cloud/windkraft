@@ -658,7 +658,7 @@ test.describe('settings', () => {
   test('the project for suggestions is kept by the server', async ({ page }) => {
     const name = unique('ideas')
     await createProject(page, name)
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     await page.getByLabel('Ideas about windkraft itself').selectOption({ label: name })
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
@@ -670,7 +670,7 @@ test.describe('settings', () => {
     const name = unique('named')
     await createProject(page, name)
     const target = page.getByLabel('Ideas about windkraft itself')
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     await target.selectOption({ label: name })
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
@@ -682,7 +682,7 @@ test.describe('settings', () => {
     await expect(page.getByText('open tasks')).toHaveCount(0)
 
     // The database is shared with the other tests.
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     await target.selectOption({ label: 'None' })
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
@@ -734,7 +734,7 @@ test.describe('opinions', () => {
     await createProject(page, name)
     await createTask(page, name, title)
 
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     const card = page.locator('form', { has: page.getByRole('button', { name: 'Save the models' }) })
     await expect(page.getByTestId('opinions-auto')).toContainText('starts a round by itself')
     await card.getByRole('button', { name: 'Add model' }).click()
@@ -754,7 +754,7 @@ test.describe('opinions', () => {
     await expect(section.getByTestId('opinion-models')).toContainText('opus')
 
     // The setting is shared by the run: leave it empty.
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=work')
     await card.getByRole('button', { name: 'Remove model 2' }).click()
     await card.getByRole('button', { name: 'Remove model 1' }).click()
     await card.getByRole('button', { name: 'Save the models' }).click()
@@ -764,7 +764,7 @@ test.describe('opinions', () => {
 
 test.describe('the usage review', () => {
   test('the weekly review is switched on and stays on after a reload', async ({ page }) => {
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/settings?tab=usage')
     const card = page.getByTestId('settings-usage-review')
     const weekly = card.getByRole('switch', { name: 'Review the usage every Monday at 06:00 UTC' })
     await weekly.click()

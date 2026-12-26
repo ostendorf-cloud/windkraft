@@ -131,7 +131,7 @@ test('the card says when no task was done and when no wait is recorded', async (
 })
 
 test('the settings switch the weekly review on', async ({ page }) => {
-  await page.goto('/en-US/settings')
+  await page.goto('/en-US/settings?tab=usage')
   const card = page.getByTestId('settings-usage-review')
   const weekly = card.getByRole('switch', { name: 'Review the usage every Monday at 06:00 UTC' })
   await expect(weekly).not.toBeChecked()
@@ -159,6 +159,6 @@ test('a long title stays inside a phone, in German and dark', async ({ page }) =
     expect(overflow, path).toBe(0)
   }
   expect(await accessibilityFindings(page)).toEqual([])
-  await page.goto('/de-DE/settings')
+  await page.goto('/de-DE/settings?tab=usage')
   await expectFormFits(page, 'Verbrauchsprüfung speichern')
 })

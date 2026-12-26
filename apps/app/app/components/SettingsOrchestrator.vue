@@ -12,17 +12,6 @@ const localePath = useLocalePath()
 const mutations = useOrchestratorMutations()
 const orchestrator = useOrchestratorQuery()
 const status = useViewState(orchestrator, () => (orchestrator.data.value ? 1 : 0))
-const route = useRoute()
-
-// The section appears after the answer, so a link to it cannot scroll there by itself.
-function revealAuthority(element: unknown) {
-  if (element instanceof HTMLElement && !revealed && route.hash === '#orchestrator-authority') {
-    revealed = true
-    void nextTick(() => element.scrollIntoView({ block: 'start' }))
-  }
-}
-let revealed = false
-
 const busy = ref(false)
 const replacing = ref(false)
 const revoking = ref(false)
@@ -145,8 +134,7 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
 
           <section
             id="orchestrator-authority"
-            :ref="revealAuthority"
-            class="flex flex-col gap-3"
+            class="flex scroll-mt-16 md:scroll-mt-12 flex-col gap-3"
             :aria-label="t('orchestrator.settings.authority')"
           >
             <h3 class="text-sm font-semibold">{{ t('orchestrator.settings.authority') }}</h3>

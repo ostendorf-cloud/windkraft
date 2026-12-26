@@ -19,7 +19,7 @@ const pages: Record<string, { path: string; full: boolean }> = {
   workflows: { path: '/workflows', full: true },
   decisions: { path: '/decisions', full: true },
   activityTasks: { path: '/activity/tasks?metric=returned', full: true },
-  settings: { path: '/settings', full: false },
+  settings: { path: '/settings?tab=connections', full: false },
   // Its rows stand in narrow columns, where the end wraps under the text by itself.
   overview: { path: '', full: false },
 }
@@ -185,7 +185,7 @@ test('a row has at most one button besides its menu', async ({ page }) => {
 const dialogs = [
   { path: '/projects', row: 'shop-api', item: 'Edit', role: 'dialog' },
   { path: '/hosts', row: '', item: 'Rename', role: 'dialog' },
-  { path: '/settings', row: 'Shop issues', item: 'Delete', role: 'alertdialog' },
+  { path: '/settings?tab=connections', row: 'Shop issues', item: 'Delete', role: 'alertdialog' },
 ] as const
 
 for (const { path, row, item, role } of dialogs) {
@@ -211,7 +211,7 @@ for (const { path, row, item, role } of dialogs) {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  for (const path of ['/incoming', '/projects', '/hosts', '/settings']) {
+  for (const path of ['/incoming', '/projects', '/hosts', '/settings?tab=connections']) {
     test(`an open menu on ${path} has no finding in ${scheme} mode`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.goto(`/en-US${path}`)

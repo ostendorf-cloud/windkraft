@@ -332,7 +332,7 @@
     },
     "openTerminal": "Open the terminal",
     "repeatingChecks": "Failed checks run again: {checks}",
-    "waitingBlocked": "These accounts take no run now: {accounts}. Open Settings, Provider accounts, to change that.",
+    "waitingBlocked": "These accounts take no run now: {accounts}. Open Providers to change that.",
     "waitingReason": {
       "slot": "Waits for a free slot.",
       "slotOn": "Waits for a free slot on {runner}. The task moves when another runner that may take it has a free slot.",
@@ -694,6 +694,14 @@
   },
   "settings": {
     "account": "Account",
+    "tabs": {
+      "label": "Settings sections",
+      "general": "General",
+      "work": "Work",
+      "orchestrator": "Orchestrator",
+      "usage": "Usage",
+      "connections": "Connections"
+    },
     "scheduler": {
       "title": "Scheduler",
       "running": "The scheduler is running.",
