@@ -2746,7 +2746,7 @@
     "field": {
       "label": "Wartet auf",
       "chosen": "Ausgewählte Aufgaben",
-      "search": "Nach Nummer, Titel oder Beschreibung suchen",
+      "search": "Nummer, Titel oder Beschreibung",
       "none": "Keine offene Aufgabe passt.",
       "hint": "Wähle die Aufgaben, die vorher erledigt sein müssen. Diese Aufgabe wartet dann vor der Umsetzung und startet danach von selbst. Bleibt das Feld leer, wartet sie auf keine Aufgabe."
     },
