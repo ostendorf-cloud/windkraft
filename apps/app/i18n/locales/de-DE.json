@@ -580,11 +580,11 @@
     "openBoard": "Board öffnen",
     "empty": {
       "title": "Keine Projekte gefunden",
-      "text": "Ein Projekt verbindet ein GitHub-Repository mit einem Workflow. Aufgaben gehören zu einem Projekt, lege also zuerst eins an."
+      "text": "Ein Projekt verbindet ein GitHub-Repository mit einem Workflow. Weil jede Aufgabe zu einem Projekt gehört, legst du zuerst ein Projekt an."
     },
     "emptyArchived": {
       "title": "Keine archivierten Projekte",
-      "text": "Hier erscheinen die Projekte, die du archivierst. Du kannst eins wiederherstellen, um es wieder zu nutzen."
+      "text": "Hier erscheinen die Projekte, die du archivierst. Wenn du eins wieder nutzen willst, kannst du es wiederherstellen."
     },
     "openDecisions": "Entscheidungen"
   },
@@ -1013,14 +1013,14 @@
     "create": {
       "button": "Neues Projekt",
       "title": "Neues Projekt",
-      "description": "Verbinde ein GitHub-Repository mit einem Workflow. Agenten bearbeiten die Aufgaben dieses Projekts in diesem Repository.",
+      "description": "Verbinde ein GitHub-Repository mit einem Workflow. In diesem Repository bearbeiten Agenten dann die Aufgaben des Projekts.",
       "submit": "Projekt anlegen",
       "done": "Projekt angelegt"
     },
     "edit": {
       "button": "Bearbeiten",
       "title": "Projekt bearbeiten",
-      "description": "Ändere Name, Branch, Workflow oder Runner. Das Repository bleibt, wie es ist, solange eine Aufgabe dieses Projekts noch offen ist.",
+      "description": "Ändere Name, Branch, Workflow oder Runner. Das Repository lässt sich nicht ändern, solange eine Aufgabe des Projekts noch offen ist.",
       "submit": "Speichern",
       "done": "Projekt gespeichert"
     },
@@ -1031,24 +1031,24 @@
       "branch": "Standard-Branch",
       "workflow": "Workflow",
       "runners": "Runner, die an diesem Projekt arbeiten dürfen",
-      "runnersHint": "Nur die Runner, die du wählst, arbeiten an Aufgaben dieses Projekts. Wählst du keinen, darf jeder Runner.",
+      "runnersHint": "An den Aufgaben dieses Projekts arbeiten nur die Runner, die du wählst. Wählst du keinen, darf das jeder Runner.",
       "everyRunner": "Jeder Runner",
       "askLevel": "Wie viel der Agent in neuen Aufgaben fragt",
       "askLevelHint": "Die Stufe, mit der eine neue Aufgabe dieses Projekts beginnt. Bestehende Aufgaben behalten ihre Stufe.",
       "private": "Privates Repository",
-      "privateHint": "Konten, die keine öffentlichen Projekte bedienen dürfen, etwa eine gespeicherte ChatGPT-Anmeldung, arbeiten nur an privaten. Im Zweifel aus lassen: Unbekannt zählt als öffentlich.",
+      "privateHint": "Manche Konten dürfen keine öffentlichen Projekte bedienen, zum Beispiel eine gespeicherte ChatGPT-Anmeldung. Sie arbeiten nur an Projekten, die als privat markiert sind. Lass den Schalter im Zweifel aus, denn ein Projekt ohne Markierung zählt als öffentlich.",
       "pushRule": "Was ein Runner pushen darf",
-      "pushRuleHint": "Wähle, was der Runner prüft, bevor er den Branch einer Aufgabe pusht. Verletzt ein Commit eine Regel, pusht der Runner nicht, und der Schritt läuft erneut, mit den Commits oder Pfaden im Hinweis. Wählst du nichts, pusht der Runner alles, was der Agent committet hat.",
+      "pushRuleHint": "Wähle, was der Runner prüft, bevor er den Branch einer Aufgabe pusht. Verstößt ein Commit gegen eine Regel, pusht er nicht, und der Schritt läuft erneut, wobei die betroffenen Commits oder Pfade genannt werden. Wählst du nichts, pusht der Runner alles, was der Agent committet hat.",
       "requireSignoff": "Jeder Commit hat eine Signed-off-by-Zeile",
       "requireSignature": "Jeder Commit ist signiert",
       "blockedPaths": "Pfade, die Agenten nicht ändern dürfen",
-      "blockedPathsHint": "Schreibe ein Muster pro Zeile, wie die Zeilen einer .gitignore-Datei, zum Beispiel secrets/ oder *.pem. Ein Commit, der einen passenden Pfad ändert, wird nicht gepusht. Eine Zeile, die mit ! beginnt, nimmt einen Pfad wieder heraus."
+      "blockedPathsHint": "Schreibe ein Muster pro Zeile, so wie in einer .gitignore-Datei, zum Beispiel secrets/ oder *.pem. Ein Commit, der einen passenden Pfad ändert, wird nicht gepusht. Mit ! am Anfang einer Zeile machst du eine Ausnahme."
     },
     "runnerCount": "{count} Runner | {count} Runner",
     "archive": {
       "button": "Archivieren",
       "title": "{name} archivieren?",
-      "lost": "Ein archiviertes Projekt verschwindet aus den Listen und vom Board und bekommt keine neuen Aufgaben. Du kannst es später wiederherstellen. Archivieren geht nur, wenn alle seine Aufgaben erledigt oder abgebrochen sind.",
+      "lost": "Ein archiviertes Projekt verschwindet aus den Listen und vom Board und bekommt keine neuen Aufgaben. Archivieren kannst du es erst, wenn alle seine Aufgaben erledigt oder abgebrochen sind, und du kannst es später wiederherstellen.",
       "confirm": "Projekt archivieren",
       "done": "Projekt archiviert"
     },
@@ -1065,9 +1065,9 @@
         "no_access": "Kein Zugriff"
       },
       "noAccess": "Die GitHub App ist in diesem Repository nicht installiert, deshalb wird kein Merge angehalten.",
-      "error": "Der letzte Blick auf den Branch ist fehlgeschlagen: {error}",
-      "held": "Merges sind seit {time} angehalten, weil ein Check des Standard-Branches fehlgeschlagen ist.",
-      "lifted": "Die Sperre wurde um {time} aufgehoben. Merges laufen weiter, eine neue Sperre beginnt, wenn ein anderer Check fehlschlägt oder einer fehlschlägt, nachdem der Branch grün war.",
+      "error": "Der Branch konnte zuletzt nicht geprüft werden: {error}",
+      "held": "Merges sind seit {time} angehalten, weil ein Check auf dem Standard-Branch fehlgeschlagen ist.",
+      "lifted": "Die Sperre wurde um {time} aufgehoben, und es wird wieder gemergt. Eine neue Sperre beginnt, wenn ein anderer Check fehlschlägt oder wenn irgendein Check fehlschlägt, nachdem der Branch grün war.",
       "redChecks": "Fehlgeschlagene Checks",
       "repair": "Reparaturaufgabe {number}",
       "lift": "Sperre aufheben",
@@ -3141,11 +3141,11 @@
   },
   "priorityGroup": {
     "title": "Prioritätsgruppen",
-    "none": "Ohne Prioritätsgruppen legt allein die Priorität einer Aufgabe die Reihenfolge über alle Projekte fest.",
-    "hint": "Aufgaben von Projekten in Gruppe 1 starten zuerst. Hoch rückt eine Aufgabe eine Gruppe vor, Niedrig eine zurück, und die Priorität Dringend kommt vor jeder Gruppe. Projekte ohne Gruppe zählen wie in der letzten Gruppe.",
+    "none": "Ohne Prioritätsgruppen bestimmt allein die Priorität einer Aufgabe die Reihenfolge über alle Projekte.",
+    "hint": "Aufgaben aus Projekten in Gruppe 1 starten zuerst. Mit der Priorität Hoch rückt eine Aufgabe eine Gruppe nach vorn, mit Niedrig eine nach hinten, und Dringend kommt vor jeder Gruppe. Ein Projekt ohne Gruppe zählt wie eines in der letzten.",
     "projects": "{count} Projekt | {count} Projekte",
     "add": "Gruppe hinzufügen",
-    "addText": "Die neue Gruppe ist die letzte.",
+    "addText": "Die neue Gruppe steht an letzter Stelle.",
     "added": "Prioritätsgruppe hinzugefügt",
     "name": "Name",
     "save": "Speichern",
@@ -3157,7 +3157,7 @@
     "moveDown": "Nach unten",
     "remove": "Entfernen",
     "removeTitle": "{name} entfernen?",
-    "removeText": "Ihre Projekte bleiben. Sie zählen dann wie in der letzten Gruppe.",
+    "removeText": "Ihre Projekte bleiben erhalten und zählen dann wie in der letzten Gruppe.",
     "removeConfirm": "Gruppe entfernen",
     "removed": "Prioritätsgruppe entfernt",
     "field": "Prioritätsgruppe",
