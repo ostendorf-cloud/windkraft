@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import type { BrowserContext, Page } from '@playwright/test'
+import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 
 // The settings ask for the webhook of the person, which the mock does not have.
@@ -53,6 +53,16 @@ async function loaded(page: Page) {
   await expect(page.getByRole('tabpanel').getByRole('heading', { level: 2 }).first()).toBeVisible()
   await expect(page.getByRole('tabpanel').locator('[data-slot="skeleton"]')).toHaveCount(0)
 }
+
+/**
+ * Says whether the top of an element can be seen. `toBeInViewport` does not notice what lies on top of it,
+ * such as the sticky line at the top of the app.
+ */
+const uncovered = (element: Locator) =>
+  element.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(box.x + 1, box.y + 1))
+  })
 
 /** Holds the answers of one path until the returned function is called. */
 async function hold(context: BrowserContext, path: string) {
@@ -132,8 +142,24 @@ for (const [anchor, path, name, title] of [
     await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
     await release()
     await loaded(page)
-    await expect(page.getByRole('heading', { name: title, exact: true })).toBeInViewport()
+    const titleHeading = page.getByRole('heading', { name: title, exact: true })
+    await expect(titleHeading).toBeInViewport()
+    await expect.poll(() => uncovered(titleHeading)).toBe(true)
     await expect.poll(() => top(page, anchor)).toBeLessThan(100)
+  })
+}
+
+for (const [anchor, title] of [
+  ['budgets', 'Budgets'],
+  ['orchestrator-authority', 'Authority'],
+] as const) {
+  test(`the title of #${anchor} is below the header of a phone`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 740 })
+    await page.goto(`/en-US/settings#${anchor}`)
+    await loaded(page)
+    const titleHeading = page.getByRole('heading', { name: title, exact: true })
+    await expect(titleHeading).toBeInViewport()
+    await expect.poll(() => uncovered(titleHeading)).toBe(true)
   })
 }
 

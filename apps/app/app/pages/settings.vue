@@ -35,32 +35,36 @@ useRevealCard(useTemplateRef('panels'))
           class="flex flex-col gap-6 rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring"
         >
           <template v-if="value === 'general'">
-            <UiCard id="account" class="scroll-mt-4">
+            <UiCard id="account" class="scroll-mt-16 md:scroll-mt-12">
               <UiCardHeader>
                 <h2 class="leading-none font-semibold">{{ t('settings.account') }}</h2>
                 <UiCardDescription>{{ session.user?.github_login }}</UiCardDescription>
               </UiCardHeader>
             </UiCard>
-            <SettingsAppearance id="appearance" class="scroll-mt-4" />
-            <SettingsNotifications id="notifications" class="scroll-mt-4" />
+            <SettingsAppearance id="appearance" class="scroll-mt-16 md:scroll-mt-12" />
+            <SettingsNotifications id="notifications" class="scroll-mt-16 md:scroll-mt-12" />
           </template>
           <template v-else-if="value === 'work'">
-            <SettingsScheduler id="scheduler" class="scroll-mt-4" />
-            <SettingsTaskLimits id="task-limits" class="scroll-mt-4" />
-            <SettingsSuggestions id="suggestions" class="scroll-mt-4" />
-            <SettingsDecisions id="global-decisions" class="scroll-mt-4" />
-            <SettingsOpinions id="opinions" class="scroll-mt-4" />
+            <SettingsScheduler id="scheduler" class="scroll-mt-16 md:scroll-mt-12" />
+            <SettingsTaskLimits id="task-limits" class="scroll-mt-16 md:scroll-mt-12" />
+            <SettingsSuggestions id="suggestions" class="scroll-mt-16 md:scroll-mt-12" />
+            <SettingsDecisions id="global-decisions" class="scroll-mt-16 md:scroll-mt-12" />
+            <SettingsOpinions id="opinions" class="scroll-mt-16 md:scroll-mt-12" />
           </template>
-          <SettingsOrchestrator v-else-if="value === 'orchestrator'" id="orchestrator" class="scroll-mt-4" />
+          <SettingsOrchestrator
+            v-else-if="value === 'orchestrator'"
+            id="orchestrator"
+            class="scroll-mt-16 md:scroll-mt-12"
+          />
           <template v-else-if="value === 'usage'">
-            <SettingsBudgets id="budgets" class="scroll-mt-4" />
-            <SettingsUsageReview id="usage-review" class="scroll-mt-4" />
-            <SettingsUsageReporters id="usage-reporters" class="scroll-mt-4" />
+            <SettingsBudgets id="budgets" class="scroll-mt-16 md:scroll-mt-12" />
+            <SettingsUsageReview id="usage-review" class="scroll-mt-16 md:scroll-mt-12" />
+            <SettingsUsageReporters id="usage-reporters" class="scroll-mt-16 md:scroll-mt-12" />
           </template>
           <template v-else>
-            <SettingsRunnerLogin id="runner-login" class="scroll-mt-4" />
-            <SettingsSources id="sources" class="scroll-mt-4" />
-            <SettingsTokens id="api-tokens" class="scroll-mt-4" />
+            <SettingsRunnerLogin id="runner-login" class="scroll-mt-16 md:scroll-mt-12" />
+            <SettingsSources id="sources" class="scroll-mt-16 md:scroll-mt-12" />
+            <SettingsTokens id="api-tokens" class="scroll-mt-16 md:scroll-mt-12" />
           </template>
         </UiTabsContent>
       </div>

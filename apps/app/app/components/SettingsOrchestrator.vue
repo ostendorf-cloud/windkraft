@@ -134,7 +134,7 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
 
           <section
             id="orchestrator-authority"
-            class="flex scroll-mt-4 flex-col gap-3"
+            class="flex scroll-mt-16 md:scroll-mt-12 flex-col gap-3"
             :aria-label="t('orchestrator.settings.authority')"
           >
             <h3 class="text-sm font-semibold">{{ t('orchestrator.settings.authority') }}</h3>
