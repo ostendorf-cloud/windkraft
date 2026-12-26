@@ -647,7 +647,7 @@
       "preflight": "die Prüfung des Hosts ist fehlgeschlagen"
     },
     "message": {
-      "versionMismatch": "Für {program} ist Version {verified} geprüft. Installiert ist Version {version}.",
+      "versionMismatch": "{program} hat Version {version}, geprüft ist Version {verified}",
       "programUnavailable": "{program} fehlt oder startet nicht",
       "notSignedIn": "{program} ist nicht angemeldet",
       "pluginMissing": "Das erforderliche Plugin {plugin} fehlt",
@@ -1087,7 +1087,7 @@
     }
   },
   "workflow": {
-    "builtInHint": "Dieser eingebaute Workflow ist schreibgeschützt, weil er sich mit jedem Release ändert. Für jeden Agentenschritt kannst du trotzdem Anbieter, Konto, Modell und Zeitlimit festlegen. Für weitere Änderungen wähle „Anpassen“. Damit legst du eine eigene Kopie an.",
+    "builtInHint": "Dieser eingebaute Workflow ist schreibgeschützt, weil er sich mit jedem Release ändert. Für jeden Agentenschritt kannst du trotzdem festlegen, womit er ausgeführt wird und wie lange er laufen darf. Für weitere Änderungen musst du den Workflow anpassen. Dabei entsteht eine eigene Kopie.",
     "ownHint": "Das ist dein eigener Workflow. Änderungen gelten für Aufgaben, die noch nicht begonnen haben. Alle anderen behalten die Revision, mit der sie gestartet sind.",
     "agent": {
       "resultSchema": "Ergebnis",
@@ -1194,7 +1194,7 @@
       "keyHint": "Verwende Kleinbuchstaben, Ziffern und Unterstriche, zum Beispiel review. Nach dem Speichern kannst du den Schlüssel nicht mehr ändern.",
       "type": "Typ",
       "maxVisits": "Höchstzahl der Besuche",
-      "maxVisitsHint": "Lege fest, wie oft eine Aufgabe diesen Schritt durchlaufen darf. Lässt du das Feld leer, gibt es kein Limit. Runden zur Konfliktlösung und Runden ohne Änderungen am bisherigen Stand der Aufgabe zählen nicht.",
+      "maxVisitsHint": "Lege fest, wie oft eine Aufgabe diesen Schritt durchlaufen darf. Lässt du das Feld leer, gibt es kein Limit. Runden, in denen ein Konflikt gelöst wird, und Runden, nach denen der Code der Aufgabe unverändert ist, zählen nicht.",
       "skipForUsers": "Für Aufgaben von Personen überspringen",
       "skipForUsersHint": "Hat eine Person die Aufgabe angelegt, geht es direkt mit dem nächsten Schritt weiter.",
       "emptyDefault": "Gib die Zeit in Sekunden an. Lässt du das Feld leer, gilt der Standard."
@@ -1272,7 +1272,7 @@
       "priority": "Runner-Priorität",
       "priorityHint": "Sind mehrere Runner frei, bekommt der Runner mit der höchsten Zahl die Aufgabe. Du kannst einen Wert von -100 bis 100 wählen. Der Standard ist 0.",
       "slots": "Slots",
-      "slotsHint": "Lege für jedes Agentenprogramm fest, wie viele Läufe der Runner gleichzeitig ausführen darf.",
+      "slotsHint": "Lege fest, wie viele Läufe der Runner jeweils gleichzeitig ausführen darf.",
       "slotsFor": "Slots für {type}",
       "readAccess": "Lesezugriff für Agenten",
       "readAccessHint": "Agenten auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows in windkraft lesen.",
@@ -1349,7 +1349,7 @@
       "hint": "Pausiere den Runner, bevor du ihn löschst.",
       "title": "Runner {name} löschen?",
       "text": "Das Token wird ungültig und der Runner verschwindet aus den Projekten. Sitzungen und Verbrauch bleiben unter dem Namen des Runners erhalten. Die Dateien auf dem Rechner bleiben unverändert. Das lässt sich nicht rückgängig machen.",
-      "atRisk": "Änderungen an den folgenden Aufgaben sind möglicherweise nur auf diesem Runner gespeichert. Wenn du ihn löschst, gehen diese Änderungen verloren.",
+      "atRisk": "Die Arbeit an den folgenden Aufgaben liegt möglicherweise nur auf diesem Runner. Wenn du ihn löschst, geht sie verloren.",
       "confirm": "Runner löschen",
       "anyway": "Trotzdem löschen",
       "done": "Runner gelöscht"
@@ -1492,7 +1492,7 @@
         "runner-unit": "Dienst des Runners aktualisieren"
       },
       "remove": {
-        "idle": "Runner nur ohne aktive Läufe pausieren",
+        "idle": "Runner pausieren, wenn kein Lauf aktiv ist",
         "unpushed-work": "Nie gepushte Arbeit melden",
         "units": "Dienste stoppen und löschen",
         "user": "Benutzer windkraft samt Home-Verzeichnis löschen",
@@ -1510,7 +1510,7 @@
     "setup": {
       "button": "Einrichten",
       "title": "{name} als Runner einrichten",
-      "description": "windkraft härtet den Host ab und installiert den Runner, die Agentenprogramme und die Dienste. Das dauert einige Minuten. Du kannst die Einrichtung jederzeit wiederholen. Bereits erledigte Schritte überspringt windkraft.",
+      "description": "windkraft härtet den Host ab und installiert den Runner, die Agentenprogramme und die Dienste. Das dauert einige Minuten. Du kannst die Einrichtung jederzeit wiederholen. Was schon eingerichtet ist, bleibt erhalten.",
       "submit": "Einrichtung starten",
       "started": "Einrichtung gestartet",
       "agentsTitle": "Agentenprogramme",
