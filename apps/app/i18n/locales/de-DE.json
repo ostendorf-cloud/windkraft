@@ -599,7 +599,7 @@
     },
     "empty": {
       "title": "Keine Workflows gefunden",
-      "text": "Ein Workflow listet die Schritte, die eine Aufgabe durchläuft, zum Beispiel Plan, Umsetzung und Review. Ein Workflow kommt mit windkraft, ist eine Kopie davon oder stammt aus einer YAML-Datei. Diese importiert, wer windkraft betreibt, mit dem Befehl windkraft. Wähle ihn dann in einem Projekt."
+      "text": "Ein Workflow legt fest, welche Schritte eine Aufgabe durchläuft, zum Beispiel Plan, Implement und Review. Du kannst im Projekt einen eingebauten Workflow oder eine Kopie davon wählen. Wer windkraft betreibt, kann mit dem Befehl windkraft auch Workflows aus YAML-Dateien importieren. Danach stehen sie im Projekt zur Auswahl."
     },
     "checkAction": {
       "wait_for_ci": "Auf CI warten",
@@ -1087,8 +1087,8 @@
     }
   },
   "workflow": {
-    "builtInHint": "Dieser Workflow kommt mit windkraft und ändert sich mit jedem Release, deshalb ist er schreibgeschützt. Du kannst ändern, womit ein Agentenschritt läuft und wie lange er laufen darf. Für alles andere passe ihn an: Dabei entsteht eine eigene Kopie.",
-    "ownHint": "Dieser Workflow gehört dir. Eine Änderung gilt für Aufgaben, die noch nicht begonnen haben. Eine begonnene Aufgabe behält die Revision, mit der sie begonnen hat.",
+    "builtInHint": "Dieser eingebaute Workflow ist schreibgeschützt, weil er sich mit jedem Release ändert. Für jeden Agentenschritt kannst du trotzdem Anbieter, Konto, Modell und Zeitlimit festlegen. Für weitere Änderungen wähle „Anpassen“. Damit legst du eine eigene Kopie an.",
+    "ownHint": "Das ist dein eigener Workflow. Änderungen gelten für Aufgaben, die noch nicht begonnen haben. Alle anderen behalten die Revision, mit der sie gestartet sind.",
     "agent": {
       "resultSchema": "Ergebnis",
       "instruction": "Anweisung",
@@ -1100,15 +1100,15 @@
       "default": "Standard der Installation:",
       "then": "dann",
       "anyProvider": "Beliebiger angemeldeter Anbieter",
-      "instructionHint": "Was der Agent dieses Schritts tut. Er bekommt außerdem die Regeln, die Aufgabe und die Kommentare.",
+      "instructionHint": "Beschreibe, was der Agent in diesem Schritt tun soll. Er erhält außerdem die Regeln, die Aufgabe und die Kommentare.",
       "push": "Pusht den Branch",
-      "pushHint": "Der Runner pusht den Branch nach dem Schritt. Für Schritte, die nur lesen, etwa ein Review, ausschalten: Der Lauf schlägt fehl, wenn so ein Schritt einen Commit hinterlässt.",
+      "pushHint": "Der Runner pusht den Branch nach diesem Schritt. Schalte die Option für Schritte wie Review aus, in denen der Agent nur liest. Hinterlässt er dann einen Commit, schlägt der Lauf fehl.",
       "independent": "Beurteilt die Arbeit anderer",
-      "independentHint": "Ist die Einstellung für unabhängige Prüfungen an, läuft der Schritt nicht auf der Modellfamilie, die die Arbeit geschrieben hat, zum Beispiel bei einem Review.",
+      "independentHint": "Wenn du unter „Anbieter“ die unabhängige Prüfung eingeschaltet hast, sind Modellfamilien ausgeschlossen, die an der Aufgabe mitgeschrieben haben. Das gilt zum Beispiel für den Schritt Review.",
       "readOtherRepositories": "Andere Repositories lesen",
       "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repositories deiner anderen Projekte.",
       "timeout": "Zeitlimit",
-      "timeoutHint": "Wie lange ein Lauf dieses Schritts dauern darf, in Sekunden. Ohne Zahl gilt der Standard von einer Stunde."
+      "timeoutHint": "Gib in Sekunden an, wie lange ein Lauf dieses Schritts dauern darf. Lässt du das Feld leer, gilt das Zeitlimit von einer Stunde."
     },
     "target": {
       "next": "Der nächste Schritt",
@@ -1124,14 +1124,14 @@
     "run": {
       "change": "Ändern, was läuft",
       "title": "Was {step} ausführt",
-      "description": "Wähle Anbieter, Konto und Modell dieses Schritts. Geht es dort nicht, übernimmt die nächste Wahl.",
+      "description": "Wähle Anbieter, Konto und Modell für diesen Schritt. Ist diese Kombination nicht verfügbar, versucht windkraft es mit der nächsten.",
       "submit": "Speichern",
       "done": "Gespeichert",
       "useDefault": "Standard der Installation verwenden",
-      "useDefaultHint": "Der Schritt läuft dort, wo der Standard der Installation es sagt. Du legst ihn auf der Seite Anbieter fest.",
+      "useDefaultHint": "Für diesen Schritt gilt der Standard der Installation. Du legst ihn auf der Seite „Anbieter“ fest.",
       "run": "Läuft auf",
       "fallbacks": "Wenn das nicht geht",
-      "fallbacksHint": "Bis zu {max} Wahlen, in dieser Reihenfolge versucht.",
+      "fallbacksHint": "Lege bis zu {max} Alternativen fest. windkraft probiert sie in der angegebenen Reihenfolge aus.",
       "addFallback": "Wahl hinzufügen",
       "removeFallback": "Entfernen",
       "moveUp": "Nach oben",
@@ -1144,7 +1144,7 @@
     "back": "Zurück zum Workflow",
     "name": "Name",
     "unsaved": "Ungespeicherte Änderungen",
-    "rulesHint": "Text, den jeder Agentenschritt dieses Workflows vor seiner Anweisung bekommt.",
+    "rulesHint": "In jedem Agentenschritt erhält der Agent diese Regeln vor der jeweiligen Anweisung.",
     "customize": {
       "button": "Anpassen",
       "done": "Kopie {name} angelegt"
@@ -1155,14 +1155,14 @@
     },
     "conflict": {
       "title": "Nicht gespeichert: Der Workflow hat eine neuere Version",
-      "text": "Jemand hat ihn gespeichert, nachdem du ihn geöffnet hast. Deine Eingaben sind noch da. Lade neu, um sie zu verwerfen, oder überschreibe, um die neuere Version durch deine zu ersetzen.",
+      "text": "Seit du den Workflow geöffnet hast, hat ihn jemand gespeichert. Deine Eingaben sind noch da. Mit „Neu laden“ verwirfst du sie. Mit „Überschreiben“ ersetzt du die neuere Version durch deine.",
       "reload": "Neu laden",
       "overwrite": "Überschreiben",
       "reloaded": "Neueste Version geladen"
     },
     "outdated": {
       "title": "Der Workflow hat sich geändert, während du ihn bearbeitet hast",
-      "text": "Deine Eingaben sind noch da. Lade neu, um sie zu verwerfen, oder überschreibe, um die neuere Version durch deine zu ersetzen."
+      "text": "Deine Eingaben sind noch da. Mit „Neu laden“ verwirfst du sie. Mit „Überschreiben“ ersetzt du die neuere Version durch deine."
     },
     "leave": {
       "title": "Ohne Speichern verlassen?",
@@ -1190,22 +1190,22 @@
       "remove": "{name} entfernen",
       "name": "Name",
       "key": "Schlüssel",
-      "keyFixed": "Aufgaben verweisen über den Schlüssel auf den Schritt, deshalb bleibt er wie gespeichert.",
-      "keyHint": "Kleinbuchstaben, Ziffern und Unterstriche, zum Beispiel review. Nach dem Speichern lässt er sich nicht mehr ändern.",
+      "keyFixed": "Aufgaben verweisen über diesen Schlüssel auf den Schritt. Deshalb kannst du ihn nicht mehr ändern.",
+      "keyHint": "Verwende Kleinbuchstaben, Ziffern und Unterstriche, zum Beispiel review. Nach dem Speichern kannst du den Schlüssel nicht mehr ändern.",
       "type": "Typ",
       "maxVisits": "Höchstzahl der Besuche",
-      "maxVisitsHint": "Wie oft eine Aufgabe diesen Schritt betreten darf. Ohne Zahl gibt es keine Grenze. Runden wegen eines Konflikts und Runden, die die Änderung der Aufgabe so lassen, wie sie war, zählen nicht.",
+      "maxVisitsHint": "Lege fest, wie oft eine Aufgabe in diesen Schritt kommen darf. Ohne Zahl gibt es kein Limit. Runden zur Konfliktlösung zählen nicht. Das gilt auch für Runden, in denen sich am Ergebnis der Aufgabe nichts ändert.",
       "skipForUsers": "Für Aufgaben von Personen überspringen",
-      "skipForUsersHint": "Eine Aufgabe, die eine Person angelegt hat, geht direkt zum nächsten Schritt.",
-      "emptyDefault": "In Sekunden. Ohne Zahl gilt der Standard."
+      "skipForUsersHint": "Hat eine Person die Aufgabe angelegt, geht es direkt mit dem nächsten Schritt weiter.",
+      "emptyDefault": "Gib die Zeit in Sekunden an. Lässt du das Feld leer, gilt der Standard."
     },
     "human": {
       "kind": "Was die Person tut",
       "instruction": "Anweisung",
       "skipWithout": "Ohne Fragen überspringen",
-      "skipWithoutHint": "Der Schritt endet sofort, wenn der letzte Agentenschritt nichts gefragt hat.",
+      "skipWithoutHint": "Hat der Agent im letzten Agentenschritt keine Fragen gestellt, endet dieser Schritt sofort.",
       "personOnly": "Nur ein Mensch kann freigeben",
-      "personOnlyHint": "Du gibst diesen Schritt in der Web-App frei oder lehnst ihn ab. API-Tokens werden abgewiesen, und die Beschreibung bleibt fest, solange eine Aufgabe hier wartet."
+      "personOnlyHint": "Du kannst den Schritt nur in der Web-App freigeben oder ablehnen. Der Server weist API-Tokens ab. Solange die Aufgabe hier wartet, kann niemand ihre Beschreibung ändern."
     },
     "check": {
       "action": "Was die Prüfung tut",
@@ -1216,9 +1216,9 @@
     },
     "outcome": {
       "title": "Ergebnisse",
-      "freeHint": "Der Agent nennt einen dieser Schlüssel. Jeder Schlüssel führt zu einem Schritt oder zu einem Ende.",
-      "singleHint": "Ein Warteschlangenschritt hat ein Ergebnis. Wähle, wohin es führt.",
-      "fixedHint": "Der Typ des Schritts legt die Schlüssel fest. Wähle, wohin jeder führt.",
+      "freeHint": "Der Agent gibt einen dieser Schlüssel zurück. Der Schlüssel bestimmt, welcher Schritt folgt oder wie die Aufgabe endet.",
+      "singleHint": "Für die Warteschlange gibt es nur ein Ergebnis. Wähle, wie es danach weitergeht.",
+      "fixedHint": "Der Schritttyp gibt die Schlüssel vor. Wähle für jeden Schlüssel, wie es weitergeht.",
       "key": "Schlüssel des Ergebnisses",
       "target": "Führt zu",
       "add": "Ergebnis hinzufügen",
@@ -1232,12 +1232,12 @@
       "copy": "YAML kopieren",
       "download": "YAML herunterladen",
       "copied": "Kopiert",
-      "copyFailed": "Der Browser hat das Kopieren nicht erlaubt. Markiere den Text und kopiere ihn."
+      "copyFailed": "Der YAML-Text konnte nicht kopiert werden, weil der Browser das Kopieren blockiert hat. Markiere ihn und kopiere ihn von Hand."
     },
     "compare": {
       "button": "Mit aktuellem Standard vergleichen",
       "title": "Änderungen in {name}",
-      "hint": "Verglichen mit {name} im heutigen Stand. Deine Kopie begann mit Revision {revision}. Die Laufeinstellungen werden nicht verglichen.",
+      "hint": "Du vergleichst deine Kopie mit der aktuellen Version von {name}. Die Kopie basiert auf Revision {revision}. windkraft vergleicht die Einstellungen für die Läufe nicht mit.",
       "equal": "Die Texte sind dieselben wie in {name}.",
       "order": "Reihenfolge der Schritte",
       "step": "Schritt {key}",
@@ -1248,7 +1248,7 @@
     "delete": {
       "button": "Workflow löschen",
       "title": "Workflow {name} löschen?",
-      "description": "Er verschwindet aus der Liste und lässt sich nicht wiederherstellen. Abgeschlossene Aufgaben zeigen seine Schritte weiterhin.",
+      "description": "Der Workflow verschwindet aus der Liste und lässt sich nicht wiederherstellen. Bei abgeschlossenen Aufgaben siehst du die Schritte weiterhin.",
       "done": "Workflow gelöscht"
     }
   },
