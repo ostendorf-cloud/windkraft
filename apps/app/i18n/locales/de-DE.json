@@ -1620,7 +1620,7 @@
     "ended": "Beendet {time}",
     "showTerminal": "Terminal anzeigen",
     "usage": {
-      "summary": "ca. {cost} · {input} Tokens Eingabe · {output} Ausgabe · {cache} Cache",
+      "summary": "ca. {cost} · Tokens: {input} Eingabe · {output} Ausgabe · {cache} Cache",
       "incomplete": "Kosten unvollständig",
       "details": "Eingabe-Tokens: {input}. Ausgabe-Tokens: {output}. Aus dem Cache gelesen: {cacheRead}. In den Cache geschrieben: {cacheCreation}. Anfragen: {requests}. Modelle: {models}.",
       "noModels": "unbekannt",
