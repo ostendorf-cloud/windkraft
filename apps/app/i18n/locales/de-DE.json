@@ -610,6 +610,11 @@
   },
   "runners": {
     "priority": "Runner-Priorität {priority}",
+    "platform": {
+      "wsl": "Läuft unter WSL",
+      "kubernetes": "Läuft auf Kubernetes",
+      "linux": "Läuft unter Linux"
+    },
     "state": {
       "connected": "Verbunden",
       "disconnected": "Nicht verbunden",

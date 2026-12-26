@@ -188,7 +188,11 @@ async function remove(host: Host) {
         <UiCard>
           <UiCardHeader>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <h2 class="min-w-0 leading-none font-semibold wrap-anywhere">{{ host.name }}</h2>
+              <!-- The logo stays beside the first line of the name. -->
+              <div class="flex min-w-0 items-start gap-2">
+                <PlatformLogo v-if="host.platform" :platform="host.platform" class="-mt-0.5" />
+                <h2 class="min-w-0 leading-none font-semibold wrap-anywhere">{{ host.name }}</h2>
+              </div>
               <div class="ml-auto flex items-center gap-2">
                 <UiButton size="sm" :disabled="unable(host)" @click="askSetup(host)">{{
                   t('host.setup.button')

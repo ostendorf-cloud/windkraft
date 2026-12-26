@@ -118,7 +118,11 @@ const open = ref(false)
   <UiCard class="min-w-0 gap-3 py-4">
     <UiCardContent class="@container flex min-w-0 flex-col gap-3 px-4">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 class="min-w-0 font-semibold wrap-anywhere">{{ runner.name }}</h2>
+        <!-- The logo stays beside the first line of the name. -->
+        <div class="flex min-w-0 items-start gap-2">
+          <PlatformLogo v-if="runner.platform" :platform="runner.platform" class="mt-0.5" />
+          <h2 class="min-w-0 font-semibold wrap-anywhere">{{ runner.name }}</h2>
+        </div>
         <UiBadge :variant="stateVariant">{{ stateLabel }}</UiBadge>
         <span v-if="runner.priority !== 0" class="text-sm text-muted-foreground">{{
           t('runners.priority', { priority: runner.priority })

@@ -290,7 +290,7 @@ export function createAdmin(seed: Seed) {
     }
     return [
       { ...base, id: id(900), name: 'vm-new' },
-      { ...base, id: id(901), name: 'vm-managed', runner_id: seed.runner.id },
+      { ...base, id: id(901), name: 'vm-managed', runner_id: seed.runner.id, platform: seed.runner.platform },
     ]
   }
   let sources: Schemas['Source'][] = []
