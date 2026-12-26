@@ -3250,20 +3250,20 @@
     "older": "Ältere Nachrichten laden",
     "empty": {
       "title": "Noch keine Nachricht",
-      "text": "Schreib unten, was passieren soll."
+      "text": "Schreibe unten, was passieren soll."
     },
     "search": {
       "label": "Nachrichten durchsuchen",
       "submit": "Suchen",
       "none": "Keine Nachricht passt",
-      "noneText": "Ändere die Suche oder leere sie."
+      "noneText": "Ändere die Suche oder setze sie zurück."
     },
     "field": {
       "label": "Was soll passieren?",
       "hint": "Strg+Enter sendet.",
       "offHint": "Der Orchestrator ist aus. Dein Text wird zu einer Aufgabe in dem Projekt, das du wählst.",
       "offLink": "Einstellungen öffnen",
-      "noProject": "Der Orchestrator ist aus, also wird dein Text zu einer Aufgabe. Eine Aufgabe braucht ein Projekt.",
+      "noProject": "Weil der Orchestrator aus ist, wird dein Text zu einer Aufgabe, und eine Aufgabe braucht ein Projekt.",
       "createProject": "Projekt anlegen",
       "project": "Projekt",
       "pick": "Projekt wählen",
@@ -3277,18 +3277,18 @@
     },
     "state": {
       "off": "Der Orchestrator ist aus. Alte Nachrichten bleiben lesbar.",
-      "sessionWorking": "Eine Sitzung außerhalb von windkraft bearbeitet das Neue.",
-      "sessionWorkingSince": "Eine Sitzung außerhalb von windkraft bearbeitet seit {time} das Neue.",
+      "sessionWorking": "Eine Sitzung außerhalb von windkraft bearbeitet gerade, was neu hinzugekommen ist.",
+      "sessionWorkingSince": "Eine Sitzung außerhalb von windkraft bearbeitet seit {time}, was neu hinzugekommen ist.",
       "sessionWaiting": "Eine Sitzung außerhalb von windkraft wartet auf Ereignisse.",
-      "sessionNone": "Noch keine Sitzung außerhalb von windkraft wartet.",
+      "sessionNone": "Noch wartet keine Sitzung außerhalb von windkraft auf Ereignisse.",
       "sessionNoneSince": "Seit {time} wartet keine Sitzung außerhalb von windkraft.",
-      "startSession": "Starte eine mit",
+      "startSession": "Starte eine Sitzung mit",
       "sessionGuide": "So richtest du sie ein",
       "limit": "Das Tageslimit für Kosten ist erreicht. Bis {time} startet kein Durchgang.",
       "working": "Der Orchestrator arbeitet.",
       "failed": "Der letzte Durchgang ist fehlgeschlagen.",
       "waiting": "Der Orchestrator wartet.",
-      "closed": "{count} Ereignis ist 3-mal fehlgeschlagen und geschlossen | {count} Ereignisse sind 3-mal fehlgeschlagen und geschlossen"
+      "closed": "{count} Ereignis wurde nach 3 Fehlschlägen geschlossen | {count} Ereignisse wurden nach 3 Fehlschlägen geschlossen"
     },
     "message": {
       "person": "Eine Person",
@@ -3311,27 +3311,27 @@
       "recommended": "Empfohlen",
       "picked": "Gewählt",
       "pick": "Diese Option wählen",
-      "effects": "Was die Wahl als deine Antwort bewirkt",
-      "noEffect": "Ändert von sich aus keine Aufgabe.",
+      "effects": "Das wird mit dieser Wahl als deine Antwort eingetragen",
+      "noEffect": "Ändert selbst keine Aufgabe.",
       "effect": {
         "applied": "angewendet",
         "skipped": "übersprungen, inzwischen beantwortet"
       },
       "outcome": {
         "approve": "Freigeben",
-        "reject": "Zurückschicken"
+        "reject": "Zurückgeben"
       },
       "own": "Oder antworte mit eigenen Worten",
       "ownHint": "Dein Text geht an den Orchestrator und ändert keine Aufgabe.",
       "send": "Antwort senden",
       "sent": "Antwort gespeichert",
       "answeredBy": "Beantwortet von {name}.",
-      "off": "Der Orchestrator ist aus und liest keine Antwort. Wählbar ist nur eine Option, die eine Aufgabe ändert."
+      "off": "Weil der Orchestrator aus ist, liest er keine Antworten. Du kannst nur eine Option wählen, die eine Aufgabe ändert."
     },
     "card": {
       "copy": "Befehl kopieren",
       "copied": "Befehl kopiert",
-      "copyFailed": "Der Befehl ließ sich nicht kopieren. Markiere ihn und kopiere ihn selbst.",
+      "copyFailed": "Der Befehl konnte nicht kopiert werden. Markiere und kopiere ihn selbst.",
       "expected": "Erwartetes Ergebnis:",
       "output": "Ausgabe",
       "outputHint": "Füge ein, was die Befehle ausgegeben haben. Entferne vorher Geheimnisse.",
@@ -3346,7 +3346,7 @@
       "created": "{count} Aufgabe angelegt | {count} Aufgaben angelegt",
       "commented": "{count} Kommentar geschrieben | {count} Kommentare geschrieben",
       "changed": "{count} Aufgabe geändert | {count} Aufgaben geändert",
-      "passedOn": "{count} Eintrag an eine Person gegeben | {count} Einträge an eine Person gegeben",
+      "passedOn": "{count} Eintrag an eine Person weitergegeben | {count} Einträge an eine Person weitergegeben",
       "canceled": "{count} Aufgabe abgebrochen | {count} Aufgaben abgebrochen",
       "held": "{count} Zurückstellung gesetzt oder beendet | {count} Zurückstellungen gesetzt oder beendet",
       "runs": "{count} Aktion an Läufen | {count} Aktionen an Läufen",
@@ -3376,7 +3376,7 @@
       "closed": "Geschlossene Punkte",
       "added": "Neu",
       "changed": "Geändert",
-      "diff": "Änderung zu den vorherigen Notizen anzeigen",
+      "diff": "Änderungen gegenüber den vorherigen Notizen anzeigen",
       "sortHasNone": "Beim Einsortieren entstehen keine Notizen. Die vorherigen bleiben."
     }
   },
