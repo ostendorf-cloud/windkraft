@@ -1981,7 +1981,7 @@
       "billing_unknown": "Abrechnung ist unbekannt",
       "api_without_budget": "ein API-Konto braucht ein Budget",
       "limit_pause": "pausiert nach einem Nutzungslimit",
-      "budget_spent": "Monatsbudget aufgebraucht",
+      "budget_spent": "Budget aufgebraucht",
       "below_reserve": "verbleibendes Limit bei oder unter der Reserve"
     }
   },
@@ -2130,7 +2130,7 @@
     "titleAccount": "Konto {account} von {agent} auf {runner} anmelden"
   },
   "providers": {
-    "intro": "Lege die Konten jedes Agentenprogramms an, setze sie auf Runner und sieh ihre Limits. Ein Runner kann mehrere Konten von Claude Code und Codex halten, von Antigravity und von OpenCode je eines.",
+    "intro": "Lege für jedes Agentenprogramm Konten an, weise sie Runnern zu und prüfe die Limits. Pro Runner kannst du für Claude Code und Codex jeweils mehrere Konten nutzen, für Antigravity und OpenCode jeweils eins.",
     "name": {
       "claude": "Claude",
       "codex": "Codex",
@@ -2145,17 +2145,17 @@
     },
     "empty": {
       "title": "Noch keine Anbieter",
-      "text": "Anbieter erscheinen hier, sobald die Konten gelesen werden können."
+      "text": "Hier siehst du die Anbieter, sobald windkraft die Konten laden kann."
     },
     "independent": {
       "label": "Unabhängige Prüfung",
-      "hint": "Ein Schritt mit der Markierung unabhängig, etwa Review und Sicherheitsprüfung, läuft nie auf einer Modellfamilie, die an der Aufgabe geschrieben hat. Ist keine andere Familie frei, wartet der Schritt.",
+      "hint": "Ist ein Schritt wie Review oder Security als unabhängig markiert, kommen dafür nur Modellfamilien infrage, die an der Aufgabe nicht mitgeschrieben haben. Ist keine davon frei, wartet der Schritt.",
       "done": "Einstellung gespeichert"
     },
     "card": {
       "title": "{vendor} · {program}",
       "add": "Konto hinzufügen",
-      "none": "Noch kein Konto. Lege eines an, um es auf einen Runner zu setzen."
+      "none": "Noch kein Konto vorhanden. Lege ein Konto an und weise es einem Runner zu."
     },
     "apiKeys": {
       "title": "API-Schlüssel",
@@ -2166,23 +2166,23 @@
       "blocked": "Nimmt jetzt keinen Lauf an: {reason}",
       "usage": "Heute {today} Token · diese Woche {week} Token",
       "runners": "Runner",
-      "noRunner": "Noch auf keinem Runner. Setze es auf einen, um es zu nutzen.",
-      "putOn": "Auf Runner setzen",
+      "noRunner": "Das Konto ist noch keinem Runner zugewiesen. Weise es einem Runner zu, um es zu nutzen.",
+      "putOn": "Konto einem Runner zuweisen",
       "chooseRunner": "Runner wählen",
-      "put": "Auf Runner setzen",
-      "takeOff": "Konto von {runner} nehmen",
-      "takeOffShort": "Abnehmen",
+      "put": "Zuweisen",
+      "takeOff": "Zuweisung aufheben für {runner}",
+      "takeOffShort": "Zuweisung aufheben",
       "copyCommand": "Anmeldebefehl für {runner} kopieren",
       "edit": "Bearbeiten",
       "remove": "Entfernen",
-      "attached": "Das Konto ist auf dem Runner",
-      "detached": "Das Konto ist nicht mehr auf dem Runner",
+      "attached": "Konto dem Runner zugewiesen",
+      "detached": "Zuweisung aufgehoben",
       "replaceTitle": "Konto auf {runner} ersetzen?",
-      "replaceText": "Der Runner nutzt ein anderes Konto dieses Programms. {account} ersetzt es, bereits gestartete Läufe enden normal.",
+      "replaceText": "Der Runner nutzt für dieses Programm bereits ein anderes Konto. Künftig nutzt er stattdessen {account}. Bereits gestartete Läufe gehen normal zu Ende.",
       "replace": "Konto ersetzen",
       "removeTitle": "Konto {name} entfernen?",
-      "removeText": "Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal. | Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal.",
-      "removed": "Das Konto {name} ist entfernt"
+      "removeText": "windkraft hebt die Zuweisung zu {count} Runner auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende. | windkraft hebt die Zuweisung zu {count} Runnern auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende.",
+      "removed": "Konto {name} entfernt"
     },
     "limit": {
       "five_hour": "5 Stunden",
@@ -2190,14 +2190,14 @@
       "model": "Modell {model}",
       "barLabel": "{window}: {percent} Prozent übrig",
       "left": "{percent} übrig",
-      "resets": "setzt in {time} zurück",
-      "belowReserve": "unter der Reserve von {percent}",
-      "observed": "Gelesen {time}",
+      "resets": "wird in {time} zurückgesetzt",
+      "belowReserve": "Reserve von {percent} erreicht oder unterschritten",
+      "observed": "Zuletzt abgerufen {time}",
       "unavailable": {
-        "not_reported": "nicht verfügbar: noch kein Lauf hat es gemeldet",
-        "program_has_no_reading": "nicht verfügbar: das Programm zeigt kein Limit",
-        "api_key": "nicht verfügbar: ein API-Schlüssel hat kein Limit des Tarifs",
-        "read_failed": "nicht verfügbar: das Programm hat nicht geantwortet"
+        "not_reported": "Noch kein Lauf hat das Limit gemeldet.",
+        "program_has_no_reading": "Das Programm zeigt kein Limit an.",
+        "api_key": "Für API-Schlüssel gibt es kein Tariflimit.",
+        "read_failed": "Das Limit ist nicht verfügbar, weil das Programm nicht geantwortet hat."
       }
     },
     "tokens": {
@@ -2207,24 +2207,24 @@
     "dialog": {
       "addTitle": "Konto für {program} hinzufügen",
       "editTitle": "Konto {name} ändern",
-      "description": "Ein Konto ist eine Anmeldung von {program}. Setze es unten auf Runner und melde dich dann auf jedem Rechner an.",
+      "description": "Jedes Konto entspricht einer Anmeldung bei {program}. Weise das Konto unten den gewünschten Runnern zu und melde dich dann auf jedem Host an.",
       "name": "Kontoname",
-      "nameHint": "Der Name dieser Anmeldung, zum Beispiel simon-max. Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
-      "renameHint": "Benennst du das Konto um, gehen Verbrauch, Budgets, Runner und Workflows mit. Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
+      "nameHint": "Gib der Anmeldung einen Namen, zum Beispiel team-max. Verwende höchstens 60 Zeichen. Erlaubt sind Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
+      "renameHint": "Wenn du das Konto umbenennst, bleiben Verbrauch, Budgets, Runner und Workflows dem Konto zugeordnet. Verwende höchstens 60 Zeichen. Erlaubt sind Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
       "kind": "Art",
-      "kindHint": "Ein Abo hat Limits. Ein API-Konto zahlt nach Verbrauch und braucht ein Budget. Bei unbekannter Abrechnung nimmt das Konto keinen Lauf an.",
+      "kindHint": "Bei einem Abo gelten Nutzungslimits. Für ein API-Konto zahlst du nach Verbrauch und brauchst ein Budget. Solange die Abrechnung unbekannt ist, startet mit diesem Konto kein Lauf.",
       "reserve": "Reserve in Prozent",
-      "reserveHint": "Der Anteil des Limits, der ungenutzt bleibt. Bei oder unter diesem Wert nimmt das Konto keinen neuen Lauf an.",
+      "reserveHint": "Lege fest, welcher Anteil des Limits ungenutzt bleiben soll. Sobald das verbleibende Limit die Reserve erreicht oder unterschreitet, starten mit diesem Konto keine neuen Läufe.",
       "publicProjects": "Bedient öffentliche Projekte",
-      "publicProjectsHint": "Schalte es aus, um das Konto auf private Projekte zu beschränken.",
+      "publicProjectsHint": "Schalte diese Option aus, wenn das Konto nur für private Projekte genutzt werden soll.",
       "publicProjectsWarning": "OpenAI schreibt zu einer gespeicherten ChatGPT-Anmeldung in der Automatisierung: „Do not use this workflow for public or open-source repositories.“",
       "publicProjectsWarningSource": "Quelle: OpenAI",
       "replaceTitle": "Konto auf {runners} ersetzen?",
-      "replaceText": "Das Konto ist gespeichert. {runners} nutzen ein anderes Konto dieses Programms. {account} ersetzt es, bereits gestartete Läufe enden normal.",
-      "attachFailed": "Das Konto ist gespeichert, aber nicht auf {runners}: {reason}",
+      "replaceText": "Das Konto ist gespeichert. Auf {runners} ist diesem Programm bereits ein anderes Konto zugewiesen. {account} ersetzt es. Bereits gestartete Läufe gehen normal zu Ende.",
+      "attachFailed": "Das Konto ist gespeichert, konnte aber {runners} nicht zugewiesen werden. Grund: {reason}",
       "runners": "Runner",
-      "runnersHint": "Beim Speichern kommt das Konto auf die gewählten Runner und von den anderen herunter.",
-      "noRunners": "Noch kein Runner. Lege einen auf der Seite Runner an.",
+      "runnersHint": "Beim Speichern weist windkraft das Konto den ausgewählten Runnern zu und hebt alle anderen Zuweisungen dieses Kontos auf.",
+      "noRunners": "Es gibt noch keinen Runner. Lege auf der Seite „Runner“ einen an.",
       "create": "Konto hinzufügen",
       "save": "Konto speichern",
       "created": "Konto hinzugefügt",
@@ -2232,18 +2232,18 @@
     },
     "default": {
       "title": "Standard der Installation",
-      "text": "Schritte ohne eigene Wahl nehmen diese. Ohne Standard nehmen sie ein beliebiges angemeldetes Konto eines beliebigen Anbieters.",
+      "text": "Lege den Standard für Schritte ohne eigene Auswahl fest. Ohne Standard kommen alle angemeldeten Konten aller Anbieter infrage.",
       "none": "Kein Standard",
-      "noneHint": "Ein Schritt nimmt dann das Konto mit dem größten verbleibenden Limit, bei jedem Anbieter.",
+      "noneHint": "windkraft wählt dann unter allen angemeldeten Konten das mit dem größten verbleibenden Limit.",
       "save": "Standard speichern",
       "done": "Standard gespeichert"
     },
     "pace": {
-      "week": "Bei diesem Tempo am {day} um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
-      "fiveHour": "Bei diesem Tempo um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
+      "week": "Bei diesem Tempo ist das Limit am {day} um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
+      "fiveHour": "Bei diesem Tempo ist das Limit um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
       "lasts": "Bei diesem Tempo reicht es bis zum Zurücksetzen",
       "usedUp": "Bis zum Zurücksetzen aufgebraucht",
-      "tooEarly": "Zu früh, um zu sagen, ob es reicht"
+      "tooEarly": "Noch lässt sich nicht sagen, ob das Limit reicht"
     }
   },
   "runChoice": {

@@ -154,7 +154,7 @@ test('the status line says the pace in German', async ({ page }) => {
   await page.goto('/de-DE/tasks')
   const claude = page.getByTestId('status-line').getByTestId('status-claude')
   await expect(claude).toHaveAccessibleName(
-    /Bei diesem Tempo am \S+ um \d\d:\d\d aufgebraucht, 1 Tag vor dem Zurücksetzen$/,
+    /Bei diesem Tempo ist das Limit am \S+ um \d\d:\d\d aufgebraucht, 1 Tag vor dem Zurücksetzen$/,
   )
   await claude.click()
   await expect(page.getByRole('dialog')).toContainText('vor dem Zurücksetzen')
