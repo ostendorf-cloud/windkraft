@@ -46,7 +46,7 @@ function check() {
     <UiDialogContent class="sm:max-w-xl">
       <UiDialogHeader>
         <UiDialogTitle class="wrap-anywhere">{{ title }}</UiDialogTitle>
-        <UiDialogDescription>{{ t('signIn.help.description', { agent: agentName }) }}</UiDialogDescription>
+        <UiDialogDescription>{{ t('signIn.help.description') }}</UiDialogDescription>
       </UiDialogHeader>
       <div class="flex gap-2">
         <pre
@@ -57,7 +57,7 @@ function check() {
           {{ t('signIn.copy') }}
         </UiButton>
       </div>
-      <p class="text-sm text-muted-foreground">{{ t('signIn.help.why') }}</p>
+      <p class="text-sm text-muted-foreground">{{ t('signIn.help.why', { agent: agentName }) }}</p>
       <UiDialogFooter>
         <UiButton type="button" variant="outline" @click="open = false">{{ t('signIn.close') }}</UiButton>
         <UiButton type="button" @click="check">{{ t('signIn.check') }}</UiButton>
