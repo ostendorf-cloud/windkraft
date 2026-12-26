@@ -4,6 +4,7 @@ package checks_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +75,62 @@ func TestMergeOfAReadyDraftWaitsForTheChecksThatStartThen(t *testing.T) {
 		Checks: []step{list("c", "pending"), list("c", "pass")}, Merge: []step{{}},
 	}, c, time.Hour)
 	if res.Outcome != wire.OutcomeOK || countCalls(all, "pr checks") < 2 {
+		t.Fatalf("got %+v, calls %q", res, all)
+	}
+}
+
+func TestMergeKeepsARepeatOnlyForItsHead(t *testing.T) {
+	refused := step{Stderr: "GraphQL: Pull Request is still a draft (mergePullRequest)", Exit: 1}
+	for _, tt := range []struct {
+		name string
+		// head is the head commit once the pull request is ready again.
+		head, detail string
+	}{
+		{"the same head", headSHA, "Failed first and passed on the repeat: build."},
+		{"a commit pushed to the draft", otherSHA, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// build is pending, fails, is repeated and passes. Then it stays green.
+			s := scriptOf(false, look{buildGoing, nil}, firstRed, inRepeat, passedAgain)
+			first, next := view("OPEN", headSHA, ""), view("OPEN", tt.head, "")
+			// The start, the looks of the wait, the look after it and one after each refused merge.
+			s.View = append(slices.Repeat([]step{first}, 7), draftView(headSHA))
+			// The 4 looks of the grace period.
+			s.View = append(s.View, slices.Repeat([]step{next}, 4)...)
+			s.View = append(s.View, view("MERGED", tt.head, ""))
+			s.Merge = []step{refused, refused, {}}
+			s.MergeState = []step{{Stdout: `{"state":"OPEN","isDraft":true}`}}
+			c := newChecker()
+			c.Opts.Poll, c.Opts.NoChecksGrace = 10*time.Second, 25*time.Second
+			res, all := mergeOnFakeClock(t, s, c, time.Hour)
+			if res.Outcome != wire.OutcomeOK || res.Detail != tt.detail || countCalls(all, "--match-head-commit "+tt.head) == 0 {
+				t.Fatalf("got %+v, calls %q", res, all)
+			}
+		})
+	}
+}
+
+func TestMergeGivesAHeadPushedToADraftItsOwnSecondTry(t *testing.T) {
+	refused := step{Stderr: "GraphQL: Pull Request is still a draft (mergePullRequest)", Exit: 1}
+	notQueued, done := queueStep(true, "OPEN", false, 0, ""), queueStep(true, "MERGED", false, 2, "")
+	first, second := removedStep(1, "FAILED_CHECKS", baseSHA), removedStep(2, "FAILED_CHECKS", baseSHA)
+	old := view("OPEN", "abc", "")
+	c := newChecker()
+	c.Opts.Poll, c.Opts.NoChecksGrace = 10*time.Second, 25*time.Second
+	res, all := mergeOnFakeClock(t, script{
+		// The start, one look after each refused merge, then the pushed commit.
+		View:   []step{old, old, old, view("OPEN", "new", "")},
+		Checks: []step{list("c", "pass")},
+		// The second try of the first head is refused, because it is a draft.
+		Merge:      []step{{}, refused, refused, {}},
+		MergeState: []step{{Stdout: `{"state":"OPEN","isDraft":true}`}},
+		// The first head is removed once, and a look follows each refused merge.
+		// The new head is removed once too and merged on its second try.
+		Graphql: []step{notQueued, first, first, first, first, first, second, second, done},
+		Runs:    []step{queueRuns()},
+		Jobs:    []step{jobs("cancelled", "cancelled")}, // spelling-ok: the value GitHub sends
+	}, c, time.Hour)
+	if res.Outcome != wire.OutcomeOK || countCalls(all, "--match-head-commit new") != 2 {
 		t.Fatalf("got %+v, calls %q", res, all)
 	}
 }

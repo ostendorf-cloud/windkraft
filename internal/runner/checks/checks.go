@@ -937,6 +937,8 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRe
 		c.limit.startPass()
 		c.kept.reported, c.kept.draft = false, false
 		res := c.mergePass(ctx, pr, rebase, onRepeat, before)
+		// The next pass compares it with its own head. startPass clears limit.head.
+		c.kept.head = c.limit.head
 		if ctx.Err() == nil && c.kept.draft {
 			// Somebody made it a draft again: the next pass waits for it.
 			before = ""
@@ -963,6 +965,9 @@ type mergeMemory struct {
 	history []string
 	// second tells that the second try in the queue started.
 	second bool
+	// head is the head commit of the pass before, which repeated and second
+	// belong to. It is empty in the first pass.
+	head string
 	// reported tells that the result of the pass holds the history.
 	reported bool
 	// draft tells that GitHub refused the merge of the pass because the pull
@@ -1051,6 +1056,10 @@ func (c *Checker) mergePass(ctx context.Context, pr PullRequest, rebase Rebase, 
 		}
 		// Commits pushed to the draft belong to it: no earlier head counts.
 		st, before = ready, ""
+	}
+	if c.kept.head != "" && st.HeadSHA != c.kept.head {
+		// Nothing was repeated or queued for this head yet.
+		c.kept.repeated, c.kept.second = "", false
 	}
 	switch st.State {
 	case "MERGED":
