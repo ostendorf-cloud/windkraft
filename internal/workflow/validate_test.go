@@ -392,6 +392,10 @@ func TestDefaultWorkflowIsValidAndComplete(t *testing.T) {
 	if !*byKey["answers"].Human.SkipWithoutQuestions || byKey["merge"].Check.Action != gen.MergePullRequest {
 		t.Error("answers or merge step")
 	}
+	// The merge waits on a draft until a person marks it ready.
+	if limit := byKey["merge"].Check.TimeoutSeconds; limit == nil || *limit != 604800 {
+		t.Errorf("time limit of the merge step = %v", limit)
+	}
 }
 
 func TestWaitForMergeWorkflowIsValid(t *testing.T) {
@@ -790,7 +794,10 @@ func TestTheBuiltinStepsProveACheckOnADraftPullRequest(t *testing.T) {
 			"Do not push before it has finished", "Never end this step with that commit on the branch",
 			"A skipped or canceled check is no proof",
 		},
-		"open_pr": {"gh pr ready"},
+		"open_pr": {
+			"gh pr ready", "Leave it a draft only when a person asked for a draft in an answer or a comment",
+			"with `--draft` when a person asked for a draft", "When it is a draft because a person asked for it, say so",
+		},
 	}
 	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
 		seen := 0
