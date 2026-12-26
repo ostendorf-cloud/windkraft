@@ -108,6 +108,32 @@ func TestHostLifecycle(t *testing.T) {
 	expectProblem(t, e.do(http.MethodGet, "/hosts/"+id, nil), http.StatusNotFound, gen.NotFound)
 }
 
+// A host shows the platform of its runner, and none without a runner or without a report.
+func TestAHostShowsThePlatformOfItsRunner(t *testing.T) {
+	t.Parallel()
+	e := newHostsEnv(t)
+	ids := map[string]string{}
+	for _, name := range []string{"reported", "silent", "bare"} {
+		ids[name] = e.addHost(name).Id.String()
+	}
+	for name, platform := range map[string]any{"reported": "kubernetes", "silent": nil} {
+		runner := uuid.New()
+		e.exec(`INSERT INTO runners (id, name, enabled, token_hash, platform) VALUES ($1, $2, true, sha256($2::text::bytea), $3)`, runner, name, platform)
+		e.exec(`UPDATE hosts SET runner_id = $1 WHERE id = $2`, runner, ids[name])
+	}
+	for name, want := range map[string]string{"reported": `"platform":"kubernetes"`, "silent": `"platform":null`, "bare": `"platform":null`} {
+		if body := e.do(http.MethodGet, "/hosts/"+ids[name], nil).Body.String(); !strings.Contains(body, want) {
+			t.Errorf("%s lacks %s: %s", name, want, body)
+		}
+	}
+	list := decode[gen.HostList](t, e.do(http.MethodGet, "/hosts", nil), http.StatusOK)
+	for _, h := range list.Items {
+		if got := h.Platform; (h.Name == "reported") != (got != nil && *got == gen.RunnerPlatformKubernetes) {
+			t.Errorf("list: platform of %s = %v", h.Name, got)
+		}
+	}
+}
+
 func TestHostOneOperationAtATime(t *testing.T) {
 	t.Parallel()
 	e := newCommandEnv(t)

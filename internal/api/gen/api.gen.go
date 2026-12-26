@@ -2479,6 +2479,27 @@ func (e RunnerNotReadyCause) Valid() bool {
 	}
 }
 
+// Defines values for RunnerPlatform.
+const (
+	RunnerPlatformKubernetes RunnerPlatform = "kubernetes"
+	RunnerPlatformLinux      RunnerPlatform = "linux"
+	RunnerPlatformWSL        RunnerPlatform = "wsl"
+)
+
+// Valid indicates whether the value is a known member of the RunnerPlatform enum.
+func (e RunnerPlatform) Valid() bool {
+	switch e {
+	case RunnerPlatformKubernetes:
+		return true
+	case RunnerPlatformLinux:
+		return true
+	case RunnerPlatformWSL:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerReadyType.
 const (
 	Ready RunnerReadyType = "ready"
@@ -4548,9 +4569,12 @@ type Host struct {
 
 	// LoginState `none`: the server has written no login to this host. `current`: the host has the last change of the
 	// stored login and its plugins. `outdated`: it has not.
-	LoginState HostLoginState      `json:"login_state"`
-	Name       string              `json:"name"`
-	RunnerId   *openapi_types.UUID `json:"runner_id"`
+	LoginState HostLoginState `json:"login_state"`
+	Name       string         `json:"name"`
+
+	// Platform The platform of the runner of the host, as that runner reported it when it connected last. `null` without a runner, or when the runner did not say it.
+	Platform *RunnerPlatform     `json:"platform"`
+	RunnerId *openapi_types.UUID `json:"runner_id"`
 
 	// ServiceVersion The version of the service on the machine.
 	ServiceVersion *string   `json:"service_version"`
@@ -7320,6 +7344,9 @@ type Runner struct {
 	// OutsideHoursUntil When the runner takes work again by its hours. `null` while it is inside them or has none. It is set for a paused runner too.
 	OutsideHoursUntil *time.Time `json:"outside_hours_until"`
 
+	// Platform What the runner reported it runs on when it connected last. `null` for a runner that did not say it: one of an earlier release, one on another system, or one that never connected.
+	Platform *RunnerPlatform `json:"platform"`
+
 	// Priority The runner priority. When several runners could take a run, the one with the higher number gets it.
 	Priority int `json:"priority"`
 
@@ -7845,6 +7872,11 @@ type RunnerNotReady struct {
 // `preflight`: the check of the host failed (agent program, required
 // plugin or commit signing).
 type RunnerNotReadyCause string
+
+// RunnerPlatform What a runner runs on. The runner checks in this order, only on Linux: `kubernetes` when
+// `KUBERNETES_SERVICE_HOST` is set, `wsl` when the kernel release names Microsoft, else `linux`.
+// It reports nothing when it cannot read the kernel release.
+type RunnerPlatform string
 
 // RunnerProjectRefusal The check of the repository of a project failed on a runner. The scheduler gives the runner no run of the project until `until`, or until it connects again. Other projects go on.
 type RunnerProjectRefusal struct {

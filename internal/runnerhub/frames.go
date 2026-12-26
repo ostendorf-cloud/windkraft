@@ -129,6 +129,8 @@ type helloContent struct {
 	// BoundaryState and BoundaryReason are nil when the runner says nothing.
 	BoundaryState  *string
 	BoundaryReason *string
+	// Platform is nil when the hello names none this server knows.
+	Platform *string
 }
 
 // readHelloContent keeps what is usable in a hello: texts are cleaned and cut,
@@ -141,6 +143,7 @@ func readHelloContent(h *wire.Hello) helloContent {
 	}
 	out.BoundaryState, out.BoundaryReason = readBoundary(h.Boundary)
 	out.Repositories, out.ReportsRepositories = readRepositories(h)
+	out.Platform = readPlatform(h.Platform)
 	for _, p := range h.Problems {
 		if len(out.Problems) == maxProblems {
 			break
@@ -176,6 +179,14 @@ func readRepositories(h *wire.Hello) ([]string, bool) {
 		return nil, false
 	}
 	return h.AllowedRepositories, true
+}
+
+// readPlatform keeps the platform when it is one this server knows.
+func readPlatform(platform string) *string {
+	if !gen.RunnerPlatform(platform).Valid() {
+		return nil
+	}
+	return &platform
 }
 
 // readBoundary keeps the state of the box when it is one this server knows, and

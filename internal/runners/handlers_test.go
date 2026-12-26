@@ -31,3 +31,23 @@ func TestToAPICarriesTheBox(t *testing.T) {
 		}
 	}
 }
+
+func TestToAPICarriesThePlatform(t *testing.T) {
+	t.Parallel()
+	wsl := "wsl"
+	for _, c := range []struct {
+		row  sqlcgen.RunnersPublic
+		want string
+	}{
+		{sqlcgen.RunnersPublic{}, `"platform":null`},
+		{sqlcgen.RunnersPublic{Platform: &wsl}, `"platform":"wsl"`},
+	} {
+		data, err := json.Marshal(toAPI(c.row, nil, false, nil, false, sqlcgen.CountLiveWorkByRunnerRow{}, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), c.want) {
+			t.Errorf("want %s: %s", c.want, data)
+		}
+	}
+}

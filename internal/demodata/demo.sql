@@ -103,6 +103,11 @@ INSERT INTO runners (id, name, enabled, token_hash, last_seen_at, version, agent
 (pg_temp.u(406), 'runner-not-ready', true, pg_temp.hash('demo runner 6'), pg_temp.ago(0), '0.7.1', '{claude}', '{}', true, pg_temp.ago(60*24*8), 'login',
  E'git fetch failed: fatal: could not read Username for ''https://github.com'': terminal prompts disabled', pg_temp.ago(35), 'https://github.com/example-org/shop-frontend');
 
+-- What the runners run on. The host of the runner without a sign-in, mac-mini, is no Linux.
+UPDATE runners SET platform = 'linux' WHERE id IN (pg_temp.u(401), pg_temp.u(407));
+UPDATE runners SET platform = 'kubernetes' WHERE id = pg_temp.u(402);
+UPDATE runners SET platform = 'wsl' WHERE id = pg_temp.u(403);
+
 -- The box agents run in. The disabled runner is of an earlier release and says nothing.
 UPDATE runners SET boundary_state = 'active' WHERE id IN (pg_temp.u(401), pg_temp.u(402), pg_temp.u(403), pg_temp.u(407), pg_temp.u(406));
 UPDATE runners SET boundary_state = 'unavailable', boundary_reason = 'bubblewrap (bwrap) is not installed: install the package bubblewrap' WHERE id = pg_temp.u(404);

@@ -7,9 +7,11 @@ SELECT h.id, h.name, h.runner_id, h.created_at, h.updated_at, h.service_version,
         WHEN h.login_version IS NULL THEN 'none'
         WHEN h.login_version < GREATEST(l.git_name_version, l.git_email_version, l.gh_token_version, l.signing_key_version, l.plugins_version) THEN 'outdated'
         ELSE 'current'
-    END)::text AS login_state
+    END)::text AS login_state,
+    r.platform AS runner_platform
 FROM hosts h
 CROSS JOIN runner_login l
+LEFT JOIN runners r ON r.id = h.runner_id AND r.deleted_at IS NULL
 WHERE h.id = @id;
 
 -- name: ListHosts :many
