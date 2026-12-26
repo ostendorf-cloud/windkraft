@@ -4559,7 +4559,7 @@ export interface components {
         HumanKind: "approval" | "answers" | "action";
         /**
          * @description `wait_for_ci`: waits until the checks of the pull request end.
-         *     `merge_pull_request`: squash merges the pull request.
+         *     `merge_pull_request`: squash merges the pull request. It waits while the pull request is a draft.
          *     `wait_for_merge`: waits until somebody merged it.
          * @enum {string}
          */

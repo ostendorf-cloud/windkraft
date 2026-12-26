@@ -304,13 +304,15 @@ type prState struct {
 	// HeadRef is the name of the branch of the pull request.
 	HeadRef string `json:"headRefName"`
 	Title   string `json:"title"`
+	// IsDraft tells that the pull request is a draft, which GitHub does not merge.
+	IsDraft bool `json:"isDraft"`
 }
 
 // seen is what a look at the pull request compares with the look before.
 func (st prState) seen() string { return st.State + " " + st.HeadSHA + " " + st.Mergeable }
 
 func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName,headRefName,title")
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName,headRefName,title,isDraft")
 	if err != nil {
 		return prState{}, err
 	}
@@ -339,6 +341,8 @@ type mergeState struct {
 	AutoMerge *struct{} `json:"autoMergeRequest"`
 	// Review is the review decision, empty when no rule asks for a review.
 	Review string `json:"reviewDecision"`
+	// IsDraft tells that the pull request is a draft.
+	IsDraft bool `json:"isDraft"`
 }
 
 // mergeBlocked is the merge state of a pull request that a rule of its base
@@ -347,7 +351,7 @@ const mergeBlocked = "BLOCKED"
 
 // mergeState is its own read, so that view does not depend on its fields.
 func (c *Checker) mergeState(ctx context.Context, pr PullRequest) (mergeState, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,mergeable,mergeStateStatus,autoMergeRequest,reviewDecision")
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,mergeable,mergeStateStatus,autoMergeRequest,reviewDecision,isDraft")
 	if err != nil {
 		return mergeState{}, err
 	}
@@ -931,8 +935,13 @@ func (c *Checker) merge(ctx context.Context, pr PullRequest, rebase Rebase, onRe
 	c.kept = &mergeMemory{}
 	for {
 		c.limit.startPass()
-		c.kept.reported = false
+		c.kept.reported, c.kept.draft = false, false
 		res := c.mergePass(ctx, pr, rebase, onRepeat, before)
+		if ctx.Err() == nil && c.kept.draft {
+			// Somebody made it a draft again: the next pass waits for it.
+			before = ""
+			continue
+		}
 		if ctx.Err() != nil || !c.limit.restart {
 			// A pass that ended before the queue still tells about the removals.
 			if !c.kept.reported {
@@ -956,6 +965,9 @@ type mergeMemory struct {
 	second bool
 	// reported tells that the result of the pass holds the history.
 	reported bool
+	// draft tells that GitHub refused the merge of the pass because the pull
+	// request is a draft.
+	draft bool
 }
 
 // report puts the events of the merge queue in front of the result.
@@ -975,6 +987,55 @@ func (m *mergeMemory) report(res Result) Result {
 	return res
 }
 
+// waitUntilReady waits while the pull request is a draft. Once it is ready, it
+// waits for the grace period, because a CI that skips drafts starts its checks
+// only then. It returns the pull request as it is after the wait, also when it
+// was merged or closed, and done with a result when the wait ended without that.
+func (c *Checker) waitUntilReady(ctx context.Context, pr PullRequest, st prState) (ready prState, res Result, done bool) {
+	const draftDetail = "the pull request is still a draft"
+	pause := c.pauses()
+	failures := 0
+	wait := pause.next(st.seen())
+	var period *grace
+	for {
+		if !sleep(ctx, wait) {
+			if period == nil {
+				return prState{}, Result{Detail: draftDetail}, true
+			}
+			return prState{}, Result{}, true
+		}
+		st, err := c.view(ctx, pr)
+		switch {
+		case ctx.Err() != nil:
+			continue
+		case err != nil:
+			failures++
+			if failures >= c.maxErrors() {
+				return prState{}, Result{Outcome: wire.OutcomeError, Detail: err.Error()}, true
+			}
+			wait = pause.failed()
+			continue
+		case st.State != "OPEN":
+			return st, Result{}, false
+		}
+		failures = 0
+		wait = pause.next(st.seen())
+		if st.IsDraft {
+			period = nil
+			continue
+		}
+		if period == nil {
+			started := c.startGrace()
+			period = &started
+		}
+		left := c.Opts.NoChecksGrace - period.elapsed()
+		if left <= 0 {
+			return st, Result{}, false
+		}
+		wait = min(wait, left)
+	}
+}
+
 // mergePass is one pass of a merge. before is the head commit of the pass
 // before, and empty in the first pass. A later pass waits for pending checks and
 // takes no other head.
@@ -982,6 +1043,14 @@ func (c *Checker) mergePass(ctx context.Context, pr PullRequest, rebase Rebase, 
 	st, err := c.viewAgain(ctx, pr)
 	if err != nil {
 		return failure(ctx, err)
+	}
+	if st.State == "OPEN" && st.IsDraft {
+		ready, res, done := c.waitUntilReady(ctx, pr, st)
+		if done {
+			return res
+		}
+		// Commits pushed to the draft belong to it: no earlier head counts.
+		st, before = ready, ""
 	}
 	switch st.State {
 	case "MERGED":
