@@ -30,3 +30,19 @@ describe('replaceWorkflow', () => {
     ])
   })
 })
+
+describe('updateProviderAccount', () => {
+  it('reloads the computers that report usage after a rename', () => {
+    vi.stubGlobal('useNuxtApp', () => ({ $api: {} }))
+    const { updateProviderAccount } = useAdminMutations()
+    invalidateQueries.mockClear()
+
+    ;(
+      updateProviderAccount as unknown as {
+        onSettled: (data: unknown, error: unknown, input: unknown) => void
+      }
+    ).onSettled(undefined, undefined, { name: 'claude-a', changes: { name: 'claude-b' } })
+
+    expect(invalidateQueries.mock.calls.map(([filter]) => filter.key)).toContainEqual(['usage-reporters'])
+  })
+})

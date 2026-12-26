@@ -212,6 +212,8 @@ func (c *Changes) add(o Changes) {
 type Filter struct {
 	ProjectID *uuid.UUID
 	Account   *string
+	// Sessions says whose usage counts. Its zero value is the runs alone.
+	Sessions Sessions
 }
 
 // familyOf gives the family of a row of a group. The groups account and
@@ -246,6 +248,9 @@ type Report struct {
 	Group    Group
 	Rows     []Row
 	Totals   Sums
+	// RunTotals are the sums of the runs alone, whatever Totals holds. The
+	// averages divide them, so they stay comparable.
+	RunTotals Sums
 	// Merged is the number of tasks whose pull request was merged in the range.
 	Merged int64
 	// Changes are the changes of the merged tasks of the range, after the
@@ -285,9 +290,21 @@ func (s *Store) Report(ctx context.Context, from, to time.Time, group Group, f F
 			Day: r.Day.Time.UTC(), Key: r.Key, Label: r.Label, Family: familyOf(group, r.Key, r.AccountFamily),
 			Sums: sumsOfReportRow(r),
 		}
-		out.Rows = append(out.Rows, row)
-		out.Totals.add(row.Sums)
+		out.RunTotals.add(row.Sums)
+		if f.runs() {
+			out.Rows = append(out.Rows, row)
+			out.Totals.add(row.Sums)
+		}
 	}
+	external, err := s.externalReportRows(ctx, from, to, group, f)
+	if err != nil {
+		return Report{}, err
+	}
+	for _, r := range external {
+		out.Totals.add(r.Sums)
+	}
+	out.Rows = merge(out.Rows, external, func(r Row) (time.Time, string) { return r.Day, r.Key },
+		func(into *Row, from Row) { into.add(from.Sums) })
 	// Before the merges are counted: a merge in between then has its row.
 	changes, err := s.changes(ctx, 24*time.Hour, DayStart(from), from, to, group, f)
 	if err != nil {
@@ -399,14 +416,23 @@ type RangeNumbers struct {
 func (s *Store) RangeNumbers(ctx context.Context, from, to time.Time, f Filter) (RangeNumbers, error) {
 	from, to = from.UTC(), to.UTC()
 	out := RangeNumbers{PreviousFrom: from.Add(-to.Sub(from)), PreviousTo: from}
-	rows, err := s.q.UsageReport(ctx, sqlcgen.UsageReportParams{
-		RangeStart: out.PreviousFrom, RangeEnd: out.PreviousTo, ProjectID: f.ProjectID, Account: f.Account,
-	})
-	if err != nil {
-		return RangeNumbers{}, fmt.Errorf("sum the usage of the period before: %w", err)
+	if f.runs() {
+		rows, err := s.q.UsageReport(ctx, sqlcgen.UsageReportParams{
+			RangeStart: out.PreviousFrom, RangeEnd: out.PreviousTo, ProjectID: f.ProjectID, Account: f.Account,
+		})
+		if err != nil {
+			return RangeNumbers{}, fmt.Errorf("sum the usage of the period before: %w", err)
+		}
+		for _, r := range rows {
+			out.Previous.add(sumsOfReportRow(r))
+		}
 	}
-	for _, r := range rows {
-		out.Previous.add(sumsOfReportRow(r))
+	external, err := s.externalReportRows(ctx, out.PreviousFrom, out.PreviousTo, GroupNone, f)
+	if err != nil {
+		return RangeNumbers{}, err
+	}
+	for _, r := range external {
+		out.Previous.add(r.Sums)
 	}
 	failed, err := s.q.FailedOrRepeatedRuns(ctx, sqlcgen.FailedOrRepeatedRunsParams{
 		RangeStart: from, RangeEnd: to, ProjectID: f.ProjectID, Account: f.Account,

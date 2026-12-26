@@ -5,6 +5,9 @@
 package e2e
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,5 +67,55 @@ func TestATokenReadsUsageBudgetsAndScheduler(t *testing.T) {
 	}
 	if got, err := c.Scheduler(t.Context()); err != nil || got.Paused || len(got.AgentTypes) == 0 {
 		t.Errorf("Scheduler = %+v, %v", got, err)
+	}
+}
+
+// TestASessionOutsideWindkraftReportsItsUsage sets a folder of Claude Code up
+// with the token of a computer, runs what the hook and the sender do and reads
+// the report the way `windkraft usage external` does.
+func TestASessionOutsideWindkraftReportsItsUsage(t *testing.T) {
+	w := newWorld(t, 1)
+	reporter, _, err := w.tokens.CreateUsageReporter(t.Context(), w.user, "laptop", "personal")
+	if err != nil {
+		t.Fatalf("CreateUsageReporter: %v", err)
+	}
+	dir := t.TempDir()
+	claude, config, server := filepath.Join(dir, "claude"), filepath.Join(dir, "config"), "http://"+w.addr
+	setup, err := windkraftcli.EnableReport(t.Context(), config, claude, server, reporter, "/usr/bin/windkraft", "e2e")
+	if err != nil || setup.Name != "laptop" || setup.Account != "personal" {
+		t.Fatalf("EnableReport = %+v, %v", setup, err)
+	}
+	transcript := filepath.Join(claude, "projects", "p", "session.jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	line := `{"type":"assistant","requestId":"req_outside","sessionId":"session","timestamp":"` + time.Now().UTC().Format(time.RFC3339) +
+		`","message":{"model":"claude-sonnet-5-6","usage":{"input_tokens":7,"output_tokens":11}}}` + "\n"
+	if err := os.WriteFile(transcript, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The run of the test itself may name a brief: the lookup of the hook is empty.
+	noEnv := func(string) (string, bool) { return "", false }
+	if !windkraftcli.NoteSession(setup.Path, strings.NewReader(`{"transcript_path":"`+filepath.ToSlash(transcript)+`"}`), noEnv) {
+		t.Fatal("NoteSession has nothing to send")
+	}
+	if err := windkraftcli.SendUsage(t.Context(), setup.Path, "e2e"); err != nil {
+		t.Fatalf("SendUsage: %v", err)
+	}
+
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	c := windkraftcli.NewClient(windkraftcli.Config{Server: server, Token: windkraftcli.Secret(secret)}, "e2e")
+	external, err := c.ExternalUsage(t.Context(), windkraftcli.ExternalUsageQuery{})
+	if err != nil || len(external.Rows) != 1 || external.Rows[0].Name != "laptop" || external.Totals.InputTokens != 7 || external.Totals.OutputTokens != 11 {
+		t.Errorf("ExternalUsage = %+v, %v", external, err)
+	}
+	for sessions, want := range map[string]int64{"": 7, "external": 7, "runs": 0} {
+		report, err := c.Usage(t.Context(), windkraftcli.UsageQuery{Sessions: sessions})
+		if err != nil || report.Totals.InputTokens != want || report.Totals.Runs != 0 {
+			t.Errorf("Usage with sessions %q = %+v, %v; want %d input tokens", sessions, report.Totals, err, want)
+		}
 	}
 }

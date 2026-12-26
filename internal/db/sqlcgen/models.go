@@ -151,6 +151,27 @@ type EstimatePrice struct {
 	Output     pgtype.Numeric
 }
 
+type ExternalRequest struct {
+	ID                   uuid.UUID
+	ReporterID           uuid.UUID
+	RequestHash          []byte
+	SessionHash          []byte
+	Model                string
+	InputTokens          int64
+	OutputTokens         int64
+	CacheReadTokens      int64
+	CacheCreationTokens  int64
+	CostMicros           *int64
+	InputCostMicros      *int64
+	OutputCostMicros     *int64
+	CacheReadCostMicros  *int64
+	CacheWriteCostMicros *int64
+	CacheSavedMicros     *int64
+	OccurredAt           time.Time
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+}
+
 type HeldTask struct {
 	TaskID uuid.UUID
 }
@@ -1204,6 +1225,19 @@ type UsageEvent struct {
 	CreatedAt           time.Time
 	UpdatedAt           time.Time
 	CostEstimated       bool
+}
+
+type UsageReporter struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	Name         string
+	Account      string
+	AgentType    string
+	TokenHash    []byte
+	LastReportAt *time.Time
+	RevokedAt    *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 type UsageReview struct {

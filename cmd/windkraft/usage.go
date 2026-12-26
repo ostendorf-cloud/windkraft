@@ -27,7 +27,7 @@ func (a *app) usageCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "usage",
 		Short: "Show tokens, estimated cost and budgets",
-		Long: "Sums the runs that ended in a range of UTC days, the last 30 without --from and --to: one row per day, or with --by one row per group over the whole range, the most tokens first. " +
+		Long: "Sums the runs that ended in a range of UTC days and the requests of the sessions outside windkraft of those days, which --sessions narrows, the last 30 without --from and --to: one row per day, or with --by one row per group over the whole range, the most tokens first. " +
 			"The cost is an estimate at list price. windkraft estimates it when the agent reports none. It is incomplete when requests have no cost.\n" +
 			"CACHED is the share of the input that came from the cache: cache read / (input + cache read + cache write). Below the table are that share with the one of the period of the same length before, what the cache saved (an estimate, negative when writing to it cost more), the cost by kind of token, tokens and cost per run and per merged pull request, and the cost of failed or repeated runs. With --by the period before, the averages and the failed or repeated runs are left out, because they are of the whole range only.\n" +
 			"Below it are the budgets of the accounts with what they spent. They are always those of today and this month for all accounts: the range and the filters do not apply to them.\n" +
@@ -37,6 +37,9 @@ func (a *app) usageCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if query.By != "" && !slices.Contains(cli.UsageGroups(), query.By) {
 				return usagef("--by is one of %s, not %q", strings.Join(cli.UsageGroups(), ", "), query.By)
+			}
+			if query.Sessions != "" && !slices.Contains(cli.UsageSessions(), query.Sessions) {
+				return usagef("--sessions is one of %s, not %q", strings.Join(cli.UsageSessions(), ", "), query.Sessions)
 			}
 			for _, f := range []struct{ name, day string }{{"from", query.From}, {"to", query.To}} {
 				if _, err := time.Parse(time.DateOnly, f.day); f.day != "" && err != nil {
@@ -52,7 +55,8 @@ func (a *app) usageCommand() *cobra.Command {
 	f.StringVar(&query.By, "by", "", "one row per "+strings.Join(cli.UsageGroups(), ", ")+" instead of per day")
 	f.StringVar(&query.Project, "project", "", "only the runs of this project, by ID or name")
 	f.StringVar(&query.Account, "account", "", "only the runs of this provider account")
-	cmd.AddCommand(a.usageSeriesCommand())
+	f.StringVar(&query.Sessions, "sessions", "", "whose usage counts: "+strings.Join(cli.UsageSessions(), ", ")+" (default all)")
+	cmd.AddCommand(a.usageSeriesCommand(), a.usageExternalCommand())
 	return cmd
 }
 
@@ -61,7 +65,7 @@ func (a *app) usageSeriesCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "series",
 		Short: "Show tokens and estimated cost over time",
-		Long: "Sums the runs that ended in a range of time in buckets, one row per bucket, or with --by one row per bucket and group. Without --to the range ends at the next full hour, without --from it starts 24 hours before --to. --to is exclusive.\n" +
+		Long: "Sums the runs that ended in a range of time and the requests of the sessions outside windkraft, which --sessions narrows, in buckets, one row per bucket, or with --by one row per bucket and group. Without --to the range ends at the next full hour, without --from it starts 24 hours before --to. --to is exclusive.\n" +
 			"Times are UTC. The buckets start at --from. A bucket without a run has no row, unless a pull request was merged in it. The range is from a minute to 31 days, with at most 1000 buckets.\n" +
 			"The cost is an estimate at list price. windkraft estimates it when the agent reports none. It is incomplete when requests have no cost. -o json prints what the API returns.",
 		Example: "  windkraft usage series\n  windkraft usage series --by model\n  windkraft usage series --from 2026-12-01T00:00:00Z --to 2026-12-08T00:00:00Z --bucket 1d -o json",
@@ -69,6 +73,9 @@ func (a *app) usageSeriesCommand() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if query.By != "" && !slices.Contains(cli.UsageGroups(), query.By) {
 				return usagef("--by is one of %s, not %q", strings.Join(cli.UsageGroups(), ", "), query.By)
+			}
+			if query.Sessions != "" && !slices.Contains(cli.UsageSessions(), query.Sessions) {
+				return usagef("--sessions is one of %s, not %q", strings.Join(cli.UsageSessions(), ", "), query.Sessions)
 			}
 			if query.Bucket != "" && !slices.Contains(cli.UsageBuckets(), query.Bucket) {
 				return usagef("--bucket is one of %s, not %q", strings.Join(cli.UsageBuckets(), ", "), query.Bucket)
@@ -88,6 +95,7 @@ func (a *app) usageSeriesCommand() *cobra.Command {
 	f.StringVar(&query.By, "by", "", "one row per bucket and "+strings.Join(cli.UsageGroups(), ", "))
 	f.StringVar(&query.Project, "project", "", "only the runs of this project, by ID or name")
 	f.StringVar(&query.Account, "account", "", "only the runs of this provider account")
+	f.StringVar(&query.Sessions, "sessions", "", "whose usage counts: "+strings.Join(cli.UsageSessions(), ", ")+" (default all)")
 	return cmd
 }
 

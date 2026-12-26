@@ -3400,6 +3400,27 @@ func (e UsageSeriesBucket) Valid() bool {
 	}
 }
 
+// Defines values for UsageSessions.
+const (
+	UsageSessionsAll      UsageSessions = "all"
+	UsageSessionsExternal UsageSessions = "external"
+	UsageSessionsRuns     UsageSessions = "runs"
+)
+
+// Valid indicates whether the value is a known member of the UsageSessions enum.
+func (e UsageSessions) Valid() bool {
+	switch e {
+	case UsageSessionsAll:
+		return true
+	case UsageSessionsExternal:
+		return true
+	case UsageSessionsRuns:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WebhookDeliveryStatus.
 const (
 	WebhookDeliveryStatusDelivered WebhookDeliveryStatus = "delivered"
@@ -4310,6 +4331,155 @@ type Event struct {
 	Id        openapi_types.UUID  `json:"id"`
 	ProjectId *openapi_types.UUID `json:"project_id"`
 	TaskId    *openapi_types.UUID `json:"task_id"`
+}
+
+// ExternalUsageReceipt defines model for ExternalUsageReceipt.
+type ExternalUsageReceipt struct {
+	Account string `json:"account"`
+
+	// Added The requests that were new.
+	Added int64 `json:"added"`
+
+	// Known The requests that were stored before, by a computer or by a run.
+	Known int64 `json:"known"`
+
+	// Name The name of the computer.
+	Name string `json:"name"`
+
+	// Refused The requests outside the limits. They are not stored.
+	Refused int64 `json:"refused"`
+}
+
+// ExternalUsageReport defines model for ExternalUsageReport.
+type ExternalUsageReport struct {
+	// Approximate The cost is an estimate at list price. Always true.
+	Approximate bool               `json:"approximate"`
+	From        openapi_types.Date `json:"from"`
+	Rows        []ExternalUsageRow `json:"rows"`
+
+	// To The last day, inclusive.
+	To openapi_types.Date `json:"to"`
+
+	// Totals The sums of external sessions. `runs` and `run_seconds` are 0.
+	Totals ExternalUsageTotals `json:"totals"`
+}
+
+// ExternalUsageRequest One request to a model. It holds numbers, the model and two hashes, nothing of the content.
+type ExternalUsageRequest struct {
+	CacheReadTokens int64 `json:"cache_read_tokens"`
+
+	// CacheWriteLongTokens The tokens written to the cache for 1 hour.
+	CacheWriteLongTokens int64 `json:"cache_write_long_tokens"`
+
+	// CacheWriteShortTokens The tokens written to the cache for 5 minutes.
+	CacheWriteShortTokens int64 `json:"cache_write_short_tokens"`
+	InputTokens           int64 `json:"input_tokens"`
+
+	// Model Example: claude-sonnet-5-6
+	Model        string    `json:"model"`
+	OccurredAt   time.Time `json:"occurred_at"`
+	OutputTokens int64     `json:"output_tokens"`
+
+	// RequestHash The SHA-256 of the request ID in hex.
+	RequestHash string `json:"request_hash"`
+
+	// SessionHash The SHA-256 of the session ID in hex.
+	SessionHash string `json:"session_hash"`
+}
+
+// ExternalUsageRow defines model for ExternalUsageRow.
+type ExternalUsageRow struct {
+	Account             string `json:"account"`
+	CacheCreationTokens int64  `json:"cache_creation_tokens"`
+	CacheReadTokens     int64  `json:"cache_read_tokens"`
+
+	// CacheSavedUsd What the cache saved: what the same requests would have cost with all input at the input price,
+	// less their cost. The higher price of cache writes counts against it, so it can be negative. An
+	// estimate. Only the split requests count. `null` when `split_requests` is 0.
+	CacheSavedUsd *float64 `json:"cache_saved_usd"`
+
+	// CacheShare The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+	// cache write). Output is not in it. `null` without such tokens.
+	CacheShare *float64 `json:"cache_share"`
+
+	// CostByKind The estimated cost by kind of token. `null` when `split_requests` is 0.
+	CostByKind *UsageCostByKind `json:"cost_by_kind"`
+
+	// CostUsd The estimated cost in US dollars at list price.
+	CostUsd float64 `json:"cost_usd"`
+
+	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
+	CostedRequests int64 `json:"costed_requests"`
+
+	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	EstimatedRequests int64     `json:"estimated_requests"`
+	InputTokens       int64     `json:"input_tokens"`
+	LastRequestAt     time.Time `json:"last_request_at"`
+	Model             string    `json:"model"`
+
+	// Name The name of the computer.
+	Name         string `json:"name"`
+	OutputTokens int64  `json:"output_tokens"`
+	Requests     int64  `json:"requests"`
+
+	// RunSeconds The time between start and end of the runs that started.
+	RunSeconds float64 `json:"run_seconds"`
+
+	// Runs The runs that ended, with or without a usage report.
+	Runs     int64 `json:"runs"`
+	Sessions int64 `json:"sessions"`
+
+	// SplitRequests The requests whose cost is split by kind of token. A request is left out when its model has no list
+	// price, when it has no cost, or when it was deleted before the server could split it.
+	SplitRequests int64 `json:"split_requests"`
+}
+
+// ExternalUsageSubmission defines model for ExternalUsageSubmission.
+type ExternalUsageSubmission struct {
+	Requests []ExternalUsageRequest `json:"requests"`
+}
+
+// ExternalUsageTotals The sums of external sessions. `runs` and `run_seconds` are 0.
+type ExternalUsageTotals struct {
+	CacheCreationTokens int64 `json:"cache_creation_tokens"`
+	CacheReadTokens     int64 `json:"cache_read_tokens"`
+
+	// CacheSavedUsd What the cache saved: what the same requests would have cost with all input at the input price,
+	// less their cost. The higher price of cache writes counts against it, so it can be negative. An
+	// estimate. Only the split requests count. `null` when `split_requests` is 0.
+	CacheSavedUsd *float64 `json:"cache_saved_usd"`
+
+	// CacheShare The share of the input that came from the cache, 0 to 1: cache read / (input + cache read +
+	// cache write). Output is not in it. `null` without such tokens.
+	CacheShare *float64 `json:"cache_share"`
+
+	// CostByKind The estimated cost by kind of token. `null` when `split_requests` is 0.
+	CostByKind *UsageCostByKind `json:"cost_by_kind"`
+
+	// CostUsd The estimated cost in US dollars at list price.
+	CostUsd float64 `json:"cost_usd"`
+
+	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
+	CostedRequests int64 `json:"costed_requests"`
+
+	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	EstimatedRequests int64 `json:"estimated_requests"`
+	InputTokens       int64 `json:"input_tokens"`
+	OutputTokens      int64 `json:"output_tokens"`
+	Requests          int64 `json:"requests"`
+
+	// RunSeconds The time between start and end of the runs that started.
+	RunSeconds float64 `json:"run_seconds"`
+
+	// Runs The runs that ended, with or without a usage report.
+	Runs int64 `json:"runs"`
+
+	// Sessions The sessions, each once.
+	Sessions int64 `json:"sessions"`
+
+	// SplitRequests The requests whose cost is split by kind of token. A request is left out when its model has no list
+	// price, when it has no cost, or when it was deleted before the server could split it.
+	SplitRequests int64 `json:"split_requests"`
 }
 
 // FailureReason defines model for FailureReason.
@@ -9365,9 +9535,10 @@ type TimedOutRun struct {
 	TaskTitle  *string `json:"task_title"`
 }
 
-// UsageAverages Per run: the tokens and the cost of the range / the runs that ended in the range, also those that
-// reported no usage. Per merged pull request: the tokens and the cost of the range / the pull requests
-// merged in the range. `null` when there is nothing to divide by. Tokens are those of every kind.
+// UsageAverages Per run: the tokens and the cost of the runs in the range / the runs that ended in the range, also those
+// that reported no usage. Per merged pull request: the tokens and the cost of the runs in the range / the
+// pull requests merged in the range. External sessions count in neither. `null` when there is nothing to
+// divide by. Tokens are those of every kind.
 type UsageAverages struct {
 	CostUsdPerMergedPullRequest *float64 `json:"cost_usd_per_merged_pull_request"`
 	CostUsdPerRun               *float64 `json:"cost_usd_per_run"`
@@ -9398,7 +9569,7 @@ type UsageCostPart struct {
 // Each run counts once, by the rule of the activity statistics. A run without a task can only count as
 // failed.
 type UsageFailedRuns struct {
-	// CostShare The part of the whole cost, 0 to 1. `null` when the cost is 0.
+	// CostShare The part of the cost of the runs, 0 to 1, without external sessions. `null` when that cost is 0.
 	CostShare *float64 `json:"cost_share"`
 	CostUsd   float64  `json:"cost_usd"`
 	Runs      int64    `json:"runs"`
@@ -9611,6 +9782,50 @@ type UsageReportRow struct {
 	// SplitRequests The requests whose cost is split by kind of token. A request is left out when its model has no list
 	// price, when it has no cost, or when it was deleted before the server could split it.
 	SplitRequests int64 `json:"split_requests"`
+}
+
+// UsageReporter A computer that reports the usage of sessions outside windkraft, without its token.
+type UsageReporter struct {
+	// Account Example: claude-a
+	Account string `json:"account"`
+
+	// AgentType The agent program a runner starts.
+	//
+	// Example: claude
+	AgentType AgentType          `json:"agent_type"`
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// LastReportAt `null` while it never reported.
+	LastReportAt *time.Time `json:"last_report_at"`
+
+	// Name Example: laptop
+	Name string `json:"name"`
+}
+
+// UsageReporterCreate defines model for UsageReporterCreate.
+type UsageReporterCreate struct {
+	// Account Example: claude-a
+	Account string `json:"account"`
+
+	// Name Example: laptop
+	Name string `json:"name"`
+}
+
+// UsageReporterCreated defines model for UsageReporterCreated.
+type UsageReporterCreated struct {
+	// Reporter A computer that reports the usage of sessions outside windkraft, without its token.
+	Reporter UsageReporter `json:"reporter"`
+
+	// Token Shown once.
+	//
+	// Example: wku_example_token
+	Token string `json:"token"`
+}
+
+// UsageReporterList defines model for UsageReporterList.
+type UsageReporterList struct {
+	Items []UsageReporter `json:"items"`
 }
 
 // UsageReview defines model for UsageReview.
@@ -10052,6 +10267,9 @@ type UsageSeriesPoint struct {
 	// Start The start of the bucket.
 	Start time.Time `json:"start"`
 }
+
+// UsageSessions defines model for UsageSessions.
+type UsageSessions string
 
 // UsageSums defines model for UsageSums.
 type UsageSums struct {
@@ -11186,6 +11404,22 @@ type GetUsageParams struct {
 
 	// Account Only the runs of this account.
 	Account *string `form:"account,omitempty" json:"account,omitempty"`
+
+	// Sessions Whose usage counts: `all` (default) the runs and the external sessions, `runs` the runs alone,
+	// `external` the external sessions alone.
+	Sessions *UsageSessions `form:"sessions,omitempty" json:"sessions,omitempty"`
+}
+
+// GetExternalUsageParams defines parameters for GetExternalUsage.
+type GetExternalUsageParams struct {
+	// From The first day, UTC. Default is 29 days before `to`.
+	From *openapi_types.Date `form:"from,omitempty" json:"from,omitempty"`
+
+	// To The last day, UTC, inclusive. Default is today.
+	To *openapi_types.Date `form:"to,omitempty" json:"to,omitempty"`
+
+	// Account Only the sessions of this account.
+	Account *string `form:"account,omitempty" json:"account,omitempty"`
 }
 
 // ListUsageReviewsParams defines parameters for ListUsageReviews.
@@ -11215,6 +11449,10 @@ type GetUsageSeriesParams struct {
 
 	// Account Only the runs of this account.
 	Account *string `form:"account,omitempty" json:"account,omitempty"`
+
+	// Sessions Whose usage counts: `all` (default) the runs and the external sessions, `runs` the runs alone,
+	// `external` the external sessions alone.
+	Sessions *UsageSessions `form:"sessions,omitempty" json:"sessions,omitempty"`
 }
 
 // GetUsageSeriesParamsBucket defines parameters for GetUsageSeries.
@@ -11390,6 +11628,12 @@ type RebindTaskJSONRequestBody = TaskRebind
 
 // RespondToTaskJSONRequestBody defines body for RespondToTask for application/json ContentType.
 type RespondToTaskJSONRequestBody = HumanResponse
+
+// ReportExternalUsageJSONRequestBody defines body for ReportExternalUsage for application/json ContentType.
+type ReportExternalUsageJSONRequestBody = ExternalUsageSubmission
+
+// CreateUsageReporterJSONRequestBody defines body for CreateUsageReporter for application/json ContentType.
+type CreateUsageReporterJSONRequestBody = UsageReporterCreate
 
 // RequestUsageReviewJSONRequestBody defines body for RequestUsageReview for application/json ContentType.
 type RequestUsageReviewJSONRequestBody = UsageReviewRequest
@@ -11861,9 +12105,24 @@ type ServerInterface interface {
 	// GetTaskUsage Get the usage of a task
 	// (GET /tasks/{task_id}/usage)
 	GetTaskUsage(w http.ResponseWriter, r *http.Request, taskId TaskId)
-	// GetUsage Report the usage of runs by day
+	// GetUsage Report the usage of runs and external sessions by day
 	// (GET /usage)
 	GetUsage(w http.ResponseWriter, r *http.Request, params GetUsageParams)
+	// GetExternalUsage Read the usage of sessions outside windkraft
+	// (GET /usage/external)
+	GetExternalUsage(w http.ResponseWriter, r *http.Request, params GetExternalUsageParams)
+	// ReportExternalUsage Report the usage of sessions outside windkraft
+	// (POST /usage/external-requests)
+	ReportExternalUsage(w http.ResponseWriter, r *http.Request)
+	// ListUsageReporters List the computers that report usage
+	// (GET /usage/reporters)
+	ListUsageReporters(w http.ResponseWriter, r *http.Request)
+	// CreateUsageReporter Add a computer that reports usage
+	// (POST /usage/reporters)
+	CreateUsageReporter(w http.ResponseWriter, r *http.Request)
+	// RevokeUsageReporter Revoke a computer that reports usage
+	// (DELETE /usage/reporters/{reporter_id})
+	RevokeUsageReporter(w http.ResponseWriter, r *http.Request, reporterId openapi_types.UUID)
 	// ListUsageReviews List the usage reviews
 	// (GET /usage/reviews)
 	ListUsageReviews(w http.ResponseWriter, r *http.Request, params ListUsageReviewsParams)
@@ -11876,7 +12135,7 @@ type ServerInterface interface {
 	// CreateUsageReviewTask Make a task of a proposal
 	// (POST /usage/reviews/{review_id}/findings/{number}/task)
 	CreateUsageReviewTask(w http.ResponseWriter, r *http.Request, reviewId openapi_types.UUID, number int)
-	// GetUsageSeries Report the usage of runs over time
+	// GetUsageSeries Report the usage of runs and external sessions over time
 	// (GET /usage/series)
 	GetUsageSeries(w http.ResponseWriter, r *http.Request, params GetUsageSeriesParams)
 	// ListWorkflows List workflows
@@ -18100,8 +18359,148 @@ func (siw *ServerInterfaceWrapper) GetUsage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// ------------- Optional query parameter "sessions" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sessions", r.URL.Query(), &params.Sessions, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sessions"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessions", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetUsage(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetExternalUsage operation middleware
+func (siw *ServerInterfaceWrapper) GetExternalUsage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetExternalUsageParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "account" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "account", r.URL.Query(), &params.Account, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "account"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "account", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetExternalUsage(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReportExternalUsage operation middleware
+func (siw *ServerInterfaceWrapper) ReportExternalUsage(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReportExternalUsage(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListUsageReporters operation middleware
+func (siw *ServerInterfaceWrapper) ListUsageReporters(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListUsageReporters(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateUsageReporter operation middleware
+func (siw *ServerInterfaceWrapper) CreateUsageReporter(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateUsageReporter(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeUsageReporter operation middleware
+func (siw *ServerInterfaceWrapper) RevokeUsageReporter(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "reporter_id" -------------
+	var reporterId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "reporter_id", r.PathValue("reporter_id"), &reporterId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "reporter_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeUsageReporter(w, r, reporterId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -18315,6 +18714,19 @@ func (siw *ServerInterfaceWrapper) GetUsageSeries(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "account"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "account", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sessions" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sessions", r.URL.Query(), &params.Sessions, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sessions"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sessions", Err: err})
 		}
 		return
 	}
@@ -18875,6 +19287,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/scheduler", wrapper.UpdateScheduler)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/run-blockers", wrapper.ListRunBlockers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage", wrapper.GetUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/reporters", wrapper.ListUsageReporters)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/usage/reporters", wrapper.CreateUsageReporter)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/usage/reporters/{reporter_id}", wrapper.RevokeUsageReporter)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/usage/external-requests", wrapper.ReportExternalUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/external", wrapper.GetExternalUsage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/reviews", wrapper.ListUsageReviews)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/usage/reviews", wrapper.RequestUsageReview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/reviews/{review_id}", wrapper.GetUsageReview)
@@ -25342,6 +25759,194 @@ func (response GetUsagedefaultApplicationProblemPlusJSONResponse) VisitGetUsageR
 	return err
 }
 
+type GetExternalUsageRequestObject struct {
+	Params GetExternalUsageParams
+}
+
+type GetExternalUsageResponseObject interface {
+	VisitGetExternalUsageResponse(w http.ResponseWriter) error
+}
+
+type GetExternalUsage200JSONResponse ExternalUsageReport
+
+func (response GetExternalUsage200JSONResponse) VisitGetExternalUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExternalUsagedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetExternalUsagedefaultApplicationProblemPlusJSONResponse) VisitGetExternalUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportExternalUsageRequestObject struct {
+	Body *ReportExternalUsageJSONRequestBody
+}
+
+type ReportExternalUsageResponseObject interface {
+	VisitReportExternalUsageResponse(w http.ResponseWriter) error
+}
+
+type ReportExternalUsage200JSONResponse ExternalUsageReceipt
+
+func (response ReportExternalUsage200JSONResponse) VisitReportExternalUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportExternalUsagedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ReportExternalUsagedefaultApplicationProblemPlusJSONResponse) VisitReportExternalUsageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUsageReportersRequestObject struct {
+}
+
+type ListUsageReportersResponseObject interface {
+	VisitListUsageReportersResponse(w http.ResponseWriter) error
+}
+
+type ListUsageReporters200JSONResponse UsageReporterList
+
+func (response ListUsageReporters200JSONResponse) VisitListUsageReportersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUsageReportersdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListUsageReportersdefaultApplicationProblemPlusJSONResponse) VisitListUsageReportersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUsageReporterRequestObject struct {
+	Body *CreateUsageReporterJSONRequestBody
+}
+
+type CreateUsageReporterResponseObject interface {
+	VisitCreateUsageReporterResponse(w http.ResponseWriter) error
+}
+
+type CreateUsageReporter201JSONResponse UsageReporterCreated
+
+func (response CreateUsageReporter201JSONResponse) VisitCreateUsageReporterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateUsageReporterdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateUsageReporterdefaultApplicationProblemPlusJSONResponse) VisitCreateUsageReporterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUsageReporterRequestObject struct {
+	ReporterId openapi_types.UUID `json:"reporter_id"`
+}
+
+type RevokeUsageReporterResponseObject interface {
+	VisitRevokeUsageReporterResponse(w http.ResponseWriter) error
+}
+
+type RevokeUsageReporter204Response struct {
+}
+
+func (response RevokeUsageReporter204Response) VisitRevokeUsageReporterResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeUsageReporterdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RevokeUsageReporterdefaultApplicationProblemPlusJSONResponse) VisitRevokeUsageReporterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUsageReviewsRequestObject struct {
 	Params ListUsageReviewsParams
 }
@@ -26404,9 +27009,24 @@ type StrictServerInterface interface {
 	// GetTaskUsage Get the usage of a task
 	// (GET /tasks/{task_id}/usage)
 	GetTaskUsage(ctx context.Context, request GetTaskUsageRequestObject) (GetTaskUsageResponseObject, error)
-	// GetUsage Report the usage of runs by day
+	// GetUsage Report the usage of runs and external sessions by day
 	// (GET /usage)
 	GetUsage(ctx context.Context, request GetUsageRequestObject) (GetUsageResponseObject, error)
+	// GetExternalUsage Read the usage of sessions outside windkraft
+	// (GET /usage/external)
+	GetExternalUsage(ctx context.Context, request GetExternalUsageRequestObject) (GetExternalUsageResponseObject, error)
+	// ReportExternalUsage Report the usage of sessions outside windkraft
+	// (POST /usage/external-requests)
+	ReportExternalUsage(ctx context.Context, request ReportExternalUsageRequestObject) (ReportExternalUsageResponseObject, error)
+	// ListUsageReporters List the computers that report usage
+	// (GET /usage/reporters)
+	ListUsageReporters(ctx context.Context, request ListUsageReportersRequestObject) (ListUsageReportersResponseObject, error)
+	// CreateUsageReporter Add a computer that reports usage
+	// (POST /usage/reporters)
+	CreateUsageReporter(ctx context.Context, request CreateUsageReporterRequestObject) (CreateUsageReporterResponseObject, error)
+	// RevokeUsageReporter Revoke a computer that reports usage
+	// (DELETE /usage/reporters/{reporter_id})
+	RevokeUsageReporter(ctx context.Context, request RevokeUsageReporterRequestObject) (RevokeUsageReporterResponseObject, error)
 	// ListUsageReviews List the usage reviews
 	// (GET /usage/reviews)
 	ListUsageReviews(ctx context.Context, request ListUsageReviewsRequestObject) (ListUsageReviewsResponseObject, error)
@@ -26419,7 +27039,7 @@ type StrictServerInterface interface {
 	// CreateUsageReviewTask Make a task of a proposal
 	// (POST /usage/reviews/{review_id}/findings/{number}/task)
 	CreateUsageReviewTask(ctx context.Context, request CreateUsageReviewTaskRequestObject) (CreateUsageReviewTaskResponseObject, error)
-	// GetUsageSeries Report the usage of runs over time
+	// GetUsageSeries Report the usage of runs and external sessions over time
 	// (GET /usage/series)
 	GetUsageSeries(ctx context.Context, request GetUsageSeriesRequestObject) (GetUsageSeriesResponseObject, error)
 	// ListWorkflows List workflows
@@ -30768,6 +31388,144 @@ func (sh *strictHandler) GetUsage(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetUsageResponseObject); ok {
 		if err := validResponse.VisitGetUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetExternalUsage operation middleware
+func (sh *strictHandler) GetExternalUsage(w http.ResponseWriter, r *http.Request, params GetExternalUsageParams) {
+	var request GetExternalUsageRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetExternalUsage(ctx, request.(GetExternalUsageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetExternalUsage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetExternalUsageResponseObject); ok {
+		if err := validResponse.VisitGetExternalUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReportExternalUsage operation middleware
+func (sh *strictHandler) ReportExternalUsage(w http.ResponseWriter, r *http.Request) {
+	var request ReportExternalUsageRequestObject
+
+	var body ReportExternalUsageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReportExternalUsage(ctx, request.(ReportExternalUsageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReportExternalUsage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReportExternalUsageResponseObject); ok {
+		if err := validResponse.VisitReportExternalUsageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListUsageReporters operation middleware
+func (sh *strictHandler) ListUsageReporters(w http.ResponseWriter, r *http.Request) {
+	var request ListUsageReportersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListUsageReporters(ctx, request.(ListUsageReportersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUsageReporters")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListUsageReportersResponseObject); ok {
+		if err := validResponse.VisitListUsageReportersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateUsageReporter operation middleware
+func (sh *strictHandler) CreateUsageReporter(w http.ResponseWriter, r *http.Request) {
+	var request CreateUsageReporterRequestObject
+
+	var body CreateUsageReporterJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateUsageReporter(ctx, request.(CreateUsageReporterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateUsageReporter")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateUsageReporterResponseObject); ok {
+		if err := validResponse.VisitCreateUsageReporterResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeUsageReporter operation middleware
+func (sh *strictHandler) RevokeUsageReporter(w http.ResponseWriter, r *http.Request, reporterId openapi_types.UUID) {
+	var request RevokeUsageReporterRequestObject
+
+	request.ReporterId = reporterId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RevokeUsageReporter(ctx, request.(RevokeUsageReporterRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeUsageReporter")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeUsageReporterResponseObject); ok {
+		if err := validResponse.VisitRevokeUsageReporterResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -169,3 +169,33 @@ func TestUsageSeriesAndTaskUsageTools(t *testing.T) {
 		t.Errorf("a refused call reaches the server: %v", calls)
 	}
 }
+
+func TestUsageExternalTool(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.URL.Path+"?"+r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/usage" {
+			_, _ = io.WriteString(w, `{"from":"2026-12-01","to":"2026-12-02","rows":[],"groups":[],"totals":{},"merged_changes":{"tasks":0}}`)
+			return
+		}
+		row := `{"name":"laptop","account":"team","model":"m","sessions":1,"input_tokens":1,"last_request_at":"2026-12-01T10:00:00Z"}`
+		_, _ = io.WriteString(w, `{"from":"2026-12-01","to":"2026-12-02","rows":[`+row+`,`+row+`],"totals":{"sessions":2}}`)
+	}))
+	t.Cleanup(srv.Close)
+	s := connectTo(t, srv.URL)
+
+	res := callTool(t, s, "usage_external", map[string]any{"account": "team", "limit": 1, "from": "2026-12-01"})
+	got := res.Content[0].(*mcp.TextContent).Text
+	if res.IsError || strings.Count(got, `"laptop"`) != 1 || !strings.Contains(got, `"more":1`) {
+		t.Errorf("usage_external: %s", got)
+	}
+	callTool(t, s, "usage", map[string]any{"sessions": "external"})
+	want := []string{"/v1/usage/external?account=team&from=2026-12-01", "/v1/usage?sessions=external"}
+	if !slices.Equal(calls, want) {
+		t.Errorf("calls = %q, want %q", calls, want)
+	}
+	if res := callTool(t, s, "usage", map[string]any{"sessions": "mine"}); !res.IsError {
+		t.Error("unknown sessions: no error")
+	}
+}

@@ -26,6 +26,7 @@ const session = useSessionStore()
     <SettingsNotifications />
     <SettingsSources />
     <SettingsTokens />
+    <SettingsUsageReporters />
     <SettingsAppearance />
   </ViewFrame>
 </template>

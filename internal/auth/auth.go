@@ -163,6 +163,7 @@ const (
 	keyAPIToken
 	keyOrchestrator
 	keySignInGone
+	keyReporter
 )
 
 // WithSignInGone returns a context that carries the check whether the sign-in
@@ -200,6 +201,18 @@ func WithSessionID(ctx context.Context, id uuid.UUID) context.Context {
 func SessionIDFrom(ctx context.Context) (uuid.UUID, bool) {
 	id, ok := ctx.Value(keySession).(uuid.UUID)
 	return id, ok
+}
+
+// WithUsageReporter marks a request made with the token of a computer that
+// reports usage.
+func WithUsageReporter(ctx context.Context, r UsageReporter) context.Context {
+	return context.WithValue(ctx, keyReporter, r)
+}
+
+// UsageReporterFrom returns the computer whose token the request came with.
+func UsageReporterFrom(ctx context.Context) (UsageReporter, bool) {
+	r, ok := ctx.Value(keyReporter).(UsageReporter)
+	return r, ok
 }
 
 // WithRunID returns a context that carries the ID of the agent run whose read

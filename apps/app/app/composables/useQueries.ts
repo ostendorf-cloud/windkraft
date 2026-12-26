@@ -546,6 +546,8 @@ export function useSchedulerQuery() {
 export interface UsageFilters {
   project?: string | null
   account?: string | null
+  /** Whose usage counts. Without it the server takes both. */
+  sessions?: Schemas['UsageSessions'] | null
 }
 
 type UsageGroupBy = NonNullable<Schemas['UsageReport']['group_by']>
@@ -553,7 +555,39 @@ type UsageGroupBy = NonNullable<Schemas['UsageReport']['group_by']>
 const filterQuery = (filters: UsageFilters) => ({
   ...(filters.project ? { project: filters.project } : {}),
   ...(filters.account ? { account: filters.account } : {}),
+  ...(filters.sessions ? { sessions: filters.sessions } : {}),
 })
+
+/** The sessions outside windkraft in a range of UTC days, by computer, account and model. */
+export function useExternalUsageQuery(
+  range: MaybeRefOrGetter<{ from: string; to: string; account: string | null }>,
+  enabled: MaybeRefOrGetter<boolean> = true,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['ExternalUsageReport']>({
+    key: () => ['usage', 'external', toValue(range)],
+    enabled: () => toValue(enabled),
+    placeholderData: (previous) => previous,
+    query: async ({ signal }) => {
+      const { from, to, account } = toValue(range)
+      return body(
+        await $api.GET('/usage/external', {
+          params: { query: { from, to, ...filterQuery({ account }) } },
+          signal,
+        }),
+      )
+    },
+  })
+}
+
+/** The computers that report usage. The list never holds a token. */
+export function useUsageReportersQuery() {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => ['usage-reporters'],
+    query: async ({ signal }) => body(await $api.GET('/usage/reporters', { signal })).items,
+  })
+}
 
 /** The usage of the runs by day. The range is in UTC days, the group is empty or a dimension. */
 export function useUsageQuery(

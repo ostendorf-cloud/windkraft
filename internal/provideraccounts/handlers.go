@@ -422,7 +422,7 @@ func checkNewName(ctx context.Context, q *sqlcgen.Queries, name string) ([]gen.F
 	}
 	if used {
 		return []gen.FieldError{problem.FieldWithDetail("name", gen.NameInHistory,
-			fmt.Sprintf("No account is called %s, but earlier runs, sessions, budgets or runners still use the name. Choose another one.", name))}, nil
+			fmt.Sprintf("No account is called %s, but earlier runs, sessions, budgets, runners or computers that report usage still use the name. Choose another one.", name))}, nil
 	}
 	return nil, nil
 }
@@ -466,6 +466,9 @@ func rename(ctx context.Context, q *sqlcgen.Queries, from, to string) error {
 			return q.RenameCapacitiesAccount(ctx, sqlcgen.RenameCapacitiesAccountParams{OldName: from, NewName: to})
 		}},
 		{"the workflows", func() error { return workflow.RenameAccount(ctx, q, from, to) }},
+		{"the computers that report usage", func() error {
+			return q.RenameReportersAccount(ctx, sqlcgen.RenameReportersAccountParams{OldName: from, NewName: to})
+		}},
 		{"the account", func() error {
 			return q.RenameProviderAccount(ctx, sqlcgen.RenameProviderAccountParams{OldName: from, NewName: to})
 		}},

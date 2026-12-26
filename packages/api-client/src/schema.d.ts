@@ -2383,7 +2383,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Report the usage of runs by day
+         * Report the usage of runs and external sessions by day
          * @description Sums the tokens and the estimated cost of the runs that ended in the range, by UTC day of the end of
          *     the run, alone or with one more dimension. The report reads the sums stored at the runs, so it still
          *     works after the single requests expired. A run that ended without a usage report counts as a run with its
@@ -2397,8 +2397,109 @@ export interface paths {
          *     runs. A run of an old turn of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
          *     project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
          *     `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
+         *     With `sessions` the report also counts the requests of agent sessions outside windkraft, each on the
+         *     day of its own time. They have no run, so they add no run and no run time. The groups `account`,
+         *     `model`, `provider` and `agent_type` add them to the same key as the runs. The groups `project`, `task`
+         *     and `step` give them one row with the key `@external` and an empty label. With `project` there are none,
+         *     because they have no project. `averages` and `failed_or_repeated` always count the runs alone.
          */
         get: operations["getUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usage/reporters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the computers that report usage
+         * @description The computers of the signed-in user that report the usage of agent sessions outside windkraft and are
+         *     not revoked, newest first. Only a session may call it.
+         */
+        get: operations["listUsageReporters"];
+        put?: never;
+        /**
+         * Add a computer that reports usage
+         * @description Makes a token that can only report usage, under this name and account. The answer holds the token once.
+         *     A person has at most 50 computers that are not revoked, else `token_limit_reached`. A provider account
+         *     that does not exist is an invalid field `account`. Only a session may call it.
+         */
+        post: operations["createUsageReporter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usage/reporters/{reporter_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a computer that reports usage
+         * @description Ends the token of a computer of the signed-in user. The usage it reported stays. Only a session may
+         *     call it.
+         */
+        delete: operations["revokeUsageReporter"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usage/external-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report the usage of sessions outside windkraft
+         * @description Stores the token counts of requests to a model that sessions outside windkraft made. It is the one
+         *     route of the token of a computer that reports usage, and it takes no other credential. The name and the
+         *     account come from the token. The server estimates the cost from list prices and stores a request with
+         *     the same `request_hash` once, over all computers. A request that a run reported is not added. A
+         *     request more than one day ahead or more than 366 days old, or with a count above 10,000,000, is not
+         *     stored and counted in `refused`. So is a request of a further model once the computer has stored
+         *     requests of 50 different models. These requests count in no budget, task limit or metric. An empty
+         *     list checks the token.
+         */
+        post: operations["reportExternalUsage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/usage/external": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the usage of sessions outside windkraft
+         * @description The usage of external sessions on the UTC days of the range, one row per name of the computer, account
+         *     and model, most tokens first, with the totals. The range covers at most 366 days.
+         */
+        get: operations["getExternalUsage"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2493,11 +2594,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Report the usage of runs over time
+         * Report the usage of runs and external sessions over time
          * @description Sums the usage of the runs that ended in the range in buckets of a fixed size, alone or with one more
          *     dimension, for a chart over time such as a burn-down line. The buckets start at `from`. A bucket
          *     without a run has no point, unless a pull request was merged in it. The range may be from a minute to 31
          *     days, with at most 1000 buckets. `project` and `account` narrow the runs as at `getUsage`.
+         *     External sessions count as at `getUsage`, each request in the bucket of its own time.
          */
         get: operations["getUsageSeries"];
         put?: never;
@@ -7018,6 +7120,126 @@ export interface components {
             until: string;
         };
         /**
+         * @default all
+         * @enum {string}
+         */
+        UsageSessions: "all" | "runs" | "external";
+        /** @description A computer that reports the usage of sessions outside windkraft, without its token. */
+        UsageReporter: {
+            /** Format: uuid */
+            id: string;
+            /** @example laptop */
+            name: string;
+            /** @example claude-a */
+            account: string;
+            agent_type: components["schemas"]["AgentType"];
+            /**
+             * Format: date-time
+             * @description `null` while it never reported.
+             */
+            last_report_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        UsageReporterCreate: {
+            /** @example laptop */
+            name: string;
+            /** @example claude-a */
+            account: string;
+        };
+        UsageReporterCreated: {
+            reporter: components["schemas"]["UsageReporter"];
+            /**
+             * @description Shown once.
+             * @example wku_example_token
+             */
+            token: string;
+        };
+        UsageReporterList: {
+            items: components["schemas"]["UsageReporter"][];
+        };
+        ExternalUsageSubmission: {
+            requests: components["schemas"]["ExternalUsageRequest"][];
+        };
+        /** @description One request to a model. It holds numbers, the model and two hashes, nothing of the content. */
+        ExternalUsageRequest: {
+            /** @description The SHA-256 of the request ID in hex. */
+            request_hash: string;
+            /** @description The SHA-256 of the session ID in hex. */
+            session_hash: string;
+            /** @example claude-sonnet-5-6 */
+            model: string;
+            /** Format: date-time */
+            occurred_at: string;
+            /** Format: int64 */
+            input_tokens: number;
+            /** Format: int64 */
+            output_tokens: number;
+            /** Format: int64 */
+            cache_read_tokens: number;
+            /**
+             * Format: int64
+             * @description The tokens written to the cache for 5 minutes.
+             */
+            cache_write_short_tokens: number;
+            /**
+             * Format: int64
+             * @description The tokens written to the cache for 1 hour.
+             */
+            cache_write_long_tokens: number;
+        };
+        ExternalUsageReceipt: {
+            /** @description The name of the computer. */
+            name: string;
+            account: string;
+            /**
+             * Format: int64
+             * @description The requests that were new.
+             */
+            added: number;
+            /**
+             * Format: int64
+             * @description The requests that were stored before, by a computer or by a run.
+             */
+            known: number;
+            /**
+             * Format: int64
+             * @description The requests outside the limits. They are not stored.
+             */
+            refused: number;
+        };
+        /** @description The sums of external sessions. `runs` and `run_seconds` are 0. */
+        ExternalUsageTotals: components["schemas"]["UsageSums"] & {
+            /**
+             * Format: int64
+             * @description The sessions, each once.
+             */
+            sessions: number;
+        };
+        ExternalUsageRow: components["schemas"]["UsageSums"] & {
+            /** @description The name of the computer. */
+            name: string;
+            account: string;
+            model: string;
+            /** Format: int64 */
+            sessions: number;
+            /** Format: date-time */
+            last_request_at: string;
+        };
+        ExternalUsageReport: {
+            /** Format: date */
+            from: string;
+            /**
+             * Format: date
+             * @description The last day, inclusive.
+             */
+            to: string;
+            /** @description The cost is an estimate at list price. Always true. */
+            approximate: boolean;
+            rows: components["schemas"]["ExternalUsageRow"][];
+            totals: components["schemas"]["ExternalUsageTotals"];
+        };
+        /**
          * @description The dimension a report splits by. `provider` is the account of the run and its agent type, such as
          *     `personal/claude`, and `""` for a run without an account. `agent_type` is the agent program of the session: `claude`, `codex`,
          *     `antigravity` or `opencode`.
@@ -7144,9 +7366,10 @@ export interface components {
             totals: components["schemas"]["UsageSums"];
         };
         /**
-         * @description Per run: the tokens and the cost of the range / the runs that ended in the range, also those that
-         *     reported no usage. Per merged pull request: the tokens and the cost of the range / the pull requests
-         *     merged in the range. `null` when there is nothing to divide by. Tokens are those of every kind.
+         * @description Per run: the tokens and the cost of the runs in the range / the runs that ended in the range, also those
+         *     that reported no usage. Per merged pull request: the tokens and the cost of the runs in the range / the
+         *     pull requests merged in the range. External sessions count in neither. `null` when there is nothing to
+         *     divide by. Tokens are those of every kind.
          */
         UsageAverages: {
             /** Format: double */
@@ -7170,7 +7393,7 @@ export interface components {
             cost_usd: number;
             /**
              * Format: double
-             * @description The part of the whole cost, 0 to 1. `null` when the cost is 0.
+             * @description The part of the cost of the runs, 0 to 1, without external sessions. `null` when that cost is 0.
              */
             cost_share: number | null;
         };
@@ -12890,6 +13113,11 @@ export interface operations {
                 project?: string;
                 /** @description Only the runs of this account. */
                 account?: string;
+                /**
+                 * @description Whose usage counts: `all` (default) the runs and the external sessions, `runs` the runs alone,
+                 *     `external` the external sessions alone.
+                 */
+                sessions?: components["schemas"]["UsageSessions"];
             };
             header?: never;
             path?: never;
@@ -12904,6 +13132,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageReport"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listUsageReporters: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The computers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReporterList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createUsageReporter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "laptop",
+                 *       "account": "claude-a"
+                 *     }
+                 */
+                "application/json": components["schemas"]["UsageReporterCreate"];
+            };
+        };
+        responses: {
+            /** @description The computer and its token. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageReporterCreated"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeUsageReporter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                reporter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The token is revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    reportExternalUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalUsageSubmission"];
+            };
+        };
+        responses: {
+            /** @description What became of the requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalUsageReceipt"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getExternalUsage: {
+        parameters: {
+            query?: {
+                /** @description The first day, UTC. Default is 29 days before `to`. */
+                from?: string;
+                /** @description The last day, UTC, inclusive. Default is today. */
+                to?: string;
+                /** @description Only the sessions of this account. */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalUsageReport"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -13032,6 +13386,11 @@ export interface operations {
                 project?: string;
                 /** @description Only the runs of this account. */
                 account?: string;
+                /**
+                 * @description Whose usage counts: `all` (default) the runs and the external sessions, `runs` the runs alone,
+                 *     `external` the external sessions alone.
+                 */
+                sessions?: components["schemas"]["UsageSessions"];
             };
             header?: never;
             path?: never;

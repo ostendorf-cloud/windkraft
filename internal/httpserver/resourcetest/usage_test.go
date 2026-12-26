@@ -458,7 +458,8 @@ func TestGetUsageCacheNumbers(t *testing.T) {
 	// Noon: the run and the clock of the test are on one UTC day, whatever the time is.
 	e.clock.Advance(e.clock.Now().Truncate(24 * time.Hour).Add(12 * time.Hour).Sub(e.clock.Now()))
 	now := e.clock.Now()
-	e.endedRunWithCost(runner, task, now.Add(-time.Hour), 3_000_000)
+	// The run ends now: an earlier time is on the day before just after midnight.
+	e.endedRunWithCost(runner, task, now, 3_000_000)
 
 	path := "/usage?from=" + now.Format(time.DateOnly) + "&to=" + now.Format(time.DateOnly)
 	rep := decode[gen.UsageReport](t, e.do(http.MethodGet, path, nil), http.StatusOK)

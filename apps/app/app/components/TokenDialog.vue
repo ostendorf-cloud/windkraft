@@ -4,7 +4,8 @@ import { Copy } from '@lucide/vue'
 
 // Shows a token, of a runner or of a person, exactly once. The token lives in the prop of this dialog only. The
 // parent clears it when the dialog closes, and nothing else keeps it.
-defineProps<{ token: string; title: string; hint?: string }>()
+// `command` is what takes the token, shown below it.
+defineProps<{ token: string; title: string; hint?: string; command?: string }>()
 const open = defineModel<boolean>('open', { required: true })
 const { t } = useI18n()
 const notify = useNotify()
@@ -41,6 +42,16 @@ async function copy(token: string) {
         <UiInput
           id="token-value"
           :model-value="token"
+          readonly
+          class="font-mono"
+          @focus="($event.target as HTMLInputElement).select()"
+        />
+      </UiField>
+      <UiField v-if="command">
+        <UiFieldLabel for="token-command">{{ t('token.command') }}</UiFieldLabel>
+        <UiInput
+          id="token-command"
+          :model-value="command"
           readonly
           class="font-mono"
           @focus="($event.target as HTMLInputElement).select()"

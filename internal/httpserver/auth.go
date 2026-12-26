@@ -30,6 +30,9 @@ const (
 	// patternRunnerConnect is the pattern the websocket of the runner gets
 	// when it is mounted.
 	patternRunnerConnect = "GET " + runnerConnectPath
+	// patternReportUsage is the one route of the token of a computer that
+	// reports usage, and its operation refuses every other credential.
+	patternReportUsage = "POST " + apiBasePath + "/usage/external-requests"
 
 	// loginRateLimit is the number of requests per minute and client address
 	// the two login routes accept.
@@ -88,6 +91,45 @@ type RunReadAuthenticator interface {
 	// the request belongs to, and whether it is a turn of the orchestrator,
 	// which reads more.
 	AuthenticateRunRead(r *http.Request) (uuid.UUID, bool, error)
+}
+
+// UsageReporterAuthenticator finds the computer of the token that reports usage.
+type UsageReporterAuthenticator interface {
+	// AuthenticateUsageReporter returns auth.ErrUnauthenticated for a token
+	// that is not valid.
+	AuthenticateUsageReporter(ctx context.Context, token string) (auth.UsageReporter, error)
+}
+
+// hasReporterToken reports whether an Authorization header holds a bearer token
+// with the prefix of a computer that reports usage.
+func hasReporterToken(header string) bool {
+	scheme, tok, ok := strings.Cut(header, " ")
+	return ok && strings.EqualFold(scheme, "Bearer") && strings.HasPrefix(tok, token.ReporterPrefix)
+}
+
+// serveReporter answers a request with the token of a computer that reports
+// usage: its one route and nothing else. The token is checked first, so a client
+// without a valid one learns nothing about the routes.
+func serveReporter(w http.ResponseWriter, r *http.Request, next http.Handler, reporters UsageReporterAuthenticator, header, pattern string) {
+	if reporters == nil {
+		WriteProblem(w, r, ErrUnauthenticated)
+		return
+	}
+	_, value, _ := strings.Cut(header, " ")
+	reporter, err := reporters.AuthenticateUsageReporter(r.Context(), value)
+	switch {
+	case errors.Is(err, auth.ErrUnauthenticated):
+		WriteProblem(w, r, ErrUnauthenticated)
+		return
+	case err != nil:
+		WriteProblem(w, r, ErrInternal.WithCause(err))
+		return
+	}
+	if pattern != patternReportUsage {
+		WriteProblem(w, r, ErrForbidden)
+		return
+	}
+	next.ServeHTTP(w, r.WithContext(auth.WithUsageReporter(r.Context(), reporter)))
 }
 
 // runReadRoutes lists the routes a read token of a run may use, by the pattern
@@ -159,7 +201,7 @@ func protected(pattern, path string) bool {
 // alone and never falls back to the cookie: a personal API token has the rights
 // of its owner, and the read token of an agent run has no user and reads the
 // listed routes only. The runner connection is checked by runner instead.
-func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, runner RunnerAuthenticator, runRead RunReadAuthenticator, orch Orchestrator, route func(*http.Request) string) Middleware {
+func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, reporters UsageReporterAuthenticator, runner RunnerAuthenticator, runRead RunReadAuthenticator, orch Orchestrator, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			pattern := route(r)
@@ -198,6 +240,13 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 					return
 				}
 				next.ServeHTTP(w, r)
+				return
+			}
+
+			// Every other credential goes its own way, also on the route of this
+			// token: its operation then finds no computer and refuses.
+			if header := r.Header.Get("Authorization"); hasReporterToken(header) {
+				serveReporter(w, r, next, reporters, header, pattern)
 				return
 			}
 

@@ -79,6 +79,9 @@ type Options struct {
 	// Tokens authenticates the personal API token of a request with an
 	// Authorization header. Without it every such request is answered 401.
 	Tokens TokenAuthenticator
+	// UsageReporters checks the token of a computer that reports usage. Without
+	// it a request with such a token is answered 401.
+	UsageReporters UsageReporterAuthenticator
 	// RunnerAuth checks the bearer token of the runner connection. Without it a
 	// mounted runner connection answers 401 to every request.
 	RunnerAuth RunnerAuthenticator
@@ -227,7 +230,7 @@ func New(opts Options) (http.Handler, error) {
 		corsMiddleware(opts.AllowedOrigins),
 		originMiddleware(opts.AllowedOrigins, route),
 		rateLimitMiddleware(opts.LoginLimiter, opts.ClientIPHeader, route),
-		sessionMiddleware(opts.Sessions, opts.Tokens, opts.RunnerAuth, opts.RunReadAuth, opts.Orchestrator, route),
+		sessionMiddleware(opts.Sessions, opts.Tokens, opts.UsageReporters, opts.RunnerAuth, opts.RunReadAuth, opts.Orchestrator, route),
 		bodyLimitMiddleware(opts.BodyReadTimeout),
 	), nil
 }

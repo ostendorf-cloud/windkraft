@@ -23,8 +23,8 @@ type Price struct {
 	// at the input price.
 	CacheWrite int64
 	// CacheWriteLong is the price of a token written to the cache for the
-	// longest lifetime. Zero means there is none, and CacheWrite counts. Only
-	// SplitCost reads it: an estimate takes the shortest lifetime.
+	// longest lifetime. Zero means there is none, and CacheWrite counts.
+	// SplitCost reads it, and EstimateRequest for the tokens named as long.
 	CacheWriteLong int64
 	// Source is the page of the provider that lists the price, read on Read.
 	Source string
@@ -144,15 +144,15 @@ func buildUnpriced() map[string]string {
 	return m
 }
 
-// maxPricedTokens is the most tokens of one kind EstimateCost takes, so the sum
+// MaxPricedTokens is the most tokens of one kind EstimateCost takes, so the sum
 // cannot overflow.
-const maxPricedTokens = 1_000_000_000_000
+const MaxPricedTokens = 1_000_000_000_000
 
 // priceAt returns the price of a model at a time. ok is false for a model
 // without one and for a count below zero or above 10^12.
 func priceAt(model string, at time.Time, counts ...int64) (price Price, ok bool) {
 	for _, n := range counts {
-		if n < 0 || n > maxPricedTokens {
+		if n < 0 || n > MaxPricedTokens {
 			return Price{}, false
 		}
 	}
@@ -177,13 +177,24 @@ func (p Price) shortWrite() int64 {
 // millionths of a US dollar, rounded half up. The price is the one that counted
 // at the time of the request. The name of the model is read as FamilyOfModel
 // reads it. ok is false for a model without a price and for a count below zero or
-// above 10^12.
+// above 10^12. Every written token counts at the price of the shortest lifetime.
 func EstimateCost(model string, at time.Time, input, cacheRead, cacheWrite, output int64) (micros int64, ok bool) {
-	price, ok := priceAt(model, at, input, cacheRead, cacheWrite, output)
+	return EstimateRequest(model, at, input, cacheRead, cacheWrite, 0, output)
+}
+
+// EstimateRequest is EstimateCost for a request that names the tokens written to
+// the cache by their lifetime. writeLong counts at CacheWriteLong, and at the
+// price of the shortest lifetime where the list has none.
+func EstimateRequest(model string, at time.Time, input, cacheRead, writeShort, writeLong, output int64) (micros int64, ok bool) {
+	price, ok := priceAt(model, at, input, cacheRead, writeShort, writeLong, output)
 	if !ok {
 		return 0, false
 	}
-	sum := input*price.Input + cacheRead*price.CacheRead + cacheWrite*price.shortWrite() + output*price.Output
+	long := price.CacheWriteLong
+	if long == 0 {
+		long = price.shortWrite()
+	}
+	sum := input*price.Input + cacheRead*price.CacheRead + writeShort*price.shortWrite() + writeLong*long + output*price.Output
 	return (sum + 500) / 1000, true
 }
 

@@ -214,8 +214,9 @@ func New(o Options) (*App, error) {
 	// A token is checked by the sign-in service only: a test that replaces the
 	// sessions has no tokens.
 	var tokens httpserver.TokenAuthenticator
+	var reporters httpserver.UsageReporterAuthenticator
 	if o.Auth != nil {
-		tokens = o.Auth
+		tokens, reporters = o.Auth, o.Auth
 	}
 	if err := metrics.Registry().Register(runnerhub.NewMetricsCollector(hub)); err != nil {
 		_ = store.Close()
@@ -248,6 +249,7 @@ func New(o Options) (*App, error) {
 		Events:         bus,
 		Sessions:       sessions,
 		Tokens:         tokens,
+		UsageReporters: reporters,
 		RunnerAuth:     hub,
 		RunReadAuth:    hub,
 		Orchestrator:   resources.Orchestrator(),

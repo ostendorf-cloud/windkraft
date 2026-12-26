@@ -668,3 +668,11 @@ func (unimplemented) DropOrchestratorTime(context.Context, gen.DropOrchestratorT
 func (unimplemented) CloseOrchestratorQuestion(context.Context, gen.CloseOrchestratorQuestionRequestObject) (gen.CloseOrchestratorQuestionResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (unimplemented) GetExternalUsage(context.Context, gen.GetExternalUsageRequestObject) (gen.GetExternalUsageResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
+func (unimplemented) ReportExternalUsage(context.Context, gen.ReportExternalUsageRequestObject) (gen.ReportExternalUsageResponseObject, error) {
+	return nil, ErrNotImplemented
+}

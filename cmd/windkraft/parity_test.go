@@ -151,6 +151,8 @@ var commands = map[string]string{
 	"publishRelease":            "releases publish 1.0.0 --project " + apitest.ID,
 	"checkRelease":              "releases check 1.0.0 --project " + apitest.ID,
 	"listSources":               "sources list",
+	"getExternalUsage":          "usage external",
+	"reportExternalUsage":       "usage external enable",
 	"getSource":                 "sources show " + apitest.ID,
 	"createSource":              "sources add --kind github --project " + apitest.ID + " --name x --repository example/x",
 	"updateSource":              "sources update " + apitest.ID + " --name x",
@@ -212,6 +214,9 @@ func setTurn(v any) any {
 	return v
 }
 
+// inputs are what a line reads from its standard input, by operation.
+var inputs = map[string]string{"reportExternalUsage": "wku_" + strings.Repeat("a", 43)}
+
 // files are what the lines of commands read from {dir}.
 var files = map[string]string{
 	"workflow.yaml": "name: x\nsteps:\n  - key: approve\n    name: Approve\n    type: human\n    human:\n      kind: approval\n",
@@ -238,7 +243,7 @@ func TestCommandsCallTheirOperation(t *testing.T) {
 			for i := range args {
 				args[i] = strings.ReplaceAll(args[i], "{dir}", dir)
 			}
-			env := map[string]string{"WINDKRAFT_SERVER": fake.URL, "WINDKRAFT_TOKEN": secret, "XDG_CONFIG_HOME": dir}
+			env := map[string]string{"WINDKRAFT_SERVER": fake.URL, "WINDKRAFT_TOKEN": secret, "XDG_CONFIG_HOME": dir, "CLAUDE_CONFIG_DIR": dir, "AppData": dir}
 			lookup := func(k string) (string, bool) {
 				v, ok := env[k]
 				return v, ok
@@ -247,7 +252,7 @@ func TestCommandsCallTheirOperation(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			var out, errOut bytes.Buffer
-			execute(ctx, args, strings.NewReader(""), &out, &errOut, lookup)
+			execute(ctx, args, strings.NewReader(inputs[operation]), &out, &errOut, lookup)
 			if called := fake.Take(); !called[operation] {
 				t.Errorf("`windkraft %s` does not call %s: it calls %v, standard error: %q",
 					line, operation, slices.Sorted(maps.Keys(called)), errOut.String())

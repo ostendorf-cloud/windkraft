@@ -128,7 +128,7 @@
   "usage": {
     "eyebrow": "Usage",
     "title": "See what your agents use and what holds them up",
-    "intro": "The page Usage adds up the tokens and the estimated cost by model, project, account and step, for the last 24 hours, up to 90 days or a range you choose. It shows the share of cached input, what the cache saves and the cost by kind of token.",
+    "intro": "The page Usage adds up the tokens and the estimated cost by model, project, account and step, for the last 24 hours, up to 90 days or a range you choose. It shows the share of cached input, what the cache saves and the cost by kind of token. Claude Code sessions outside windkraft can report their tokens too, so they show up beside the runs.",
     "windowTitle": "Usage",
     "pictureAlt": "The page Usage of the windkraft web app with the tokens and the estimated cost of all sessions, one row for each model and a chart of the tokens over time.",
     "costTitle": "The cost is an estimate",

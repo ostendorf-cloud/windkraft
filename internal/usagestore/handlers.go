@@ -211,15 +211,7 @@ func familyPtr(family string) *gen.ProviderFamily {
 
 // GetUsage reports the usage of the runs by day.
 func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) (gen.GetUsageResponseObject, error) {
-	today := h.now().UTC()
-	last := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
-	if req.Params.To != nil {
-		last = req.Params.To.UTC()
-	}
-	first := last.AddDate(0, 0, -(defaultReportDays - 1))
-	if req.Params.From != nil {
-		first = req.Params.From.UTC()
-	}
+	first, last := h.daysOf(req.Params.From, req.Params.To)
 	var group Group
 	if req.Params.GroupBy != nil {
 		group = Group(*req.Params.GroupBy)
@@ -228,6 +220,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 	if err != nil {
 		return nil, err
 	}
+	f.Sessions = sessionsOf(req.Params.Sessions)
 	// The last day is inclusive, the range of the store is half open.
 	rep, err := h.store.Report(ctx, first, last.AddDate(0, 0, 1), group, f)
 	if errors.Is(err, ErrInvalid) {
@@ -250,7 +243,7 @@ func (h *Handlers) GetUsage(ctx context.Context, req gen.GetUsageRequestObject) 
 			From: openapi_types.Date{Time: n.PreviousFrom}, To: openapi_types.Date{Time: n.PreviousTo.AddDate(0, 0, -1)},
 			Totals: ToSums(n.Previous),
 		}
-		out.Averages, out.FailedOrRepeated = toAverages(rep.Totals, rep.Merged), toFailed(n, rep.Totals)
+		out.Averages, out.FailedOrRepeated = toAverages(rep.RunTotals, rep.Merged), toFailed(n, rep.RunTotals)
 	}
 	if group != GroupNone {
 		g := gen.UsageGroupBy(group)
@@ -301,6 +294,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 	if err != nil {
 		return nil, err
 	}
+	f.Sessions = sessionsOf(req.Params.Sessions)
 	ser, err := h.store.Series(ctx, req.Params.From, req.Params.To, bucket, group, f)
 	if errors.Is(err, ErrInvalid) {
 		return nil, problem.Invalid(problem.FieldWithDetail("from", gen.OutOfRange, err.Error()))
@@ -319,7 +313,7 @@ func (h *Handlers) GetUsageSeries(ctx context.Context, req gen.GetUsageSeriesReq
 			return nil, err
 		}
 		out.Previous = &gen.UsagePreviousRange{From: n.PreviousFrom, To: n.PreviousTo, Totals: ToSums(n.Previous)}
-		out.Averages, out.FailedOrRepeated = toAverages(ser.Totals, ser.Merged), toFailed(n, ser.Totals)
+		out.Averages, out.FailedOrRepeated = toAverages(ser.RunTotals, ser.Merged), toFailed(n, ser.RunTotals)
 	}
 	if group != GroupNone {
 		g := gen.UsageGroupBy(group)
