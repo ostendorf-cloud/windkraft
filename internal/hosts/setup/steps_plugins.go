@@ -421,24 +421,24 @@ WantedBy=multi-user.target
 	userService := func(description, command string) string {
 		return fmt.Sprintf("[Unit]\nDescription=%s\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=oneshot\nUser=%s\nEnvironment=HOME=%s\nEnvironment=PATH=%s\nExecStart=%s\n", description, runnerUser, homeDir, runnerPath, command)
 	}
-	timer := func(description string) string {
-		return fmt.Sprintf("[Unit]\nDescription=%s\n\n[Timer]\nOnCalendar=daily\nPersistent=true\nRandomizedDelaySec=1h\n\n[Install]\nWantedBy=timers.target\n", description)
+	timer := func(description, calendar, delay string) string {
+		return fmt.Sprintf("[Unit]\nDescription=%s\n\n[Timer]\nOnCalendar=%s\nPersistent=true\nRandomizedDelaySec=%s\n\n[Install]\nWantedBy=timers.target\n", description, calendar, delay)
 	}
 	out := []unitFile{{"/etc/systemd/system/windkraft-runner.service", []byte(service)}}
 	if claudeChosen(st.body.Agents) {
 		out = append(out,
 			unitFile{pluginsUpdatePath, []byte(pluginsUpdateScript)},
 			unitFile{"/etc/systemd/system/windkraft-plugins-update.service", []byte(userService("Update the plugins of the runner user", "/bin/sh "+pluginsUpdatePath))},
-			unitFile{"/etc/systemd/system/windkraft-plugins-update.timer", []byte(timer("Update the plugins of the runner user daily"))})
+			unitFile{"/etc/systemd/system/windkraft-plugins-update.timer", []byte(timer("Update the plugins of the runner user hourly", "hourly", "5m"))})
 	}
 	return append(out,
 		unitFile{"/etc/systemd/system/windkraft-mise-prune.service", []byte(userService("Remove the unused tools of mise", "/bin/sh -c "+ops.Quote("mise prune --yes")))},
-		unitFile{"/etc/systemd/system/windkraft-mise-prune.timer", []byte(timer("Remove the unused tools of mise daily"))})
+		unitFile{"/etc/systemd/system/windkraft-mise-prune.timer", []byte(timer("Remove the unused tools of mise daily", "daily", "1h"))})
 }
 
 const pluginsTimer = "windkraft-plugins-update.timer"
 
-// timers are the daily timers of the runner user.
+// timers are the timers of the runner user.
 func (st *state) timers() []string {
 	if claudeChosen(st.body.Agents) {
 		return []string{pluginsTimer, "windkraft-mise-prune.timer"}
@@ -475,10 +475,10 @@ func (st *state) serviceCheck(ctx context.Context) (bool, string, error) {
 			return false, "", err
 		}
 		if strings.TrimSpace(res.Stdout) == "enabled" {
-			return false, "The daily update of the plugins is still enabled.", nil
+			return false, "The update of the plugins is still enabled.", nil
 		}
 	}
-	return true, "The service and its daily timers are installed and enabled (already done). The service is started after the check of the runner.", nil
+	return true, "The service and its timers are installed and enabled (already done). The service is started after the check of the runner.", nil
 }
 
 func (st *state) serviceApply(ctx context.Context) error {
