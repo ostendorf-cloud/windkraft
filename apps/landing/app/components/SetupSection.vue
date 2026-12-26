@@ -104,7 +104,7 @@ const selectedVariant = computed({
           </div>
           <p class="text-muted-foreground">
             {{ t('setup.localSignIn') }}
-            <code class="font-mono text-sm text-foreground">{{ localSignIn }}</code>
+            <code class="font-mono text-sm break-all text-foreground">{{ localSignIn }}</code>
           </p>
         </UiTabsContent>
       </UiTabs>
