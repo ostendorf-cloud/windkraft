@@ -39,6 +39,8 @@ const (
 	nearlyFull = 10 << 30
 	// blockSize is what a file takes at least.
 	blockSize = 4096
+	// maxCacheDepth limits the walk below a cache folder or a cached program.
+	maxCacheDepth = 128
 )
 
 // NearlyFull returns below how many free bytes a volume of this size is nearly full: the smaller
@@ -205,8 +207,9 @@ func (w *Workspace) removeCache(in CacheTrim, dir, key string, cutoff time.Time)
 
 // cacheWalk goes through the caches of one repository. It stays below the folders it opened.
 type cacheWalk struct {
-	ctx  context.Context
-	errs []error
+	ctx     context.Context
+	tooDeep bool
+	errs    []error
 	// entry is called for every entry of a Go cache.
 	entry func(dir *os.Root, name string, info fs.FileInfo, size uint64)
 	// entriesOnly skips the sizes of everything else.
@@ -220,11 +223,15 @@ func (c *cacheWalk) fail(err error) {
 	}
 }
 
-func (c *cacheWalk) names(dir *os.Root) []string {
-	if c.ctx.Err() != nil {
+func (c *cacheWalk) stopped() bool {
+	return c.tooDeep || c.ctx.Err() != nil
+}
+
+func (c *cacheWalk) names(dir *os.Root, path string) []string {
+	if c.stopped() {
 		return nil
 	}
-	f, err := dir.Open(".")
+	f, err := dir.OpenFile(path, cacheDirFlags, 0)
 	if err != nil {
 		c.fail(err)
 		return nil
@@ -235,104 +242,109 @@ func (c *cacheWalk) names(dir *os.Root) []string {
 	return names
 }
 
-// open opens a real folder in dir. It returns nil for everything else, a link too.
-func (c *cacheWalk) open(dir *os.Root, name string) *os.Root {
-	st, err := dir.Lstat(name)
-	if err != nil || !st.IsDir() {
-		c.fail(err)
-		return nil
-	}
-	sub, err := dir.OpenRoot(name)
-	if err != nil {
-		c.fail(err)
-		return nil
-	}
-	return sub
+func (c *cacheWalk) isDir(dir *os.Root, path string) bool {
+	st, err := dir.Lstat(path)
+	c.fail(err)
+	return err == nil && st.IsDir()
 }
 
-// size is what name in dir takes, with everything below it.
-func (c *cacheWalk) size(dir *os.Root, name string) uint64 {
-	st, err := dir.Lstat(name)
+// size keeps the components of the current path and closes each folder before descending.
+func (c *cacheWalk) size(dir *os.Root, parts ...string) uint64 {
+	path := filepath.Join(parts...)
+	st, err := dir.Lstat(path)
 	if err != nil {
 		c.fail(err)
 		return 0
 	}
 	if !st.IsDir() {
-		return (uint64(max(st.Size(), 0)) + blockSize - 1) / blockSize * blockSize
+		return cacheFileSize(st)
 	}
-	sub := c.open(dir, name)
-	if sub == nil {
+	if len(parts) > maxCacheDepth {
+		c.tooDeep = true
+		c.fail(fmt.Errorf("cache exceeds the limit of %d nested folders", maxCacheDepth))
 		return 0
 	}
-	defer func() { _ = sub.Close() }()
 	var sum uint64
-	for _, n := range c.names(sub) {
-		sum += c.size(sub, n)
+	for _, n := range c.names(dir, path) {
+		if c.stopped() {
+			break
+		}
+		sum += c.size(dir, append(parts, n)...)
 	}
 	return sum
 }
 
+func cacheFileSize(st fs.FileInfo) uint64 {
+	return (uint64(max(st.Size(), 0)) + blockSize - 1) / blockSize * blockSize
+}
+
 // repository walks the folder of a repository and returns the bytes outside the entries.
 func (c *cacheWalk) repository(repo *os.Root) (rest uint64) {
-	for _, name := range c.names(repo) {
-		var box *os.Root
-		if name == boxCacheName {
-			box = c.open(repo, name)
+	for _, name := range c.names(repo, ".") {
+		if c.stopped() {
+			break
 		}
-		if box == nil {
-			rest += c.other(repo, name)
+		if name != boxCacheName || !c.isDir(repo, name) {
+			rest += c.size(repo, name)
 			continue
 		}
-		for _, n := range c.names(box) {
-			var goCache *os.Root
-			if slices.Contains(goCaches, n) {
-				goCache = c.open(box, n)
+		// The box mounts this folder and cannot replace it. Keep all entry paths relative to it.
+		box, err := repo.OpenRoot(name)
+		if err != nil {
+			c.fail(err)
+			continue
+		}
+		for _, n := range c.names(box, ".") {
+			if c.stopped() {
+				break
 			}
-			if goCache == nil {
-				rest += c.other(box, n)
-				continue
+			if slices.Contains(goCaches, n) && c.isDir(box, n) {
+				rest += c.goCache(box, n)
+			} else {
+				rest += c.size(box, n)
 			}
-			rest += c.goCache(goCache)
-			_ = goCache.Close()
 		}
 		_ = box.Close()
 	}
 	return rest
 }
 
-func (c *cacheWalk) other(dir *os.Root, name string) uint64 {
-	if c.entriesOnly {
-		return 0
-	}
-	return c.size(dir, name)
-}
-
 // goCache walks a build cache of Go: folders 00 to ff with entries that end in -a or -d.
-func (c *cacheWalk) goCache(cache *os.Root) (rest uint64) {
-	for _, name := range c.names(cache) {
-		var folder *os.Root
-		if isHexByte(name) {
-			folder = c.open(cache, name)
+func (c *cacheWalk) goCache(box *os.Root, cache string) (rest uint64) {
+	for _, name := range c.names(box, cache) {
+		if c.stopped() {
+			break
 		}
-		if folder == nil {
-			rest += c.other(cache, name)
+		folder := filepath.Join(cache, name)
+		if !isHexByte(name) || !c.isDir(box, folder) {
+			if !c.entriesOnly {
+				rest += c.size(box, folder)
+			}
 			continue
 		}
-		for _, n := range c.names(folder) {
-			st, err := folder.Lstat(n)
+		for _, n := range c.names(box, folder) {
+			if c.stopped() {
+				break
+			}
+			path := filepath.Join(folder, n)
+			st, err := box.Lstat(path)
 			if err != nil {
 				c.fail(err)
 				continue
 			}
 			// An entry is a file, or for a cached program a folder.
-			if st.Mode().IsRegular() && (strings.HasSuffix(n, "-a") || strings.HasSuffix(n, "-d")) ||
-				st.IsDir() && strings.HasSuffix(n, "-d") {
-				c.entry(folder, n, st, c.size(folder, n))
-				continue
+			switch {
+			case st.Mode().IsRegular() && (strings.HasSuffix(n, "-a") || strings.HasSuffix(n, "-d")):
+				c.entry(box, path, st, cacheFileSize(st))
+			case st.IsDir() && strings.HasSuffix(n, "-d"):
+				size := c.size(box, path)
+				if !c.stopped() {
+					c.entry(box, path, st, size)
+				}
+			case !c.entriesOnly:
+				rest += c.size(box, path)
 			}
-			rest += c.other(folder, n)
 		}
-		_ = folder.Close()
 	}
 	return rest
 }
@@ -367,6 +379,9 @@ func countCache(ctx context.Context, dir string) (*repoCache, error) {
 		}
 	}
 	repo.rest = c.repository(root)
+	if c.tooDeep {
+		return nil, errors.Join(c.errs...)
+	}
 	repo.size += repo.rest
 	return repo, errors.Join(c.errs...)
 }
@@ -408,9 +423,8 @@ func removeEntries(ctx context.Context, dir string, cutoff time.Time) (uint64, e
 		removed += size
 	}
 	for _, name := range goCaches {
-		if goCache := c.open(root, name); goCache != nil {
-			c.goCache(goCache)
-			_ = goCache.Close()
+		if !c.stopped() && c.isDir(root, name) {
+			c.goCache(root, name)
 		}
 	}
 	return removed, errors.Join(append(c.errs, ctx.Err())...)
