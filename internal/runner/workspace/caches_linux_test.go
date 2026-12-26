@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +16,9 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
-func TestTrimCachesLimitsDirectoryDepth(t *testing.T) {
-	t.Parallel()
-	r := newCacheRig(t)
+func (r *cacheRig) deepCache() (*os.Root, string) {
+	t := r.t
+	t.Helper()
 	base := r.path(docs, "cache")
 	if err := os.MkdirAll(base, 0o700); err != nil {
 		t.Fatal(err)
@@ -27,18 +28,24 @@ func TestTrimCachesLimitsDirectoryDepth(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = root.Close() })
-	level := strings.Repeat("x", 250) + "/"
-	path := strings.Repeat(level, 128)
+	path := strings.Repeat(strings.Repeat("x", 250)+"/", 128)
 	if err := root.MkdirAll(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	return root, path
+}
+
+func TestTrimCachesLimitsDirectoryDepth(t *testing.T) {
+	t.Parallel()
+	r := newCacheRig(t)
+	root, path := r.deepCache()
 	if err := root.WriteFile(path+"file", []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if out := r.trim(100, 100); out.Before != blocks {
 		t.Fatalf("at the depth limit, trimmed = %+v", out)
 	}
-	if err := root.Mkdir(path+level, 0o700); err != nil {
+	if err := root.Mkdir(path+"extra", 0o700); err != nil {
 		t.Fatal(err)
 	}
 	r.age(r.path(docs), 90)
@@ -54,7 +61,42 @@ func TestTrimCachesLimitsDirectoryDepth(t *testing.T) {
 	if out.Before != blocks || out.Removed != blocks {
 		t.Errorf("trimmed = %+v", out)
 	}
-	r.kept(base)
+	r.kept(r.path(docs, "cache"))
+	r.gone(old)
+}
+
+func TestTrimCachesLimitsErrorsOfOneRepository(t *testing.T) {
+	t.Parallel()
+	r := newCacheRig(t)
+	root, path := r.deepCache()
+	for i := range 101 {
+		if err := root.WriteFile(path+strconv.Itoa(i), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := root.Chmod(path, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Chmod(path, 0o700) })
+	if _, err := root.Lstat(path + "0"); err == nil {
+		t.Skip("this user can search a folder without execute permission")
+	}
+	old := r.entry(shop, "old-a", 90)
+	_, err := r.ws.TrimCaches(t.Context(), workspace.CacheTrim{
+		Now: trimNow, Total: 10 * blocks, Free: 0,
+		Live: func() map[string]bool { return nil },
+		Lock: func() func() { return func() {} },
+	})
+	if !errors.Is(err, os.ErrPermission) {
+		t.Fatal("expected a permission error")
+	}
+	msg := err.Error()
+	if len(msg) > 256 {
+		t.Fatalf("cache warning has %d bytes, want at most 256", len(msg))
+	}
+	if !strings.Contains(msg, docs) || !strings.Contains(msg, "100 more") {
+		t.Errorf("want the repository and number of omitted errors, got %q", msg)
+	}
 	r.gone(old)
 }
 

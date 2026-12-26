@@ -207,9 +207,10 @@ func (w *Workspace) removeCache(in CacheTrim, dir, key string, cutoff time.Time)
 
 // cacheWalk goes through the caches of one repository. It stays below the folders it opened.
 type cacheWalk struct {
-	ctx     context.Context
-	tooDeep bool
-	errs    []error
+	ctx      context.Context
+	tooDeep  bool
+	firstErr error
+	more     int
 	// entry is called for every entry of a Go cache.
 	entry func(dir *os.Root, name string, info fs.FileInfo, size uint64)
 	// entriesOnly skips the sizes of everything else.
@@ -218,9 +219,29 @@ type cacheWalk struct {
 
 func (c *cacheWalk) fail(err error) {
 	// A run of another repository or a build can remove a file during the walk.
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		c.errs = append(c.errs, err)
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		return
 	}
+	// Keep one operation and cause per walk, without the path through the cache.
+	if c.firstErr != nil {
+		c.more++
+		return
+	}
+	if pathErr, ok := errors.AsType[*fs.PathError](err); ok {
+		err = fmt.Errorf("%s: %w", pathErr.Op, pathErr.Err)
+	}
+	c.firstErr = err
+}
+
+func (c *cacheWalk) err() error {
+	err := c.firstErr
+	if c.more > 0 {
+		err = fmt.Errorf("%w (and %d more)", err, c.more)
+	}
+	if c.tooDeep {
+		err = errors.Join(err, fmt.Errorf("cache exceeds the limit of %d nested folders", maxCacheDepth))
+	}
+	return err
 }
 
 func (c *cacheWalk) stopped() bool {
@@ -261,7 +282,6 @@ func (c *cacheWalk) size(dir *os.Root, parts ...string) uint64 {
 	}
 	if len(parts) > maxCacheDepth {
 		c.tooDeep = true
-		c.fail(fmt.Errorf("cache exceeds the limit of %d nested folders", maxCacheDepth))
 		return 0
 	}
 	var sum uint64
@@ -380,10 +400,10 @@ func countCache(ctx context.Context, dir string) (*repoCache, error) {
 	}
 	repo.rest = c.repository(root)
 	if c.tooDeep {
-		return nil, errors.Join(c.errs...)
+		return nil, c.err()
 	}
 	repo.size += repo.rest
-	return repo, errors.Join(c.errs...)
+	return repo, c.err()
 }
 
 // removeEntries removes the entries of the Go caches of a repository that were last used before
@@ -427,5 +447,5 @@ func removeEntries(ctx context.Context, dir string, cutoff time.Time) (uint64, e
 			c.goCache(root, name)
 		}
 	}
-	return removed, errors.Join(append(c.errs, ctx.Err())...)
+	return removed, errors.Join(c.err(), ctx.Err())
 }
