@@ -123,6 +123,10 @@ func readList[T any](ctx context.Context, c *Checker, path string) ([]T, *refusa
 // pull request. With an open alert the answer becomes the one for a red check.
 func (c *Checker) refusedMerge(ctx context.Context, pr PullRequest, base string, res Result) Result {
 	st, err := repeatRead(ctx, c, func(ctx context.Context) (mergeState, error) { return c.mergeState(ctx, pr) })
+	if err == nil && st.State == "OPEN" && st.IsDraft {
+		c.kept.draft = true
+		return res
+	}
 	if err != nil || st.State != "OPEN" || st.Status != mergeBlocked {
 		return res
 	}

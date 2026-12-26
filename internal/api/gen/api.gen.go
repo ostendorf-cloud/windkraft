@@ -4136,7 +4136,7 @@ type CaughtSecretClose struct {
 type CaughtSecretResolution string
 
 // CheckAction `wait_for_ci`: waits until the checks of the pull request end.
-// `merge_pull_request`: squash merges the pull request.
+// `merge_pull_request`: squash merges the pull request. It waits while the pull request is a draft.
 // `wait_for_merge`: waits until somebody merged it.
 type CheckAction string
 
@@ -4153,7 +4153,7 @@ type CheckCount struct {
 // CheckStep defines model for CheckStep.
 type CheckStep struct {
 	// Action `wait_for_ci`: waits until the checks of the pull request end.
-	// `merge_pull_request`: squash merges the pull request.
+	// `merge_pull_request`: squash merges the pull request. It waits while the pull request is a draft.
 	// `wait_for_merge`: waits until somebody merged it.
 	Action         CheckAction `json:"action"`
 	TimeoutSeconds *int        `json:"timeout_seconds,omitempty"`
@@ -7418,7 +7418,7 @@ type RunnerCapacityState struct {
 // RunnerCheck defines model for RunnerCheck.
 type RunnerCheck struct {
 	// Action `wait_for_ci`: waits until the checks of the pull request end.
-	// `merge_pull_request`: squash merges the pull request.
+	// `merge_pull_request`: squash merges the pull request. It waits while the pull request is a draft.
 	// `wait_for_merge`: waits until somebody merged it.
 	Action  CheckAction        `json:"action"`
 	CheckId openapi_types.UUID `json:"check_id"`

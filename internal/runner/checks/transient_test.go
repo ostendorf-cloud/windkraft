@@ -92,7 +92,7 @@ func TestMergeRepeatsOnlyATransientError(t *testing.T) {
 			}
 			looks := 0
 			for _, c := range all {
-				if slices.Contains(c, "state,headRefOid,body,mergeable,baseRefName,headRefName,title") {
+				if slices.Contains(c, "state,headRefOid,body,mergeable,baseRefName,headRefName,title,isDraft") {
 					looks++
 				}
 			}

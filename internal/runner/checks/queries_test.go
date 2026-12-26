@@ -15,7 +15,7 @@ import (
 // the compare goes from the base to the head.
 func TestMergeAsksGitHub(t *testing.T) {
 	const repo = "repos/example/shop"
-	view := []string{"pr", "view", prURL, "--json", "state,headRefOid,body,mergeable,baseRefName,headRefName,title"}
+	view := []string{"pr", "view", prURL, "--json", "state,headRefOid,body,mergeable,baseRefName,headRefName,title,isDraft"}
 	s := script{View: []step{openOnMain("OPEN"), openOnMain("MERGED")}, Checks: []step{list("c", "pass")}, Merge: []step{{}}}
 	res, all := mergeOnFakeClock(t, s, newChecker(), checkTimeout)
 	if res.Outcome != wire.OutcomeOK {

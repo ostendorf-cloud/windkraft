@@ -357,9 +357,9 @@ steps:
            - When the compile or type check fails, run it on the default branch too: `git switch --detach origin/<default branch>`, then switch back to the branch of the task. When it passes there, end with `needs_work` and name the command and the error. Do not fix the code and do not undo the rebase, so that Implement sees the error. When it fails there with the same error, go on and say so in your comment.
            - When the repository names no such check, or the host lacks a tool for it, go on and say so in your comment. CI then decides.
            - For a conflict in code written by hand, or any other change the branch needs, run `git rebase --abort` if a rebase is open, end with `needs_work` and say what the Implement step must do. End with `blocked` only when a person must act.
-        2. Look for a pull request of this branch first (`gh pr list --head <branch>`). If one exists, use it and update its description when needed. When it is a draft, mark it ready with `gh pr ready` before the push of step 3, so that the checks of the push run on a pull request that is ready. A draft cannot be merged. When that fails, end with `blocked`. When its title breaks the rule of step 4, fix it with `gh pr edit --title`.
+        2. Look for a pull request of this branch first (`gh pr list --head <branch>`). If one exists, use it and update its description when needed. When it is a draft, mark it ready with `gh pr ready` before the push of step 3, so that the checks of the push run on a pull request that is ready. When that fails, end with `blocked`. Leave it a draft only when a person asked for a draft in an answer or a comment: the section "Comments and answers of people" of the brief holds them, and the newest one about it counts. A later step then waits until a person marks it ready. Never turn a pull request that is ready back into a draft. When its title breaks the rule of step 4, fix it with `gh pr edit --title`.
         3. Push the branch of the task with `git push --force-with-lease`, never with a plain force. Never push to the default branch. When the push is rejected because the default branch moved again, rebase once more as in step 1, with its checks.
-        4. If none exists, open a pull request against the default branch with the `gh` command of the host. The title follows the commit rules of the repository. The description says what changed, why, and how it was tested, from the plan and the commits. The title holds no `#<n>` and does not end with a number in brackets, because the merge adds the number of the pull request. The runner refuses a title that breaks this, and the step runs again. To link the task, use its full URL in the description. Write no attribution to an AI.
+        4. If none exists, open a pull request against the default branch with the `gh` command of the host, with `--draft` when a person asked for a draft as in step 2. The title follows the commit rules of the repository. The description says what changed, why, and how it was tested, from the plan and the commits. The title holds no `#<n>` and does not end with a number in brackets, because the merge adds the number of the pull request. The runner refuses a title that breaks this, and the step runs again. To link the task, use its full URL in the description. Write no attribution to an AI.
         5. When the plan asks for pictures, post those that the last comment of Implement lists in one comment on the pull request: `gh pr comment <number> --body "<what they show>" --attach '../pictures/<file>#<alt text>'`, with `--attach` once per picture. Put them in a comment and not in the description, because the merge can copy the description into the commit message. Never use `--edit-last` or `--delete-last`: the last comment can be the one of a person who uses the same account.
            - Look at each picture first. Everyone who can read the pull request can see it. Attach it only when all of its content may be seen by them, and leave it out when you are in doubt. In a public repository that means everyone.
            - When this step runs again, read the comments of the pull request first. Post only pictures that are new or were taken again since, and say that they replace the earlier ones.
@@ -370,7 +370,7 @@ steps:
 
         ## Comment
 
-        Name the pull request and its title. When the plan asks for pictures, say which ones are on the pull request, and which are missing and why. Say when it was a draft and is now ready.
+        Name the pull request and its title. When the plan asks for pictures, say which ones are on the pull request, and which are missing and why. Say when it was a draft and is now ready. When it is a draft because a person asked for it, say so, name the answer or comment, and say that the task waits until a person marks it ready or merges it.
 
         ## Outcome
 
@@ -396,6 +396,7 @@ steps:
     type: check
     check:
       action: merge_pull_request
+      timeout_seconds: 604800
     outcomes:
       - key: ok
         to: next
