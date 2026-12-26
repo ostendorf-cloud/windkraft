@@ -216,7 +216,7 @@ test.describe('with live events', () => {
       await page.getByRole('menuitem', { name: english ? 'Edit' : 'Bearbeiten', exact: true }).click()
       const form = page.getByRole('dialog')
       const account = english ? 'account' : 'Konto'
-      const slots = english ? 'Slots for codex' : 'Plätze für codex'
+      const slots = english ? 'Slots for codex' : 'Slots für codex'
       await expect(form.getByLabel(`${slots}, ${account} team`)).toHaveValue('1')
       await form.getByLabel(`${slots}, ${account} ${second}`).fill('3')
       const overflow = await page.evaluate(

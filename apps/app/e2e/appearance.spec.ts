@@ -68,12 +68,12 @@ test.describe('the signed-in app', () => {
     expect(await cookie(page)).toBe('de-DE')
 
     await page.getByRole('button', { name: /Kontomenü/ }).click()
-    await page.getByRole('menuitem', { name: 'Farbmodus' }).click()
+    await page.getByRole('menuitem', { name: 'Darstellung' }).click()
     await expect(page.getByRole('menuitemradio', { name: 'System' })).toBeChecked()
     await page.getByRole('menuitemradio', { name: 'Dunkel' }).click()
     expect(await rootClass(page)).toContain('dark')
     await page.getByRole('button', { name: /Kontomenü/ }).click()
-    await page.getByRole('menuitem', { name: 'Farbmodus' }).click()
+    await page.getByRole('menuitem', { name: 'Darstellung' }).click()
     await expect(page.getByRole('menuitemradio', { name: 'Dunkel' })).toBeChecked()
   })
 })
@@ -139,6 +139,6 @@ test.describe('the sign-in page', () => {
 
   test('the color mode shows in German too', async ({ page }) => {
     await page.goto('/de-DE/login')
-    await expect(page.getByRole('button', { name: 'Farbmodus: System. Wechseln zu Hell.' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Darstellung: System. Wechseln zu Hell.' })).toBeVisible()
   })
 })

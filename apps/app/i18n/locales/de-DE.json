@@ -21,7 +21,7 @@
     "providers": "Anbieter",
     "releases": "Releases",
     "activity": "Aktivität",
-    "incoming": "Eingang",
+    "incoming": "Issues",
     "incomingCount": "{count} Issue wartet auf eine Entscheidung | {count} Issues warten auf eine Entscheidung",
     "orchestrator": "Orchestrator",
     "proposalCount": "{count} Vorschlag wartet auf dich | {count} Vorschläge warten auf dich",
@@ -30,9 +30,9 @@
   },
   "preferences": {
     "language": "Sprache",
-    "theme": "Farbmodus",
+    "theme": "Darstellung",
     "languageNow": "Sprache: {name}",
-    "colorModeNow": "Farbmodus: {mode}. Wechseln zu {next}."
+    "colorModeNow": "Darstellung: {mode}. Wechseln zu {next}."
   },
   "theme": {
     "system": "System",
@@ -74,7 +74,7 @@
       "not_found": "Der Eintrag existiert nicht mehr.",
       "validation_failed": "Die Eingabe ist nicht gültig.",
       "conflict": "Der Eintrag wurde in der Zwischenzeit geändert. Lade die Seite neu und versuche es erneut.",
-      "invalid_state": "Das ist im aktuellen Zustand nicht möglich.",
+      "invalid_state": "Das ist beim aktuellen Status nicht möglich.",
       "payload_too_large": "Die Anfrage ist zu groß.",
       "rate_limited": "Zu viele Anfragen. Warte einen Moment und versuche es erneut.",
       "internal": "Auf dem Server ist ein Fehler aufgetreten. Versuche es später erneut.",
@@ -119,7 +119,7 @@
       "name_in_history": "Frühere Einträge nutzen diesen Namen noch. Wähle einen anderen.",
       "provider_account_mismatch": "Das Konto gehört nicht zu diesem Anbieter.",
       "invalid_model": "Der Modellname ist nicht gültig.",
-      "invalid_thinking": "Die Denkstufe gibt es für diesen Provider und dieses Modell nicht.",
+      "invalid_thinking": "Die Denkstufe gibt es für diesen Anbieter und dieses Modell nicht.",
       "unknown_task": "Die Aufgabe existiert nicht.",
       "task_canceled": "Diese Aufgabe wurde abgebrochen. Wähle eine andere.",
       "dependency_cycle": "Diese Aufgaben würden aufeinander warten.",
@@ -167,7 +167,7 @@
       "agent_blocked": "Der Agent kommt nicht weiter. Eine Person muss handeln.",
       "limit_reached": "Die Aufgabe hat ein Limit erreicht. Erhöhe das Limit und starte dann neu.",
       "dependency_canceled": "Eine Aufgabe, auf die diese wartet, wurde abgebrochen. Entferne die Abhängigkeit und versuche es erneut, oder starte trotzdem.",
-      "brief_too_large": "Der Brief ist zu groß, um einen Lauf zu starten. Führe die Arbeit in einer neuen Aufgabe weiter."
+      "brief_too_large": "Das Briefing ist zu groß, um einen Lauf zu starten. Führe die Arbeit in einer neuen Aufgabe weiter."
     },
     "comment": {
       "title": "Kommentare",
@@ -201,7 +201,7 @@
       "checking": "Wird geprüft"
     },
     "suggestionTarget": {
-      "tool": "Werkzeug",
+      "tool": "Tool",
       "prompt": "Prompt",
       "skill": "Skill"
     },
@@ -328,7 +328,7 @@
       "lost": "Ein aktiver Lauf wird gestoppt und der Arbeitsbereich wird auf jedem Runner entfernt, der einen hat. Eine abgebrochene Aufgabe kannst du wieder öffnen.",
       "keep": "Aufgabe behalten",
       "confirm": "Aufgabe abbrechen",
-      "reason": "Grund (freiwillig)"
+      "reason": "Grund (optional)"
     },
     "openTerminal": "Terminal öffnen",
     "repeatingChecks": "Fehlgeschlagene Checks laufen noch einmal: {checks}",
@@ -340,7 +340,7 @@
       "other": "Wartet: {reason}.",
       "otherOn": "Wartet auf {runner}: {reason}."
     },
-    "checkLimited": "Das API-Limit von GitHub ist erreicht. Der Check läuft um {time} von selbst weiter.",
+    "checkLimited": "Das API-Limit von GitHub ist erreicht. Die Prüfung läuft um {time} von selbst weiter.",
     "systemComment": {
       "usage_limit": "Der Lauf wurde an einem Nutzungslimit angehalten. Er startet nach der Pause neu.",
       "run_repeated": "Der Lauf ist fehlgeschlagen und wird einmal wiederholt.",
@@ -374,7 +374,7 @@
       "retried": "Erneut versucht von:",
       "moved": "Zu diesem Schritt verschoben von:",
       "task_not_created": "Das Ergebnis nannte ein Projekt, das es nicht gibt, deshalb bleibt die Aufgabe eine Notiz.",
-      "restored_as": "Eine Handlung des Orchestrators wurde zurückgenommen. Die neue Aufgabe ist",
+      "restored_as": "Eine Aktion des Orchestrators wurde zurückgenommen. Die neue Aufgabe ist",
       "restored_from": "Diese Aufgabe ersetzt eine abgebrochene:",
       "passed_on": "An eine Person weitergegeben:",
       "hold_task_canceled": "Die Zurückstellung ist beendet, weil die erwartete Aufgabe abgebrochen wurde:"
@@ -390,7 +390,7 @@
         "runTime": "Laufzeit",
         "tokens": "Tokens",
         "cost": "Kosten",
-        "brief": "Brief",
+        "brief": "Briefing",
         "cacheShare": "Aus dem Cache"
       },
       "tokens": "{input} Eingabe · {output} Ausgabe · {cacheWrite} Cache geschrieben · {cacheRead} Cache gelesen",
@@ -418,8 +418,8 @@
     "rounds": {
       "title": "Runden",
       "summary": "Die Aufgabe ist in Runde {count}.",
-      "entry": "Runde {round}: {from} hat sie an {to} zurückgeschickt",
-      "redChecks": "Rote Prüfungen: {checks}",
+      "entry": "Runde {round}: {from} hat sie an {to} zurückgegeben",
+      "redChecks": "Rote Checks: {checks}",
       "comment": "Kommentar anzeigen"
     },
     "mergeHeld": "Merge seit {time} angehalten: Der Standard-Branch ist rot.",
@@ -432,7 +432,7 @@
     },
     "hold": {
       "title": "Aufgabe {number} zurückstellen",
-      "description": "Schreibe, warum dieser Eintrag absichtlich wartet. Er bleibt in seiner Liste und nichts wird angehalten. Solange er zurückgestellt ist, gibt ihn ein stummer Orchestrator nicht an dich ab.",
+      "description": "Schreibe, warum dieser Eintrag absichtlich wartet. Er bleibt in seiner Liste und nichts wird angehalten. Solange er zurückgestellt ist, gibt ihn ein stummer Orchestrator nicht an dich weiter.",
       "backlogDescription": "Schreibe, warum diese Aufgabe noch nicht starten soll. Solange sie zurückgestellt ist, startet der Orchestrator sie nicht. Du kannst sie weiterhin starten, das beendet die Zurückstellung.",
       "reason": "Grund",
       "until": "Bis diese Aufgabe erledigt ist",
@@ -476,19 +476,19 @@
       "action": "Aufgaben öffnen"
     },
     "secret": {
-      "replaced": "Login ersetzt",
-      "notALogin": "Kein echter Login",
+      "replaced": "Zugangsdaten ersetzt",
+      "notALogin": "Keine echten Zugangsdaten",
       "title": {
-        "github_login": "GitHub-Login von {runner}",
+        "github_login": "GitHub-Zugangsdaten von {runner}",
         "runner_token": "Token des Runners {runner}",
         "variable": "Variable {name} von {runner}",
         "pattern": "Möglicher Fund ({name}) auf {runner}"
       },
       "text": {
-        "github_login": "Widerrufe das Token auf GitHub und melde dich auf dem Runner neu an. Wenn windkraft den Login für die Hosts speichert, ersetze ihn auch dort.",
-        "runner_token": "Erzeuge ein neues Token für den Runner und hinterlege es auf seinem Host.",
-        "variable": "Erzeuge dort, wo der Login herkommt, einen neuen Wert und setze ihn für den Runner-Dienst.",
-        "pattern": "windkraft kennt diesen Login nicht. Ersetze ihn, wenn er echt ist."
+        "github_login": "Widerrufe das Token auf GitHub und melde dich auf dem Runner neu an. Wenn windkraft die Zugangsdaten für die Hosts speichert, ersetze sie auch dort.",
+        "runner_token": "Erstelle ein neues Token für den Runner und hinterlege es auf seinem Host.",
+        "variable": "Erzeuge dort, wo die Zugangsdaten herkommen, einen neuen Wert und setze ihn für den Runner-Dienst.",
+        "pattern": "windkraft kennt diese Zugangsdaten nicht. Ersetze sie, wenn sie echt sind."
       }
     },
     "proposes": "Der Orchestrator schlägt etwas vor",
@@ -598,7 +598,7 @@
     },
     "empty": {
       "title": "Keine Workflows gefunden",
-      "text": "Ein Workflow listet die Schritte, die eine Aufgabe durchläuft, zum Beispiel Plan, Umsetzung und Review. Ein Workflow kommt mit windkraft, ist eine Kopie davon oder stammt aus einer YAML-Datei, die eine Administratorin oder ein Administrator mit dem Kommandozeilenwerkzeug importiert. Wähle ihn dann in einem Projekt."
+      "text": "Ein Workflow listet die Schritte, die eine Aufgabe durchläuft, zum Beispiel Plan, Umsetzung und Review. Ein Workflow kommt mit windkraft, ist eine Kopie davon oder stammt aus einer YAML-Datei, die wer windkraft betreibt mit dem Befehl windkraft importiert. Wähle ihn dann in einem Projekt."
     },
     "checkAction": {
       "wait_for_ci": "Auf CI warten",
@@ -632,8 +632,8 @@
       "refusedProject": "Nimmt bis {time} keine Läufe von {project} an",
       "disconnected": "Nicht verbunden seit {time}"
     },
-    "slots": "{used} von {n} Plätzen | {used} von {n} Platz | {used} von {n} Plätzen",
-    "slotsLabel": "Belegte Plätze von {program}",
+    "slots": "{used} von {n} Slots | {used} von {n} Slot | {used} von {n} Slots",
+    "slotsLabel": "Belegte Slots von {program}",
     "programs": "Agentenprogramme",
     "menu": {
       "check": "Anmeldung erneut prüfen"
@@ -666,23 +666,23 @@
     "pause": {
       "runsLeft": "Wird pausiert, noch {count} Lauf | Wird pausiert, noch {count} Läufe",
       "checksLeft": "Wird pausiert, noch {count} Prüfung | Wird pausiert, noch {count} Prüfungen",
-      "done": "Pausiert: Die Maschine kann ausgeschaltet werden"
+      "done": "Pausiert: Der Rechner kann ausgeschaltet werden"
     },
     "outside": {
       "runsLeft": "{count} Lauf läuft noch. | {count} Läufe laufen noch.",
       "checksLeft": "{count} Prüfung läuft noch. | {count} Prüfungen laufen noch.",
-      "done": "Die Maschine kann ausgeschaltet werden.",
+      "done": "Der Rechner kann ausgeschaltet werden.",
       "again": "Nimmt wieder Arbeit an: {time}."
     }
   },
   "hosts": {
     "empty": {
       "title": "Noch keine Hosts",
-      "text": "Ein Host ist eine Linux-Maschine, die einen Runner ausführt. Füge eine mit einem einzigen Befehl hinzu."
+      "text": "Ein Host ist ein Linux-Rechner, der einen Runner ausführt. Füge einen mit einem einzigen Befehl hinzu."
     },
     "off": {
       "title": "Hosts sind aus",
-      "text": "Der Server hat keinen Hauptschlüssel für den gespeicherten GitHub-Login, den Hosts brauchen. Setze WINDKRAFT_HOSTS_SECRET (oder WINDKRAFT_HOSTS_SECRET_FILE) auf 32 Zufallsbytes in base64 und starte den Server neu."
+      "text": "Der Server hat keinen Hauptschlüssel für die gespeicherten GitHub-Zugangsdaten, die Hosts brauchen. Setze WINDKRAFT_HOSTS_SECRET (oder WINDKRAFT_HOSTS_SECRET_FILE) auf 32 Zufallsbytes in base64 und starte den Server neu."
     }
   },
   "board": {
@@ -698,7 +698,7 @@
       "title": "Scheduler",
       "running": "Der Scheduler läuft.",
       "paused": "Der Scheduler ist pausiert.",
-      "waiting": "{count} Aufgabe wartet auf einen freien Platz. | {count} Aufgaben warten auf einen freien Platz.",
+      "waiting": "{count} Aufgabe wartet auf einen freien Slot. | {count} Aufgaben warten auf einen freien Slot.",
       "text": "Pausiere den Scheduler, damit keine neue Arbeit beginnt: Es startet kein neuer Lauf und keine neue Prüfung. Läufe, die schon laufen, enden normal.",
       "pause": "Pausieren",
       "resume": "Fortsetzen",
@@ -706,8 +706,8 @@
       "pauseLost": "Es startet kein neuer Lauf und keine neue Prüfung, bis du fortsetzt. Laufende Läufe enden normal.",
       "pausedDone": "Scheduler pausiert",
       "resumedDone": "Scheduler fortgesetzt",
-      "slotsTitle": "Plätze",
-      "noSlots": "Noch kein Runner hat Plätze. Registriere einen Runner und gib ihm Plätze für einen Agententyp.",
+      "slotsTitle": "Slots",
+      "noSlots": "Noch kein Runner hat Slots. Registriere einen Runner und gib ihm Slots für ein Agentenprogramm.",
       "slotsOf": "{running} von {slots} laufen",
       "limitsTitle": "Pausen nach einem Nutzungslimit",
       "noLimits": "Im Moment ist kein Konto pausiert.",
@@ -728,7 +728,7 @@
       "target": {
         "tool": {
           "label": "Ideen zu windkraft selbst",
-          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er eine Idee für windkraft selbst hat, zum Beispiel einen fehlenden Knopf oder einen schwer verständlichen Text. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er eine Idee für windkraft selbst hat, zum Beispiel einen fehlenden Button oder einen schwer verständlichen Text. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
         },
         "prompt": {
           "label": "Ideen zu Prompts",
@@ -741,13 +741,13 @@
       }
     },
     "appearance": {
-      "title": "Darstellung",
-      "text": "Wähle die Sprache und den Farbmodus der App. Beides merkt sich dieser Browser, und das Kontomenü in der Seitenleiste bietet dieselben zwei Auswahlen."
+      "title": "Sprache und Darstellung",
+      "text": "Wähle die Sprache und die Darstellung der App. Beides merkt sich dieser Browser, und das Kontomenü in der Seitenleiste bietet dieselben zwei Auswahlen."
     },
     "tokens": {
       "title": "API-Tokens",
       "text": "Mit einem Token nutzt ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten, zum Beispiel um Aufgaben mit dem Kommandozeilenprogramm anzulegen. Für manches braucht es dich in der Web-App, zum Beispiel um ein Konzept freizugeben.",
-      "empty": "Du hast keine API-Tokens. Erstelle eins, damit sich ein Werkzeug als du anmelden kann.",
+      "empty": "Du hast keine API-Tokens. Erstelle eins, damit sich ein Tool als du anmelden kann.",
       "new": "Neues Token",
       "name": "Name",
       "created": "Erstellt: {time}",
@@ -868,8 +868,8 @@
       }
     },
     "runnerLogin": {
-      "title": "GitHub-Login der Runner-Hosts",
-      "text": "windkraft speichert ein GitHub-Login verschlüsselt und schreibt es auf die Hosts, die es einrichtet. Ein von Hand installierter Runner behält die Zugangsdaten seines Rechners.",
+      "title": "GitHub-Zugangsdaten der Runner-Hosts",
+      "text": "windkraft speichert die Zugangsdaten eines GitHub-Kontos verschlüsselt und schreibt sie auf die Hosts, die es einrichtet. Ein von Hand installierter Runner behält die Zugangsdaten seines Rechners.",
       "tokenAdvice": "Nimm ein Token, das auf die Repositories begrenzt ist, die die Runner brauchen. Es erreicht jeden Host, und ein Agent auf einem Host kann es lesen.",
       "field": {
         "git_name": "Git-Name",
@@ -882,24 +882,24 @@
       "signingHint": "Trage diesen öffentlichen Schlüssel bei GitHub als Signierschlüssel ein.",
       "plugins": "Plugins",
       "noPlugins": "Keine",
-      "pluginsHint": "Claude-Code-Plugins für jeden Host, eines je Zeile: owner/repository plugin{'@'}marketplace ref. Die Ref ist optional.",
+      "pluginsHint": "Claude-Code-Plugins für jeden Host, eines pro Zeile: owner/repository plugin{'@'}marketplace ref. Die Ref ist optional.",
       "change": "Ändern",
       "clear": "Leeren",
       "clearLabel": "{field} leeren",
       "cleared": "Geleert",
       "clearTitle": "{field} leeren?",
       "clearText": "Diese Hosts verlieren den Wert, und Läufe dort schlagen fehl, bis ein neuer gespeichert ist: {hosts}.",
-      "clearNoHosts": "Noch kein Host hat ein Login von windkraft.",
-      "delete": "Login löschen",
-      "deleteTitle": "Das gespeicherte Login löschen?",
-      "deleted": "Login gelöscht",
+      "clearNoHosts": "Noch kein Host hat Zugangsdaten von windkraft.",
+      "delete": "Zugangsdaten löschen",
+      "deleteTitle": "Die gespeicherten Zugangsdaten löschen?",
+      "deleted": "Zugangsdaten gelöscht",
       "deleteText": "Diese Hosts behalten ihre Kopie, und erst das Widerrufen des Tokens bei GitHub beendet seinen Zugriff: {hosts}.",
-      "deleteNoHosts": "Kein Host hat ein Login von windkraft, auf keinem Host bleibt also etwas.",
+      "deleteNoHosts": "Kein Host hat Zugangsdaten von windkraft, auf keinem Host bleibt also etwas.",
       "hostsUnknown": {
         "loading": "Die Hosts werden noch gelesen. Warte, bevor du bestätigst.",
         "failed": "Die Hosts konnten nicht gelesen werden, daher ist unbekannt, welche Hosts das betrifft. Schließe diesen Dialog und öffne ihn erneut."
       },
-      "saved": "Login gespeichert",
+      "saved": "Zugangsdaten gespeichert",
       "privateKey": "Privater Schlüssel",
       "privateKeyHint": "Ein privater OpenSSH-Schlüssel ohne Passphrase. Git signiert Commits damit.",
       "keySource": {
@@ -908,10 +908,10 @@
         "paste": "Privaten Schlüssel einfügen"
       },
       "dialog": {
-        "title": "GitHub-Login ändern",
+        "title": "GitHub-Zugangsdaten ändern",
         "description": "Ein leeres Feld bleibt, wie es ist.",
         "submit": "Speichern",
-        "hosts": "Diese Hosts bekommen die Änderung jetzt, und ein dort von Hand eingetragenes Login wird überschrieben: {hosts}."
+        "hosts": "Diese Hosts bekommen die Änderung jetzt, und dort von Hand eingetragene Zugangsdaten werden überschrieben: {hosts}."
       }
     },
     "opinions": {
@@ -920,7 +920,7 @@
       "none": "Keine Modelle festgelegt. Du wählst sie dann bei jeder Runde, und keine Runde startet von selbst.",
       "save": "Modelle speichern",
       "done": "Modelle gespeichert",
-      "auto": "Jeder neue Konzepttext startet von selbst eine Runde. Mit 3 Modellen sind das bis zu 8 Läufe je Text, und ein neu geschriebener Text startet erneut."
+      "auto": "Jeder neue Konzepttext startet von selbst eine Runde. Mit 3 Modellen sind das bis zu 8 Läufe pro Text, und ein neu geschriebener Text startet erneut."
     },
     "decisions": {
       "title": "Globale Entscheidungen",
@@ -943,12 +943,12 @@
     },
     "reporters": {
       "title": "Rechner, die Verbrauch melden",
-      "text": "Lege einen Rechner an, damit die Tokens seiner Claude-Code-Sessions außerhalb von windkraft zählen. Er sendet das Modell, die Token-Zahlen und gehashte Anfrage- und Session-IDs, nie einen Prompt, einen Pfad oder einen Projektnamen. In keinem Budget zählt er.",
+      "text": "Lege einen Rechner an, damit die Tokens seiner Claude-Code-Sitzungen außerhalb von windkraft zählen. Er sendet das Modell, die Token-Zahlen und gehashte Anfrage- und Sitzungs-IDs, nie einen Prompt, einen Pfad oder einen Projektnamen. In keinem Budget zählt er.",
       "empty": "Kein Rechner meldet Verbrauch. Lege einen an und führe dort den Befehl aus, den du dann siehst.",
       "list": "Deine Rechner, die Verbrauch melden",
       "new": "Rechner anlegen",
       "name": "Name",
-      "account": "Account: {account}",
+      "account": "Konto: {account}",
       "lastReport": "Letzte Meldung: {time}",
       "noReport": "Noch keine Meldung",
       "revoke": "Widerrufen",
@@ -961,8 +961,8 @@
         "description": "Du bekommst ein Token für diesen Rechner. Es kann nur Verbrauch hinzufügen. Du siehst es einmal.",
         "submit": "Rechner anlegen",
         "nameHint": "Woran du den Rechner erkennst, zum Beispiel laptop.",
-        "account": "Provider-Account",
-        "accountHint": "Der Account, mit dem Claude Code auf diesem Rechner angemeldet ist. Seine Sessions zählen dort.",
+        "account": "Anbieterkonto",
+        "accountHint": "Das Konto, mit dem Claude Code auf diesem Rechner angemeldet ist. Seine Sitzungen zählen dort.",
         "tokenTitle": "Das Token des Rechners",
         "tokenHint": "Führe den Befehl auf diesem Rechner aus und füge das Token ein, wenn er danach fragt."
       }
@@ -1004,7 +1004,7 @@
     "send": "Antworten senden",
     "actionDone": "Erledigt",
     "done": "Antwort gesendet",
-    "cancelReason": "Grund der Ablehnung (freiwillig)"
+    "cancelReason": "Grund der Ablehnung (optional)"
   },
   "field": {
     "count": "{count} von {max} Zeichen"
@@ -1203,7 +1203,7 @@
       "timeout": "Zeitlimit"
     },
     "queue": {
-      "hint": "Eine Aufgabe wartet hier, bis ein Platz für den nächsten Agentenschritt frei ist."
+      "hint": "Eine Aufgabe wartet hier, bis ein Slot für den nächsten Agentenschritt frei ist."
     },
     "outcome": {
       "title": "Ergebnisse",
@@ -1239,7 +1239,7 @@
     "delete": {
       "button": "Workflow löschen",
       "title": "Workflow {name} löschen?",
-      "description": "Er verschwindet aus der Liste und lässt sich nicht wiederherstellen. Abgeschlossene Aufgaben zeigen seine Schritte weiterhin.",
+      "description": "Er verschwindet aus der Liste und lässt sich nicht wiederherstellen. Erledigte Aufgaben zeigen seine Schritte weiterhin.",
       "done": "Workflow gelöscht"
     }
   },
@@ -1254,7 +1254,7 @@
     "edit": {
       "button": "Bearbeiten",
       "title": "Runner bearbeiten",
-      "description": "Ändere Name, Runner-Priorität, Plätze oder Zeiten. Ein pausierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
+      "description": "Ändere Name, Runner-Priorität, Slots oder Zeiten. Ein pausierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
       "submit": "Speichern",
       "done": "Runner gespeichert"
     },
@@ -1262,12 +1262,12 @@
       "name": "Name",
       "priority": "Runner-Priorität",
       "priorityHint": "Sind mehrere Runner für eine Aufgabe frei, bekommt sie der mit der höheren Zahl. -100 bis 100, 0 ist normal.",
-      "slots": "Plätze",
+      "slots": "Slots",
       "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
-      "slotsFor": "Plätze für {type}",
+      "slotsFor": "Slots für {type}",
       "readAccess": "Lesezugriff für Agenten",
       "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen.",
-      "slotsForAccount": "Plätze für {type}, Konto {account}"
+      "slotsForAccount": "Slots für {type}, Konto {account}"
     },
     "rotate": {
       "button": "Token ersetzen",
@@ -1290,7 +1290,7 @@
       "upgradeGuide": "Anleitung zum Upgrade"
     },
     "version": "Version {version}",
-    "noCapacity": "keine Plätze",
+    "noCapacity": "keine Slots",
     "problems": "Probleme des Runners",
     "refused": "Nimmt keine Läufe an bis {time}: {reason}",
     "refusedProject": "Nimmt bis {time} keine Läufe von {project} an: {reason}",
@@ -1302,7 +1302,7 @@
     "metrics": {
       "button": "Metriken",
       "title": "Metriken von {name}",
-      "description": "CPU, Arbeitsspeicher und der Datenträger des Arbeitsverzeichnisses dieses Runners, wie der Runner sie gemeldet hat. Der Verlauf wird so lange aufbewahrt wie die Nutzung der Läufe.",
+      "description": "CPU, Arbeitsspeicher und die Festplatte des Arbeitsverzeichnisses dieses Runners, wie der Runner sie gemeldet hat. Der Verlauf wird so lange aufbewahrt wie der Verbrauch der Läufe.",
       "rangeLabel": "Zeitraum",
       "range": {
         "1h": "Letzte Stunde",
@@ -1313,7 +1313,7 @@
       },
       "cpu": "CPU",
       "memory": "Arbeitsspeicher belegt",
-      "disk": "Datenträger belegt",
+      "disk": "Festplatte belegt",
       "chartLabel": "{title}, letzter Wert {latest}",
       "empty": "Dieser Runner hat in diesem Zeitraum keine Metriken gemeldet. Wähle einen längeren Zeitraum oder prüfe, ob der Runner verbunden ist.",
       "failed": "Die Metriken konnten nicht geladen werden."
@@ -1385,7 +1385,7 @@
     "create": {
       "button": "Host hinzufügen",
       "title": "Host hinzufügen",
-      "description": "Gib der Maschine einen Namen. Danach bekommst du einen Befehl, den du auf ihr ausführst, und die Maschine verbindet sich selbst mit windkraft. Das geht auch hinter einem Router.",
+      "description": "Gib dem Rechner einen Namen. Danach bekommst du einen Befehl, den du auf ihm ausführst, und der Rechner verbindet sich selbst mit windkraft. Das geht auch hinter einem Router.",
       "submit": "Host hinzufügen"
     },
     "edit": {
@@ -1411,7 +1411,7 @@
     "remove": {
       "button": "Entfernen",
       "title": "{name} entfernen?",
-      "text": "Das entfernt den Eintrag des Hosts und stoppt seinen Dienst. Der Runner bleibt auf der Maschine. Um dort den Dienst zu löschen, führe aus: {command}",
+      "text": "Das entfernt den Eintrag des Hosts und stoppt seinen Dienst. Der Runner bleibt auf dem Rechner. Um dort den Dienst zu löschen, führe aus: {command}",
       "confirm": "Host entfernen",
       "done": "Host entfernt"
     },
@@ -1423,7 +1423,7 @@
         "setup": "Einrichtung",
         "update": "Aktualisierung",
         "remove": "Entfernung",
-        "logins": "Login"
+        "logins": "Zugangsdaten"
       },
       "state": {
         "running": "Läuft",
@@ -1432,7 +1432,7 @@
       }
     },
     "step": {
-      "connect": "Verbindung zur Maschine",
+      "connect": "Verbindung zum Rechner",
       "privileges": "Rechte des Dienstes",
       "os": "Betriebssystem",
       "arch": "Architektur",
@@ -1463,11 +1463,11 @@
       "plugins": "Plugins installieren",
       "service": "Dienste einrichten",
       "runner-check": "Runner prüfen und starten",
-      "sign-in": "Bei den Agents anmelden",
-      "smoke-run": "Jedes Agent-Programm ausprobieren",
+      "sign-in": "Bei den Agenten anmelden",
+      "smoke-run": "Jedes Agentenprogramm ausprobieren",
       "guard": "Prüfen, dass windkraft den Host eingerichtet hat",
       "installed": "Installierten Stand lesen",
-      "drain": "Auf das Ende der Runs warten",
+      "drain": "Auf das Ende der Läufe warten",
       "restart": "Runner neu starten",
       "enable": "Runner fortsetzen",
       "connected": "Warten, bis der Runner verbunden ist",
@@ -1476,13 +1476,13 @@
         "uv": "uv aktualisieren",
         "mise": "mise aktualisieren",
         "gh": "GitHub CLI aktualisieren",
-        "agents": "Agents aktualisieren",
+        "agents": "Agenten aktualisieren",
         "runner-binary": "Runner aktualisieren",
         "git-access": "Git-Zugriff auf GitHub aktualisieren",
         "runner-unit": "Dienst des Runners aktualisieren"
       },
       "remove": {
-        "idle": "Runner pausieren (kein Run darf laufen)",
+        "idle": "Runner pausieren (kein Lauf darf laufen)",
         "unpushed-work": "Nie gepushte Arbeit melden",
         "units": "Dienste stoppen und löschen",
         "user": "Benutzer windkraft mit Home löschen",
@@ -1491,8 +1491,8 @@
         "registration": "Registrierung des Runners abschneiden",
         "packages-stay": "Was auf dem Host bleibt"
       },
-      "login": "Nach einem Login suchen",
-      "host-service": "Dienst auf der Maschine aktualisieren",
+      "login": "Nach Zugangsdaten suchen",
+      "host-service": "Dienst auf dem Rechner aktualisieren",
       "wsl": "Windows unerreichbar halten",
       "wsl-clock": "Uhr Windows überlassen",
       "wsl-loopback": "Verbindungen zu geschlossenen lokalen Ports prüfen"
@@ -1500,10 +1500,10 @@
     "setup": {
       "button": "Einrichten",
       "title": "{name} als Runner einrichten",
-      "description": "windkraft härtet den Host ab und installiert den Runner, die Agent-Programme und die Dienste. Das dauert einige Minuten. Du kannst es jederzeit wiederholen: Was fertig ist, bleibt.",
+      "description": "windkraft härtet den Host ab und installiert den Runner, die Agentenprogramme und die Dienste. Das dauert einige Minuten. Du kannst es jederzeit wiederholen: Was fertig ist, bleibt.",
       "submit": "Einrichtung starten",
       "started": "Einrichtung gestartet",
-      "agentsTitle": "Agent-Programme",
+      "agentsTitle": "Agentenprogramme",
       "agentsHint": "Wähle die Programme, die auf diesem Host laufen. Du kannst auch keines wählen. Nach der Einrichtung meldest du dich bei jedem Programm an.",
       "agentsHintAgain": "Die Programme des Runners sind ausgewählt. Ihre Slots änderst du auf der Seite Runner. Bei einem neuen Programm meldest du dich nach der Einrichtung an.",
       "agent": {
@@ -1515,10 +1515,10 @@
       "slotsHint": "Wähle, wie viele Läufe dieses Programms auf diesem Host gleichzeitig arbeiten.",
       "loginsTitle": "Zugangsdaten für den Runner-Benutzer",
       "copyCommand": "Befehl kopieren",
-      "loginsStored": "Die Einrichtung schreibt das gespeicherte Login auf den Host: {fields}.",
-      "loginsNone": "Kein Login ist gespeichert.",
+      "loginsStored": "Die Einrichtung schreibt die gespeicherten Zugangsdaten auf den Host: {fields}.",
+      "loginsNone": "Es sind keine Zugangsdaten gespeichert.",
       "missingTitle": "Die Einrichtung wird an der Prüfung des Runners scheitern",
-      "missingText": "Dem gespeicherten Login fehlt ein Wert, und für den Host ist keiner bekannt.",
+      "missingText": "Den gespeicherten Zugangsdaten fehlt ein Wert, und für den Host ist keiner bekannt.",
       "settingsLink": "In den Einstellungen speichern"
     },
     "update": {
@@ -1527,13 +1527,13 @@
     "removeRunner": {
       "button": "Runner entfernen",
       "title": "Runner von {name} entfernen?",
-      "text": "Das stoppt den Runner auf {name} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agents, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird gelöscht und sein Token funktioniert nicht mehr. Seine Sitzungen und sein Verbrauch behalten seinen Namen. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete, apt-Repositories und die Härtung bleiben. Das lässt sich nicht rückgängig machen.",
+      "text": "Das stoppt den Runner auf {name} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agenten, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird gelöscht und sein Token funktioniert nicht mehr. Seine Sitzungen und sein Verbrauch behalten seinen Namen. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete, apt-Repositories und die Härtung bleiben. Das lässt sich nicht rückgängig machen.",
       "confirm": "Runner entfernen"
     },
     "login": {
-      "outdatedTitle": "Login veraltet",
-      "outdatedText": "Das gespeicherte Login oder seine Plugins wurden geändert, nachdem dieser Host zuletzt geschrieben wurde.",
-      "send": "Login senden"
+      "outdatedTitle": "Zugangsdaten veraltet",
+      "outdatedText": "Die gespeicherten Zugangsdaten oder ihre Plugins wurden geändert, nachdem dieser Host zuletzt geschrieben wurde.",
+      "send": "Zugangsdaten senden"
     },
     "runner": {
       "title": "Konten und Anmeldung",
@@ -1560,7 +1560,7 @@
         "noAccount": "Wähle ein Konto für {program} oder lege eines an.",
         "signedOut": "{program} ist auf dem Host nicht angemeldet. Melde dich unten an.",
         "signInKind": "Die Anmeldung auf dem Host passt nicht zur Art des Kontos. Ändere die Art des Kontos auf der Seite Anbieter oder melde dich mit einer Anmeldung dieser Art an.",
-        "billing_unknown": "Wähle, ob das Konto ein Abonnement ist oder nach Verbrauch zahlt.",
+        "billing_unknown": "Wähle, ob das Konto ein Abo ist oder nach Verbrauch zahlt.",
         "api_without_budget": "Gib dem Konto ein Tages- oder ein Monatsbudget.",
         "limit_pause": "Das Konto pausiert nach einem Nutzungslimit. Läufe starten wieder, wenn die Pause endet.",
         "budget_spent": "Das Konto hat sein Budget verbraucht. Erhöhe das Budget in den Einstellungen oder warte auf den nächsten Tag oder Monat.",
@@ -1585,14 +1585,14 @@
     },
     "command": {
       "title": "Befehl für {name}",
-      "description": "Führe diesen Befehl auf der Maschine als Benutzer aus, der sudo nutzen darf. Er installiert einen Dienst, der die Vorgänge dieses Hosts ausführt und sonst nichts.",
+      "description": "Führe diesen Befehl auf dem Rechner als Benutzer aus, der sudo nutzen darf. Er installiert einen Dienst, der die Vorgänge dieses Hosts ausführt und sonst nichts.",
       "expires": "Der Befehl funktioniert einmal, bis {time}.",
-      "waiting": "Wartet auf die Maschine",
+      "waiting": "Wartet auf den Rechner",
       "connected": "Verbunden",
       "new": "Neuer Befehl"
     },
     "state": {
-      "waiting": "Wartet auf die Maschine",
+      "waiting": "Wartet auf den Rechner",
       "connected": "Verbunden",
       "lost": "Nicht verbunden seit {time}"
     }
@@ -1622,11 +1622,11 @@
     "usage": {
       "summary": "ca. {cost} · {input} Tokens ein · {output} aus · {cache} Cache",
       "incomplete": "Kosten unvollständig",
-      "details": "Eingabe-Tokens: {input}. Ausgabe-Tokens: {output}. Aus dem Cache gelesen: {cacheRead}. In den Cache geschrieben: {cacheCreation}. Requests: {requests}. Modelle: {models}.",
+      "details": "Eingabe-Tokens: {input}. Ausgabe-Tokens: {output}. Aus dem Cache gelesen: {cacheRead}. In den Cache geschrieben: {cacheCreation}. Anfragen: {requests}. Modelle: {models}.",
       "noModels": "unbekannt",
-      "estimate": "Die Kosten sind eine Schätzung des Agents zum Listenpreis, keine Abrechnung. Bei einem Konto mit Abo fällt kein solcher Betrag an. Ein beendeter Agent hat seine letzten Requests unter Umständen nicht mehr gemeldet.",
-      "incompleteDetail": "Nur {costed} von {requests} Requests haben Kosten, die Summe ist daher zu niedrig.",
-      "estimateByWindkraft": "windkraft hat die Kosten aus Listenpreisen geschätzt, weil der Agent keine gemeldet hat. Lange Requests können mehr kosten als die Schätzung. Bei einem Konto mit Abo fällt kein solcher Betrag an.",
+      "estimate": "Die Kosten sind eine Schätzung des Agenten zum Listenpreis, keine Abrechnung. Bei einem Konto mit Abo fällt kein solcher Betrag an. Ein beendeter Agent hat seine letzten Anfragen unter Umständen nicht mehr gemeldet.",
+      "incompleteDetail": "Nur {costed} von {requests} Anfragen haben Kosten, die Summe ist daher zu niedrig.",
+      "estimateByWindkraft": "windkraft hat die Kosten aus Listenpreisen geschätzt, weil der Agent keine gemeldet hat. Lange Anfragen können mehr kosten als die Schätzung. Bei einem Konto mit Abo fällt kein solcher Betrag an.",
       "share": "{share} aus dem Cache",
       "shareDetail": "Anteil der Eingabe aus dem Cache: {share}."
     },
@@ -1635,8 +1635,8 @@
     "release": "Version {release}",
     "usageReview": "Verbrauchsprüfung",
     "context": {
-      "brief": "Brief {size}",
-      "briefUnknown": "Größe des Briefs unbekannt",
+      "brief": "Briefing {size}",
+      "briefUnknown": "Größe des Briefings unbekannt",
       "pluginsUnknown": "Plugins unbekannt",
       "pluginCount": "Keine Plugins | 1 Plugin | {count} Plugins",
       "skillsUnknown": "Skills unbekannt",
@@ -1691,17 +1691,17 @@
       "runner_not_ready": "Runner nicht bereit: {cause}",
       "runner_disconnected": "Runner nicht verbunden seit {time}",
       "secret_caught": "Geheimnis auf {runner} abgefangen",
-      "secret_github_login": "Geheimnis abgefangen: ersetze den GitHub-Login von {runner}",
+      "secret_github_login": "Geheimnis abgefangen: ersetze die GitHub-Zugangsdaten von {runner}",
       "secret_runner_token": "Geheimnis abgefangen: ersetze das Runner-Token von {runner}",
       "secret_variable": "Geheimnis abgefangen: ersetze {name} auf {runner}",
-      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt",
+      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus Zugangsdaten, die windkraft nicht kennt",
       "grouped": "{count} neue Benachrichtigungen",
       "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn",
-      "proposal": "Der Orchestrator schlägt eine Handlung vor",
+      "proposal": "Der Orchestrator schlägt eine Aktion vor",
       "orchestrator_not_reacting": "Der Orchestrator reagiert nicht",
       "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht",
       "orchestrator_failed_turns": "Der Orchestrator reagiert nicht: Seine Durchgänge sind fehlgeschlagen",
-      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Session meldet sich nicht",
+      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Sitzung meldet sich nicht",
       "usage_review": "Eine Verbrauchsprüfung ist fertig"
     },
     "cause": {
@@ -1714,11 +1714,11 @@
     "message": {
       "urgent": "Dringend: {text}",
       "grouped_body": "{title} und {more} weitere",
-      "orchestrator_counts": "Zu dir gewandert: {moved}. Weiter zurückgestellt: {held}"
+      "orchestrator_counts": "An dich weitergegeben: {moved}. Weiter zurückgestellt: {held}"
     }
   },
   "usage": {
-    "text": "Was die Läufe verbraucht haben, zusammen mit externen Sessions, nach Agentenprogramm, Modell, Schritt, Projekt, Account und Aufgabe. Externe Sessions sind Claude-Code-Sessions außerhalb von windkraft und zählen mit. Die Zahlen sind die Läufe, die im Zeitraum endeten, und die Anfragen aus dem Zeitraum (UTC). Die Filter grenzen jeden Abschnitt ein.",
+    "text": "Was die Läufe verbraucht haben, zusammen mit externen Sitzungen, nach Agentenprogramm, Modell, Schritt, Projekt, Konto und Aufgabe. Externe Sitzungen sind Claude-Code-Sitzungen außerhalb von windkraft und zählen mit. Die Zahlen sind die Läufe, die im Zeitraum endeten, und die Anfragen aus dem Zeitraum (UTC). Die Filter grenzen jeden Abschnitt ein.",
     "rangeLabel": "Zeitraum",
     "range": {
       "24h": "24 Stunden",
@@ -1731,8 +1731,8 @@
     "to": "Bis (einschließlich)",
     "projectLabel": "Projekt",
     "allProjects": "Alle Projekte",
-    "accountLabel": "Account",
-    "allAccounts": "Alle Accounts",
+    "accountLabel": "Konto",
+    "allAccounts": "Alle Konten",
     "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage haben.",
     "unknownModel": "Unbekanntes Modell",
     "unknownProvider": "Unbekannter Anbieter",
@@ -1761,10 +1761,10 @@
       "step": "Schritt",
       "project": "Projekt",
       "merged": "Gemergt",
-      "yield": "Tokens je Merge",
-      "lineYield": "Tokens je Zeile",
+      "yield": "Tokens pro Merge",
+      "lineYield": "Tokens pro Zeile",
       "cacheShare": "Aus dem Cache",
-      "account": "Account",
+      "account": "Konto",
       "task": "Aufgabe"
     },
     "summary": {
@@ -1773,9 +1773,9 @@
       "tokens": "Tokens gesamt",
       "cost": "Geschätzte Kosten",
       "line": "{tokens} Tokens · {cost}",
-      "note": "Schätzung zum Listenpreis der API. Ein Abonnement wird nicht pro Token abgerechnet.",
+      "note": "Schätzung zum Listenpreis der API. Ein Abo wird nicht pro Token abgerechnet.",
       "uncosted": "{count} Anfragen ohne Preis sind nicht in dieser Summe.",
-      "estimated": "windkraft hat die Kosten von {count} von {requests} Requests aus Listenpreisen geschätzt. Lange Requests können mehr kosten als die Schätzung.",
+      "estimated": "windkraft hat die Kosten von {count} von {requests} Anfragen aus Listenpreisen geschätzt. Lange Anfragen können mehr kosten als die Schätzung.",
       "fromCache": "Aus dem Cache",
       "fromCacheText": "Cache gelesen / (Eingabe + Cache gelesen + Cache geschrieben).",
       "cacheRead": "{tokens} Tokens aus dem Cache gelesen",
@@ -1792,12 +1792,12 @@
     },
     "models": {
       "title": "Modelle",
-      "text": "Der Anteil an allen Tokens je Modell. Ein Lauf zählt unter dem Modell, mit dem seine Sitzung gestartet ist.",
-      "caption": "Tokens und geschätzte Kosten je Modell"
+      "text": "Der Anteil an allen Tokens pro Modell. Ein Lauf zählt unter dem Modell, mit dem seine Sitzung gestartet ist.",
+      "caption": "Tokens und geschätzte Kosten pro Modell"
     },
     "tokens": {
       "title": "Tokens im Zeitverlauf",
-      "text": "Eingabe-, Ausgabe-, Cache-Lese- und Cache-Schreib-Tokens der Läufe, die in jedem Abschnitt endeten, und der Anfragen externer Sessions aus diesem Abschnitt.",
+      "text": "Eingabe-, Ausgabe-, Cache-Lese- und Cache-Schreib-Tokens der Läufe, die in jedem Abschnitt endeten, und der Anfragen externer Sitzungen aus diesem Abschnitt.",
       "caption": "Tokens nach Art und Zeit",
       "chartLabel": "Gestapelte Balken mit {tokens} Tokens im Zeitraum",
       "input": "Eingabe",
@@ -1808,17 +1808,17 @@
     "limits": {
       "week": {
         "title": "Wochenlimit",
-        "text": "Was vom Wochenlimit jedes Accounts übrig ist. Ein Limit gehört zu einem Account, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
+        "text": "Was vom Wochenlimit jedes Kontos übrig ist. Ein Limit gehört zu einem Konto, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
         "explain": "Die dünne Linie zeigt gleichmäßigen Verbrauch: von 100 Prozent am Beginn der Woche bis 0 beim Zurücksetzen. Die Prognose nimmt den durchschnittlichen Verbrauch seit Beginn der Woche und führt ihn gleichmäßig fort.",
-        "chartLabel": "Verbleibende Prozent des Wochenlimits jedes Accounts im Zeitverlauf",
-        "caption": "Verbleibende Prozent des Wochenlimits nach Account und Zeit"
+        "chartLabel": "Verbleibende Prozent des Wochenlimits jedes Kontos im Zeitverlauf",
+        "caption": "Verbleibende Prozent des Wochenlimits nach Konto und Zeit"
       },
       "fiveHour": {
         "title": "Fünf-Stunden-Limit",
-        "text": "Was vom Fünf-Stunden-Limit jedes Accounts übrig ist. Ein Limit gehört zu einem Account, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
+        "text": "Was vom Fünf-Stunden-Limit jedes Kontos übrig ist. Ein Limit gehört zu einem Konto, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
         "cut": "Das Diagramm zeigt die letzten 7 Tage des Zeitraums.",
-        "chartLabel": "Verbleibende Prozent des Fünf-Stunden-Limits jedes Accounts im Zeitverlauf",
-        "caption": "Verbleibende Prozent des Fünf-Stunden-Limits nach Account und Zeit"
+        "chartLabel": "Verbleibende Prozent des Fünf-Stunden-Limits jedes Kontos im Zeitverlauf",
+        "caption": "Verbleibende Prozent des Fünf-Stunden-Limits nach Konto und Zeit"
       },
       "forecast": {
         "runsOut": "{account}: Bei diesem Tempo ist es am {time} aufgebraucht, vor dem Zurücksetzen am {reset}.",
@@ -1830,16 +1830,16 @@
       "notListed": "{account}: nicht verfügbar: Das Programm meldet für dieses Fenster keinen Wert",
       "noneInRange": "{account}: kein Wert in diesem Zeitraum",
       "unavailable": "{account}: {reason}",
-      "hidden": "{count} weiterer Account wird nicht angezeigt. | {count} weitere Accounts werden nicht angezeigt.",
-      "none": "Kein Account meldet dieses Limit.",
-      "accountsFailed": "Die Accounts konnten nicht geladen werden, deshalb fehlen die Prognosen und die Accounts ohne Wert.",
+      "hidden": "{count} weiteres Konto wird nicht angezeigt. | {count} weitere Konten werden nicht angezeigt.",
+      "none": "Kein Konto meldet dieses Limit.",
+      "accountsFailed": "Die Konten konnten nicht geladen werden, deshalb fehlen die Prognosen und die Konten ohne Wert.",
       "failed": "Der Verlauf des Limits konnte nicht geladen werden."
     },
     "accounts": {
-      "title": "Accounts",
-      "text": "Die Familie jedes Accounts und der letzte Stand seines Kontingents.",
-      "none": "Kein Account anzuzeigen.",
-      "failed": "Das Kontingent der Accounts ließ sich nicht laden."
+      "title": "Konten",
+      "text": "Die Familie jedes Kontos und der letzte Stand seines Limits.",
+      "none": "Kein Konto anzuzeigen.",
+      "failed": "Die Limits der Konten konnten nicht geladen werden."
     },
     "quota": {
       "left": "{percent} übrig",
@@ -1849,18 +1849,18 @@
     },
     "steps": {
       "title": "Schritte",
-      "text": "Läufe und Tokens je Schritt des Workflows.",
-      "caption": "Läufe und Tokens je Schritt"
+      "text": "Läufe und Tokens pro Schritt des Workflows.",
+      "caption": "Läufe und Tokens pro Schritt"
     },
     "projects": {
       "title": "Projekte",
-      "text": "Läufe und Tokens je Projekt, mit den gemergten Pull Requests, den Tokens für einen Merge und den Tokens für eine geänderte Zeile.",
-      "caption": "Läufe, Tokens und gemergte Pull Requests je Projekt"
+      "text": "Läufe und Tokens pro Projekt, mit den gemergten Pull Requests, den Tokens für einen Merge und den Tokens für eine geänderte Zeile.",
+      "caption": "Läufe, Tokens und gemergte Pull Requests pro Projekt"
     },
     "empty": {
       "title": "Noch kein Verbrauch",
       "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er endete.",
-      "range": "In diesem Zeitraum endete kein Lauf und wurde keine Session gemeldet."
+      "range": "In diesem Zeitraum endete kein Lauf und wurde keine Sitzung gemeldet."
     },
     "totals": "Summe",
     "approx": "ca. {cost}",
@@ -1878,7 +1878,7 @@
     },
     "cacheShare": {
       "title": "Cache-Anteil im Verlauf",
-      "text": "Welcher Teil der Eingabe aus dem Cache kam, für die Läufe, die in jedem Abschnitt endeten, und die Anfragen externer Sessions aus diesem Abschnitt.",
+      "text": "Welcher Teil der Eingabe aus dem Cache kam, für die Läufe, die in jedem Abschnitt endeten, und die Anfragen externer Sitzungen aus diesem Abschnitt.",
       "series": "Aus dem Cache",
       "chartLabel": "Linie des Cache-Anteils über den Zeitraum",
       "caption": "Cache-Anteil nach Zeit"
@@ -1886,29 +1886,29 @@
     "averages": {
       "title": "Durchschnitte",
       "text": "Was ein Lauf und ein gemergter Pull Request brauchen, und was ohne Erfolg verbraucht wurde.",
-      "perRun": "Je Lauf",
+      "perRun": "Pro Lauf",
       "perRunText": "Der Zeitraum geteilt durch die darin beendeten Läufe, auch die ohne gemeldeten Verbrauch.",
       "noRun": "In diesem Zeitraum endete kein Lauf.",
-      "perMerge": "Je gemergtem Pull Request",
+      "perMerge": "Pro gemergtem Pull Request",
       "perMergeText": "Der Zeitraum geteilt durch die darin gemergten Pull Requests.",
       "merged": "{merged} gemergt",
       "noMerge": "In diesem Zeitraum wurde kein Pull Request gemergt.",
       "failed": "Fehlgeschlagen oder wiederholt",
       "failedText": "Läufe ohne Erfolg oder erneute Läufe eines Schritts einer Aufgabe, jeder einmal gezählt, und ihr Teil der Kosten der Läufe.",
       "runs": "Läufe: {runs}",
-      "perLine": "Je geänderter Zeile",
+      "perLine": "Pro geänderter Zeile",
       "line": {
-        "value": "{tokens} Tokens je geänderter Zeile",
+        "value": "{tokens} Tokens pro geänderter Zeile",
         "counted": "Geänderte Zeilen: {lines}. Berücksichtigte gemergte Aufgaben: {tasks} von {merged}.",
-        "text": "Zählt nur gemergte Aufgaben, deren geänderte Zeilen bekannt sind, generierte Dateien eingeschlossen. Arbeit ohne Merge steckt nicht in dieser Zahl. Die Tokens je gemergtem Pull Request erfassen sie.",
+        "text": "Zählt nur gemergte Aufgaben, deren geänderte Zeilen bekannt sind, generierte Dateien eingeschlossen. Arbeit ohne Merge steckt nicht in dieser Zahl. Die Tokens pro gemergtem Pull Request erfassen sie.",
         "none": "Kein Merge in diesem Zeitraum hat Zeilenzahlen.",
         "noLines": "Die berücksichtigten Merges haben keine Zeile geändert."
       }
     },
     "byAccount": {
-      "title": "Nach Account",
-      "text": "Läufe, Tokens, Cache-Anteil und geschätzte Kosten je Account.",
-      "caption": "Läufe, Tokens, Cache-Anteil und Kosten nach Account"
+      "title": "Nach Konto",
+      "text": "Läufe, Tokens, Cache-Anteil und geschätzte Kosten pro Konto.",
+      "caption": "Läufe, Tokens, Cache-Anteil und Kosten nach Konto"
     },
     "tasks": {
       "title": "Aufgaben",
@@ -1917,22 +1917,22 @@
       "more": "{count} weitere Aufgabe mit weniger Tokens wird nicht gezeigt. | {count} weitere Aufgaben mit weniger Tokens werden nicht gezeigt."
     },
     "noTask": "Ohne Aufgabe",
-    "externalSession": "Externe Session",
+    "externalSession": "Externe Sitzung",
     "sessions": {
-      "label": "Sessions",
-      "all": "Alle Sessions",
+      "label": "Sitzungen",
+      "all": "Alle Sitzungen",
       "runs": "Nur Läufe",
-      "external": "Nur externe Sessions"
+      "external": "Nur externe Sitzungen"
     },
     "external": {
-      "title": "Externe Sessions",
-      "text": "Claude-Code-Sessions außerhalb von windkraft, je Rechner, Account und Modell, über ganze UTC-Tage. Die Kosten sind eine Schätzung zum Listenpreis.",
-      "caption": "Verbrauch externer Sessions",
-      "noProject": "Externe Sessions haben kein Projekt. Wähle alle Projekte, um sie zu sehen.",
-      "empty": "In diesem Zeitraum wurde keine Session gemeldet. Lege deinen Rechner in den Einstellungen an, damit seine Claude-Code-Sessions zählen.",
+      "title": "Externe Sitzungen",
+      "text": "Claude-Code-Sitzungen außerhalb von windkraft, pro Rechner, Konto und Modell, über ganze UTC-Tage. Die Kosten sind eine Schätzung zum Listenpreis.",
+      "caption": "Verbrauch externer Sitzungen",
+      "noProject": "Externe Sitzungen haben kein Projekt. Wähle alle Projekte, um sie zu sehen.",
+      "empty": "In diesem Zeitraum wurde keine Sitzung gemeldet. Lege deinen Rechner in den Einstellungen an, damit seine Claude-Code-Sitzungen zählen.",
       "setUp": "Rechner einrichten",
       "name": "Rechner",
-      "sessions": "Sessions",
+      "sessions": "Sitzungen",
       "input": "Eingabe",
       "output": "Ausgabe",
       "cacheRead": "Aus dem Cache gelesen",
@@ -1963,7 +1963,7 @@
       "other": "Andere"
     },
     "billing": {
-      "subscription": "Abonnement",
+      "subscription": "Abo",
       "api": "API",
       "unknown": "Unbekannt"
     },
@@ -1972,14 +1972,14 @@
       "api_without_budget": "ein API-Konto braucht ein Budget",
       "limit_pause": "pausiert nach einem Nutzungslimit",
       "budget_spent": "Monatsbudget aufgebraucht",
-      "below_reserve": "Kontingent bei oder unter der Reserve"
+      "below_reserve": "verbleibendes Limit bei oder unter der Reserve"
     }
   },
   "overview": {
     "blockers": {
       "title": "Läufe sind blockiert",
       "failed": "Was Läufe blockiert, konnte nicht gelesen werden.",
-      "billingUnknown": "Die Abrechnung des Kontos {account} ist unbekannt. Wähle, ob es ein Abonnement ist oder nach Verbrauch abrechnet.",
+      "billingUnknown": "Die Abrechnung des Kontos {account} ist unbekannt. Wähle, ob es ein Abo ist oder nach Verbrauch abrechnet.",
       "apiWithoutBudget": "Das Konto {account} rechnet nach Verbrauch ab und hat kein Budget. Gib ihm ein Tages- oder Monatsbudget.",
       "capacityWithoutAccount": "Der Runner {runner} hat kein Konto für {program}. Weise ihm ein Konto zu.",
       "runnerNotReady": "Der Runner {runner} ist nicht bereit. {advice}",
@@ -2014,8 +2014,8 @@
       "title": "Agenten und Verbrauch",
       "waiting": "Warten auf dich",
       "working": "Arbeiten",
-      "done": "Fertig, noch nicht gesehen",
-      "runs": "Beendete Läufe",
+      "done": "Erledigt, noch nicht gesehen",
+      "runs": "Fertige Läufe",
       "runsHint": "Im Zeitraum",
       "tokens": "{tokens} Tokens",
       "cost": "Kosten {cost}",
@@ -2040,7 +2040,7 @@
       "runs": "Läufe auf diesem Host",
       "history": "Verlauf von {name}: CPU {cpu}",
       "cpu": "CPU",
-      "memory": "Speicher",
+      "memory": "Arbeitsspeicher",
       "disk": "Festplatte",
       "noMetrics": "Noch keine Messung",
       "runsFailed": "Die laufenden Sitzungen ließen sich nicht laden"
@@ -2049,10 +2049,10 @@
       "title": "Konten",
       "chartLabel": "{name}: Tokens über die Zeit, letzter Block {latest}",
       "noPoints": "In diesem Zeitraum gibt es keinen Verbrauch.",
-      "hint": "Tokens je Zeitabschnitt, externe Sessions eingeschlossen. Der Prozentwert eines Budgets sind die geschätzten Kosten der Läufe im Verhältnis dazu: Externe Sessions zählen in keinem Budget. Die Limits sind der letzte Stand, den ein Runner gemeldet hat.",
+      "hint": "Tokens pro Zeitabschnitt, externe Sitzungen eingeschlossen. Der Prozentwert eines Budgets sind die geschätzten Kosten der Läufe im Verhältnis dazu: Externe Sitzungen zählen in keinem Budget. Die Limits sind der letzte Stand, den ein Runner gemeldet hat.",
       "show": "Verbrauch anzeigen",
       "noRunner": "Noch auf keinem Runner",
-      "failed": "Die Konten konnten nicht geladen werden. Die Nutzung wird weiterhin angezeigt.",
+      "failed": "Die Konten konnten nicht geladen werden. Der Verbrauch wird weiterhin angezeigt.",
       "empty": {
         "title": "Noch keine Konten",
         "text": "Ein Konto ist die Anmeldung, mit der ein Agentenprogramm arbeitet. Lege eines unter Anbieter an.",
@@ -2139,7 +2139,7 @@
     },
     "independent": {
       "label": "Unabhängige Prüfung",
-      "hint": "Ein Schritt mit der Markierung unabhängig, etwa die Prüfung und der Sicherheitscheck, läuft nie auf einer Modellfamilie, die an der Aufgabe geschrieben hat. Ist keine andere Familie frei, wartet der Schritt.",
+      "hint": "Ein Schritt mit der Markierung unabhängig, etwa Review und Sicherheitsprüfung, läuft nie auf einer Modellfamilie, die an der Aufgabe geschrieben hat. Ist keine andere Familie frei, wartet der Schritt.",
       "done": "Einstellung gespeichert"
     },
     "card": {
@@ -2197,12 +2197,12 @@
     "dialog": {
       "addTitle": "Konto für {program} hinzufügen",
       "editTitle": "Konto {name} ändern",
-      "description": "Ein Konto ist ein Login von {program}. Setze es unten auf Runner und melde dich dann auf jedem Rechner an.",
+      "description": "Ein Konto ist eine Anmeldung von {program}. Setze es unten auf Runner und melde dich dann auf jedem Rechner an.",
       "name": "Kontoname",
-      "nameHint": "Der Name dieses Logins, zum Beispiel simon-max. Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
-      "renameHint": "Benennst du das Konto um, gehen Nutzung, Budgets, Runner und Workflows mit. Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
+      "nameHint": "Der Name dieser Anmeldung, zum Beispiel simon-max. Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
+      "renameHint": "Benennst du das Konto um, gehen Verbrauch, Budgets, Runner und Workflows mit. Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
       "kind": "Art",
-      "kindHint": "Ein Abo hat Limits. Ein API-Konto zahlt pro Nutzung und braucht ein Budget. Bei unbekannter Abrechnung nimmt das Konto keinen Lauf an.",
+      "kindHint": "Ein Abo hat Limits. Ein API-Konto zahlt nach Verbrauch und braucht ein Budget. Bei unbekannter Abrechnung nimmt das Konto keinen Lauf an.",
       "reserve": "Reserve in Prozent",
       "reserveHint": "Der Anteil des Limits, der ungenutzt bleibt. Bei oder unter diesem Wert nimmt das Konto keinen neuen Lauf an.",
       "publicProjects": "Bedient öffentliche Projekte",
@@ -2224,7 +2224,7 @@
       "title": "Standard der Installation",
       "text": "Schritte ohne eigene Wahl nehmen diese. Ohne Standard nehmen sie ein beliebiges angemeldetes Konto eines beliebigen Anbieters.",
       "none": "Kein Standard",
-      "noneHint": "Ein Schritt nimmt dann das Konto mit dem meisten Kontingent, bei jedem Anbieter.",
+      "noneHint": "Ein Schritt nimmt dann das Konto mit dem größten verbleibenden Limit, bei jedem Anbieter.",
       "save": "Standard speichern",
       "done": "Standard gespeichert"
     },
@@ -2268,7 +2268,7 @@
       "difference": {
         "otherTag": "Veröffentlicht in {released}, erster Tag {tag}",
         "noTag": "Veröffentlicht in {released}, in keinem Versions-Tag",
-        "notContained": "Fertig, nicht enthalten, erster Tag {tag}"
+        "notContained": "Erledigt, nicht enthalten, erster Tag {tag}"
       },
       "skipped": {
         "no_pull_request": "Kein Pull Request",
@@ -2288,7 +2288,7 @@
     "publishedAt": "Veröffentlicht {time}",
     "releasedIn": "Veröffentlicht in {version}",
     "openRelease": "Release öffnen",
-    "progress": "{done} von {total} fertig",
+    "progress": "{done} von {total} erledigt",
     "noTasks": "Zu diesem Release gehört keine Aufgabe.",
     "decide": "Braucht eine Entscheidung",
     "shown": "{shown} von {count} Aufgaben angezeigt.",
@@ -2309,8 +2309,8 @@
       "action": "Aufgaben öffnen"
     },
     "group": {
-      "done": "Fertig",
-      "late": "Fertig, nicht enthalten",
+      "done": "Erledigt",
+      "late": "Erledigt, nicht enthalten",
       "running": "Läuft",
       "waiting": "Wartet",
       "not_started": "Nicht begonnen"
@@ -2321,7 +2321,7 @@
       "version": "Version",
       "placeholder": "0.9.0",
       "apply": "Übernehmen",
-      "planned": "Geplantes Release",
+      "planned": "Ziel-Release",
       "invalid": "Schreibe die Version als drei Zahlen, zum Beispiel 0.9.0."
     },
     "bar": {
@@ -2343,15 +2343,15 @@
       "time": "Veröffentlicht am",
       "timeHint": "Leer lassen für jetzt.",
       "future": "Wähle eine Zeit, die nicht in der Zukunft liegt.",
-      "otherTime": "Diese Version ist schon mit einer anderen Zeit erfasst. Lass die Zeit leer, um ihre fertigen Aufgaben erneut zuzuordnen.",
+      "otherTime": "Diese Version ist schon mit einer anderen Zeit erfasst. Lass die Zeit leer, um ihre erledigten Aufgaben erneut zuzuordnen.",
       "next": "Ist es die höchste Version, wird jede für das nächste geplante Aufgabe für sie geplant.",
-      "finished": "Fertige Aufgaben halten sie als ihr Release fest. Unfertige warten auf deine Entscheidung.",
+      "finished": "Erledigte Aufgaben halten sie als ihr Release fest. Offene warten auf deine Entscheidung.",
       "undo": "Das lässt sich nicht rückgängig machen.",
       "done": "Version {version} als veröffentlicht markiert"
     }
   },
   "activity": {
-    "text": "Wie viele Läufe gearbeitet haben, wie sie endeten und was Aufgaben aufhält. Grafiken und Zeiten sind in UTC. Heute und die Tage angelegter und geschlossener Aufgaben folgen deiner Zeitzone, oder UTC, wenn der Server sie nicht kennt.",
+    "text": "Wie viele Läufe gearbeitet haben, wie sie endeten und was Aufgaben aufhält. Diagramme und Zeiten sind in UTC. Heute und die Tage angelegter und geschlossener Aufgaben folgen deiner Zeitzone, oder UTC, wenn der Server sie nicht kennt.",
     "rangeLabel": "Zeitraum",
     "from": "Von",
     "to": "Bis (einschließlich)",
@@ -2364,8 +2364,8 @@
     },
     "projectLabel": "Projekt",
     "allProjects": "Alle Projekte",
-    "accountLabel": "Account",
-    "allAccounts": "Alle Accounts",
+    "accountLabel": "Konto",
+    "allAccounts": "Alle Konten",
     "runnerLabel": "Runner",
     "allRunners": "Alle Runner",
     "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage haben.",
@@ -2375,22 +2375,22 @@
       "live": "In diesem Zeitraum lief kein Lauf.",
       "ended": "In diesem Zeitraum endete kein Lauf."
     },
-    "noAccount": "Kein Account",
+    "noAccount": "Kein Konto",
     "chat": "Früherer Chat",
     "sorting": "Einsortieren",
     "other": "Sonstige",
     "live": {
       "title": "Läufe zur gleichen Zeit",
-      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Runden früherer Chats und Züge des Orchestrators. Ein Projektfilter lässt diese beiden weg.",
+      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Durchgänge früherer Chats und des Orchestrators. Ein Projektfilter lässt diese beiden weg.",
       "split": "Aufteilen nach",
       "by": {
         "runner": "Runner",
-        "account": "Account",
+        "account": "Konto",
         "step": "Schritt"
       },
       "slots": "Slots jetzt: {count}",
       "chartLabel": "Gestapelte Balken der gleichzeitig laufenden Läufe, höchstens {peak} auf einmal",
-      "caption": "Läufe zur gleichen Zeit, Durchschnitt je Abschnitt und höchste Zahl in einem Moment",
+      "caption": "Läufe zur gleichen Zeit, Durchschnitt pro Abschnitt und höchste Zahl in einem Moment",
       "average": "Alle Läufe, Durchschnitt",
       "peak": "Alle Läufe, höchstens gleichzeitig",
       "tipGroup": "{name}: im Schnitt {average}, höchstens {peak}",
@@ -2402,12 +2402,12 @@
     },
     "endings": {
       "title": "Wie Läufe endeten",
-      "text": "Die Läufe, die in jedem Abschnitt endeten. Zurückgeschickt heißt: Das Ergebnis führt zu einem früheren Schritt des Workflows. Sonstige sind angehalten, an einem Nutzungslimit oder blockiert.",
+      "text": "Die Läufe, die in jedem Abschnitt endeten. Zurückgegeben heißt: Das Ergebnis führt zu einem früheren Schritt des Workflows. Sonstige sind angehalten, an einem Nutzungslimit oder blockiert.",
       "chartLabel": "Gestapelte Balken von {count} beendeten Läufen nach Ende",
       "caption": "Beendete Läufe nach Ende und Zeit",
       "legend": "{name}: {count}",
       "done": "Fertig",
-      "sentBack": "Zurückgeschickt",
+      "sentBack": "Zurückgegeben",
       "failed": "Fehlgeschlagen",
       "timeout": "Zeitlimit",
       "other": "Sonstige",
@@ -2426,7 +2426,7 @@
       "orchestrator": "Orchestrator"
     },
     "results": {
-      "text": "Wie oft Arbeit zurückgeht, was fehlschlägt und was die Wiederholungen kosten. Nur Läufe von Aufgaben zählen, keine Runden früherer Chats und keine Züge des Orchestrators. Zeiten sind in UTC. Ein Prozentwert, ein Median und das langsamste Zehntel brauchen mindestens 10 Fälle.",
+      "text": "Wie oft Arbeit zurückgeht, was fehlschlägt und was die Wiederholungen kosten. Nur Läufe von Aufgaben zählen, keine Durchgänge früherer Chats und keine des Orchestrators. Zeiten sind in UTC. Ein Prozentwert, ein Median und das langsamste Zehntel brauchen mindestens 10 Fälle.",
       "by": {
         "step": "Schritt",
         "project": "Projekt",
@@ -2440,34 +2440,34 @@
       "tooFew": "Zu wenige Fälle",
       "showTasks": "{value}, {column}, {row}: Aufgaben anzeigen",
       "returns": {
-        "title": "Rücksendungen",
-        "text": "Wie oft ein Agent- oder Prüfschritt eine Aufgabe zu einem früheren Schritt zurückgeschickt hat, und warum. Konflikt heißt, dass nur ein Rebase auf den Standardbranch oder das Lösen eines Konflikts mit ihm verlangt war.",
-        "caption": "Rücksendungen nach Grund"
+        "title": "Rückgaben",
+        "text": "Wie oft ein Agent- oder Prüfschritt eine Aufgabe an einen früheren Schritt zurückgegeben hat, und warum. Konflikt heißt, dass nur ein Rebase auf den Standardbranch oder das Lösen eines Konflikts mit ihm verlangt war.",
+        "caption": "Rückgaben nach Grund"
       },
-      "allReturns": "Alle Rücksendungen",
+      "allReturns": "Alle Rückgaben",
       "returnReason": {
         "finding": "Befund",
-        "red_check": "Rote Prüfung",
+        "red_check": "Roter Check",
         "conflict": "Konflikt",
         "other": "Sonstiges",
         "not_recorded": "Nicht erfasst"
       },
       "rounds": {
         "title": "Erster Versuch und Runden",
-        "text": "Der erste Versuch ist das erste Ergebnis einer Aufgabe in jedem Schritt, der sie zurückschicken kann. Er ist bestanden, wenn er die Aufgabe nicht zurückgeschickt hat. Eine fertige Aufgabe hat eine Runde und eine weitere je Rücksendung.",
+        "text": "Der erste Versuch ist das erste Ergebnis einer Aufgabe in jedem Schritt, der sie zurückgeben kann. Er ist bestanden, wenn er die Aufgabe nicht zurückgegeben hat. Eine erledigte Aufgabe hat eine Runde und eine weitere pro Rückgabe.",
         "passCaption": "Erste Ergebnisse der Schritte",
-        "roundsCaption": "Runden fertiger Aufgaben"
+        "roundsCaption": "Runden erledigter Aufgaben"
       },
       "firstResults": "Erste Ergebnisse",
-      "sentBackFirst": "Zuerst zurückgeschickt",
+      "sentBackFirst": "Zuerst zurückgegeben",
       "firstPass": "Zuerst bestanden",
-      "doneTasks": "Fertige Aufgaben",
+      "doneTasks": "Erledigte Aufgaben",
       "oneRound": "In einer Runde",
       "median": "Runden im Median",
       "slowestTenth": "Langsamstes Zehntel ab",
       "failures": {
         "title": "Fehlschläge",
-        "text": "Läufe, die ohne Ergebnis endeten, weil sie fehlschlugen, gestoppt wurden oder verloren gingen, und die fehlgeschlagenen Prüfungen.",
+        "text": "Läufe, die ohne Ergebnis endeten, weil sie fehlschlugen, gestoppt wurden oder verloren gingen, und die fehlgeschlagenen Checks.",
         "caption": "Fehlgeschlagene Läufe",
         "reasonCaption": "Fehlgeschlagene Läufe nach Grund",
         "runnerCaption": "Fehlgeschlagene Läufe nach Runner",
@@ -2488,11 +2488,11 @@
       "runs": "Läufe",
       "failedRuns": "Fehlgeschlagen",
       "checks": {
-        "name": "Prüfung",
+        "name": "Check",
         "failed": "Fehlgeschlagen",
         "passedOnRepeat": "Wiederholt bestanden",
-        "caption": "Prüfungen, die am häufigsten fehlschlugen oder wiederholt bestanden",
-        "none": "In diesem Zeitraum ist keine Prüfung fehlgeschlagen."
+        "caption": "Checks, die am häufigsten fehlschlugen oder wiederholt bestanden",
+        "none": "In diesem Zeitraum ist kein Check fehlgeschlagen."
       },
       "repeats": {
         "title": "Kosten der Wiederholungen",
@@ -2509,12 +2509,12 @@
       "noRepeats": "Keine wiederholten Läufe",
       "findings": {
         "title": "Befunde der Agenten",
-        "text": "Aufgaben, die Agenten in diesem Zeitraum angelegt haben. Abgelehnt heißt abgebrochen. Der Anteil bezieht sich auf die fertigen und abgebrochenen Aufgaben.",
+        "text": "Aufgaben, die Agenten in diesem Zeitraum angelegt haben. Abgelehnt heißt abgebrochen. Der Anteil bezieht sich auf die erledigten und abgebrochenen Aufgaben.",
         "caption": "Befunde nach ihrem Verbleib",
         "what": "Verbleib",
         "filed": "Angelegt",
         "open": "Offen",
-        "done": "Fertig",
+        "done": "Erledigt",
         "rejected": "Abgelehnt",
         "duplicate": "Als Duplikat abgelehnt",
         "notWanted": "Als nicht gewollt abgelehnt",
@@ -2534,13 +2534,13 @@
         "text": "Zeitraum oder Filter können sich geändert haben. Gehe zurück zu den Ergebnissen und wähle eine Zahl."
       },
       "metric": {
-        "returned": "Rücksendungen",
-        "not_first_pass": "Zuerst zurückgeschickt",
-        "rounds": "Fertige Aufgaben",
+        "returned": "Rückgaben",
+        "not_first_pass": "Zuerst zurückgegeben",
+        "rounds": "Erledigte Aufgaben",
         "failed": "Fehlgeschlagene Läufe",
         "repeated": "Wiederholte Läufe",
-        "check_failed": "Fehlgeschlagene Prüfungen",
-        "check_repeated": "Wiederholt bestandene Prüfungen",
+        "check_failed": "Fehlgeschlagene Checks",
+        "check_repeated": "Wiederholt bestandene Checks",
         "finding": "Befunde der Agenten"
       },
       "reason": {
@@ -2548,7 +2548,7 @@
         "another_round": "Für weitere Runde",
         "first_pass": "In einer Runde",
         "open": "Offen",
-        "done": "Fertig",
+        "done": "Erledigt",
         "rejected": "Abgelehnt",
         "duplicate": "Als Duplikat abgelehnt",
         "not_wanted": "Als nicht gewollt abgelehnt",
@@ -2560,7 +2560,7 @@
       "period": "Folgt nur dem Zeitraum: die ganze Installation.",
       "project": "Folgt dem Zeitraum und dem Projekt.",
       "runner": "Folgt dem Zeitraum und dem Runner.",
-      "account": "Folgt dem Zeitraum und dem Account."
+      "account": "Folgt dem Zeitraum und dem Konto."
     },
     "today": {
       "title": "Aufgaben heute",
@@ -2591,11 +2591,11 @@
       "new": "Noch nicht gestartet",
       "no_audience": "Person nicht aufgezeichnet",
       "scheduler_paused": "Scheduler pausiert",
-      "billing_unknown": "Abrechnung des Accounts unbekannt",
-      "api_without_budget": "API-Account ohne Budget",
+      "billing_unknown": "Abrechnung des Kontos unbekannt",
+      "api_without_budget": "API-Konto ohne Budget",
       "not_signed_in": "Runner nicht angemeldet",
-      "sign_in_kind": "Anmeldung passt nicht zum Account",
-      "public_project": "Account nicht für öffentliche Projekte",
+      "sign_in_kind": "Anmeldung passt nicht zum Konto",
+      "public_project": "Konto nicht für öffentliche Projekte",
       "same_family": "Braucht eine andere Modellfamilie"
     },
     "runnerReason": {
@@ -2605,8 +2605,8 @@
     },
     "reading": {
       "title": "Was die Arbeit aufhält",
-      "text": "Feste Regeln über die aufgezeichneten Zahlen der ganzen Installation, weil Slots, Hosts und Accounts allen Projekten dienen.",
-      "quota": "Das niedrigste Kontingent war {left} Rest auf dem Account {account}.",
+      "text": "Feste Regeln über die aufgezeichneten Zahlen der ganzen Installation, weil Slots, Hosts und Konten allen Projekten dienen.",
+      "quota": "Das niedrigste verbleibende Limit war {left} auf dem Konto {account}.",
       "too_little_history": "Von diesem Zeitraum sind nur {recorded} aufgezeichnet: zu wenig für eine Einschätzung.",
       "more_slots": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Die Hosts haben Luft: mehr Slots helfen.",
       "slots_full_host_busy": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Der Runner {runner} war dabei ausgelastet: CPU {cpu}, Arbeitsspeicher {memory}.",
@@ -2623,9 +2623,9 @@
     },
     "tasks": {
       "title": "Offene Aufgaben nach Zustand",
-      "text": "Die mittlere Zahl offener Aufgaben je Zeitabschnitt, danach, was sie tun oder worauf sie warten. Zeige auf eine Grafik, um eine Zeit in allen Grafiken zu markieren. Die Pfeiltasten bewegen die Markierung, Escape entfernt sie.",
+      "text": "Die mittlere Zahl offener Aufgaben pro Zeitabschnitt, danach, was sie tun oder worauf sie warten. Zeige auf ein Diagramm, um eine Zeit in allen Diagrammen zu markieren. Die Pfeiltasten bewegen die Markierung, Escape entfernt sie.",
       "chartLabel": "Gestapelte Balken der offenen Aufgaben nach Zustand",
-      "caption": "Offene Aufgaben nach Zustand, Mittel je Zeitabschnitt",
+      "caption": "Offene Aufgaben nach Zustand, Mittel pro Zeitabschnitt",
       "otherReasons": "Sonstiges, nach Grund",
       "recordedSince": "Aufgezeichnet seit {time}. Frühere Zeiten sind unbekannt.",
       "nothingRecorded": "Noch ist kein Verlauf aufgezeichnet.",
@@ -2649,29 +2649,29 @@
     },
     "cpu": {
       "title": "CPU",
-      "text": "Die mittlere CPU-Auslastung je Runner.",
+      "text": "Die mittlere CPU-Auslastung pro Runner.",
       "chartLabel": "Linien der CPU-Auslastung der Runner",
       "empty": "In diesem Zeitraum hat kein Host seine CPU gemeldet.",
       "hidden": "{count} weiterer Runner mit niedrigerer Auslastung ist nicht gezeichnet. | {count} weitere Runner mit niedrigerer Auslastung sind nicht gezeichnet."
     },
     "memory": {
       "title": "Arbeitsspeicher",
-      "text": "Der mittlere belegte Anteil des Arbeitsspeichers je Runner.",
+      "text": "Der mittlere belegte Anteil des Arbeitsspeichers pro Runner.",
       "chartLabel": "Linien der Speicherbelegung der Runner",
       "empty": "In diesem Zeitraum hat kein Host seinen Arbeitsspeicher gemeldet.",
       "hidden": "{count} weiterer Runner mit niedrigerer Auslastung ist nicht gezeichnet. | {count} weitere Runner mit niedrigerer Auslastung sind nicht gezeichnet."
     },
     "quota": {
-      "title": "Verbleibendes Kontingent",
-      "text": "Der kleinste Rest jedes Accounts über seine Limits.",
-      "chartLabel": "Linien des verbleibenden Kontingents der Accounts",
-      "empty": "In diesem Zeitraum wurde kein Kontingent gelesen.",
-      "hidden": "{count} weiterer Account mit mehr Kontingent ist nicht gezeichnet. | {count} weitere Accounts mit mehr Kontingent sind nicht gezeichnet."
+      "title": "Verbleibendes Limit",
+      "text": "Der kleinste Rest jedes Kontos über seine Limits.",
+      "chartLabel": "Linien der verbleibenden Limits der Konten",
+      "empty": "In diesem Zeitraum wurde kein Limit gelesen.",
+      "hidden": "{count} weiteres Konto mit mehr verbleibendem Limit ist nicht gezeichnet. | {count} weitere Konten mit mehr verbleibendem Limit sind nicht gezeichnet."
     },
     "days": {
-      "title": "Angelegt und geschlossen je Tag",
-      "text": "Angelegte, erledigte und abgebrochene Aufgaben je Tag.",
-      "chartLabel": "Linien der je Tag angelegten, erledigten und abgebrochenen Aufgaben",
+      "title": "Angelegt und geschlossen pro Tag",
+      "text": "Angelegte, erledigte und abgebrochene Aufgaben pro Tag.",
+      "chartLabel": "Linien der pro Tag angelegten, erledigten und abgebrochenen Aufgaben",
       "opened": "Angelegt",
       "done": "Erledigt",
       "canceled": "Abgebrochen"
@@ -2683,17 +2683,17 @@
       "notRecorded": "Nicht erfasst",
       "empty": {
         "title": "Keine Arbeit des Orchestrators",
-        "text": "In diesem Zeitraum gibt es keinen Zug, keine Entscheidung und keine Antwort. Wähle einen längeren Zeitraum."
+        "text": "In diesem Zeitraum gibt es keinen Durchgang, keine Entscheidung und keine Antwort. Wähle einen längeren Zeitraum."
       },
       "turns": {
-        "title": "Züge und Kosten",
-        "text": "Ein Zug zählt nach der Zeit, zu der er angelegt wurde, mit Tokens und Kosten all seiner Läufe. Eine Sitzung außerhalb meldet keinen Verbrauch.",
-        "caption": "Züge des Orchestrators mit Tokens und Kosten",
-        "kind": "Zug",
+        "title": "Durchgänge und Kosten",
+        "text": "Ein Durchgang zählt nach der Zeit, zu der er angelegt wurde, mit Tokens und Kosten all seiner Läufe. Eine externe Sitzung meldet keinen Verbrauch.",
+        "caption": "Durchgänge des Orchestrators mit Tokens und Kosten",
+        "kind": "Durchgang",
         "sort": "Sortieren",
         "decide": "Entscheiden",
-        "external": "Sitzung außerhalb",
-        "turns": "Züge",
+        "external": "Externe Sitzung",
+        "turns": "Durchgänge",
         "input": "Eingabe-Tokens",
         "output": "Ausgabe-Tokens",
         "cacheRead": "Aus dem Cache",
@@ -2759,7 +2759,7 @@
     "closed": "Als Duplikat geschlossen"
   },
   "incoming": {
-    "titleWithCount": "Eingang ({count})",
+    "titleWithCount": "Issues ({count})",
     "by": "von {author}",
     "labels": "Labels des Issues",
     "start": "Starten",
@@ -2793,9 +2793,9 @@
   },
   "source": {
     "title": "Quellen",
-    "text": "Woher neue Issues kommen: ein GitHub-Repository oder ein Linear-Team. Ein Issue wird zu einem Eintrag im Eingang. Eine Regel startet eine Aufgabe von selbst oder lässt den Eintrag auf dich warten. Ohne Triage-Freigabe im Workflow liegt die Aufgabe einer Regel im Backlog. windkraft schreibt einen Status-Kommentar ans Issue und ändert ihn, wenn sich die Aufgabe bewegt.",
+    "text": "Woher neue Issues kommen: ein GitHub-Repository oder ein Linear-Team. Ein Issue wird zu einem Eintrag auf der Seite Issues. Eine Regel startet eine Aufgabe von selbst oder lässt den Eintrag auf dich warten. Ohne Triage-Freigabe im Workflow liegt die Aufgabe einer Regel im Backlog. windkraft schreibt einen Status-Kommentar ans Issue und ändert ihn, wenn sich die Aufgabe bewegt.",
     "empty": "Noch keine Quelle. Füge ein Repository oder ein Team hinzu, um dessen Issues zu bekommen.",
-    "noKinds": "Auf diesem Server ist keine Art von Quelle eingerichtet. Ein Betreiber muss zuerst die Zugangsdaten der GitHub App oder von Linear setzen.",
+    "noKinds": "Auf diesem Server ist keine Art von Quelle eingerichtet. Wer windkraft betreibt, muss zuerst die Zugangsdaten der GitHub App oder von Linear setzen.",
     "list": "Quellen",
     "new": "Quelle hinzufügen",
     "off": "Aus",
@@ -2847,7 +2847,7 @@
       "labels": "Labels, die eine Aufgabe starten",
       "labelsHint": "Eins pro Zeile oder durch Kommas getrennt. Leer lassen, damit jedes Issue auf dich wartet.",
       "authors": "Autoren, die eine Aufgabe starten",
-      "authorsHintGithub": "GitHub-Logins, einer pro Zeile oder durch Kommas getrennt.",
+      "authorsHintGithub": "GitHub-Benutzernamen, einer pro Zeile oder durch Kommas getrennt.",
       "authorsHintLinear": "E-Mail-Adressen von Linear-Nutzern, eine pro Zeile oder durch Kommas getrennt.",
       "enabled": "Diese Quelle lesen"
     }
@@ -2860,21 +2860,21 @@
       "external": "Externe Sitzung"
     },
     "key": {
-      "tasks": "Aufgaben anlegen, ändern, ins Backlog legen und starten, kommentieren und Zielreleases setzen",
+      "tasks": "Aufgaben anlegen, ändern, ins Backlog legen und starten, kommentieren und Ziel-Releases setzen",
       "start_others": "Aufgaben starten, die andere ins Backlog gelegt haben",
-      "triage": "Bei der Sichtung entscheiden",
+      "triage": "Bei der Triage entscheiden",
       "plan": "Pläne freigeben und zurückgeben",
       "answers": "Fragen von Agenten beantworten",
-      "pass_on": "Eine Anfrage an dich weiterreichen",
+      "pass_on": "Eine Anfrage an dich weitergeben",
       "cancel": "Aufgaben abbrechen",
       "runs": "Läufe stoppen, Aufgaben wiederholen, verschieben, neu binden und trotzdem starten",
       "step_settings": "Zeitlimit und Konto eines Schritts ändern",
       "projects": "Workflow und Prioritätsgruppe eines Projekts wählen",
       "runners": "Runner pausieren und fortsetzen und ihre Slots ändern",
       "limits": "Limits und Budgets erhöhen oder entfernen",
-      "confirm_action": "Bestätigen, dass eine Handlung von dir erledigt ist",
+      "confirm_action": "Bestätigen, dass eine Aktion von dir erledigt ist",
       "hold": "Wartende Einträge zurückstellen",
-      "opinions": "Mehrere Modelle nach ihrer Sicht fragen",
+      "opinions": "Mehrere Modelle nach ihrer Meinung fragen",
       "rules": "Regel anlegen oder ändern"
     },
     "authority": {
@@ -2892,20 +2892,20 @@
     },
     "noWayBack": {
       "not_done": "Es wurde nichts getan, also gibt es nichts zurückzunehmen.",
-      "no_way_back": "Diese Handlung lässt sich nicht zurücknehmen.",
-      "task_finished": "Die Aufgabe ist beendet, deshalb bleibt die Handlung bestehen.",
-      "task_in_backlog": "Die Aufgabe liegt im Backlog. Starte sie zuerst und nimm die Handlung dann zurück.",
-      "merged": "Die Arbeit ist gemergt, deshalb bleibt die Handlung bestehen.",
+      "no_way_back": "Diese Aktion lässt sich nicht zurücknehmen.",
+      "task_finished": "Die Aufgabe ist erledigt, deshalb bleibt die Aktion bestehen.",
+      "task_in_backlog": "Die Aufgabe liegt im Backlog. Starte sie zuerst und nimm die Aktion dann zurück.",
+      "merged": "Die Arbeit ist gemergt, deshalb bleibt die Aktion bestehen.",
       "step_not_agent": "Der Workflow hat keinen Agentenschritt, zu dem die Aufgabe zurück kann.",
       "hold_ended": "Die Zurückstellung ist beendet, es gibt nichts zurückzunehmen.",
-      "round_finished": "Die Runde ist beendet und ihre Kosten sind angefallen, deshalb bleibt die Handlung bestehen.",
-      "backlog_changed": "Die Aufgabe wurde seitdem ins Backlog gelegt oder gestartet, deshalb bleibt die Handlung bestehen."
+      "round_finished": "Die Runde ist fertig und ihre Kosten sind angefallen, deshalb bleibt die Aktion bestehen.",
+      "backlog_changed": "Die Aufgabe wurde seitdem ins Backlog gelegt oder gestartet, deshalb bleibt die Aktion bestehen."
     },
     "operation": {
       "createTask": "Aufgabe anlegen",
       "createComment": "Kommentar hinzufügen",
       "updateTask": "Aufgabe ändern",
-      "setTargetRelease": "Zielrelease setzen",
+      "setTargetRelease": "Ziel-Release setzen",
       "respondToTask": "Anfrage beantworten",
       "passOnTask": "An eine Person weitergeben",
       "cancelTask": "Aufgabe abbrechen",
@@ -2936,11 +2936,11 @@
       "limits": "Limits",
       "project_id": "Projekt",
       "state": "Status",
-      "target_release": "Zielrelease",
+      "target_release": "Ziel-Release",
       "body": "Kommentar",
       "outcome": "Ergebnis",
       "comment": "Kommentar",
-      "reason": "Begründung",
+      "reason": "Grund",
       "step_key": "Schritt",
       "step": "Schritt",
       "runner_id": "Runner",
@@ -2967,7 +2967,7 @@
       "modeHint": "Wähle „Eingebaut“, damit ein Agent dieser Installation den Chat beantwortet, oder „Externe Sitzung“, damit eine Sitzung mit dem Token arbeitet, die mit windkraft orchestrator wait wartet. Bei „Aus“ läuft nichts, und ein Text auf der Startseite wird zu einer Aufgabe.",
       "saved": "Orchestrator gespeichert",
       "authority": "Befugnisse",
-      "authorityText": "Wähle für jede Art von Handlung, ob der Orchestrator sie allein ausführt, dir zur Annahme vorschlägt oder nie ausführt.",
+      "authorityText": "Wähle für jede Art von Aktion, ob der Orchestrator sie allein ausführt, dir zur Annahme vorschlägt oder nie ausführt.",
       "fixed": "{mode}, fest",
       "person": "Alles andere bleibt bei einer Person, darunter: ein Limit senken, die Rückfragestufe und der Branch einer Aufgabe, Anweisungen und Regeln eines Workflows, Projekte, Runner, Konten, Tokens und diese Einstellungen.",
       "log": "Vorschläge und Protokoll anzeigen",
@@ -3023,7 +3023,7 @@
         "import": {
           "open": "Mehrere Regeln anlegen",
           "title": "Mehrere Regeln anlegen",
-          "description": "Füge eine Regel je Zeile ein. Gespeichert werden alle neuen Regeln oder keine.",
+          "description": "Füge eine Regel pro Zeile ein. Gespeichert werden alle neuen Regeln oder keine.",
           "text": "Regeln",
           "hint": "Setze die Regeln eines Projekts unter eine Zeile wie „## git{'@'}github.com:example/shop-api.git“. Regeln über der ersten solchen Zeile gelten für alle Projekte.",
           "preview": "Zeilen des Textes",
@@ -3068,30 +3068,30 @@
     "noMatch": "Kein Eintrag passt zu den Filtern.",
     "filter": {
       "state": "Status",
-      "key": "Art der Handlung",
+      "key": "Art der Aktion",
       "allStates": "Alle Status",
       "allKeys": "Alle Arten"
     },
     "empty": {
-      "title": "Noch keine Handlung des Orchestrators",
+      "title": "Noch keine Aktion des Orchestrators",
       "off": "Der Orchestrator ist aus. Schalte ihn in den Einstellungen ein.",
       "on": "Was der Orchestrator tut und vorschlägt, erscheint hier.",
       "action": "Einstellungen öffnen"
     },
     "entry": {
-      "reason": "Begründung:",
+      "reason": "Grund:",
       "before": "Vorher:",
       "after": "Nachher:",
       "removed": "entfernt",
       "decidedBy": "Entschieden von {name}.",
       "accept": "Vorschlag annehmen",
       "decline": "Vorschlag ablehnen",
-      "takeBack": "Handlung zurücknehmen",
+      "takeBack": "Aktion zurücknehmen",
       "accepted": "Vorschlag angenommen",
       "declined": "Vorschlag abgelehnt",
-      "takenBack": "Handlung zurückgenommen",
+      "takenBack": "Aktion zurückgenommen",
       "unseen": "Dieser Vorschlag beantwortet eine Fassung der Aufgabe, die hier nicht zu sehen ist. Du kannst ihn deshalb nicht annehmen.",
-      "never": "Die Befugnis für diese Art von Handlung steht auf „Nie“. Ändere sie in den Einstellungen oder lehne den Vorschlag ab."
+      "never": "Die Befugnis für diese Art von Aktion steht auf „Nie“. Ändere sie in den Einstellungen oder lehne den Vorschlag ab."
     },
     "accept": {
       "title": "Diesen Vorschlag annehmen?",
@@ -3103,13 +3103,13 @@
       "comment": "Kommentar (optional)"
     },
     "takeBack": {
-      "title": "Handlung zurücknehmen",
+      "title": "Aktion zurücknehmen",
       "comment": "Was der Agent anders machen soll",
-      "step": "Die Aufgabe geht zum früheren Agentenschritt zurück. Ein laufender Lauf oder Check wird gestoppt, und der Agent liest deinen Kommentar.",
+      "step": "Die Aufgabe geht zum früheren Agentenschritt zurück. Ein laufender Lauf oder eine laufende Prüfung wird gestoppt, und der Agent liest deinen Kommentar.",
       "createdTask": "Die angelegte Aufgabe wird abgebrochen.",
       "startedTask": "Ein Lauf der angelegten Aufgabe hat schon begonnen. Der Abbruch der Aufgabe stoppt ihn.",
       "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt. Die abgebrochene bleibt abgebrochen.",
-      "values": "Die Werte von vor der Handlung kommen zurück, außer jemand hat sie seitdem geändert.",
+      "values": "Die Werte von vor der Aktion kommen zurück, außer jemand hat sie seitdem geändert.",
       "parkedTask": "Die Aufgabe startet wieder, und ein neuer Lauf kann beginnen. Ein gestoppter Lauf wird nicht fortgesetzt.",
       "activatedTask": "Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf stoppt. Die Aufgabe ist danach zurückgestellt, der Orchestrator startet sie also erst, wenn die Zurückstellung endet.",
       "round": "Die Runde wird abgebrochen. Laufende Läufe stoppen, wartende starten nicht mehr. Der bisherige Verbrauch bleibt erfasst."
@@ -3118,7 +3118,7 @@
       "title": "Der Orchestrator reagiert nicht",
       "limitTitle": "Das Tageslimit des Orchestrators ist erreicht",
       "failed_turns": "Seit {time}: Seine letzten Durchgänge sind fehlgeschlagen. Seine Einträge kommen zu dir. Beantworte sie selbst und suche die Ursache im Protokoll.",
-      "no_call": "Seit {time}: Die externe Session meldet sich nicht. Seine Einträge kommen zu dir. Starte die Session neu oder beantworte sie selbst.",
+      "no_call": "Seit {time}: Die externe Sitzung meldet sich nicht. Ihre Einträge kommen zu dir. Starte die Sitzung neu oder beantworte sie selbst.",
       "daily_limit": "Seit {time}. Seine Einträge kommen zu dir, bis das Limit wieder frei ist. Beantworte sie selbst oder warte bis zum nächsten Tag.",
       "link": "Orchestrator anzeigen"
     },
@@ -3170,7 +3170,7 @@
   "opinions": {
     "title": "Meinungen",
     "ask": "Mehrere Modelle fragen",
-    "askText": "Jedes Modell liest die Aufgabe und gibt seine Sicht, ohne die anderen zu sehen. Ein Lauf fasst die Sichten zusammen. Widersprechen sie sich, reagiert jedes einmal und ein letzter Lauf schreibt die Empfehlung.",
+    "askText": "Jedes Modell liest die Aufgabe und gibt seine Meinung, ohne die anderen zu sehen. Ein Lauf fasst die Meinungen zusammen. Widersprechen sie sich, reagiert jedes einmal und ein letzter Lauf schreibt die Empfehlung.",
     "start": "Runde starten",
     "started": "Runde gestartet",
     "none": "Noch kein Modell wurde zu dieser Aufgabe gefragt. Frage mehrere Modelle, um ihre Antworten zu vergleichen.",
@@ -3198,7 +3198,7 @@
       "canceled": "Abgebrochen"
     },
     "stage": {
-      "opinions": "Die Modelle geben ihre Sicht",
+      "opinions": "Die Modelle geben ihre Meinung",
       "summary": "Zusammenfassung läuft",
       "reactions": "Die Modelle reagieren",
       "recommendation": "Die Empfehlung wird geschrieben"
@@ -3340,7 +3340,7 @@
     },
     "day": {
       "approved": "{count} Plan freigegeben | {count} Pläne freigegeben",
-      "sentBack": "{count} Plan zurückgeschickt | {count} Pläne zurückgeschickt",
+      "sentBack": "{count} Plan zurückgegeben | {count} Pläne zurückgegeben",
       "triaged": "{count} Aufgabe gesichtet | {count} Aufgaben gesichtet",
       "answered": "{count} Frage beantwortet | {count} Fragen beantwortet",
       "created": "{count} Aufgabe angelegt | {count} Aufgaben angelegt",
@@ -3493,13 +3493,13 @@
       "cause": "Wahrscheinliche Ursache",
       "proposal": "Vorschlag",
       "task": "Aufgabe",
-      "create": "Aufgabe erstellen"
+      "create": "Aufgabe anlegen"
     },
     "kind": {
       "skill_rule": "Regel für einen Skill",
       "skip_step": "Einen Schritt auslassen",
       "model": "Anderes Modell",
-      "check": "Eine Prüfung",
+      "check": "Ein Check",
       "other": "Andere Änderung"
     },
     "row": {
@@ -3515,7 +3515,7 @@
       "canceled": "Abgebrochene Aufgaben: {name}",
       "visit_limit": "Aufgaben, die am Besuchslimit anhielten",
       "returns": "Zurückgegebene Aufgaben: {name}",
-      "check": "Rote Prüfung {name}",
+      "check": "Roter Check {name}",
       "filed_by_agents": "Von Agenten angelegte Aufgaben",
       "other": "{name}",
       "skill": "Läufe mit dem Skill {name}",
@@ -3531,10 +3531,10 @@
       "cost": "Geschätzte Kosten",
       "runs": "Läufe",
       "tasks": "Aufgaben",
-      "tokensPerTask": "Tokens je Aufgabe",
+      "tokensPerTask": "Tokens pro Aufgabe",
       "rounds": "Runden",
       "merged": "Gemergte Pull Requests",
-      "tokensPerMerge": "Tokens je gemergtem Pull Request",
+      "tokensPerMerge": "Tokens pro gemergtem Pull Request",
       "count": "Anzahl",
       "passedOnRepeat": "Beim Wiederholen grün",
       "done": "Erledigt",
@@ -3546,11 +3546,11 @@
       "linesAdded": "Hinzugefügte Zeilen",
       "linesRemoved": "Entfernte Zeilen",
       "tokensOfMerged": "Tokens dieser Aufgaben",
-      "tokensPerLine": "Tokens je geänderter Zeile",
-      "tokensPerRun": "Tokens je Lauf",
-      "briefRuns": "Läufe mit bekannter Größe des Briefs",
-      "averageBrief": "Brief im Schnitt",
-      "largestBrief": "Größter Brief"
+      "tokensPerLine": "Tokens pro geänderter Zeile",
+      "tokensPerRun": "Tokens pro Lauf",
+      "briefRuns": "Läufe mit bekannter Größe des Briefings",
+      "averageBrief": "Briefing im Schnitt",
+      "largestBrief": "Größtes Briefing"
     },
     "topTasks": "Aufgaben mit den meisten Tokens",
     "own": {
@@ -3561,15 +3561,15 @@
       "session": "Sitzung der Prüfung öffnen"
     },
     "create": {
-      "title": "Aufgabe erstellen",
+      "title": "Aufgabe anlegen",
       "text": "windkraft schreibt die Beschreibung: die Verschwendung mit ihren Zahlen, die Ursache und den Vorschlag. Die Aufgabe startet wie eine aus „Neue Aufgabe“.",
       "titleLabel": "Titel",
       "proposal": "Vorschlag",
       "project": "Projekt",
       "chooseProject": "Projekt wählen",
       "priority": "Priorität",
-      "submit": "Aufgabe erstellen",
-      "done": "Aufgabe #{number} wurde erstellt"
+      "submit": "Aufgabe anlegen",
+      "done": "Aufgabe #{number} wurde angelegt"
     },
     "lastAttempt": "Der letzte Versuch wurde nicht fertig: {detail}",
     "personWait": {

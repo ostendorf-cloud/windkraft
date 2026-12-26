@@ -8,17 +8,17 @@
       "runner_not_ready": "Runner nicht bereit: {cause}",
       "runner_disconnected": "Runner nicht verbunden seit {time}",
       "secret_caught": "Geheimnis auf {runner} abgefangen",
-      "secret_github_login": "Geheimnis abgefangen: ersetze den GitHub-Login von {runner}",
+      "secret_github_login": "Geheimnis abgefangen: ersetze die GitHub-Zugangsdaten von {runner}",
       "secret_runner_token": "Geheimnis abgefangen: ersetze das Runner-Token von {runner}",
       "secret_variable": "Geheimnis abgefangen: ersetze {name} auf {runner}",
-      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus einem Login, den windkraft nicht kennt",
+      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus Zugangsdaten, die windkraft nicht kennt",
       "grouped": "{count} neue Benachrichtigungen",
       "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn",
-      "proposal": "Der Orchestrator schlägt eine Handlung vor",
+      "proposal": "Der Orchestrator schlägt eine Aktion vor",
       "orchestrator_not_reacting": "Der Orchestrator reagiert nicht",
       "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht",
       "orchestrator_failed_turns": "Der Orchestrator reagiert nicht: Seine Durchgänge sind fehlgeschlagen",
-      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Session meldet sich nicht",
+      "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Sitzung meldet sich nicht",
       "usage_review": "Eine Verbrauchsprüfung ist fertig"
     },
     "causes": {
@@ -31,7 +31,7 @@
     "messages": {
       "urgent": "Dringend: {text}",
       "grouped_body": "{title} und {more} weitere",
-      "orchestrator_counts": "Zu dir gewandert: {moved}. Weiter zurückgestellt: {held}"
+      "orchestrator_counts": "An dich weitergegeben: {moved}. Weiter zurückgestellt: {held}"
     }
   },
   "en-US": {

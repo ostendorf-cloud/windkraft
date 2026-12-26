@@ -73,7 +73,7 @@ test.describe('a secret closed in the meantime', () => {
 
 for (const [locale, title, button, level] of [
   ['en-US', 'Variable', 'Login replaced', 'Notification: urgent'],
-  ['de-DE', 'Variable', 'Login ersetzt', 'Benachrichtigung: dringend'],
+  ['de-DE', 'Variable', 'Zugangsdaten ersetzt', 'Benachrichtigung: dringend'],
 ] as const) {
   for (const scheme of ['light', 'dark'] as const) {
     test(`a long name stays inside the row at 360 pixels, ${locale} ${scheme}`, async ({ page, request }) => {

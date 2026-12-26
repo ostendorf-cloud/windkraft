@@ -246,7 +246,12 @@ describe('the service worker', () => {
   })
 
   it.each([
-    ['github_login', '', 'replace the GitHub login of build-01', 'ersetze den GitHub-Login von build-01'],
+    [
+      'github_login',
+      '',
+      'replace the GitHub login of build-01',
+      'ersetze die GitHub-Zugangsdaten von build-01',
+    ],
     ['runner_token', '', 'replace the runner token of build-01', 'ersetze das Runner-Token von build-01'],
     ['variable', 'DB_PASSWORD', 'replace DB_PASSWORD on build-01', 'ersetze DB_PASSWORD auf build-01'],
     ['pattern', 'npm token', 'build-01: npm token, from a login', 'build-01 abgefangen: npm token'],
@@ -308,11 +313,16 @@ describe('the service worker', () => {
     [
       'de-DE',
       'no_call',
-      'Die externe Session meldet sich nicht',
-      'Zu dir gewandert: 3. Weiter zurückgestellt: 2 (#12, #14)',
+      'Die externe Sitzung meldet sich nicht',
+      'An dich weitergegeben: 3. Weiter zurückgestellt: 2 (#12, #14)',
     ],
     ['en-US', 'failed_turns', 'its turns failed', 'Moved to you: 3. Still held: 2 (#12, #14)'],
-    ['de-DE', 'daily_limit', 'Das Tageslimit', 'Zu dir gewandert: 3. Weiter zurückgestellt: 2 (#12, #14)'],
+    [
+      'de-DE',
+      'daily_limit',
+      'Das Tageslimit',
+      'An dich weitergegeben: 3. Weiter zurückgestellt: 2 (#12, #14)',
+    ],
   ])('says why the orchestrator does not react and what moved, %s %s', (locale, cause, why, body) => {
     const held = [
       { number: 12, title: '' },

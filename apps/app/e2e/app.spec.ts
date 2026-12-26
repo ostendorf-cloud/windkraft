@@ -157,7 +157,7 @@ test.describe('with a session', () => {
 
   for (const [locale, note] of [
     ['en-US', /GitHub's API limit is reached\. The check goes on by itself at .*10.*\./],
-    ['de-DE', /Das API-Limit von GitHub ist erreicht\. Der Check läuft um .*:10 von selbst weiter\./],
+    ['de-DE', /Das API-Limit von GitHub ist erreicht\. Die Prüfung läuft um .*:10 von selbst weiter\./],
   ] as const) {
     test(`a check that waits for the limit of GitHub says so at phone width, ${locale}`, async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 740 })
