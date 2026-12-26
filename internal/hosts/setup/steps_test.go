@@ -249,7 +249,8 @@ func notSaidAlreadyDone(t *testing.T, steps []gen.HostStep) {
 	t.Helper()
 	for _, s := range steps {
 		// The step box finds bubblewrap, which the step packages installed, and only tests it.
-		if s.Key != "box" && strings.Contains(s.Message, "already done") {
+		// A new host has no old build cache.
+		if s.Key != "box" && s.Key != "old-caches" && strings.Contains(s.Message, "already done") {
 			t.Errorf("step %s did its work and says: %q", s.Key, s.Message)
 		}
 	}

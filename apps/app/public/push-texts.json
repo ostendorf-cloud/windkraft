@@ -25,7 +25,7 @@
       "login": "Git-Anmeldung fehlgeschlagen",
       "host_key": "SSH-Schlüssel des Git-Hosts unbekannt",
       "network": "Git-Host nicht erreichbar",
-      "disk": "Festplatte nicht beschreibbar",
+      "disk": "Festplatte voll oder nicht beschreibbar",
       "preflight": "Prüfung des Hosts fehlgeschlagen"
     },
     "messages": {
@@ -60,7 +60,7 @@
       "login": "git sign-in failed",
       "host_key": "unknown SSH host key",
       "network": "Git host unreachable",
-      "disk": "disk not writable",
+      "disk": "disk full or not writable",
       "preflight": "check of the host failed"
     },
     "messages": {
