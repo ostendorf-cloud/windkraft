@@ -495,7 +495,9 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	o := runner.Options{
 		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
 		Boundary: boundary.None{},
-		Adapters: []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}},
+		// The disk of the host never decides about a test.
+		DiskSpace: plentyOfSpace,
+		Adapters:  []agent.Adapter{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}},
 		// The variables of the fake agent are none of the list every agent gets.
 		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT", "FAKE_GH_DIR", "FAKE_LINGER_IGNORE_TERM", "FAKE_PLUGIN_LIST"},
 		Checker:  &checks.Checker{Exec: checks.OSExec(t.TempDir()), Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3}},
@@ -516,6 +518,9 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	g.runner = r
 	return g
 }
+
+// plentyOfSpace is the disk of a test that does not look at it.
+func plentyOfSpace(string) (free, total uint64, err error) { return 1 << 40, 1 << 40, nil }
 
 // start runs the runner in the background. stop ends it and returns its error.
 func (g *rig) start() {

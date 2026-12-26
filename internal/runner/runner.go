@@ -94,6 +94,12 @@ type Options struct {
 	HidePaths []string
 	// BoxExtra changes the box of a run. It is a hook for tests and may be nil.
 	BoxExtra func(*boundary.Box)
+	// DiskSpace returns what the runner user may still write on the volume of dir and its size.
+	// It is a hook for tests. Default: the figures of the file system.
+	DiskSpace func(dir string) (free, total uint64, err error)
+	// CacheInterval is how often the caches of the projects are trimmed. Default 1 hour. It is a
+	// hook for tests.
+	CacheInterval time.Duration
 	// ReadyInterval is how often a runner that is not ready checks its host. Default DefaultReadyInterval.
 	ReadyInterval time.Duration
 	// ReadyChecked is called after a check of a runner that is not ready. It is a hook for tests and may be nil.
@@ -172,6 +178,12 @@ type Options struct {
 func (o *Options) defaults() {
 	if o.Home == "" {
 		o.Home = homeDir()
+	}
+	if o.DiskSpace == nil {
+		o.DiskSpace = diskSpace
+	}
+	if o.CacheInterval <= 0 {
+		o.CacheInterval = DefaultCacheInterval
 	}
 	if o.ReadyInterval <= 0 {
 		o.ReadyInterval = DefaultReadyInterval
@@ -296,6 +308,10 @@ type Runner struct {
 	// sandbox is the box, or none where work without it is allowed.
 	sandbox *boundary.Selected
 	logins  logins
+	// cacheMu is held while a run takes a cache folder and while a trim moves one away.
+	cacheMu sync.Mutex
+	// trimWake asks for a trim of the caches now.
+	trimWake chan struct{}
 	// installs serializes `mise install` per data folder.
 	installs installLocks
 	// ghUnread is set while the login of gh cannot be read.
@@ -333,9 +349,10 @@ func New(o Options) (*Runner, error) {
 		workCtx: workCtx, cancelWork: cancel,
 		runs: map[uuid.UUID]*run{}, checkJobs: map[uuid.UUID]*checkJob{},
 		accepting: true, cleaning: map[uuid.UUID]chan struct{}{}, confirms: map[uuid.UUID]chan wire.Confirmed{},
-		signIn:  signInState{sessions: map[signInKey]*signInSession{}},
-		ready:   newReadiness(),
-		sandbox: sandbox,
+		signIn:   signInState{sessions: map[signInKey]*signInSession{}},
+		ready:    newReadiness(),
+		sandbox:  sandbox,
+		trimWake: make(chan struct{}, 1),
 	}, nil
 }
 
@@ -387,6 +404,10 @@ func (r *Runner) Run(ctx context.Context) error {
 	readyCtx, stopReady := context.WithCancel(ctx)
 	go func() { defer close(checked); r.readyLoop(readyCtx) }()
 	defer func() { stopReady(); <-checked }()
+	trimmed := make(chan struct{})
+	trimCtx, stopTrim := context.WithCancel(ctx)
+	go func() { defer close(trimmed); r.cacheLoop(trimCtx) }()
+	defer func() { stopTrim(); <-trimmed }()
 	done := make(chan error, 1)
 	go func() { done <- r.loop(loopCtx) }()
 

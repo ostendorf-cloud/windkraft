@@ -71,6 +71,8 @@ type runBox struct {
 	pathDirs []string
 	// agents is how the box starts an agent program, by the name the host uses.
 	agents map[string][]string
+	// cacheDir holds the caches of the repository, empty without them.
+	cacheDir string
 	// runnerFrom and runnerAt differ when the runner lies elsewhere in the box.
 	runnerFrom, runnerAt string
 	// extState are the directories of the agent outside the home that the home
@@ -145,19 +147,11 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 	}
 	var shared []boundary.Mount
 	var pnpmStore []string
+	var cacheDir string
 	if key, ok := r.o.Workspace.TaskRepository(f.TaskID); ok && f.InitiativeID == uuid.Nil {
-		for name, target := range cacheTargets(base) {
-			source, err := workspace.SafeJoin(r.o.Workspace.Root(), "caches", key, name)
-			if err != nil {
-				return nil, err
-			}
-			if err := os.MkdirAll(source, 0o700); err != nil {
-				return nil, fmt.Errorf("create the caches of the project: %w", err)
-			}
-			shared = append(shared, boundary.Mount{Source: source, Target: target, Writable: true})
-			if name == "pnpm" {
-				pnpmStore = pnpmStoreEnv(target)
-			}
+		var err error
+		if cacheDir, shared, pnpmStore, err = r.takeCaches(key, base); err != nil {
+			return nil, err
 		}
 	}
 	b, err := r.homeBox(adapter, getenv, realHome, taskHome, shared, run.log)
@@ -165,6 +159,7 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 		return nil, err
 	}
 	b.env = pnpmStore
+	b.cacheDir = cacheDir
 	// A box that is not returned keeps no login.
 	ready := false
 	defer func() {
@@ -239,6 +234,37 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 	}
 	ready = true
 	return b, nil
+}
+
+// takeCaches makes the caches of a repository for a run and notes their use, while no trim
+// removes them.
+func (r *Runner) takeCaches(key string, env []string) (dir string, mounts []boundary.Mount, pnpmStore []string, err error) {
+	dir, err = workspace.SafeJoin(r.o.Workspace.Root(), "caches", key)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	r.cacheMu.Lock()
+	defer r.cacheMu.Unlock()
+	for name, target := range cacheTargets(env) {
+		source, err := workspace.SafeJoin(dir, name)
+		if err != nil {
+			return "", nil, nil, err
+		}
+		if err := os.MkdirAll(source, 0o700); err != nil {
+			return "", nil, nil, fmt.Errorf("create the caches of the project: %w", err)
+		}
+		mounts = append(mounts, boundary.Mount{Source: source, Target: target, Writable: true})
+		if name == "pnpm" {
+			pnpmStore = pnpmStoreEnv(target)
+		}
+	}
+	if len(mounts) == 0 {
+		return "", nil, nil, nil
+	}
+	if err := os.Chtimes(dir, time.Time{}, r.o.Now()); err != nil {
+		return "", nil, nil, fmt.Errorf("note the use of the caches of the project: %w", err)
+	}
+	return dir, mounts, pnpmStore, nil
 }
 
 // homeBox prepares taskHome as the home of a box of adapter: the files of the
@@ -377,6 +403,12 @@ func (b *runBox) mountPoints() error {
 func (r *Runner) closeBox(run *run, b *runBox) {
 	if b == nil {
 		return
+	}
+	// The caches count as used until the end of the run.
+	if b.cacheDir != "" {
+		if err := os.Chtimes(b.cacheDir, time.Time{}, r.o.Now()); err != nil {
+			run.log.Warn("note the use of the caches of the project", "error", err)
+		}
 	}
 	if b.stopSigner != nil {
 		b.stopSigner()

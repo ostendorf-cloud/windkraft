@@ -6535,7 +6535,8 @@ type PushKeys struct {
 type PushPayload struct {
 	// Cause Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
 	// host. `host_key`: the SSH host key does not verify. `network`: the Git
-	// host cannot be reached. `disk`: the disk is full, read-only or broken.
+	// host cannot be reached. `disk`: the disk is full or nearly full,
+	// read-only or broken.
 	// `preflight`: the check of the host failed (agent program, required
 	// plugin or commit signing).
 	Cause *RunnerNotReadyCause `json:"cause,omitempty"`
@@ -7823,7 +7824,8 @@ type RunnerMetricsSeries struct {
 type RunnerNotReady struct {
 	// Cause Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
 	// host. `host_key`: the SSH host key does not verify. `network`: the Git
-	// host cannot be reached. `disk`: the disk is full, read-only or broken.
+	// host cannot be reached. `disk`: the disk is full or nearly full,
+	// read-only or broken.
 	// `preflight`: the check of the host failed (agent program, required
 	// plugin or commit signing).
 	Cause RunnerNotReadyCause `json:"cause"`
@@ -7835,7 +7837,8 @@ type RunnerNotReady struct {
 
 // RunnerNotReadyCause Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
 // host. `host_key`: the SSH host key does not verify. `network`: the Git
-// host cannot be reached. `disk`: the disk is full, read-only or broken.
+// host cannot be reached. `disk`: the disk is full or nearly full,
+// read-only or broken.
 // `preflight`: the check of the host failed (agent program, required
 // plugin or commit signing).
 type RunnerNotReadyCause string
@@ -7868,7 +7871,8 @@ type RunnerRefused struct {
 	Host *struct {
 		// Cause Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
 		// host. `host_key`: the SSH host key does not verify. `network`: the Git
-		// host cannot be reached. `disk`: the disk is full, read-only or broken.
+		// host cannot be reached. `disk`: the disk is full or nearly full,
+		// read-only or broken.
 		// `preflight`: the check of the host failed (agent program, required
 		// plugin or commit signing).
 		Cause RunnerNotReadyCause `json:"cause"`
@@ -9367,7 +9371,8 @@ type TaskRunNames struct {
 type TaskRunnerNotReady struct {
 	// Cause Why a runner cannot prepare runs. `login`: git cannot sign in to the Git
 	// host. `host_key`: the SSH host key does not verify. `network`: the Git
-	// host cannot be reached. `disk`: the disk is full, read-only or broken.
+	// host cannot be reached. `disk`: the disk is full or nearly full,
+	// read-only or broken.
 	// `preflight`: the check of the host failed (agent program, required
 	// plugin or commit signing).
 	Cause    RunnerNotReadyCause `json:"cause"`

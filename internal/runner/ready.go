@@ -176,6 +176,9 @@ func (r *Runner) checkReady(ctx context.Context) {
 // that is not one of the host counts as passed: a deleted repository must not
 // keep the runner out for good.
 func (r *Runner) hostProblem(ctx context.Context, repositories map[string]bool, failed map[gen.AgentType]bool) string {
+	if problem := r.diskProblem(); problem != "" {
+		return problem
+	}
 	if err := r.o.Workspace.CheckWrite(); err != nil {
 		return err.Error()
 	}
