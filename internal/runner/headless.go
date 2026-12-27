@@ -216,7 +216,8 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
 	}
-	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command)
+	var credential [32]byte
+	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command, &credential)
 	if err != nil {
 		return outcome{}, nil, err
 	}
@@ -245,10 +246,6 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
 	}
 	cmd.Stdout, cmd.Stderr = outW, errW
-	var credential [32]byte
-	if f.AgentType == "codex" {
-		credential = credentialID(r.signInEnv(adapter))
-	}
 	r.gate.mu.Lock()
 	blocked := r.gate.blocked(f)
 	if !blocked {

@@ -1321,7 +1321,7 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 // file of an earlier attempt, sets the directory and the environment, and starts
 // the receiver of the usage export when the runner collects usage. The returned
 // function ends the receiver.
-func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, command agent.Command) (*boundary.Command, func(), error) {
+func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, command agent.Command, credential *[32]byte) (*boundary.Command, func(), error) {
 	// A result file of an earlier attempt of this run must not count for the next.
 	_ = os.Remove(prep.ResultFile)
 
@@ -1370,6 +1370,9 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		done()
 		return nil, nil, fmt.Errorf("build the box of the agent: %w", err)
 	}
+	if credential != nil && f.AgentType == gen.Codex {
+		*credential = commandCredential(env, box)
+	}
 	return cmd, done, nil
 }
 
@@ -1394,7 +1397,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 		withTTY.box.Terminal = true
 		box = &withTTY
 	}
-	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command)
+	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command, nil)
 	if err != nil {
 		return outcome{}, nil, err
 	}

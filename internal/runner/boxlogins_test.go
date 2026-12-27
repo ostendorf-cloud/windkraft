@@ -408,3 +408,34 @@ func TestDirectCodexHomes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCodexRejectionUsesTheCommandCopy(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	env := []string{"CODEX_HOME=" + dir}
+	host := filepath.Join(dir, "auth.json")
+	put := func(value string) {
+		t.Helper()
+		if err := os.WriteFile(host, []byte(value), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(`{"OPENAI_API_KEY":"old"}`)
+	old := credentialID(env)
+	var all logins
+	b, err := all.add(t.TempDir(), []loginFile{{host: host, name: "auth.json", codex: true}}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(`{"OPENAI_API_KEY":"fresh"}`)
+	fresh := credentialID(env)
+	var gate loginGate
+	gate.reject("", commandCredential(env, &runBox{logins: b}))
+	if old == fresh || gate.snapshot("").id != old {
+		t.Fatal("rejected the host instead of the private copy")
+	}
+	gate.recover("", gate.snapshot(""), fresh, fresh)
+	if gate.snapshot("") != nil {
+		t.Error("could not recover the new login")
+	}
+}

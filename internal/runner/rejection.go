@@ -4,6 +4,7 @@ package runner
 
 import (
 	"crypto/sha256"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -24,7 +25,20 @@ type loginGate struct {
 	rejected map[string]*rejection
 }
 
-type rejection struct{ id [sha256.Size]byte }
+type rejection struct {
+	id              [sha256.Size]byte
+	keyringSignedIn bool
+}
+
+// A successful device flow is evidence a status command alone cannot give
+// for a keyring. Replace the snapshot so older checks cannot use that evidence.
+func (g *loginGate) signedIn(login string, seen *rejection) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if seen != nil && g.rejected[login] == seen {
+		g.rejected[login] = &rejection{id: seen.id, keyringSignedIn: true}
+	}
+}
 
 func (g *loginGate) snapshot(login string) *rejection {
 	g.mu.Lock()
@@ -32,11 +46,26 @@ func (g *loginGate) snapshot(login string) *rejection {
 	return g.rejected[login]
 }
 
-func credentialID(env []string) [sha256.Size]byte {
+func credentialID(env []string) [sha256.Size]byte { return commandCredential(env, nil) }
+
+func commandCredential(env []string, box *runBox) [sha256.Size]byte {
 	if key := strings.TrimSpace(lookupEnv(env)("CODEX_API_KEY")); key != "" {
 		return sha256.Sum256([]byte(key))
 	}
-	if dir := agent.CodexHome(env); dir != "" {
+	if box != nil {
+		if box.logins != nil && len(box.logins.files) == 1 {
+			root, err := os.OpenRoot(box.logins.home)
+			if err == nil {
+				defer func() { _ = root.Close() }()
+				data, err := readLogin(root, box.logins.files[0].name)
+				if err == nil {
+					return agent.CodexCredentialID(data)
+				}
+			}
+		}
+		return [sha256.Size]byte{}
+	}
+	if dir := agent.CodexHome(env); dir != "" && !keyringHome(dir) {
 		data, err := hostLogin(filepath.Join(dir, "auth.json"))
 		if err == nil {
 			return agent.CodexCredentialID(data)
@@ -64,7 +93,7 @@ func (g *loginGate) reject(login string, id [sha256.Size]byte) {
 func (g *loginGate) recover(login string, seen *rejection, before, after [sha256.Size]byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if seen != nil && g.rejected[login] == seen && before == after && after != ([sha256.Size]byte{}) && after != seen.id {
+	if seen != nil && g.rejected[login] == seen && before == after && ((after != ([sha256.Size]byte{}) && after != seen.id) || (after == ([sha256.Size]byte{}) && seen.keyringSignedIn)) {
 		delete(g.rejected, login)
 	}
 }

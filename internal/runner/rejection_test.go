@@ -36,3 +36,21 @@ func TestCodexRejection(t *testing.T) {
 		t.Error("fresh sign-in blocked")
 	}
 }
+
+func TestKeyringNeedsANewSignIn(t *testing.T) {
+	t.Parallel()
+	var g loginGate
+	var none [32]byte
+	g.reject("", none)
+	old := g.snapshot("")
+	g.recover("", old, none, none)
+	g.signedIn("", old)
+	g.recover("", old, none, none)
+	if g.snapshot("") == nil {
+		t.Fatal("stale status reopened the login")
+	}
+	g.recover("", g.snapshot(""), none, none)
+	if g.snapshot("") != nil {
+		t.Fatal("fresh keyring status did not reopen the login")
+	}
+}
