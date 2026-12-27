@@ -201,7 +201,7 @@ const badgeKey: Record<SignInBadge, string> = {
             class="flex min-w-0 items-center gap-2"
           >
             <pre
-              class="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs"
+              class="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere rounded-md bg-muted px-3 py-2 font-mono text-xs"
             ><code :data-testid="`sign-in-command-${item.runner_name}`">$ {{ item.sign_in_command }}</code></pre>
             <UiButton
               variant="outline"

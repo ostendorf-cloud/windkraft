@@ -220,7 +220,7 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
       </UiCardHeader>
       <UiCardContent class="flex flex-col gap-3">
         <pre
-          class="overflow-x-auto rounded-md bg-muted p-3 font-mono text-sm"
+          class="whitespace-pre-wrap wrap-anywhere rounded-md bg-muted p-3 font-mono text-sm"
         ><code>{{ startCommand }}</code></pre>
         <p>
           <a

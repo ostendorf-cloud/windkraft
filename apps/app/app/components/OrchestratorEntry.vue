@@ -79,18 +79,25 @@ const name = computed(() =>
     </p>
     <dl v-if="rows.length > 0" class="flex flex-col gap-2 text-sm">
       <div v-for="(row, index) in rows" :key="index" class="min-w-0">
-        <dt class="text-muted-foreground wrap-anywhere">
+        <dt :id="`${id}-field-${index}`" class="text-muted-foreground wrap-anywhere">
           {{ t(`orchestrator.field.${row.field}`)
           }}<template v-if="row.subject">: {{ row.subject }}</template>
         </dt>
-        <dd class="max-h-60 overflow-y-auto whitespace-pre-wrap wrap-anywhere">
-          <template v-if="row.from !== null">
-            <span class="sr-only">{{ t('orchestrator.entry.before') }}</span>
-            <del class="text-muted-foreground">{{ row.from }}</del>
-            <span aria-hidden="true"> → </span>
-            <span class="sr-only">{{ t('orchestrator.entry.after') }}</span>
-          </template>
-          {{ row.to ?? t('orchestrator.entry.removed') }}
+        <dd>
+          <div
+            tabindex="0"
+            role="group"
+            :aria-labelledby="`${id}-field-${index}`"
+            class="max-h-60 overflow-y-auto whitespace-pre-wrap wrap-anywhere"
+          >
+            <template v-if="row.from !== null">
+              <span class="sr-only">{{ t('orchestrator.entry.before') }}</span>
+              <del class="text-muted-foreground">{{ row.from }}</del>
+              <span aria-hidden="true"> → </span>
+              <span class="sr-only">{{ t('orchestrator.entry.after') }}</span>
+            </template>
+            {{ row.to ?? t('orchestrator.entry.removed') }}
+          </div>
         </dd>
       </div>
     </dl>

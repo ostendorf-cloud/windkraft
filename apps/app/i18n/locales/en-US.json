@@ -3346,7 +3346,8 @@
       "output": "Output",
       "outputHint": "Paste what the commands printed. Remove secrets first.",
       "send": "Send output",
-      "sent": "Output saved"
+      "sent": "Output saved",
+      "command": "Command"
     },
     "day": {
       "approved": "{count} plan approved | {count} plans approved",
@@ -3597,5 +3598,9 @@
   },
   "row": {
     "actions": "Actions for {name}"
+  },
+  "markdown": {
+    "code": "Code",
+    "table": "Table"
   }
 }

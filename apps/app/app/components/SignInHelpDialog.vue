@@ -50,7 +50,7 @@ function check() {
       </UiDialogHeader>
       <div class="flex gap-2">
         <pre
-          class="min-w-0 flex-1 overflow-x-auto rounded-md bg-muted p-3 font-mono text-sm"
+          class="min-w-0 flex-1 whitespace-pre-wrap wrap-anywhere rounded-md bg-muted p-3 font-mono text-sm"
         ><code data-testid="sign-in-command">{{ shown }}</code></pre>
         <UiButton type="button" variant="outline" @click="copy">
           <Copy />
