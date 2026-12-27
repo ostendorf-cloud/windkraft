@@ -366,7 +366,12 @@ func TestDirectCodexHomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	resume, end := open(false)
-	if data, err := os.ReadFile(filepath.Join(resume, "sessions", "session")); err != nil || string(data) != "first" {
+	sessions, err := os.OpenRoot(filepath.Join(resume, "sessions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sessions.Close() }()
+	if data, err := sessions.ReadFile("session"); err != nil || string(data) != "first" {
 		t.Error("lost the first session")
 	}
 	if err := end(true); err != nil {
