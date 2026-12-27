@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -952,4 +953,41 @@ func TestBriefAsksToLookForSimilarTasksBeforeFiling(t *testing.T) {
 			t.Errorf("the brief lacks %q:\n%s", want, got)
 		}
 	}
+}
+
+func TestCodexRejectedLoginWaits(t *testing.T) {
+	w := newWorldOf(t, 1, gen.Codex)
+	w.stopRunner()
+	dir := t.TempDir()
+	t.Setenv("CODEX_HOME", dir)
+	t.Setenv("CODEX_API_KEY", "")
+	program := filepath.Join(t.TempDir(), "codex")
+	script := "#!/bin/sh\n[ \"$1\" = exec ] || exit 0\nif grep -q fresh \"$CODEX_HOME/auth.json\"; then\n echo '" + questionsResult + "' > \"$WINDKRAFT_RESULT_FILE\"\n exit 0\nfi\necho 'Not logged in. Run `codex login` or set CODEX_API_KEY.' >&2\nexit 1\n"
+	if err := os.WriteFile(program, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	put := func(value string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(`{"tokens":{"access_token":"`+value+`"}}`), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("initial")
+	w.startWithAdapter(w.token, agent.Codex{Binary: program})
+	w.waitConnected(true)
+	task := w.newTask("Wait for sign-in")
+	w.eventually("signed out", func() bool {
+		var out bool
+		return w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' AND sign_in_reason='not_signed_in' FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&out) == nil && out
+	})
+	w.waitAt(task.Id, "research", "waiting")
+	var failures int
+	if err := w.pool.QueryRow(t.Context(), "SELECT coalesce(sum(failures),0) FROM task_step_counters WHERE task_id=$1", task.Id).Scan(&failures); err != nil || failures != 0 {
+		t.Errorf("failures = %d, %v", failures, err)
+	}
+	put("fresh")
+	w.stopServer()
+	w.startServer(w.addr)
+	w.waitConnected(true)
+	w.waitAt(task.Id, "answers", "waiting_for_person")
 }

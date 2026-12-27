@@ -245,7 +245,21 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
 	}
 	cmd.Stdout, cmd.Stderr = outW, errW
-	err = cmd.Start()
+	var credential [32]byte
+	if f.AgentType == "codex" {
+		credential = credentialID(r.signInEnv(adapter))
+	}
+	r.gate.mu.Lock()
+	blocked := r.gate.blocked(f)
+	if !blocked {
+		err = cmd.Start()
+	}
+	r.gate.mu.Unlock()
+	if blocked {
+		_, _ = outW.Close(), errW.Close()
+		_, _ = outR.Close(), errR.Close()
+		return outcome{signedOut: true}, nil, nil
+	}
 	cmd.Started()
 	// The child has its ends now.
 	_, _ = outW.Close(), errW.Close()
@@ -335,6 +349,14 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	}
 	if snap.limit.Hit {
 		out.usageLimit = snap.limit
+	}
+	if f.AgentType == "codex" && codexRejected(snap.stderr) && snap.sessionID == "" && snap.failure == "" &&
+		!out.usageLimit.Hit && !out.timedOut && !out.stopped && !out.shutdown && !out.failed && !run.stopRequested() && ctx.Err() == nil &&
+		cmd.ProcessState != nil && cmd.ProcessState.ExitCode() > 0 {
+		if _, valid, _ := readResult(prep.ResultFile); !valid {
+			r.gate.reject(f.Login, credential)
+			out.signedOut = true
+		}
 	}
 	if out.exitNote != "" && snap.stderr != "" {
 		out.exitNote += ": " + snap.stderr

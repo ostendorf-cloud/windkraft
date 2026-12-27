@@ -417,6 +417,10 @@ func get[T any](w *world, path string) T {
 // startRunner starts the real runner against the server with the fake agent.
 func (w *world) startRunner(token string) {
 	w.t.Helper()
+	w.startWithAdapter(token, fakeAdapter{bin: w.fakeBin, agentType: w.program})
+}
+func (w *world) startWithAdapter(token string, a agent.Adapter) {
+	w.t.Helper()
 	ws, err := workspace.New(w.workDir)
 	if err != nil {
 		w.t.Fatal(err)
@@ -427,7 +431,7 @@ func (w *world) startRunner(token string) {
 		Boundary: boundary.None{},
 		// The disk of the host never decides about a test.
 		DiskSpace: func(string) (uint64, uint64, error) { return 1 << 40, 1 << 40, nil },
-		Adapters:  []agent.Adapter{fakeAdapter{bin: w.fakeBin, agentType: w.program}},
+		Adapters:  []agent.Adapter{a},
 		AgentEnv:  []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT"},
 		Policy:    wire.Policy{Repositories: w.repositories},
 		// The login of gh of the host never enters a test.

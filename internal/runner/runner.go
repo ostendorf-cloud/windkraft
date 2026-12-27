@@ -302,6 +302,7 @@ type Runner struct {
 	confirms  map[uuid.UUID]chan wire.Confirmed // confirm frames that wait for their answer
 	jobs      sync.WaitGroup
 	sampler   *metrics.Sampler
+	gate      loginGate
 	signIn    signInState
 	further   furtherAccounts
 	ready     *readiness

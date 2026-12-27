@@ -893,6 +893,17 @@ func TestRunFailures(t *testing.T) {
 			t.Errorf("task = %+v", ch.Task)
 		}
 	})
+	t.Run("a rejected login preserves prior failures", func(t *testing.T) {
+		c := cmd(engine.CmdRunFailed)
+		c.SignedOut = true
+		tk := running()
+		tk.Failures["implement"] = 1
+		ch := decide(t, tk, flow(), c)
+		at(t, ch, "implement", "waiting")
+		if ch.Task.Failures["implement"] != 1 || ch.Task.CurrentRunID != nil {
+			t.Error("changed failure count or retained current run")
+		}
+	})
 	t.Run("a usage limit does not count", func(t *testing.T) {
 		c := cmd(engine.CmdRunFailed)
 		c.UsageLimit = true

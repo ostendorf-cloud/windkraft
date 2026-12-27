@@ -863,6 +863,13 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		fail("%v", err)
 		return
 	}
+	r.gate.mu.Lock()
+	blocked := r.gate.blocked(f)
+	r.gate.mu.Unlock()
+	if blocked {
+		r.finishWithoutResult(ctx, run, wire.Finished{SignedOut: true})
+		return
+	}
 	// A stop during the preflight and the preparation ends them.
 	prepCtx, cancelPrep := context.WithCancel(ctx)
 	defer cancelPrep()
@@ -1226,7 +1233,7 @@ func (r *Runner) allowedReadonly(run *run, f *wire.Start) []wire.ReadonlyReposit
 // resumeFailed tells that a resumed start ended within the probe time with
 // nothing useful: no result, no stop, no timeout, no output failure.
 func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep workspace.Prepared, took time.Duration) bool {
-	if took > r.o.ResumeProbe || out.timedOut || out.stopped || out.shutdown || out.failed || out.usageLimit.Hit || ps == nil {
+	if out.signedOut || took > r.o.ResumeProbe || out.timedOut || out.stopped || out.shutdown || out.failed || out.usageLimit.Hit || ps == nil {
 		return false
 	}
 	if _, err := os.Lstat(prep.ResultFile); err == nil {
@@ -1542,6 +1549,7 @@ func (r *Runner) watchStartup(run *run, terminal agent.Terminal, sw *startupWatc
 }
 
 type outcome struct {
+	signedOut  bool
 	failed     bool
 	timedOut   bool
 	stopped    bool
@@ -1689,7 +1697,7 @@ func (r *Runner) terminate(cmd *boundary.Command, exitCh <-chan struct{}) {
 
 // report reads the result, pushes the branch and stores the final frame.
 func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.ProcessState, out outcome, prep workspace.Prepared) {
-	fin := wire.Finished{TimedOut: out.timedOut, Stopped: out.stopped}
+	fin := wire.Finished{SignedOut: out.signedOut, TimedOut: out.timedOut, Stopped: out.stopped}
 	if ps != nil {
 		code := exitCode(ps)
 		fin.ExitCode = &code

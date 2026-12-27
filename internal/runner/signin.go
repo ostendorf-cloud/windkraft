@@ -96,7 +96,14 @@ func (r *Runner) collectSignIn(ctx context.Context) wire.SignInStatus {
 			if err != nil {
 				r.log.Warn("cannot read a sign-in state", "agent_type", agentType, "account", login, "error", err)
 			} else if rep, ok := a.(agent.SignInReporter); ok {
+				var before [32]byte
+				if agentType == gen.Codex {
+					before = credentialID(r.signInEnv(a))
+				}
 				st := r.signInStatus(ctx, a, rep)
+				if agentType == gen.Codex && st.State == agent.StateSignedIn {
+					r.gate.recover(login, before, credentialID(r.signInEnv(a)))
+				}
 				entry.State, entry.Kind, entry.EndsAt, entry.Reason = st.State, st.Kind, st.EndsAt, st.Reason
 			}
 			add(entry)
@@ -135,7 +142,10 @@ func (r *Runner) checkSignIn() {
 		for {
 			// A host with no program that can report sends nothing: it has no state to show.
 			if frame := r.collectSignIn(r.workCtx); r.workCtx.Err() == nil && len(frame.Statuses) > 0 {
+				r.gate.mu.Lock()
+				r.gate.filter(frame)
 				r.emitLive(frame)
+				r.gate.mu.Unlock()
 			}
 			r.signIn.mu.Lock()
 			if !r.signIn.again {

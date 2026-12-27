@@ -1113,7 +1113,7 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 
 	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped, Interrupted: f.Interrupted,
-		UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
+		SignedOut: f.SignedOut, UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
 		Lease: f.Lease, BranchMoved: f.BranchMoved, Pushed: f.Pushed, MovedTipPushed: f.MovedTipPushed, DiffIdentity: f.DiffIdentity,
 		ChangeIdentity: f.ChangeIdentity,
 		PushedCommit:   f.PushedCommit,
@@ -1123,6 +1123,9 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 		h.log.ErrorContext(ctx, "the engine could not take a finished run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
 		return false
+	}
+	if f.SignedOut {
+		c.refreshRejected(ctx)
 	}
 	if err := h.q.MarkRunFinishedReceived(context.WithoutCancel(ctx), sqlcgen.MarkRunFinishedReceivedParams{ID: f.RunID, Now: h.clock.Now()}); err != nil {
 		h.log.WarnContext(ctx, "marking the finished frame as received failed", "run_id", f.RunID, "error", err)

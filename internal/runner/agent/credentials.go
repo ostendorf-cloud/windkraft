@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"os"
@@ -16,6 +17,17 @@ const MaxLoginFile = 1 << 20
 
 // CodexCredential returns the kind of usable credential in a Codex file.
 func CodexCredential(data []byte) string {
+	kind, _ := parseCredential(data)
+	return kind
+}
+
+// CodexCredentialID identifies changes to the effective secret without retaining it.
+func CodexCredentialID(data []byte) [sha256.Size]byte {
+	_, id := parseCredential(data)
+	return id
+}
+
+func parseCredential(data []byte) (string, [sha256.Size]byte) {
 	var auth struct {
 		Mode   string `json:"auth_mode"`
 		Key    string `json:"OPENAI_API_KEY"`
@@ -24,15 +36,15 @@ func CodexCredential(data []byte) string {
 		} `json:"tokens"`
 	}
 	if len(data) > MaxLoginFile || json.Unmarshal(data, &auth) != nil {
-		return ""
+		return "", [sha256.Size]byte{}
 	}
 	if (auth.Mode == "" || auth.Mode == "apikey") && strings.TrimSpace(auth.Key) != "" {
-		return KindAPIKey
+		return KindAPIKey, sha256.Sum256([]byte(strings.TrimSpace(auth.Key)))
 	}
 	if (auth.Mode == "" || auth.Mode == "chatgpt" || auth.Mode == "chatgptAuthTokens") && strings.TrimSpace(auth.Tokens.Access) != "" {
-		return KindSubscription
+		return KindSubscription, sha256.Sum256([]byte(strings.TrimSpace(auth.Tokens.Access)))
 	}
-	return ""
+	return "", [sha256.Size]byte{}
 }
 
 // CodexHome resolves the directory seen by a command with this environment.

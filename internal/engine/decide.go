@@ -349,6 +349,7 @@ type Command struct {
 	Detail string
 	// UsageLimit marks a failed run that stopped at a usage limit. It does not
 	// count as a failure.
+	SignedOut  bool
 	UsageLimit bool
 	// Unbind undoes the binding of a run that was never sent (run_not_started):
 	// the task goes back to RunnerID, the runner it moved from, or has none.
@@ -1774,6 +1775,11 @@ func (d *decision) runFailed() error {
 		return d.interrupted(key)
 	}
 	delete(d.t.Interruptions, key)
+	if d.c.SignedOut {
+		d.t.StepStatus = str(StatusWaiting)
+		d.system("signed_out", "Codex is signed out on this runner. The step waits for an available account.")
+		return nil
+	}
 	if d.c.UsageLimit {
 		d.t.StepStatus = str(StatusWaiting)
 		d.system(CodeUsageLimit, "The run stopped at a usage limit. It starts again after the pause.")

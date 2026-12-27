@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package runner
+
+import (
+	"crypto/sha256"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+)
+
+func codexRejected(line string) bool {
+	const prefix = "Not logged in. Run `codex login`"
+	return line == prefix || line == prefix+"." || line == prefix+" or set CODEX_API_KEY."
+}
+
+type loginGate struct {
+	mu       sync.Mutex
+	rejected map[string][sha256.Size]byte
+}
+
+func credentialID(env []string) [sha256.Size]byte {
+	if key := strings.TrimSpace(lookupEnv(env)("CODEX_API_KEY")); key != "" {
+		return sha256.Sum256([]byte(key))
+	}
+	if dir := agent.CodexHome(env); dir != "" {
+		data, err := hostLogin(filepath.Join(dir, "auth.json"))
+		if err == nil {
+			return agent.CodexCredentialID(data)
+		}
+	}
+	return [sha256.Size]byte{}
+}
+
+func (g *loginGate) blocked(f *wire.Start) bool {
+	_, ok := g.rejected[f.Login]
+	return f.AgentType == gen.Codex && ok
+}
+
+func (g *loginGate) reject(login string, id [sha256.Size]byte) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.rejected == nil {
+		g.rejected = make(map[string][sha256.Size]byte)
+	}
+	g.rejected[login] = id
+}
+
+// A check already in flight at rejection cannot prove recovery. The new
+// credential must be present both before and after the successful check.
+func (g *loginGate) recover(login string, before, after [sha256.Size]byte) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if before == after && after != ([sha256.Size]byte{}) && after != g.rejected[login] {
+		delete(g.rejected, login)
+	}
+}
+
+func (g *loginGate) filter(frame wire.SignInStatus) {
+	for i, e := range frame.Statuses {
+		if _, ok := g.rejected[e.Login]; ok && e.AgentType == gen.Codex && e.Reason != agent.ReasonIncomplete {
+			frame.Statuses[i] = wire.SignInStatusEntry{AgentType: e.AgentType, Login: e.Login, State: agent.StateSignedOut, Reason: agent.ReasonNotSignedIn}
+		}
+	}
+}

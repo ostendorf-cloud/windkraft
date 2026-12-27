@@ -529,8 +529,9 @@ const MaxRefusedReason = 2000
 
 // Finished tells that a run ended.
 type Finished struct {
-	Type  string    `json:"type"`
-	RunID uuid.UUID `json:"run_id"`
+	SignedOut bool      `json:"signed_out,omitempty"`
+	Type      string    `json:"type"`
+	RunID     uuid.UUID `json:"run_id"`
 	// Lease is the lease of the start frame. The server drops a result of a
 	// lower lease than the lease of the task.
 	Lease          int64      `json:"lease"`
