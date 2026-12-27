@@ -825,12 +825,13 @@ func TestProblemBecomesAToolError(t *testing.T) {
 
 func providerAccount() gen.ProviderAccount {
 	cmd := "claude auth login"
+	reason := "not_signed_in"
 	return gen.ProviderAccount{
 		Name: "simon-max", Family: gen.Anthropic, Provider: gen.Claude, Billing: gen.ProviderBillingSubscription, ReservePercent: 20,
 		Limits: []gen.ProviderLimit{}, Usage: gen.ProviderAccountUsage{},
 		Runners: []gen.ProviderAccountRunner{{
 			RunnerId: runnerID, RunnerName: "workstation", AgentType: gen.Claude, Slots: 1, SignInCommand: &cmd,
-			SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut},
+			SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut, Reason: &reason},
 		}},
 	}
 }
@@ -838,7 +839,7 @@ func providerAccount() gen.ProviderAccount {
 func TestProviderAccountTools(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
-	if res := callTool(t, cs, "list_provider_accounts", map[string]any{}); res.IsError || !strings.Contains(text(res), `"simon-max"`) {
+	if res := callTool(t, cs, "list_provider_accounts", map[string]any{}); res.IsError || !strings.Contains(text(res), `"simon-max"`) || !strings.Contains(text(res), `"not_signed_in"`) {
 		t.Fatalf("list: %s", text(res))
 	}
 

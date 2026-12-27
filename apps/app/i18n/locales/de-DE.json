@@ -1347,6 +1347,8 @@
       "check": "Erneut prüfen",
       "checking": "Der Runner prüft die Anmeldung erneut.",
       "badgeChecking": "Anmeldung wird geprüft",
+      "incomplete": "Die Zugangsdaten für Codex auf diesem Runner sind unvollständig. Melde dich unter Anbieter erneut an.",
+      "rejected": "Codex braucht auf diesem Runner eine neue Anmeldung. Melde dich unter Anbieter an.",
       "outdated": "Diese Version des Runners unterstützt das Konto noch nicht. Aktualisiere den Runner."
     },
     "delete": {

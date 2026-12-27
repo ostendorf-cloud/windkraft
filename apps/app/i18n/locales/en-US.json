@@ -1347,6 +1347,8 @@
       "check": "Check again",
       "checking": "The runner reads the sign-in state again.",
       "badgeChecking": "Checking sign-in",
+      "incomplete": "The Codex credentials on this runner are incomplete. Sign in again under Providers.",
+      "rejected": "Codex needs a new sign-in on this runner. Sign in under Providers.",
       "outdated": "The runner is too old to use this account. Update the runner."
     },
     "delete": {

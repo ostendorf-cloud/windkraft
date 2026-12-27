@@ -83,6 +83,12 @@ const badgeKey: Record<SignInBadge, string> = {
       <UiBadge v-if="end?.warn" variant="destructive">{{
         t('runner.signIn.ends', { date: format.date(end.at) })
       }}</UiBadge>
+      <span
+        v-if="codexSignOut(row.agentType, row.signIn)"
+        class="basis-full break-words"
+        data-testid="codex-sign-out"
+        >{{ t(codexSignOut(row.agentType, row.signIn)!) }}</span
+      >
       <span v-if="runnerOutdated(row.signIn)" class="basis-full" data-testid="runner-outdated">{{
         t('runner.signIn.outdated')
       }}</span>

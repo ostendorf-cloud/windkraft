@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '@windkraft/api-client'
 import {
   clock,
+  codexSignOut,
   hostCommand,
   secondsLeft,
   setupHostCommand,
@@ -25,6 +26,14 @@ const base: Schemas['RunnerSignIn'] = {
   checked_at: '2026-12-21T12:00:00Z',
   checking: false,
 }
+
+it('explains only a current Codex sign-out', () => {
+  const status = { ...base, state: 'signed_out' as const, reason: 'incomplete_credentials' }
+  expect(codexSignOut('codex', status)).toBe('runner.signIn.incomplete')
+  expect(codexSignOut('codex', { ...status, checking: true })).toBeNull()
+  expect(codexSignOut('claude', status)).toBeNull()
+  expect(codexSignOut('codex', { ...status, reason: 'not_signed_in' })).toBe('runner.signIn.rejected')
+})
 
 describe('signInBadge', () => {
   it('names the four states', () => {
