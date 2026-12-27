@@ -2366,7 +2366,7 @@
     }
   },
   "activity": {
-    "text": "Hier siehst du, wie viele Läufe gearbeitet haben, wie sie ausgegangen sind und was Aufgaben aufhält. Diagramme und Uhrzeiten sind in UTC angegeben. „Heute“ und die Tage, an denen Aufgaben angelegt und geschlossen wurden, richten sich nach deiner Zeitzone. Kennt der Server sie nicht, gilt UTC.",
+    "text": "Hier siehst du, wie viele Läufe gleichzeitig aktiv waren, wie sie ausgegangen sind und was Aufgaben aufhält. Diagramme und Uhrzeiten sind in UTC angegeben. „Heute“ und die Tage, an denen Aufgaben angelegt und geschlossen wurden, richten sich nach deiner Zeitzone. Kennt der Server sie nicht, gilt UTC.",
     "rangeLabel": "Zeitraum",
     "from": "Von",
     "to": "Bis (einschließlich)",
