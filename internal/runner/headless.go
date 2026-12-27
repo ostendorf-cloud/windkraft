@@ -351,7 +351,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 		!out.usageLimit.Hit && !out.timedOut && !out.stopped && !out.shutdown && !out.failed && !run.stopRequested() && ctx.Err() == nil &&
 		cmd.ProcessState != nil && cmd.ProcessState.ExitCode() > 0 {
 		if _, valid, _ := readResult(prep.ResultFile); !valid {
-			r.gate.reject(f.Login, credential)
+			r.gate.reject(f.Login, credential, credentialID(r.signInEnv(adapter)))
 			out.signedOut = true
 		}
 	}

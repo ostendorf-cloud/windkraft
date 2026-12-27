@@ -119,11 +119,16 @@ func (g *loginGate) blocked(f *wire.Start) bool {
 	return f.AgentType == gen.Codex && ok
 }
 
-func (g *loginGate) reject(login string, id [sha256.Size]byte) {
+func (g *loginGate) reject(login string, id, current [sha256.Size]byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.rejected == nil {
 		g.rejected = make(map[string]*rejection)
+	}
+	// An older command can finish after the current login was rejected.
+	// Keep that rejection but invalidate any status already in flight.
+	if previous := g.rejected[login]; previous != nil && previous.id == current {
+		id = current
 	}
 	g.rejected[login] = &rejection{id: id}
 	g.saveLocked()

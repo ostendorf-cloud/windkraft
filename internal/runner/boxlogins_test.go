@@ -445,7 +445,7 @@ func TestCodexRejectionUsesTheCommandCopy(t *testing.T) {
 	put(`{"OPENAI_API_KEY":"fresh"}`)
 	fresh := credentialID(env)
 	var gate loginGate
-	gate.reject("", commandCredential(env, &runBox{logins: b}))
+	gate.reject("", commandCredential(env, &runBox{logins: b}), fresh)
 	if old == fresh || gate.snapshot("").id != old {
 		t.Fatal("rejected the host instead of the private copy")
 	}

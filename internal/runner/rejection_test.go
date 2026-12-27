@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"log/slog"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -18,7 +19,7 @@ func TestCodexRejection(t *testing.T) {
 	var gate loginGate
 	old, fresh := [32]byte{1}, [32]byte{2}
 	stale := gate.snapshot("work")
-	gate.reject("work", old)
+	gate.reject("work", old, old)
 	gate.recover("work", stale, fresh, fresh)
 	gate.recover("work", gate.snapshot("work"), old, old)
 	gate.recover("work", gate.snapshot("work"), old, fresh)
@@ -41,7 +42,7 @@ func TestKeyringNeedsANewSignIn(t *testing.T) {
 	t.Parallel()
 	var g loginGate
 	var none [32]byte
-	g.reject("", none)
+	g.reject("", none, none)
 	old := g.snapshot("")
 	g.recover("", old, none, none)
 	g.signedIn("", old)
@@ -78,9 +79,42 @@ func TestDelayedStatusDoesNotReopenRejectedLogin(t *testing.T) {
 		result <- frame
 	}()
 	<-ready
-	g.reject(login, [32]byte{1})
+	g.reject(login, [32]byte{1}, [32]byte{1})
 	close(release)
 	if got := (<-result).Statuses; got[0].State != "signed_out" || got[1].State != "signed_in" {
 		t.Error("wrong login excluded by delayed check")
+	}
+}
+
+func TestOverlappingCodexRejections(t *testing.T) {
+	t.Parallel()
+	a, b, c := [32]byte{1}, [32]byte{2}, [32]byte{3}
+	for name, order := range map[string][][32]byte{"old first": {a, b}, "old last": {b, a}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			load := func() *loginGate {
+				t.Helper()
+				g := new(loginGate)
+				if err := g.restore(root, slog.New(slog.DiscardHandler)); err != nil {
+					t.Fatal(err)
+				}
+				return g
+			}
+			g := load()
+			for _, id := range order {
+				g.reject("work", id, b)
+			}
+			for _, gate := range []*loginGate{g, load()} {
+				gate.recover("work", gate.snapshot("work"), b, b)
+				if gate.snapshot("work") == nil {
+					t.Fatal("unchanged rejected login reopened")
+				}
+			}
+			g.recover("work", g.snapshot("work"), c, c)
+			if load().snapshot("work") != nil {
+				t.Fatal("third credential did not restore access")
+			}
+		})
 	}
 }
