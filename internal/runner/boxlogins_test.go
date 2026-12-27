@@ -337,8 +337,13 @@ func TestConcurrentCodexPromotion(t *testing.T) {
 		t.Error("independent login did not renew")
 	}
 	for left := len(boxes); left > 0; {
-		data, err := hostLogin(host)
-		if err != nil || string(data) != initial && string(data) != renewed {
+		// Observe the rename with one open. hostLogin also checks the
+		// inode and rejects a replacement between Lstat and OpenFile.
+		data, err := os.ReadFile(host) //nolint:gosec // the synthetic login in the test directory
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(data) != initial && string(data) != renewed {
 			t.Fatal("reader saw a partial login")
 		}
 		select {
