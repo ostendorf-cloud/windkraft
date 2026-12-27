@@ -2170,7 +2170,7 @@
       "putOn": "Put on runner",
       "chooseRunner": "Choose a runner",
       "put": "Put on runner",
-      "takeOff": "Take the account off {runner}",
+      "takeOff": "Take off {runner}",
       "takeOffShort": "Take off",
       "copyCommand": "Copy the sign-in command for {runner}",
       "edit": "Edit",
