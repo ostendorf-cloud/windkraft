@@ -356,7 +356,7 @@ func TestHeadlessRunWithoutAModelReportsItsTokens(t *testing.T) {
 
 func TestCodexRejectsOnlyFailedStarts(t *testing.T) {
 	t.Parallel()
-	const diagnostic = "Not logged in. Run `codex login` or set CODEX_API_KEY."
+	const diagnostic = "Error: Not logged in. Run `codex login` or set CODEX_API_KEY."
 	for name, tc := range map[string]struct {
 		body    string
 		blocked bool

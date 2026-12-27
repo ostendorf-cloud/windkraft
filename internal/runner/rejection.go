@@ -14,6 +14,7 @@ import (
 )
 
 func codexRejected(line string) bool {
+	line = strings.TrimPrefix(line, "Error: ")
 	const prefix = "Not logged in. Run `codex login`"
 	return line == prefix || line == prefix+"." || line == prefix+" or set CODEX_API_KEY."
 }
