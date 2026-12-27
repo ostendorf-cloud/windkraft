@@ -383,11 +383,6 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			return nil // Already handled: the runner repeats the frame until it is confirmed.
 		}
 		fin.SignedOut = fin.SignedOut && run.AgentType == "codex" && !fin.Stopped && !fin.TimedOut && !fin.Interrupted && !fin.UsageLimit && fin.Result == nil
-		if fin.SignedOut && run.TaskID == nil {
-			if err := r.signOut(ctx, tx, run); err != nil {
-				return err
-			}
-		}
 		if run.OrchestratorTurnID != nil {
 			return r.orchestratorFinished(ctx, tx, run, fin, forced)
 		}
