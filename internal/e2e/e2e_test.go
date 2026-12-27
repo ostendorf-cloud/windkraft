@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
@@ -990,9 +991,58 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 	if err := w.pool.QueryRow(t.Context(), "SELECT coalesce(sum(failures),0) FROM task_step_counters WHERE task_id=$1", task.Id).Scan(&failures); err != nil || failures != 0 {
 		t.Errorf("failures = %d, %v", failures, err)
 	}
-	put("fresh")
+	var rejected uuid.UUID
+	if err := w.pool.QueryRow(t.Context(), "SELECT r.id FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&rejected); err != nil {
+		t.Fatal(err)
+	}
+	if pauses := get[gen.Scheduler](w, "/scheduler").LimitPauses; len(pauses) != 0 {
+		t.Error("a rejection paused the account")
+	}
 	w.stopServer()
 	w.startServer(w.addr)
 	w.waitConnected(true)
+	check := func() {
+		t.Helper()
+		w.eventually("runner accepts a sign-in check", func() bool { return w.srv.app.Hub.RequestSignInCheck(w.runner.Id) == nil })
+		w.eventually("answer to the check", func() bool { return !w.srv.app.Hub.SignInChecking(w.runner.Id) })
+	}
+	check()
+	if statusOf(w.task(task.Id)) != "waiting" {
+		t.Error("an unchanged login resumed the step")
+	}
+	put("fresh")
+	check()
 	w.waitAt(task.Id, "answers", "waiting_for_person")
+	if err := w.srv.app.Engine.Reports().RunFinished(t.Context(), rejected, engine.RunFinished{SignedOut: true}); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&state); err != nil || state != "signed_in" {
+		t.Errorf("login after duplicate finish = %q, %v", state, err)
+	}
+	var count int
+	if err := w.pool.QueryRow(t.Context(), "SELECT count(*) FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&count); err != nil || count != 2 {
+		t.Errorf("runs = %d, want one rejection and one success, %v", count, err)
+	}
+}
+
+func TestOldLeaseCannotSignOutCodex(t *testing.T) {
+	w := newWorldOf(t, 1, gen.Codex)
+	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult, NoCommit: true}, ok(questionsResult))
+	task := w.newTask("Old lease")
+	var id uuid.UUID
+	var lease int64
+	w.eventually("running Codex", func() bool {
+		return w.pool.QueryRow(t.Context(), "SELECT current_run_id,lease FROM tasks WHERE id=$1 AND step_status='running'", task.Id).Scan(&id, &lease) == nil
+	})
+	if err := w.srv.app.Engine.Reports().RunFinished(t.Context(), id, engine.RunFinished{Lease: lease - 1, SignedOut: true}); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&state); err != nil || state == "signed_out" {
+		t.Errorf("login after old lease = %q, %v", state, err)
+	}
+	if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }

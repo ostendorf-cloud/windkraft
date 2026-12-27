@@ -5,6 +5,7 @@
 package runner
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"log/slog"
 	"os"
@@ -217,4 +218,60 @@ func TestCodexPromotionLeavesNoStageOrDeletedLogin(t *testing.T) {
 	if !promote(file, [32]byte{}, data) {
 		t.Error("could not sign in for the first time")
 	}
+}
+
+func TestCodexCopiesOnlyIntoUnchangedPeers(t *testing.T) {
+	t.Parallel()
+	var all logins
+	initial := []byte(`{"tokens":{"access_token":"initial"}}`)
+	next := []byte(`{"tokens":{"access_token":"next"}}`)
+	pending := []byte(`{"tokens":{"access_token":"pending"}}`)
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newHost := func() string {
+		path := filepath.Join(t.TempDir(), "auth.json")
+		write(path, initial)
+		return path
+	}
+	add := func(host string) *loginBox {
+		t.Helper()
+		b, err := all.add(t.TempDir(), []loginFile{{host: host, name: "auth.json", codex: true}}, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	host := newHost()
+	writer, peer, busy := add(host), add(host), add(host)
+	other := add(newHost())
+	if writer.group == other.group {
+		t.Fatal("different login directories share a lock")
+	}
+	path := func(b *loginBox) string { return filepath.Join(b.home, "auth.json") }
+	write(path(writer), next)
+	write(path(busy), pending)
+	write(path(other), pending)
+	all.sync(writer)
+	check := func(file string, want []byte) {
+		t.Helper()
+		got, err := hostLogin(file)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Error("wrong login after renewal")
+		}
+	}
+	check(path(peer), next)
+	check(path(busy), pending)
+	all.remove(busy)
+	check(host, next)
+	write(path(peer), pending)
+	all.remove(peer)
+	check(host, pending)
+	all.remove(other)
+	check(other.files[0].host, pending)
+	all.remove(writer)
+	check(host, pending)
 }
