@@ -102,11 +102,11 @@ async function copy() {
         <UiAlert v-if="view.secret" role="status" data-testid="webhook-secret">
           <UiAlertDescription class="flex flex-col gap-2">
             <p>{{ t('settings.notifications.webhook.secretOnce') }}</p>
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
               <UiInput
                 :model-value="view.secret"
                 readonly
-                class="font-mono"
+                class="grow basis-60 font-mono"
                 :aria-label="t('settings.notifications.webhook.secret')"
                 @focus="($event.target as HTMLInputElement).select()"
               />

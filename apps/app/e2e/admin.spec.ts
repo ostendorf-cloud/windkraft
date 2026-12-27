@@ -1448,6 +1448,42 @@ test.describe('settings', () => {
     await expect(page.getByLabel('Address', { exact: true })).toHaveValue('')
   })
 
+  for (const [locale, address, save, copy, dismiss] of [
+    ['en-US', 'Address', 'Save address', 'Copy secret', 'I have copied it'],
+    ['de-DE', 'Adresse', 'Adresse speichern', 'Geheimnis kopieren', 'Ich habe es kopiert'],
+  ] as const) {
+    test(`the webhook secret and its buttons stay inside the card on a phone, ${locale}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.goto(`/${locale}/settings`)
+      await page.getByLabel(address, { exact: true }).fill('https://example.com/hook')
+      await page.getByRole('button', { name: save }).click()
+      const secret = page.getByTestId('webhook-secret')
+      const field = secret.getByRole('textbox')
+      await expect(field).toHaveValue(/^mock_secret_/)
+      const card = (await secret.boundingBox())!
+      for (const control of [
+        field,
+        secret.getByRole('button', { name: copy }),
+        secret.getByRole('button', { name: dismiss }),
+      ]) {
+        const box = (await control.boundingBox())!
+        expect(box.x).toBeGreaterThanOrEqual(card.x)
+        expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width)
+      }
+      // Without its own row the field shrinks to a few pixels.
+      expect((await field.boundingBox())!.width).toBeGreaterThanOrEqual(200)
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0)
+      await secret.getByRole('button', { name: dismiss }).click()
+      await expect(secret).toBeHidden()
+    })
+  }
+
   test('the scheduler is paused after a question and resumed', async ({ page }) => {
     await page.goto('/en-US/settings?tab=work')
     await expect(page.getByText('The scheduler is running.')).toBeVisible()
