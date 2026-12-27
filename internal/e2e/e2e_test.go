@@ -963,7 +963,7 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 	t.Setenv("CODEX_HOME", dir)
 	t.Setenv("CODEX_API_KEY", "")
 	program := filepath.Join(t.TempDir(), "codex")
-	script := "#!/bin/sh\n[ \"$1\" = exec ] || exit 0\nif grep -q fresh \"$CODEX_HOME/auth.json\"; then\n echo '" + questionsResult + "' > \"$WINDKRAFT_RESULT_FILE\"\n exit 0\nfi\necho 'Error: Not logged in. Run `codex login` or set CODEX_API_KEY.' >&2\nexit 1\n"
+	script := "#!/bin/sh\n[ \"$1\" = exec ] || exit 0\nif mkdir \"$CODEX_HOME/sessions/first\" 2>/dev/null; then echo 'ordinary failure' >&2; exit 1; fi\nif grep -q repaired \"$CODEX_HOME/auth.json\"; then\n echo '" + questionsResult + "' > \"$WINDKRAFT_RESULT_FILE\"\n exit 0\nfi\necho 'Error: Not logged in. Run `codex login` or set CODEX_API_KEY.' >&2\nexit 1\n"
 	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // executable test program
 		t.Fatal(err)
 	}
@@ -987,12 +987,12 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 		return w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' AND sign_in_reason='not_signed_in' FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&out) == nil && out
 	})
 	w.waitAt(task.Id, "research", "waiting")
-	var failures int
-	if err := w.pool.QueryRow(t.Context(), "SELECT coalesce(sum(failures),0) FROM task_step_counters WHERE task_id=$1", task.Id).Scan(&failures); err != nil || failures != 0 {
-		t.Errorf("failures = %d, %v", failures, err)
+	var failures, visits int
+	if err := w.pool.QueryRow(t.Context(), "SELECT failures,visits FROM task_step_counters WHERE task_id=$1 AND step_key='research'", task.Id).Scan(&failures, &visits); err != nil || failures != 1 || visits != 1 {
+		t.Errorf("failures = %d, visits = %d, %v", failures, visits, err)
 	}
 	var rejected uuid.UUID
-	if err := w.pool.QueryRow(t.Context(), "SELECT r.id FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&rejected); err != nil {
+	if err := w.pool.QueryRow(t.Context(), "SELECT r.id FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1 ORDER BY r.id DESC LIMIT 1", task.Id).Scan(&rejected); err != nil {
 		t.Fatal(err)
 	}
 	if pauses := get[gen.Scheduler](w, "/scheduler").LimitPauses; len(pauses) != 0 {
@@ -1010,7 +1010,16 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 	if statusOf(w.task(task.Id)) != "waiting" {
 		t.Error("an unchanged login resumed the step")
 	}
-	put("fresh")
+	w.stopRunner()
+	w.waitConnected(false)
+	w.startWithAdapter(w.token, agent.Codex{Binary: program})
+	w.waitConnected(true)
+	check()
+	var blocked bool
+	if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&blocked); err != nil || !blocked {
+		t.Fatalf("runner restart lost rejection: %v", err)
+	}
+	put("repaired")
 	check()
 	w.waitAt(task.Id, "answers", "waiting_for_person")
 	if err := w.srv.app.Engine.Reports().RunFinished(t.Context(), rejected, engine.RunFinished{SignedOut: true}); err != nil {
@@ -1021,8 +1030,8 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 		t.Errorf("login after duplicate finish = %q, %v", state, err)
 	}
 	var count int
-	if err := w.pool.QueryRow(t.Context(), "SELECT count(*) FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&count); err != nil || count != 2 {
-		t.Errorf("runs = %d, want one rejection and one success, %v", count, err)
+	if err := w.pool.QueryRow(t.Context(), "SELECT count(*) FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&count); err != nil || count != 3 {
+		t.Errorf("runs = %d, want one failure, one rejection and one success, %v", count, err)
 	}
 }
 

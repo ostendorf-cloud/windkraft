@@ -54,3 +54,33 @@ func TestKeyringNeedsANewSignIn(t *testing.T) {
 		t.Fatal("fresh keyring status did not reopen the login")
 	}
 }
+
+func TestDelayedStatusDoesNotReopenRejectedLogin(t *testing.T) {
+	t.Parallel()
+	var g loginGate
+	const login = "work"
+	ready := make(chan struct{})
+	release := make(chan struct{})
+	result := make(chan wire.SignInStatus)
+	go func() {
+		seen := g.snapshot(login)
+		close(ready)
+		<-release
+		id := [32]byte{2}
+		g.recover(login, seen, id, id)
+		frame := wire.SignInStatus{Statuses: []wire.SignInStatusEntry{
+			{AgentType: gen.Codex, Login: login, State: "signed_in"},
+			{AgentType: gen.Codex, Login: "peer", State: "signed_in"},
+		}}
+		g.mu.Lock()
+		g.filter(frame)
+		g.mu.Unlock()
+		result <- frame
+	}()
+	<-ready
+	g.reject(login, [32]byte{1})
+	close(release)
+	if got := (<-result).Statuses; got[0].State != "signed_out" || got[1].State != "signed_in" {
+		t.Error("wrong login excluded by delayed check")
+	}
+}

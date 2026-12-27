@@ -4,6 +4,9 @@ package runner
 
 import (
 	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 func codexRejected(line string) bool {
@@ -21,6 +25,8 @@ func codexRejected(line string) bool {
 }
 
 type loginGate struct {
+	path     string
+	log      *slog.Logger
 	mu       sync.Mutex
 	rejected map[string]*rejection
 }
@@ -28,6 +34,40 @@ type loginGate struct {
 type rejection struct {
 	id              [sha256.Size]byte
 	keyringSignedIn bool
+}
+
+// Keep the gate with the runner's restart state. Only the comparison
+// digests survive, never credentials or a pending positive check.
+func (g *loginGate) restore(root string, log *slog.Logger) error {
+	g.path = filepath.Join(root, "codex-rejections.json")
+	g.log = log
+	data, err := os.ReadFile(g.path) //nolint:gosec // the runner's own work directory
+	if os.IsNotExist(err) {
+		return nil
+	}
+	var ids map[string][sha256.Size]byte
+	if err != nil || json.Unmarshal(data, &ids) != nil {
+		return errors.New("cannot read the rejected Codex logins")
+	}
+	g.rejected = make(map[string]*rejection, len(ids))
+	for login, id := range ids {
+		g.rejected[login] = &rejection{id: id}
+	}
+	return nil
+}
+
+func (g *loginGate) saveLocked() {
+	if g.path == "" {
+		return
+	}
+	ids := make(map[string][sha256.Size]byte, len(g.rejected))
+	for login, r := range g.rejected {
+		ids[login] = r.id
+	}
+	data, err := json.Marshal(ids)
+	if err != nil || workspace.WriteFileAtomic(g.path, data) != nil {
+		g.log.Error("cannot save the rejected Codex logins")
+	}
 }
 
 // A successful device flow is evidence a status command alone cannot give
@@ -86,6 +126,7 @@ func (g *loginGate) reject(login string, id [sha256.Size]byte) {
 		g.rejected = make(map[string]*rejection)
 	}
 	g.rejected[login] = &rejection{id: id}
+	g.saveLocked()
 }
 
 // A check already in flight at rejection cannot prove recovery. The new
@@ -95,6 +136,7 @@ func (g *loginGate) recover(login string, seen *rejection, before, after [sha256
 	defer g.mu.Unlock()
 	if seen != nil && g.rejected[login] == seen && before == after && ((after != ([sha256.Size]byte{}) && after != seen.id) || (after == ([sha256.Size]byte{}) && seen.keyringSignedIn)) {
 		delete(g.rejected, login)
+		g.saveLocked()
 	}
 }
 
