@@ -26,7 +26,7 @@ func TestRunnerReportsEveryAccountTheServerNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	putFile(t, filepath.Join(home, ".codex/auth.json"), `{"tokens":{"access_token":"synthetic"}}`)
+	putFile(t, filepath.Join(home, ".codex/auth.json"), `{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"synthetic"}}`)
 	g := newRig(t, func(o *runner.Options) {
 		o.Adapters = []agent.Adapter{agent.Codex{Binary: program}}
 		o.Home = home

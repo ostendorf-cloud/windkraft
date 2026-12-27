@@ -145,8 +145,8 @@ func TestCodexRenewals(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		initial := `{"tokens":{"access_token":"initial"}}`
-		renewed := `{"tokens":{"access_token":"renewed"}}`
+		initial := `{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"initial"}}`
+		renewed := `{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"renewed"}}`
 		put(host, initial)
 		name := ".codex/auth.json"
 		var boxes []*loginBox
@@ -177,7 +177,7 @@ func TestCodexRenewals(t *testing.T) {
 			all.sync(boxes[1])
 		}
 		check(renewed)
-		fresh := `{"tokens":{"access_token":"fresh"}}`
+		fresh := `{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"fresh"}}`
 		put(host, fresh)
 		start := make(chan struct{})
 		end := make(chan struct{}, 5)
@@ -223,9 +223,9 @@ func TestCodexPromotionLeavesNoStageOrDeletedLogin(t *testing.T) {
 func TestCodexCopiesOnlyIntoUnchangedPeers(t *testing.T) {
 	t.Parallel()
 	var all logins
-	initial := []byte(`{"tokens":{"access_token":"initial"}}`)
-	next := []byte(`{"tokens":{"access_token":"next"}}`)
-	pending := []byte(`{"tokens":{"access_token":"pending"}}`)
+	initial := []byte(`{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"initial"}}`)
+	next := []byte(`{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"next"}}`)
+	pending := []byte(`{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"pending"}}`)
 	write := func(path string, data []byte) {
 		t.Helper()
 		if err := os.WriteFile(path, data, 0o600); err != nil {
@@ -274,4 +274,70 @@ func TestCodexCopiesOnlyIntoUnchangedPeers(t *testing.T) {
 	check(other.files[0].host, pending)
 	all.remove(writer)
 	check(host, pending)
+}
+
+func TestConcurrentCodexPromotion(t *testing.T) {
+	t.Parallel()
+	var all logins
+	const initial = `{"OPENAI_API_KEY":"initial"}`
+	const renewed = `{"OPENAI_API_KEY":"renewed"}`
+	const name = "auth.json"
+	put := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add := func(host string) *loginBox {
+		t.Helper()
+		b, err := all.add(t.TempDir(), []loginFile{{host: host, name: name, codex: true}}, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	host := filepath.Join(t.TempDir(), name)
+	put(host, initial)
+	writer, peer := add(host), add(host)
+	put(filepath.Join(writer.home, name), `{"tokens":{"access_token":"test"}}`)
+	all.sync(writer)
+	for _, path := range []string{host, filepath.Join(peer.home, name)} {
+		if data, err := hostLogin(path); err != nil || string(data) != initial {
+			t.Fatal("unreadable renewal replaced a login")
+		}
+	}
+	other := filepath.Join(t.TempDir(), name)
+	put(other, initial)
+	independent := add(other)
+	put(filepath.Join(independent.home, name), renewed)
+	boxes := []*loginBox{writer, peer, add(host), add(host), add(host)}
+	for _, b := range boxes[1:] {
+		put(filepath.Join(b.home, name), renewed)
+	}
+	start := make(chan struct{})
+	end := make(chan struct{}, len(boxes))
+	writer.group.mu.Lock()
+	for _, b := range boxes {
+		go func() { <-start; all.remove(b); end <- struct{}{} }()
+	}
+	close(start)
+	all.remove(independent)
+	writer.group.mu.Unlock()
+	if data, err := hostLogin(other); err != nil || string(data) != renewed {
+		t.Error("independent login did not renew")
+	}
+	for left := len(boxes); left > 0; {
+		data, err := hostLogin(host)
+		if err != nil || string(data) != initial && string(data) != renewed {
+			t.Fatal("reader saw a partial login")
+		}
+		select {
+		case <-end:
+			left--
+		default:
+		}
+	}
+	if data, err := hostLogin(host); err != nil || string(data) != renewed {
+		t.Error("no renewal reached the host")
+	}
 }

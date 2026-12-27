@@ -974,7 +974,7 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 	defer func() { _ = root.Close() }()
 	put := func(value string) {
 		t.Helper()
-		if err := root.WriteFile("auth.json", []byte(`{"tokens":{"access_token":"`+value+`"}}`), 0o600); err != nil {
+		if err := root.WriteFile("auth.json", []byte(`{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"`+value+`"}}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

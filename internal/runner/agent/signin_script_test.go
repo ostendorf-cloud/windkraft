@@ -182,10 +182,15 @@ func TestCodexChecksTheEffectiveCredential(t *testing.T) {
 	c := agent.Codex{Binary: fakeProgram(t, "", 0)}
 	dir := t.TempDir()
 	for data, want := range map[string]string{
-		`{"auth_mode":"chatgpt"}`:                                  "",
-		`{"tokens":{"access_token":" ","refresh_token":"marker"}}`: "",
-		`{"tokens":{"access_token":"marker"}}`:                     agent.KindSubscription,
-		`{"auth_mode":"apikey","OPENAI_API_KEY":"marker"}`:         agent.KindAPIKey,
+		`{"auth_mode":"chatgpt"}`:                                                          "",
+		`{"tokens":{"access_token":" ","refresh_token":"marker"}}`:                         "",
+		`{"tokens":{"access_token":"marker"}}`:                                             "",
+		`{"tokens":{"id_token":"a.bad.c","access_token":"marker","refresh_token":"test"}}`: "",
+		`{"tokens":{"id_token":"a.e30.c","access_token":"marker","refresh_token":"test"}}`: agent.KindSubscription,
+		`{"tokens":{"id_token":"a.e30.c","access_token":"marker"}}`:                        "",
+		`{"openai_api_key":"marker"}`:                                                      "",
+		`{"OPENAI_API_KEY":"marker","tokens":{"access_token":"test"}}`:                     "",
+		`{"auth_mode":"apikey","OPENAI_API_KEY":"marker"}`:                                 agent.KindAPIKey,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
