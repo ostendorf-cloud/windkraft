@@ -17,12 +17,12 @@ func (r *Runner) privateCodexHome(env []string, create bool) ([]string, func(), 
 		return env, func() {}, nil
 	}
 	if create {
-		if err := os.MkdirAll(dir, 0700); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, nil, err
 		}
 	}
 	parent := filepath.Join(r.o.Workspace.Root(), signInHomes)
-	if err := os.MkdirAll(parent, 0700); err != nil {
+	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return nil, nil, err
 	}
 	home, err := os.MkdirTemp(parent, "codex-")

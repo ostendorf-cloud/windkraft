@@ -5,8 +5,11 @@
 package runner
 
 import (
-	"golang.org/x/sys/unix"
 	"os"
+
+	"golang.org/x/sys/unix"
 )
 
 func lockAuth(f *os.File) error { return unix.Flock(int(f.Fd()), unix.LOCK_EX) }
+
+func tryLockAuth(f *os.File) error { return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB) }

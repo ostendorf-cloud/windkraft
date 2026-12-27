@@ -5,6 +5,7 @@
 package runner
 
 import (
+	"crypto/sha256"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -139,7 +140,7 @@ func TestCodexRenewals(t *testing.T) {
 		host := filepath.Join(t.TempDir(), "auth.json")
 		put := func(path, value string) {
 			t.Helper()
-			if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+			if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -164,7 +165,7 @@ func TestCodexRenewals(t *testing.T) {
 		}
 		check := func(expected string) {
 			t.Helper()
-			data, err := os.ReadFile(host)
+			data, err := hostLogin(host)
 			if err != nil || string(data) != expected {
 				t.Error("unexpected host login")
 			}
@@ -187,5 +188,33 @@ func TestCodexRenewals(t *testing.T) {
 			<-end
 			check(fresh)
 		}
+	}
+}
+
+func TestCodexPromotionLeavesNoStageOrDeletedLogin(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	host := filepath.Join(dir, "auth.json")
+	data := []byte(`{"OPENAI_API_KEY":"initial"}`)
+	if err := os.WriteFile(host, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file := loginFile{host: host, name: "auth.json", codex: true}
+	baseline := sha256.Sum256(data)
+	if promote(file, baseline, []byte(`{"tokens":{}}`)) {
+		t.Fatal("accepted incomplete credentials")
+	}
+	if matches, err := filepath.Glob(filepath.Join(dir, ".auth-*")); err != nil || len(matches) != 0 {
+		t.Error("left a staged login")
+	}
+	if err := os.Remove(host); err != nil {
+		t.Fatal(err)
+	}
+	if promote(file, baseline, data) {
+		t.Error("restored a deleted login")
+	}
+	file.create = true
+	if !promote(file, [32]byte{}, data) {
+		t.Error("could not sign in for the first time")
 	}
 }

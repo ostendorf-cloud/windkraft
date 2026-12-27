@@ -51,13 +51,27 @@ func (c Codex) slot() *codexSlot {
 // stops again. It calls no model and costs nothing. The answer is kept for the five minutes, also
 // when it is an error, so a host that is signed out does not start the program at every heartbeat.
 func (c Codex) Limits(ctx context.Context) []Limit {
+	return c.LimitsWithHome(ctx, nil)
+}
+
+// LimitsWithHome prepares the private login only on a cache miss.
+func (c Codex) LimitsWithHome(ctx context.Context, home func() ([]string, func(), error)) []Limit {
 	s := c.slot()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.entry.at.IsZero() && time.Since(s.entry.at) < codexRefresh {
 		return s.entry.limits
 	}
-	s.entry = codexEntry{limits: c.readLimits(ctx), at: time.Now()}
+	env := c.LoginEnv(os.Environ())
+	if home != nil {
+		local, done, err := home()
+		if err != nil {
+			return unavailable(wire.LimitReadFailed)
+		}
+		defer done()
+		env = local
+	}
+	s.entry = codexEntry{limits: c.readLimits(ctx, env), at: time.Now()}
 	return s.entry.limits
 }
 
@@ -66,13 +80,11 @@ const codexRequests = `{"id":1,"method":"initialize","params":{"clientInfo":{"na
 	`{"method":"initialized"}` + "\n" +
 	`{"id":2,"method":"account/rateLimits/read"}` + "\n"
 
-func (c Codex) readLimits(ctx context.Context) []Limit {
+func (c Codex) readLimits(ctx context.Context, env []string) []Limit {
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, c.Binary, "app-server") //nolint:gosec // The program is the one of the adapter.
-	if c.Dir != "" {
-		cmd.Env = c.LoginEnv(os.Environ())
-	}
+	cmd.Env = env
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return unavailable(wire.LimitReadFailed)

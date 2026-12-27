@@ -115,7 +115,7 @@ func (r *Runner) limits(ctx context.Context) (map[string][]wire.Limit, []wire.Ac
 	)
 	for _, a := range r.o.Adapters {
 		wg.Go(func() {
-			if l := a.Limits(ctx); len(l) > 0 {
+			if l := r.accountLimits(ctx, a); len(l) > 0 {
 				mu.Lock()
 				defer mu.Unlock()
 				if byType == nil {
@@ -134,7 +134,7 @@ func (r *Runner) limits(ctx context.Context) (map[string][]wire.Limit, []wire.Ac
 			if err != nil {
 				return // The sign-in check reports it.
 			}
-			if l := a.Limits(ctx); len(l) > 0 {
+			if l := r.accountLimits(ctx, a); len(l) > 0 {
 				mu.Lock()
 				defer mu.Unlock()
 				further = append(further, wire.AccountLimits{Login: ref.Login, AgentType: ref.AgentType, Limits: l})
@@ -152,4 +152,11 @@ func homeDir() string {
 		return ""
 	}
 	return home
+}
+
+func (r *Runner) accountLimits(ctx context.Context, a agent.Adapter) []agent.Limit {
+	if c, ok := a.(agent.Codex); ok {
+		return c.LimitsWithHome(ctx, func() ([]string, func(), error) { return r.privateCodexHome(r.signInEnv(c), false) })
+	}
+	return a.Limits(ctx)
 }

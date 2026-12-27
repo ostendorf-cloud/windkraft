@@ -187,7 +187,7 @@ func TestCodexChecksTheEffectiveCredential(t *testing.T) {
 		`{"tokens":{"access_token":"marker"}}`:                     agent.KindSubscription,
 		`{"auth_mode":"apikey","OPENAI_API_KEY":"marker"}`:         agent.KindAPIKey,
 	} {
-		if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(data), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		env := []string{"CODEX_HOME=" + dir}

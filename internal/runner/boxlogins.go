@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -15,6 +14,8 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -93,11 +94,13 @@ type loginBox struct {
 
 // logins copies renewed logins from a box back to the host and to the other
 // boxes that hold the same file.
-type logins struct{ groups sync.Map }
-type loginGroup struct {
-	mu   sync.Mutex
-	live map[*loginBox]bool
-}
+type (
+	logins     struct{ groups sync.Map }
+	loginGroup struct {
+		mu   sync.Mutex
+		live map[*loginBox]bool
+	}
+)
 
 // add copies the logins of the host into the home of a task.
 func (l *logins) add(home string, files []loginFile, log *slog.Logger) (*loginBox, error) {
@@ -210,7 +213,15 @@ func (b *loginBox) take(host string, data []byte) {
 			continue
 		}
 		if f.codex {
-			current, err := readLogin(root, f.name)
+			lock, err := root.OpenFile(filepath.Join(filepath.Dir(f.name), "auth.lock"), os.O_CREATE|os.O_RDWR|syscall.O_NONBLOCK, 0o600)
+			if err != nil {
+				return
+			}
+			defer func() { _ = lock.Close() }()
+			if tryLockAuth(lock) != nil {
+				return
+			}
+			current, err := boundedLogin(root, f.name)
 			if err != nil || sha256.Sum256(current) != b.seen[f.name] {
 				continue
 			}
@@ -245,6 +256,14 @@ func (l *logins) remove(box *loginBox) {
 // readLogin reads a login file an agent could write: a regular file of limited
 // size that holds JSON. A link never leads out of the home.
 func readLogin(root *os.Root, name string) ([]byte, error) {
+	data, err := boundedLogin(root, name)
+	if err == nil && !json.Valid(data) {
+		return nil, errors.New("invalid login JSON")
+	}
+	return data, err
+}
+
+func boundedLogin(root *os.Root, name string) ([]byte, error) {
 	f, st, err := openInside(root, name, fs.FileMode.IsRegular)
 	if err != nil {
 		return nil, err
@@ -257,7 +276,7 @@ func readLogin(root *os.Root, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > maxLoginFile || !json.Valid(data) {
+	if len(data) > maxLoginFile {
 		return nil, errors.New("it is not valid JSON of at most 1 MiB")
 	}
 	return data, nil
@@ -299,6 +318,7 @@ func writeInside(root *os.Root, name string, data []byte) error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = root.Remove(tmp) }()
 	_, werr := f.Write(data)
 	if err := errors.Join(werr, f.Close()); err != nil {
 		return err
@@ -312,14 +332,19 @@ func hostLogin(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	return readLogin(root, filepath.Base(path))
+	return boundedLogin(root, filepath.Base(path))
 }
 
 // promote compares the snapshot under Codex's own write lock. Only an
 // interactive sign-in may create a login that was absent at the start.
 func promote(file loginFile, baseline [sha256.Size]byte, data []byte) bool {
 	dir := filepath.Dir(file.host)
-	lock, err := os.OpenFile(filepath.Join(dir, "auth.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	lock, err := root.OpenFile("auth.lock", os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return false
 	}

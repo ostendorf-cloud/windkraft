@@ -69,15 +69,19 @@ func storedCodexKind(dir string) (string, bool) {
 	if dir == "" {
 		return "", false
 	}
-	path := filepath.Join(dir, "auth.json")
-	info, err := os.Lstat(path)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", !os.IsNotExist(err)
+	}
+	defer func() { _ = root.Close() }()
+	info, err := root.Lstat("auth.json")
 	if os.IsNotExist(err) {
 		return "", false
 	}
 	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxLoginFile {
 		return "", true
 	}
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := root.OpenFile("auth.json", os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", true
 	}

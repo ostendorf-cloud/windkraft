@@ -1704,6 +1704,9 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	}
 
 	result, valid, rerr := readResult(prep.ResultFile)
+	if out.signedOut && !valid {
+		result = nil
+	}
 	if result != nil {
 		redacted := run.redact(wire.PlaceResult, *result)
 		result = &redacted

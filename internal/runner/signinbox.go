@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"

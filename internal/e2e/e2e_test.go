@@ -963,12 +963,17 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 	t.Setenv("CODEX_API_KEY", "")
 	program := filepath.Join(t.TempDir(), "codex")
 	script := "#!/bin/sh\n[ \"$1\" = exec ] || exit 0\nif grep -q fresh \"$CODEX_HOME/auth.json\"; then\n echo '" + questionsResult + "' > \"$WINDKRAFT_RESULT_FILE\"\n exit 0\nfi\necho 'Not logged in. Run `codex login` or set CODEX_API_KEY.' >&2\nexit 1\n"
-	if err := os.WriteFile(program, []byte(script), 0700); err != nil {
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // executable test program
 		t.Fatal(err)
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
 	put := func(value string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(`{"tokens":{"access_token":"`+value+`"}}`), 0600); err != nil {
+		if err := root.WriteFile("auth.json", []byte(`{"tokens":{"access_token":"`+value+`"}}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

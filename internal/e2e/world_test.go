@@ -419,6 +419,7 @@ func (w *world) startRunner(token string) {
 	w.t.Helper()
 	w.startWithAdapter(token, fakeAdapter{bin: w.fakeBin, agentType: w.program})
 }
+
 func (w *world) startWithAdapter(token string, a agent.Adapter) {
 	w.t.Helper()
 	ws, err := workspace.New(w.workDir)
