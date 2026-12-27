@@ -155,8 +155,8 @@ test('a person accepts a round of opinions and takes it back while it runs', asy
   await expect(log).toContainText('Taken back')
 
   await page.goto('/de-DE/orchestrator')
-  await expect(page.getByRole('region', { name: 'Protokoll' })).toContainText('Die Runde ist fertig')
-  await expect(page.getByRole('region', { name: 'Protokoll' })).toContainText('Läufe höchstens')
+  await expect(page.getByRole('region', { name: 'Protokoll' })).toContainText('weil die Runde fertig ist')
+  await expect(page.getByRole('region', { name: 'Protokoll' })).toContainText('Höchstzahl der Läufe')
   expect(await overflow()).toBe(0)
 })
 
@@ -176,8 +176,8 @@ test('the dialog says what taking back a park and a start does', async ({ page, 
       'Protokoll',
       'Aktion zurücknehmen',
       'Abbrechen',
-      'Die Aufgabe startet wieder, und ein neuer Lauf kann beginnen.',
-      'Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf stoppt.',
+      'Die Aufgabe startet wieder, sodass ein neuer Lauf beginnen kann.',
+      'Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf wird gestoppt.',
     ],
   ] as const) {
     await page.goto(`/${locale}/orchestrator`)

@@ -1733,7 +1733,7 @@
     }
   },
   "usage": {
-    "text": "Was die Läufe verbraucht haben, zusammen mit externen Sitzungen, nach Agentenprogramm, Modell, Schritt, Projekt, Konto und Aufgabe. Externe Sitzungen sind Claude-Code-Sitzungen außerhalb von windkraft und zählen mit. Die Zahlen sind die Läufe, die im Zeitraum endeten, und die Anfragen aus dem Zeitraum (UTC). Die Filter grenzen jeden Abschnitt ein.",
+    "text": "Was die Läufe verbraucht haben, nach Agentenprogramm, Modell, Schritt, Projekt, Konto und Aufgabe. Externe Sitzungen, also Claude-Code-Sitzungen außerhalb von windkraft, zählen mit. Gerechnet werden die Läufe, die im Zeitraum endeten, und die Anfragen aus dem Zeitraum (UTC). Die Filter schränken alle Abschnitte ein.",
     "rangeLabel": "Zeitraum",
     "range": {
       "24h": "24 Stunden",
@@ -1748,7 +1748,7 @@
     "allProjects": "Alle Projekte",
     "accountLabel": "Konto",
     "allAccounts": "Alle Konten",
-    "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage haben.",
+    "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage umfassen.",
     "unknownModel": "Unbekanntes Modell",
     "unknownProvider": "Unbekannter Anbieter",
     "noStep": "Kein Schritt",
@@ -1789,30 +1789,30 @@
       "cost": "Geschätzte Kosten",
       "line": "{tokens} Tokens · {cost}",
       "note": "Schätzung zum Listenpreis der API. Ein Abo wird nicht pro Token abgerechnet.",
-      "uncosted": "{count} Anfragen ohne Preis sind nicht in dieser Summe.",
+      "uncosted": "Anfragen ohne Preis fehlen in dieser Summe: {count}.",
       "estimated": "windkraft hat die Kosten von {count} von {requests} Anfragen aus Listenpreisen geschätzt. Lange Anfragen können mehr kosten als die Schätzung.",
       "fromCache": "Aus dem Cache",
       "fromCacheText": "Cache gelesen / (Eingabe + Cache gelesen + Cache geschrieben).",
       "cacheRead": "{tokens} Tokens aus dem Cache gelesen",
       "change": {
-        "more": "{points} Prozentpunkte: mehr als im Zeitraum davor",
-        "less": "{points} Prozentpunkte: weniger als im Zeitraum davor",
+        "more": "{points} Prozentpunkte gegenüber dem Zeitraum davor",
+        "less": "{points} Prozentpunkte gegenüber dem Zeitraum davor",
         "same": "Unverändert zum Zeitraum davor"
       },
       "saved": "Durch den Cache gespart",
-      "savedText": "Geschätzt: alles Eingegebene zum Eingabepreis, abzüglich der Kosten.",
+      "savedText": "Geschätzt aus der ganzen Eingabe zum Eingabepreis abzüglich der Kosten.",
       "costMore": "{cost} mehr gekostet als gespart",
-      "savedUnknown": "Keine Anfrage hier hat Kosten nach Art: Ihr Modell hat keinen Listenpreis, oder sie wurde vor dem Upgrade gelöscht.",
+      "savedUnknown": "Für keine Anfrage hier sind die Kosten nach Art bekannt: Entweder hat ihr Modell keinen Listenpreis, oder die Anfrage wurde vor dem Upgrade gelöscht.",
       "savedPartial": "{count} von {requests} Anfragen fehlen in dieser Schätzung."
     },
     "models": {
       "title": "Modelle",
-      "text": "Der Anteil an allen Tokens pro Modell. Ein Lauf zählt unter dem Modell, mit dem seine Sitzung gestartet ist.",
+      "text": "Welchen Anteil an allen Tokens jedes Modell hat. Ein Lauf zählt zu dem Modell, mit dem seine Sitzung gestartet ist.",
       "caption": "Tokens und geschätzte Kosten pro Modell"
     },
     "tokens": {
       "title": "Tokens im Zeitverlauf",
-      "text": "Eingabe-, Ausgabe-, Cache-Lese- und Cache-Schreib-Tokens der Läufe, die in jedem Abschnitt endeten, und der Anfragen externer Sitzungen aus diesem Abschnitt.",
+      "text": "Für jeden Abschnitt die Tokens der Läufe, die darin endeten, und der Anfragen externer Sitzungen aus dieser Zeit, getrennt nach Eingabe, Ausgabe, Cache gelesen und Cache geschrieben.",
       "caption": "Tokens nach Art und Zeit",
       "chartLabel": "Gestapelte Balken mit {tokens} Tokens im Zeitraum",
       "input": "Eingabe",
@@ -1823,26 +1823,26 @@
     "limits": {
       "week": {
         "title": "Wochenlimit",
-        "text": "Was vom Wochenlimit jedes Kontos übrig ist. Ein Limit gehört zu einem Konto, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
-        "explain": "Die dünne Linie zeigt gleichmäßigen Verbrauch: von 100 Prozent am Beginn der Woche bis 0 beim Zurücksetzen. Die Prognose nimmt den durchschnittlichen Verbrauch seit Beginn der Woche und führt ihn gleichmäßig fort.",
-        "chartLabel": "Verbleibende Prozent des Wochenlimits jedes Kontos im Zeitverlauf",
-        "caption": "Verbleibende Prozent des Wochenlimits nach Konto und Zeit"
+        "text": "Was vom Wochenlimit jedes Kontos noch übrig ist. Ein Limit gehört zu einem Konto, deshalb wirkt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, danach entsteht eine Lücke.",
+        "explain": "Die dünne Linie zeigt gleichmäßigen Verbrauch von 100 Prozent am Wochenbeginn bis 0 beim Zurücksetzen. Die Prognose schreibt den durchschnittlichen Verbrauch seit Wochenbeginn gleichmäßig fort.",
+        "chartLabel": "Verbleibendes Wochenlimit jedes Kontos in Prozent im Zeitverlauf",
+        "caption": "Verbleibendes Wochenlimit in Prozent nach Konto und Zeit"
       },
       "fiveHour": {
         "title": "Fünf-Stunden-Limit",
-        "text": "Was vom Fünf-Stunden-Limit jedes Kontos übrig ist. Ein Limit gehört zu einem Konto, deshalb gilt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, eine längere Zeit ohne Wert ist eine Lücke.",
+        "text": "Was vom Fünf-Stunden-Limit jedes Kontos noch übrig ist. Ein Limit gehört zu einem Konto, deshalb wirkt der Projektfilter hier nicht. Ein Messwert gilt bis zu 6 Stunden, danach entsteht eine Lücke.",
         "cut": "Das Diagramm zeigt die letzten 7 Tage des Zeitraums.",
-        "chartLabel": "Verbleibende Prozent des Fünf-Stunden-Limits jedes Kontos im Zeitverlauf",
-        "caption": "Verbleibende Prozent des Fünf-Stunden-Limits nach Konto und Zeit"
+        "chartLabel": "Verbleibendes Fünf-Stunden-Limit jedes Kontos in Prozent im Zeitverlauf",
+        "caption": "Verbleibendes Fünf-Stunden-Limit in Prozent nach Konto und Zeit"
       },
       "forecast": {
-        "runsOut": "{account}: Bei diesem Tempo ist es am {time} aufgebraucht, vor dem Zurücksetzen am {reset}.",
-        "lasts": "{account}: Bei diesem Tempo reicht es bis zum Zurücksetzen am {reset}.",
-        "usedUp": "{account}: Aufgebraucht bis zum Zurücksetzen am {reset}.",
-        "tooEarly": "{account}: Noch zu früh für eine Prognose, von der Woche sind weniger als 12 Stunden vergangen.",
-        "none": "{account}: Keine Prognose. Sie braucht einen Messwert der letzten 6 Stunden mit einem Zurücksetzen in den nächsten 7 Tagen."
+        "runsOut": "{account}: Bei diesem Tempo ist das Limit am {time} aufgebraucht, noch vor dem Zurücksetzen am {reset}.",
+        "lasts": "{account}: Bei diesem Tempo reicht das Limit bis zum Zurücksetzen am {reset}.",
+        "usedUp": "{account}: Das Limit ist bis zum Zurücksetzen am {reset} aufgebraucht.",
+        "tooEarly": "{account}: Für eine Prognose ist es noch zu früh, weil von der Woche weniger als 12 Stunden vergangen sind.",
+        "none": "{account}: Keine Prognose, denn dafür braucht es einen Messwert aus den letzten 6 Stunden, bei dem das Zurücksetzen in den nächsten 7 Tagen liegt."
       },
-      "notListed": "{account}: nicht verfügbar: Das Programm meldet für dieses Fenster keinen Wert",
+      "notListed": "{account}: Nicht verfügbar, das Programm meldet für dieses Limit keinen Wert",
       "noneInRange": "{account}: kein Wert in diesem Zeitraum",
       "unavailable": "{account}: {reason}",
       "hidden": "{count} weiteres Konto wird nicht angezeigt. | {count} weitere Konten werden nicht angezeigt.",
@@ -1852,14 +1852,14 @@
     },
     "accounts": {
       "title": "Konten",
-      "text": "Die Familie jedes Kontos und der letzte Stand seines Limits.",
+      "text": "Der Anbieter jedes Kontos und der letzte Stand seines Limits.",
       "none": "Kein Konto anzuzeigen.",
       "failed": "Die Limits der Konten konnten nicht geladen werden."
     },
     "quota": {
       "left": "{percent} übrig",
-      "resets": "wird {time} zurückgesetzt",
-      "observed": "Gemessen {time}",
+      "resets": "wird am {time} zurückgesetzt",
+      "observed": "Gemessen am {time}",
       "none": "Keine Messung"
     },
     "steps": {
@@ -1869,12 +1869,12 @@
     },
     "projects": {
       "title": "Projekte",
-      "text": "Läufe und Tokens pro Projekt, mit den gemergten Pull Requests, den Tokens für einen Merge und den Tokens für eine geänderte Zeile.",
+      "text": "Für jedes Projekt die Läufe und Tokens, die gemergten Pull Requests und wie viele Tokens auf einen Merge und auf eine geänderte Zeile kommen.",
       "caption": "Läufe, Tokens und gemergte Pull Requests pro Projekt"
     },
     "empty": {
       "title": "Noch kein Verbrauch",
-      "text": "Der Verbrauch eines Laufs erscheint hier, nachdem er endete.",
+      "text": "Sobald ein Lauf beendet ist, erscheint hier sein Verbrauch.",
       "range": "In diesem Zeitraum endete kein Lauf und wurde keine Sitzung gemeldet."
     },
     "totals": "Summe",
@@ -1887,36 +1887,36 @@
     "estimateNote": "windkraft schätzt Kosten, die das Programm nicht meldet.",
     "costKinds": {
       "title": "Kosten nach Art der Tokens",
-      "text": "Die geschätzten Kosten, nach Listenpreisen auf die Arten der Tokens verteilt.",
+      "text": "So verteilen sich die geschätzten Kosten nach den Listenpreisen auf die Arten von Tokens.",
       "notSplit": "Nicht aufgeteilt",
-      "none": "Für diesen Zeitraum gibt es keine Kosten nach Art."
+      "none": "Für diesen Zeitraum gibt es keine nach Art aufgeteilten Kosten."
     },
     "cacheShare": {
       "title": "Cache-Anteil im Verlauf",
-      "text": "Welcher Teil der Eingabe aus dem Cache kam, für die Läufe, die in jedem Abschnitt endeten, und die Anfragen externer Sitzungen aus diesem Abschnitt.",
+      "text": "Welcher Teil der Eingabe aus dem Cache kam. Für jeden Abschnitt zählen die Läufe, die darin endeten, und die Anfragen externer Sitzungen aus dieser Zeit.",
       "series": "Aus dem Cache",
-      "chartLabel": "Linie des Cache-Anteils über den Zeitraum",
+      "chartLabel": "Cache-Anteil im Zeitraum als Linie",
       "caption": "Cache-Anteil nach Zeit"
     },
     "averages": {
       "title": "Durchschnitte",
-      "text": "Was ein Lauf und ein gemergter Pull Request brauchen, und was ohne Erfolg verbraucht wurde.",
+      "text": "Wie viel ein Lauf und ein gemergter Pull Request im Schnitt verbrauchen und wie viel ohne Erfolg verbraucht wurde.",
       "perRun": "Pro Lauf",
-      "perRunText": "Der Zeitraum geteilt durch die darin beendeten Läufe, auch die ohne gemeldeten Verbrauch.",
+      "perRunText": "Der Verbrauch im Zeitraum, geteilt durch die darin beendeten Läufe. Läufe ohne gemeldeten Verbrauch zählen mit.",
       "noRun": "In diesem Zeitraum endete kein Lauf.",
       "perMerge": "Pro gemergtem Pull Request",
-      "perMergeText": "Der Zeitraum geteilt durch die darin gemergten Pull Requests.",
+      "perMergeText": "Der Verbrauch im Zeitraum, geteilt durch die darin gemergten Pull Requests.",
       "merged": "{merged} gemergt",
       "noMerge": "In diesem Zeitraum wurde kein Pull Request gemergt.",
       "failed": "Fehlgeschlagen oder wiederholt",
-      "failedText": "Läufe ohne Erfolg oder erneute Läufe eines Schritts einer Aufgabe, jeder einmal gezählt, und ihr Teil der Kosten der Läufe.",
+      "failedText": "Hier siehst du die Kosten der Läufe, die nicht erfolgreich waren oder einen Schritt einer Aufgabe wiederholt haben, und ihren Anteil an den Kosten aller Läufe. Jeder Lauf zählt nur einmal.",
       "runs": "Läufe: {runs}",
       "perLine": "Pro geänderter Zeile",
       "line": {
         "value": "{tokens} Tokens pro geänderter Zeile",
         "counted": "Geänderte Zeilen: {lines}. Berücksichtigte gemergte Aufgaben: {tasks} von {merged}.",
-        "text": "Zählt nur gemergte Aufgaben, deren geänderte Zeilen bekannt sind, generierte Dateien eingeschlossen. Arbeit ohne Merge steckt nicht in dieser Zahl. Die Tokens pro gemergtem Pull Request erfassen sie.",
-        "none": "Kein Merge in diesem Zeitraum hat Zeilenzahlen.",
+        "text": "Hier zählen nur gemergte Aufgaben, bei denen die geänderten Zeilen bekannt sind, generierte Dateien eingeschlossen. Arbeit ohne Merge fehlt in dieser Zahl, sie steckt aber in den Tokens pro gemergtem Pull Request.",
+        "none": "Zu keinem Merge in diesem Zeitraum sind Zeilenzahlen bekannt.",
         "noLines": "Die berücksichtigten Merges haben keine Zeile geändert."
       }
     },
@@ -1941,7 +1941,7 @@
     },
     "external": {
       "title": "Externe Sitzungen",
-      "text": "Claude-Code-Sitzungen außerhalb von windkraft, pro Rechner, Konto und Modell, über ganze UTC-Tage. Die Kosten sind eine Schätzung zum Listenpreis.",
+      "text": "Die Claude-Code-Sitzungen außerhalb von windkraft nach Rechner, Konto und Modell, immer für ganze UTC-Tage. Die Kosten sind zum Listenpreis geschätzt.",
       "caption": "Verbrauch externer Sitzungen",
       "noProject": "Externe Sitzungen haben kein Projekt. Wähle alle Projekte, um sie zu sehen.",
       "empty": "In diesem Zeitraum wurde keine Sitzung gemeldet. Lege deinen Rechner in den Einstellungen an, damit seine Claude-Code-Sitzungen zählen.",
@@ -2366,7 +2366,7 @@
     }
   },
   "activity": {
-    "text": "Wie viele Läufe gearbeitet haben, wie sie endeten und was Aufgaben aufhält. Diagramme und Zeiten sind in UTC. Heute und die Tage angelegter und geschlossener Aufgaben folgen deiner Zeitzone, oder UTC, wenn der Server sie nicht kennt.",
+    "text": "Hier siehst du, wie viele Läufe gleichzeitig aktiv waren, wie sie ausgegangen sind und was Aufgaben aufhält. Diagramme und Uhrzeiten sind in UTC angegeben. „Heute“ und die Tage, an denen Aufgaben angelegt und geschlossen wurden, richten sich nach deiner Zeitzone. Kennt der Server sie nicht, gilt UTC.",
     "rangeLabel": "Zeitraum",
     "from": "Von",
     "to": "Bis (einschließlich)",
@@ -2383,11 +2383,11 @@
     "allAccounts": "Alle Konten",
     "runnerLabel": "Runner",
     "allRunners": "Alle Runner",
-    "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage haben.",
+    "invalidRange": "Der Zeitraum muss mindestens einen Tag und höchstens 366 Tage umfassen.",
     "empty": {
       "title": "Noch keine Aktivität",
       "text": "Ein Lauf erscheint hier, sobald er startet.",
-      "live": "In diesem Zeitraum lief kein Lauf.",
+      "live": "In diesem Zeitraum war kein Lauf aktiv.",
       "ended": "In diesem Zeitraum endete kein Lauf."
     },
     "noAccount": "Kein Konto",
@@ -2395,8 +2395,8 @@
     "sorting": "Einsortieren",
     "other": "Sonstige",
     "live": {
-      "title": "Läufe zur gleichen Zeit",
-      "text": "Jeder Balken ist die durchschnittliche Zahl der Läufe, die in seinem Abschnitt liefen. Zeige auf einen Balken, um die höchste Zahl in einem Moment zu sehen. Jeder Lauf zählt, auch Durchgänge früherer Chats und des Orchestrators. Ein Projektfilter lässt diese beiden weg.",
+      "title": "Gleichzeitige Läufe",
+      "text": "Ein Balken zeigt, wie viele Läufe in seinem Abschnitt im Schnitt gleichzeitig aktiv waren. Wenn du mit dem Mauszeiger auf ihn zeigst, siehst du auch die höchste Zahl, die in einem Moment erreicht wurde. Gezählt wird jeder Lauf, auch die Durchgänge früherer Chats und des Orchestrators, die ein Projektfilter allerdings ausblendet.",
       "split": "Aufteilen nach",
       "by": {
         "runner": "Runner",
@@ -2404,22 +2404,22 @@
         "step": "Schritt"
       },
       "slots": "Slots jetzt: {count}",
-      "chartLabel": "Gestapelte Balken der gleichzeitig laufenden Läufe, höchstens {peak} auf einmal",
-      "caption": "Läufe zur gleichen Zeit, Durchschnitt pro Abschnitt und höchste Zahl in einem Moment",
+      "chartLabel": "Gestapelte Balken der gleichzeitigen Läufe, höchstens {peak} auf einmal",
+      "caption": "Gleichzeitige Läufe, Durchschnitt pro Abschnitt und höchste Zahl in einem Moment",
       "average": "Alle Läufe, Durchschnitt",
       "peak": "Alle Läufe, höchstens gleichzeitig",
       "tipGroup": "{name}: im Schnitt {average}, höchstens {peak}",
       "tipFolded": "{name}: im Schnitt {average}",
       "tipAll": "Alle Läufe: im Schnitt {average}, höchstens {peak}",
-      "slotsText": "Gleichzeitige Läufe neben den aufgezeichneten Slots. Vor der Aufzeichnung fehlt die gestrichelte Linie.",
+      "slotsText": "Wie viele Läufe gleichzeitig aktiv waren, daneben die aufgezeichneten Slots. Die gestrichelte Linie beginnt erst mit der Aufzeichnung.",
       "slotsChartLabel": "Gestapelte Balken der gleichzeitigen Läufe mit den aufgezeichneten Slots",
       "slotsColumn": "Aufgezeichnete Slots"
     },
     "endings": {
       "title": "Wie Läufe endeten",
-      "text": "Die Läufe, die in jedem Abschnitt endeten. Zurückgegeben heißt: Das Ergebnis führt zu einem früheren Schritt des Workflows. Sonstige sind angehalten, an einem Nutzungslimit oder blockiert.",
-      "chartLabel": "Gestapelte Balken von {count} beendeten Läufen nach Ende",
-      "caption": "Beendete Läufe nach Ende und Zeit",
+      "text": "Wie viele Läufe in jedem Abschnitt geendet haben. „Zurückgegeben“ heißt, dass ihr Ergebnis zu einem früheren Schritt des Workflows führt. Unter „Sonstige“ fallen angehaltene und blockierte Läufe und solche, die an ein Nutzungslimit gestoßen sind.",
+      "chartLabel": "Gestapelte Balken von {count} beendeten Läufen nach Ausgang",
+      "caption": "Beendete Läufe nach Ausgang und Zeit",
       "legend": "{name}: {count}",
       "done": "Fertig",
       "sentBack": "Zurückgegeben",
@@ -2441,7 +2441,7 @@
       "orchestrator": "Orchestrator"
     },
     "results": {
-      "text": "Wie oft Arbeit zurückgeht, was fehlschlägt und was die Wiederholungen kosten. Nur Läufe von Aufgaben zählen, keine Durchgänge früherer Chats und keine des Orchestrators. Zeiten sind in UTC. Ein Prozentwert, ein Median und das langsamste Zehntel brauchen mindestens 10 Fälle.",
+      "text": "Hier siehst du, wie oft Arbeit zurückgegeben wird, was fehlschlägt und was die Wiederholungen kosten. Gezählt werden nur die Läufe von Aufgaben, also keine Durchgänge früherer Chats oder des Orchestrators. Die Zeiten sind in UTC. Prozentwerte, Median und langsamstes Zehntel gibt es erst ab 10 Fällen.",
       "by": {
         "step": "Schritt",
         "project": "Projekt",
@@ -2451,12 +2451,12 @@
       "total": "Gesamt",
       "unknown": "Unbekannt",
       "defaultModel": "Standardmodell",
-      "fewCases": "Zu wenige für Prozent",
+      "fewCases": "Zu wenige für einen Prozentwert",
       "tooFew": "Zu wenige Fälle",
       "showTasks": "{value}, {column}, {row}: Aufgaben anzeigen",
       "returns": {
         "title": "Rückgaben",
-        "text": "Wie oft ein Agent- oder Prüfschritt eine Aufgabe an einen früheren Schritt zurückgegeben hat, und warum. Konflikt heißt, dass nur ein Rebase auf den Standardbranch oder das Lösen eines Konflikts mit ihm verlangt war.",
+        "text": "Wie oft ein Agent- oder Prüfschritt eine Aufgabe an einen früheren Schritt zurückgegeben hat und aus welchem Grund. „Konflikt“ bedeutet, dass nur verlangt war, auf den Standard-Branch zu rebasen oder einen Konflikt mit ihm zu lösen.",
         "caption": "Rückgaben nach Grund"
       },
       "allReturns": "Alle Rückgaben",
@@ -2469,20 +2469,20 @@
       },
       "rounds": {
         "title": "Erster Versuch und Runden",
-        "text": "Der erste Versuch ist das erste Ergebnis einer Aufgabe in jedem Schritt, der sie zurückgeben kann. Er ist bestanden, wenn er die Aufgabe nicht zurückgegeben hat. Eine erledigte Aufgabe hat eine Runde und eine weitere pro Rückgabe.",
+        "text": "Als erster Versuch zählt das erste Ergebnis einer Aufgabe in jedem Schritt, der sie zurückgeben kann. Der Versuch ist bestanden, wenn der Schritt die Aufgabe dabei nicht zurückgegeben hat. Eine erledigte Aufgabe hat eine Runde und für jede Rückgabe eine weitere.",
         "passCaption": "Erste Ergebnisse der Schritte",
         "roundsCaption": "Runden erledigter Aufgaben"
       },
       "firstResults": "Erste Ergebnisse",
-      "sentBackFirst": "Zuerst zurückgegeben",
-      "firstPass": "Zuerst bestanden",
+      "sentBackFirst": "Im ersten Versuch zurückgegeben",
+      "firstPass": "Im ersten Versuch bestanden",
       "doneTasks": "Erledigte Aufgaben",
       "oneRound": "In einer Runde",
       "median": "Runden im Median",
       "slowestTenth": "Langsamstes Zehntel ab",
       "failures": {
         "title": "Fehlschläge",
-        "text": "Läufe, die ohne Ergebnis endeten, weil sie fehlschlugen, gestoppt wurden oder verloren gingen, und die fehlgeschlagenen Checks.",
+        "text": "Hier stehen die fehlgeschlagenen Checks und die Läufe, die ohne Ergebnis endeten, weil sie fehlschlugen, gestoppt wurden oder verloren gingen.",
         "caption": "Fehlgeschlagene Läufe",
         "reasonCaption": "Fehlgeschlagene Läufe nach Grund",
         "runnerCaption": "Fehlgeschlagene Läufe nach Runner",
@@ -2505,13 +2505,13 @@
       "checks": {
         "name": "Check",
         "failed": "Fehlgeschlagen",
-        "passedOnRepeat": "Wiederholt bestanden",
-        "caption": "Checks, die am häufigsten fehlschlugen oder wiederholt bestanden",
+        "passedOnRepeat": "Beim Wiederholen bestanden",
+        "caption": "Checks, die am häufigsten fehlschlugen oder beim Wiederholen bestanden",
         "none": "In diesem Zeitraum ist kein Check fehlgeschlagen."
       },
       "repeats": {
         "title": "Kosten der Wiederholungen",
-        "text": "Läufe eines Schritts, der für dieselbe Aufgabe schon gelaufen war, nach einem Fehlschlag oder für eine weitere Runde. Die Anteile beziehen sich auf alle Läufe. Beim Verbrauch zählen nur Läufe, die ihn gemeldet haben.",
+        "text": "Wiederholt ist ein Lauf, wenn sein Schritt für dieselbe Aufgabe schon einmal gelaufen ist, sei es nach einem Fehlschlag oder für eine weitere Runde. Die Anteile beziehen sich auf alle Läufe. Beim Verbrauch zählen nur die Läufe, die ihn gemeldet haben.",
         "caption": "Wiederholte Läufe",
         "runTimeCaption": "Laufzeit wiederholter Läufe",
         "usageCaption": "Verbrauch wiederholter Läufe"
@@ -2524,7 +2524,7 @@
       "noRepeats": "Keine wiederholten Läufe",
       "findings": {
         "title": "Befunde der Agenten",
-        "text": "Aufgaben, die Agenten in diesem Zeitraum angelegt haben. Abgelehnt heißt abgebrochen. Der Anteil bezieht sich auf die erledigten und abgebrochenen Aufgaben.",
+        "text": "Die Aufgaben, die Agenten in diesem Zeitraum angelegt haben. „Abgelehnt“ bedeutet, dass die Aufgabe abgebrochen wurde. Der Anteil bezieht sich nur auf die erledigten und abgebrochenen Aufgaben.",
         "caption": "Befunde nach ihrem Verbleib",
         "what": "Verbleib",
         "filed": "Angelegt",
@@ -2534,7 +2534,7 @@
         "duplicate": "Als Duplikat abgelehnt",
         "notWanted": "Als nicht gewollt abgelehnt",
         "notRecorded": "Ohne Grund abgelehnt",
-        "unfiltered": "Befunde lassen sich nicht nach Konto oder Runner filtern. Stelle beide Filter auf alle, um sie zu sehen."
+        "unfiltered": "Befunde lassen sich nicht nach Konto oder Runner filtern. Um sie zu sehen, wähle „Alle Konten“ und „Alle Runner“."
       },
       "tasks": "Aufgaben"
     },
@@ -2546,16 +2546,16 @@
       "rounds": "{count} Runde|{count} Runden",
       "empty": {
         "title": "Keine Aufgabe hinter dieser Zahl",
-        "text": "Zeitraum oder Filter können sich geändert haben. Gehe zurück zu den Ergebnissen und wähle eine Zahl."
+        "text": "Vielleicht haben sich Zeitraum oder Filter geändert. Gehe zurück zu den Ergebnissen und wähle eine Zahl."
       },
       "metric": {
         "returned": "Rückgaben",
-        "not_first_pass": "Zuerst zurückgegeben",
+        "not_first_pass": "Im ersten Versuch zurückgegeben",
         "rounds": "Erledigte Aufgaben",
         "failed": "Fehlgeschlagene Läufe",
         "repeated": "Wiederholte Läufe",
         "check_failed": "Fehlgeschlagene Checks",
-        "check_repeated": "Wiederholt bestandene Checks",
+        "check_repeated": "Beim Wiederholen bestandene Checks",
         "finding": "Befunde der Agenten"
       },
       "reason": {
@@ -2572,10 +2572,10 @@
     },
     "unknown": "nicht bekannt",
     "follows": {
-      "period": "Folgt nur dem Zeitraum: die ganze Installation.",
-      "project": "Folgt dem Zeitraum und dem Projekt.",
-      "runner": "Folgt dem Zeitraum und dem Runner.",
-      "account": "Folgt dem Zeitraum und dem Konto."
+      "period": "Ganze Installation, gefiltert nur nach Zeitraum.",
+      "project": "Gefiltert nach Zeitraum und Projekt.",
+      "runner": "Gefiltert nach Zeitraum und Runner.",
+      "account": "Gefiltert nach Zeitraum und Konto."
     },
     "today": {
       "title": "Aufgaben heute",
@@ -2595,7 +2595,7 @@
       "running": "In Arbeit",
       "checking": "Wird geprüft",
       "runner": "Wartet auf einen Runner",
-      "limit": "Wartet an einem Limit",
+      "limit": "Wartet auf ein Limit",
       "dependency": "Wartet auf eine andere Aufgabe",
       "person": "Wartet auf dich",
       "orchestrator": "Wartet auf den Orchestrator",
@@ -2620,35 +2620,35 @@
     },
     "reading": {
       "title": "Was die Arbeit aufhält",
-      "text": "Feste Regeln über die aufgezeichneten Zahlen der ganzen Installation, weil Slots, Hosts und Konten allen Projekten dienen.",
-      "quota": "Das niedrigste verbleibende Limit war {left} auf dem Konto {account}.",
-      "too_little_history": "Von diesem Zeitraum sind nur {recorded} aufgezeichnet: zu wenig für eine Einschätzung.",
-      "more_slots": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Die Hosts haben Luft: mehr Slots helfen.",
-      "slots_full_host_busy": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Der Runner {runner} war dabei ausgelastet: CPU {cpu}, Arbeitsspeicher {memory}.",
-      "slots_full_host_unknown": "Alle Slots waren {full} der Zeit belegt, und Aufgaben warteten {median} auf einen Runner. Die Auslastung der Hosts ist nicht bekannt.",
-      "runner_missing": "Aufgaben warteten {held} ohne nutzbaren Runner ({share} der aufgehaltenen Zeit), meist weil {reason}.",
-      "limit": "Aufgaben warteten {held} an einem Limit ({share} der aufgehaltenen Zeit). {quota}",
-      "person": "Aufgaben warteten {held} auf dich ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
-      "orchestrator": "Aufgaben warteten {held} auf den Orchestrator ({share} der aufgehaltenen Zeit). Der Median der Wartezeit ({median}) und das langsamste Zehntel ({slow}) zählen die beendeten Wartezeiten.",
-      "dependency": "Aufgaben warteten {held} auf andere Aufgaben ({share} der aufgehaltenen Zeit).",
-      "paused": "Aufgaben warteten {held}, während der Scheduler pausiert war ({share} der aufgehaltenen Zeit).",
-      "little_work": "Die Slots waren zu {use} genutzt. Bei einem Median der Wartezeit auf einen Runner von {median} war Platz für mehr Arbeit.",
-      "not_recorded": "{share} der aufgehaltenen Zeit hat keinen aufgezeichneten Grund, deshalb kann diese Einschätzung eine Ursache übersehen.",
-      "nothing_stands_out": "Nichts fällt auf. Für die Slots ({use} genutzt) und die Wartezeit auf einen Runner (Median {median}) greift keine Regel."
+      "text": "Feste Regeln werten die aufgezeichneten Zahlen der ganzen Installation aus, weil sich alle Projekte Slots, Hosts und Konten teilen.",
+      "quota": "Am wenigsten übrig war auf dem Konto {account}: {left}.",
+      "too_little_history": "Aufgezeichnet sind von diesem Zeitraum nur {recorded}, das ist zu wenig für eine Einschätzung.",
+      "more_slots": "Alle Slots waren {full} der Zeit belegt, und Aufgaben mussten auf einen Runner warten (Median: {median}). Die Hosts haben noch Luft, deshalb würden mehr Slots helfen.",
+      "slots_full_host_busy": "Alle Slots waren {full} der Zeit belegt, und Aufgaben mussten auf einen Runner warten (Median: {median}). Dabei war der Runner {runner} ausgelastet (CPU: {cpu}, Arbeitsspeicher: {memory}).",
+      "slots_full_host_unknown": "Alle Slots waren {full} der Zeit belegt, und Aufgaben mussten auf einen Runner warten (Median: {median}). Wie stark die Hosts ausgelastet waren, ist nicht bekannt.",
+      "runner_missing": "Aufgaben warteten {held} ohne nutzbaren Runner ({share} der gesamten Wartezeit). Häufigster Grund: {reason}.",
+      "limit": "Aufgaben warteten {held} auf ein Limit ({share} der gesamten Wartezeit). {quota}",
+      "person": "Aufgaben warteten {held} auf dich ({share} der gesamten Wartezeit). In den Median ({median}) und das langsamste Zehntel ({slow}) fließen nur beendete Wartezeiten ein.",
+      "orchestrator": "Aufgaben warteten {held} auf den Orchestrator ({share} der gesamten Wartezeit). In den Median ({median}) und das langsamste Zehntel ({slow}) fließen nur beendete Wartezeiten ein.",
+      "dependency": "Aufgaben warteten {held} auf andere Aufgaben ({share} der gesamten Wartezeit).",
+      "paused": "Aufgaben warteten {held}, während der Scheduler pausiert war ({share} der gesamten Wartezeit).",
+      "little_work": "Die Slots waren zu {use} genutzt, und die Wartezeit auf einen Runner war kurz (Median: {median}). Es war also Platz für mehr Arbeit.",
+      "not_recorded": "Für {share} der gesamten Wartezeit ist kein Grund aufgezeichnet, deshalb kann dieser Einschätzung eine Ursache entgehen.",
+      "nothing_stands_out": "Nichts fällt auf. Zu den Slots und zur Wartezeit auf einen Runner greift keine Regel (Slots genutzt: {use}, Median der Wartezeit: {median})."
     },
     "tasks": {
       "title": "Offene Aufgaben nach Zustand",
-      "text": "Die mittlere Zahl offener Aufgaben pro Zeitabschnitt, danach, was sie tun oder worauf sie warten. Zeige auf ein Diagramm, um eine Zeit in allen Diagrammen zu markieren. Die Pfeiltasten bewegen die Markierung, Escape entfernt sie.",
+      "text": "Wie viele Aufgaben pro Abschnitt im Schnitt offen waren und was sie taten oder worauf sie warteten. Zeigst du auf ein Diagramm, wird die Zeit in allen markiert. Die Pfeiltasten verschieben die Markierung, Escape entfernt sie.",
       "chartLabel": "Gestapelte Balken der offenen Aufgaben nach Zustand",
-      "caption": "Offene Aufgaben nach Zustand, Mittel pro Zeitabschnitt",
+      "caption": "Offene Aufgaben nach Zustand, Durchschnitt pro Zeitabschnitt",
       "otherReasons": "Sonstiges, nach Grund",
-      "recordedSince": "Aufgezeichnet seit {time}. Frühere Zeiten sind unbekannt.",
+      "recordedSince": "Die Aufzeichnung läuft seit {time}. Was davor war, ist nicht bekannt.",
       "nothingRecorded": "Noch ist kein Verlauf aufgezeichnet.",
       "empty": "In diesem Zeitraum ist keine offene Aufgabe aufgezeichnet."
     },
     "waits": {
       "title": "Wartezeiten",
-      "text": "Wartezeiten, die im Zeitraum endeten. Das Warten auf einen Runner zählt die Zeit mit einem anderen Grund nicht mit, etwa einer Abhängigkeit.",
+      "text": "Gezählt werden die Wartezeiten, die im Zeitraum endeten. Beim Warten auf einen Runner zählt die Zeit nicht mit, in der die Aufgabe noch einen anderen Grund zum Warten hatte, etwa eine Abhängigkeit.",
       "who": "Warten auf",
       "median": "Median",
       "slow": "Langsamstes Zehntel",
@@ -2659,53 +2659,53 @@
         "runner": "Einen Runner",
         "person": "Dich",
         "orchestrator": "Den Orchestrator",
-        "startToDone": "Start bis erledigt"
+        "startToDone": "Vom Start bis erledigt"
       }
     },
     "cpu": {
       "title": "CPU",
       "text": "Die mittlere CPU-Auslastung pro Runner.",
-      "chartLabel": "Linien der CPU-Auslastung der Runner",
+      "chartLabel": "CPU-Auslastung der Runner als Linien",
       "empty": "In diesem Zeitraum hat kein Host seine CPU gemeldet.",
-      "hidden": "{count} weiterer Runner mit niedrigerer Auslastung ist nicht gezeichnet. | {count} weitere Runner mit niedrigerer Auslastung sind nicht gezeichnet."
+      "hidden": "{count} weiterer Runner mit niedrigerer Auslastung wird nicht angezeigt. | {count} weitere Runner mit niedrigerer Auslastung werden nicht angezeigt."
     },
     "memory": {
       "title": "Arbeitsspeicher",
-      "text": "Der mittlere belegte Anteil des Arbeitsspeichers pro Runner.",
-      "chartLabel": "Linien der Speicherbelegung der Runner",
+      "text": "Wie viel von seinem Arbeitsspeicher jeder Runner im Schnitt belegt hat.",
+      "chartLabel": "Speicherbelegung der Runner als Linien",
       "empty": "In diesem Zeitraum hat kein Host seinen Arbeitsspeicher gemeldet.",
-      "hidden": "{count} weiterer Runner mit niedrigerer Auslastung ist nicht gezeichnet. | {count} weitere Runner mit niedrigerer Auslastung sind nicht gezeichnet."
+      "hidden": "{count} weiterer Runner mit niedrigerer Auslastung wird nicht angezeigt. | {count} weitere Runner mit niedrigerer Auslastung werden nicht angezeigt."
     },
     "quota": {
       "title": "Verbleibendes Limit",
-      "text": "Der kleinste Rest jedes Kontos über seine Limits.",
-      "chartLabel": "Linien der verbleibenden Limits der Konten",
-      "empty": "In diesem Zeitraum wurde kein Limit gelesen.",
-      "hidden": "{count} weiteres Konto mit mehr verbleibendem Limit ist nicht gezeichnet. | {count} weitere Konten mit mehr verbleibendem Limit sind nicht gezeichnet."
+      "text": "Wie viel jedem Konto bei seinem knappsten Limit mindestens übrig blieb.",
+      "chartLabel": "Verbleibende Limits der Konten als Linien",
+      "empty": "Aus diesem Zeitraum gibt es keinen Messwert zu einem Limit.",
+      "hidden": "{count} weiteres Konto mit mehr verbleibendem Limit wird nicht angezeigt. | {count} weitere Konten mit mehr verbleibendem Limit werden nicht angezeigt."
     },
     "days": {
       "title": "Angelegt und geschlossen pro Tag",
       "text": "Angelegte, erledigte und abgebrochene Aufgaben pro Tag.",
-      "chartLabel": "Linien der pro Tag angelegten, erledigten und abgebrochenen Aufgaben",
+      "chartLabel": "Pro Tag angelegte, erledigte und abgebrochene Aufgaben als Linien",
       "opened": "Angelegt",
       "done": "Erledigt",
       "canceled": "Abgebrochen"
     },
-    "utcDays": "Die Tage sind in UTC, weil der Server die Zeitzone {zone} nicht kennt.",
+    "utcDays": "Die Tage richten sich nach UTC, weil der Server die Zeitzone {zone} nicht kennt.",
     "opinions": "Meinungen",
     "orchestrator": {
-      "text": "Was der Orchestrator in diesem Zeitraum getan hat, über alle Projekte. Diese Ansicht folgt nur dem Zeitraum, nicht dem Projekt, dem Konto und dem Runner.",
+      "text": "Was der Orchestrator in diesem Zeitraum in allen Projekten getan hat. Diese Ansicht richtet sich nur nach dem Zeitraum, die Filter für Projekt, Konto und Runner wirken hier nicht.",
       "notRecorded": "Nicht erfasst",
       "empty": {
-        "title": "Keine Arbeit des Orchestrators",
+        "title": "Keine Aktivität des Orchestrators",
         "text": "In diesem Zeitraum gibt es keinen Durchgang, keine Entscheidung und keine Antwort. Wähle einen längeren Zeitraum."
       },
       "turns": {
         "title": "Durchgänge und Kosten",
-        "text": "Ein Durchgang zählt nach der Zeit, zu der er angelegt wurde, mit Tokens und Kosten all seiner Läufe. Eine externe Sitzung meldet keinen Verbrauch.",
+        "text": "Gezählt werden alle Durchgänge, die in diesem Zeitraum angelegt wurden. Für jeden Durchgang zählen die Tokens und Kosten aller zugehörigen Läufe. Eine externe Sitzung meldet keinen Verbrauch.",
         "caption": "Durchgänge des Orchestrators mit Tokens und Kosten",
         "kind": "Durchgang",
-        "sort": "Sortieren",
+        "sort": "Einsortieren",
         "decide": "Entscheiden",
         "external": "Externe Sitzung",
         "turns": "Durchgänge",
@@ -2717,10 +2717,10 @@
       },
       "decisions": {
         "title": "Entscheidungen",
-        "text": "Aktionen zählen nach der Zeit, zu der sie angelegt wurden. Eine zurückgenommene Aktion zählt auch als allein oder angenommen.",
+        "text": "Gezählt werden alle Aktionen, die in diesem Zeitraum angelegt wurden. Eine zurückgenommene Aktion zählt außerdem als allein ausgeführt oder angenommen.",
         "caption": "Entscheidungen nach Art der Aktion",
         "action": "Art der Aktion",
-        "now": "Befugnis jetzt: {mode}",
+        "now": "Aktuelle Befugnis: {mode}",
         "alone": "Allein",
         "accepted": "Angenommen",
         "passed_on": "Weitergegeben",
@@ -2730,8 +2730,8 @@
         "change": "Befugnisse ändern"
       },
       "answers": {
-        "title": "Deine Zeit bis zur Antwort",
-        "text": "Antworten zählen nach der Zeit, zu der du sie gegeben hast. Das langsamste Zehntel ist die Zeit, die 9 von 10 Antworten nicht überschritten haben.",
+        "title": "Deine Antwortzeiten",
+        "text": "Gezählt werden alle Antworten, die du in diesem Zeitraum gegeben hast. Als langsamstes Zehntel steht hier die Zeit, die 9 von 10 Antworten nicht überschritten haben.",
         "caption": "Median und langsamstes Zehntel der Zeit bis zur Antwort",
         "kind": "Antwort auf",
         "total": "Alle",
@@ -2906,14 +2906,14 @@
       "taken_back": "Zurückgenommen"
     },
     "noWayBack": {
-      "not_done": "Es wurde nichts getan, also gibt es nichts zurückzunehmen.",
+      "not_done": "Weil nichts getan wurde, gibt es auch nichts zurückzunehmen.",
       "no_way_back": "Diese Aktion lässt sich nicht zurücknehmen.",
       "task_finished": "Die Aufgabe ist beendet, deshalb bleibt die Aktion bestehen.",
       "task_in_backlog": "Die Aufgabe liegt im Backlog. Starte sie zuerst und nimm die Aktion dann zurück.",
       "merged": "Die Arbeit ist gemergt, deshalb bleibt die Aktion bestehen.",
-      "step_not_agent": "Der Workflow hat keinen Agentenschritt, zu dem die Aufgabe zurück kann.",
-      "hold_ended": "Die Zurückstellung ist beendet, es gibt nichts zurückzunehmen.",
-      "round_finished": "Die Runde ist fertig und ihre Kosten sind angefallen, deshalb bleibt die Aktion bestehen.",
+      "step_not_agent": "Der Workflow hat keinen Agentenschritt, zu dem die Aufgabe zurückgehen könnte.",
+      "hold_ended": "Weil die Zurückstellung schon beendet ist, gibt es nichts zurückzunehmen.",
+      "round_finished": "Die Aktion bleibt bestehen, weil die Runde fertig ist und ihre Kosten schon angefallen sind.",
       "backlog_changed": "Die Aufgabe wurde seitdem ins Backlog gelegt oder gestartet, deshalb bleibt die Aktion bestehen."
     },
     "operation": {
@@ -2968,7 +2968,7 @@
       "until_task_id": "Bis diese Aufgabe erledigt ist",
       "level": "Benachrichtigung",
       "model": "Modell",
-      "max_runs": "Läufe höchstens",
+      "max_runs": "Höchstzahl der Läufe",
       "workflow_id": "Workflow",
       "priority_group_id": "Prioritätsgruppe",
       "removed_person_steps": "Schritte einer Person, die wegfallen",
@@ -2979,16 +2979,16 @@
     "settings": {
       "text": "Wähle, wer den Orchestrator ausführt und was er darf. Jede Aktion wird mit ihrem Grund protokolliert.",
       "mode": "Modus",
-      "modeHint": "Wähle „Eingebaut“, damit ein Agent dieser Installation den Chat beantwortet, oder „Externe Sitzung“, damit eine Sitzung mit dem Token arbeitet, die mit windkraft orchestrator wait wartet. Bei „Aus“ läuft nichts, und ein Text auf der Startseite wird zu einer Aufgabe.",
+      "modeHint": "Bei „Eingebaut“ beantwortet ein Agent dieser Installation den Chat. Bei „Externe Sitzung“ übernimmt das eine Sitzung, die das Token hat und mit windkraft orchestrator wait wartet. Bei „Aus“ läuft nichts, und ein Text auf der Startseite wird zu einer Aufgabe.",
       "saved": "Orchestrator gespeichert",
       "authority": "Befugnisse",
       "authorityText": "Wähle für jede Art von Aktion, ob der Orchestrator sie allein ausführt, dir zur Annahme vorschlägt oder nie ausführt.",
-      "fixed": "{mode}, fest",
-      "person": "Alles andere bleibt bei einer Person, darunter: ein Limit senken, die Rückfragestufe und der Branch einer Aufgabe, Anweisungen und Regeln eines Workflows, Projekte, Runner, Konten, Tokens und diese Einstellungen.",
+      "fixed": "{mode}, nicht änderbar",
+      "person": "Alles, was hier nicht aufgeführt ist, bleibt Personen vorbehalten. Nur sie dürfen ein Limit senken, die Rückfragestufe oder den Branch einer Aufgabe ändern oder die Anweisungen und Regeln eines Workflows bearbeiten. Das gilt auch für alle weiteren Änderungen an Projekten, Runnern, Konten, Tokens und diesen Einstellungen.",
       "log": "Vorschläge und Protokoll anzeigen",
       "token": {
         "title": "Token",
-        "text": "Erstelle das eine Token und gib es der externen Sitzung. Ein neues Token ersetzt das alte.",
+        "text": "Für die externe Sitzung gibt es genau ein Token. Erstelle es und gib es der Sitzung. Ein neues Token ersetzt das alte.",
         "none": "Es gibt kein Token.",
         "create": "Token erstellen",
         "replace": "Token ersetzen",
@@ -3002,13 +3002,13 @@
         "dialogHint": "Kopiere das Token jetzt. Es wird nur einmal angezeigt."
       },
       "noReaction": "Minuten ohne Reaktion",
-      "noReactionHint": "Wähle, nach wie vielen Minuten ein Eintrag zu dir kommt, mit dem der Orchestrator nichts tut. Von 5 bis 10080.",
+      "noReactionHint": "Wähle, nach wie vielen Minuten ein Eintrag zu dir kommt, wenn der Orchestrator nichts damit tut. Möglich sind 5 bis 10080.",
       "noReactionSave": "Minuten speichern",
       "limit": "Tageslimit in USD",
-      "limitHint": "Lege fest, wie viel die Durchgänge pro UTC-Tag höchstens kosten dürfen. Ohne Wert gibt es kein Limit. Ein Lauf ohne Kosten zählt nicht: Sein Modell hat keinen Preis, oder er hat keine Tokens gespeichert.",
+      "limitHint": "Lege fest, wie viel die Durchgänge pro UTC-Tag höchstens kosten dürfen. Ohne Wert gibt es kein Limit. Ein Lauf ohne Kosten zählt nicht, weil sein Modell keinen Preis hat oder er keine Tokens gespeichert hat.",
       "models": {
         "title": "Modelle",
-        "text": "Wähle, was die zwei Stufen des eingebauten Orchestrators ausführt. Ohne eigene Wahl nimmt eine Stufe den Standard der Installation.",
+        "text": "Wähle, womit die zwei Stufen des eingebauten Orchestrators laufen. Ohne eigene Wahl nimmt eine Stufe den Standard der Installation.",
         "sort_run": "Eigene Wahl für das kleine Modell",
         "sort_runHint": "Es sortiert deine neuen Nachrichten ein.",
         "decide_run": "Eigene Wahl für das starke Modell",
@@ -3034,7 +3034,7 @@
         "ruleHint": "Ein Satz.",
         "project": "Gilt für",
         "allProjects": "Alle Projekte",
-        "conflict": "Die Regel wurde nicht gespeichert: Es gibt höchstens 100 Regeln, und die eingeschalteten müssen in 16.000 Byte passen. Schalte zuerst eine aus, kürze oder lösche sie.",
+        "conflict": "Die Regel wurde nicht gespeichert: Es gibt höchstens 100 Regeln, und die eingeschalteten müssen in 16.000 Byte passen. Schalte zuerst eine Regel aus, kürze sie oder lösche sie.",
         "import": {
           "open": "Mehrere Regeln anlegen",
           "title": "Mehrere Regeln anlegen",
@@ -3068,7 +3068,7 @@
         "export": {
           "open": "Exportieren",
           "title": "Regeln exportieren",
-          "description": "Kopiere oder lade die eingeschalteten Regeln herunter, um sie in einer anderen Installation anzulegen. Ausgeschaltete Regeln fehlen darin.",
+          "description": "Kopiere die eingeschalteten Regeln oder lade sie herunter, um sie in einer anderen Installation anzulegen. Ausgeschaltete Regeln fehlen darin.",
           "text": "Exportierter Text",
           "copy": "Kopieren",
           "download": "Herunterladen",
@@ -3105,46 +3105,46 @@
       "accepted": "Vorschlag angenommen",
       "declined": "Vorschlag abgelehnt",
       "takenBack": "Aktion zurückgenommen",
-      "unseen": "Dieser Vorschlag beantwortet eine Fassung der Aufgabe, die hier nicht zu sehen ist. Du kannst ihn deshalb nicht annehmen.",
+      "unseen": "Dieser Vorschlag bezieht sich auf eine Fassung der Aufgabe, die hier nicht zu sehen ist, deshalb kannst du ihn nicht annehmen.",
       "never": "Die Befugnis für diese Art von Aktion steht auf „Nie“. Ändere sie in den Einstellungen oder lehne den Vorschlag ab."
     },
     "accept": {
       "title": "Diesen Vorschlag annehmen?",
-      "text": "Er beendet laufende Arbeit von {name}."
+      "text": "Damit endet die laufende Arbeit an {name}."
     },
     "decline": {
       "title": "Vorschlag ablehnen",
-      "text": "Es wird nichts ausgeführt. Der Eintrag bleibt im Protokoll.",
+      "text": "Es wird nichts ausgeführt, und der Eintrag bleibt im Protokoll.",
       "comment": "Kommentar (optional)"
     },
     "takeBack": {
       "title": "Aktion zurücknehmen",
       "comment": "Was der Agent anders machen soll",
-      "step": "Die Aufgabe geht zum früheren Agentenschritt zurück. Ein laufender Lauf oder eine laufende Prüfung wird gestoppt, und der Agent liest deinen Kommentar.",
+      "step": "Die Aufgabe geht zum früheren Agentenschritt zurück, wo der Agent deinen Kommentar liest. Ein laufender Lauf oder eine laufende Prüfung wird dabei gestoppt.",
       "createdTask": "Die angelegte Aufgabe wird abgebrochen.",
-      "startedTask": "Ein Lauf der angelegten Aufgabe hat schon begonnen. Der Abbruch der Aufgabe stoppt ihn.",
-      "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt. Die abgebrochene bleibt abgebrochen.",
-      "values": "Die Werte von vor der Aktion kommen zurück, außer jemand hat sie seitdem geändert.",
-      "parkedTask": "Die Aufgabe startet wieder, und ein neuer Lauf kann beginnen. Ein gestoppter Lauf wird nicht fortgesetzt.",
-      "activatedTask": "Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf stoppt. Die Aufgabe ist danach zurückgestellt, der Orchestrator startet sie also erst, wenn die Zurückstellung endet.",
-      "round": "Die Runde wird abgebrochen. Laufende Läufe stoppen, wartende starten nicht mehr. Der bisherige Verbrauch bleibt erfasst."
+      "startedTask": "Für die angelegte Aufgabe hat schon ein Lauf begonnen, der mit dem Abbruch der Aufgabe gestoppt wird.",
+      "canceledTask": "Im Backlog entsteht eine neue Aufgabe mit demselben Inhalt, die alte bleibt abgebrochen.",
+      "values": "Die Werte von vor der Aktion werden wiederhergestellt, außer wenn sie seitdem jemand geändert hat.",
+      "parkedTask": "Die Aufgabe startet wieder, sodass ein neuer Lauf beginnen kann. Ein gestoppter Lauf wird nicht fortgesetzt.",
+      "activatedTask": "Die Aufgabe geht zurück ins Backlog, und ein laufender Lauf wird gestoppt. Danach ist sie zurückgestellt, sodass der Orchestrator sie erst startet, wenn die Zurückstellung endet.",
+      "round": "Mit dem Abbruch der Runde stoppen die laufenden Läufe, und die wartenden starten nicht mehr. Was bis dahin verbraucht wurde, bleibt erfasst."
     },
     "notReacting": {
       "title": "Der Orchestrator reagiert nicht",
       "limitTitle": "Das Tageslimit des Orchestrators ist erreicht",
-      "failed_turns": "Seit {time}: Seine letzten Durchgänge sind fehlgeschlagen. Seine Einträge kommen zu dir. Beantworte sie selbst und suche die Ursache im Protokoll.",
-      "no_call": "Seit {time}: Die externe Sitzung meldet sich nicht. Ihre Einträge kommen zu dir. Starte die Sitzung neu oder beantworte sie selbst.",
-      "daily_limit": "Seit {time}. Seine Einträge kommen zu dir, bis das Limit wieder frei ist. Beantworte sie selbst oder warte bis zum nächsten Tag.",
+      "failed_turns": "Seit {time} kommen seine Einträge zu dir, weil seine letzten Durchgänge fehlgeschlagen sind. Beantworte sie selbst und suche die Ursache im Protokoll.",
+      "no_call": "Seit {time} meldet sich die externe Sitzung nicht, deshalb kommen ihre Einträge zu dir. Starte die Sitzung neu oder beantworte die Einträge selbst.",
+      "daily_limit": "Seit {time} kommen seine Einträge zu dir, bis das Limit wieder frei ist. Beantworte sie selbst oder warte bis zum nächsten Tag.",
       "link": "Orchestrator anzeigen"
     },
     "actionState": {
       "pending": "Noch nicht ausgeführt",
       "done": "Erledigt",
       "proposed": "Wartet auf dich",
-      "refused": "Abgelehnt",
+      "refused": "Verweigert",
       "failed": "Fehlgeschlagen",
       "dropped": "Verworfen",
-      "declined": "Zurückgewiesen",
+      "declined": "Abgelehnt",
       "taken_back": "Zurückgenommen"
     },
     "clearFilters": "Filter zurücksetzen",
@@ -3462,7 +3462,7 @@
   },
   "usageReview": {
     "title": "Verbrauchsprüfungen",
-    "text": "Eine Verbrauchsprüfung ist ein kurzer Agentenlauf über den Verbrauch eines Zeitraums. Sie nennt höchstens fünf Verschwendungen, jede mit einer wahrscheinlichen Ursache und einem Vorschlag. Jede Prüfung kostet Tokens.",
+    "text": "Eine Verbrauchsprüfung ist ein kurzer Lauf, in dem ein Agent den Verbrauch eines Zeitraums untersucht. Er nennt höchstens fünf Verschwendungen, jede mit einer wahrscheinlichen Ursache und einem Vorschlag. Jede Prüfung kostet selbst Tokens.",
     "back": "Verbrauchsprüfungen",
     "toUsage": "Verbrauch",
     "rangeLabel": "Zu prüfender Zeitraum",
@@ -3473,7 +3473,7 @@
     },
     "start": "Jetzt prüfen",
     "started": "Die Prüfung wurde gestartet",
-    "open": "Eine Prüfung ist offen. Die nächste lässt sich starten, wenn sie fertig ist.",
+    "open": "Eine Prüfung ist noch offen. Sobald sie fertig ist, kannst du die nächste starten.",
     "empty": {
       "title": "Noch keine Verbrauchsprüfung",
       "text": "Starte hier eine Prüfung der letzten 7 Tage oder schalte die wöchentliche Prüfung in den Einstellungen ein."
@@ -3481,7 +3481,7 @@
     "listLabel": "Verbrauchsprüfungen, neueste zuerst",
     "of": "{from} bis {to}",
     "weekly": "Wöchentliche Prüfung",
-    "requestedBy": "Angefragt von {user}",
+    "requestedBy": "Angefordert von {user}",
     "findings": "Keine Verschwendung genannt | 1 Verschwendung genannt | {count} Verschwendungen genannt",
     "largest": "Größte Verschwendung",
     "state": {
@@ -3491,8 +3491,8 @@
       "failed": "Fehlgeschlagen"
     },
     "waiting": "Die Prüfung wartet auf ein Konto, das ihren Lauf übernehmen kann.",
-    "running": "Ein Agent liest die Zahlen. Der Bericht erscheint hier, wenn der Lauf endet.",
-    "comment": "Was der Agent sagt",
+    "running": "Ein Agent liest die Zahlen. Sobald der Lauf fertig ist, erscheint hier der Bericht.",
+    "comment": "Anmerkung des Agenten",
     "totals": {
       "title": "Summen des Zeitraums",
       "tokens": "Tokens",
@@ -3500,12 +3500,12 @@
       "runs": "Läufe",
       "accounts": "Aufteilung nach Konto",
       "noUsage": "Läufe ohne gemeldeten Verbrauch: {count}. Ihre Tokens fehlen in diesen Zahlen.",
-      "missingSignals": "Signale, die nicht in die Eingabe kamen, die mit den wenigsten Tokens: {count}."
+      "missingSignals": "Die Signale mit den wenigsten Tokens passten nicht in die Eingabe und wurden weggelassen: {count}."
     },
     "wastes": {
       "title": "Verschwendungen",
       "none": "Diese Prüfung nennt keine Verschwendung.",
-      "overlap": "Ein Lauf kann bei mehreren Verschwendungen zählen, ihre Zahlen ergeben also keine Summe.",
+      "overlap": "Weil ein Lauf zu mehreren Verschwendungen zählen kann, lassen sich ihre Zahlen nicht addieren.",
       "cause": "Wahrscheinliche Ursache",
       "proposal": "Vorschlag",
       "task": "Aufgabe",
@@ -3525,7 +3525,7 @@
       "project": "Projekt {name}",
       "task": "Aufgabe {name}",
       "failed": "Fehlgeschlagene Läufe: {name}",
-      "after_failure": "Läufe nach einem Fehler im Schritt {name}",
+      "after_failure": "Läufe nach einem Fehlschlag im Schritt {name}",
       "another_round": "Weitere Runde im Schritt {name}",
       "blocked": "Blockierte Läufe im Schritt {name}",
       "canceled": "Abgebrochene Aufgaben: {name}",
@@ -3552,11 +3552,11 @@
       "merged": "Gemergte Pull Requests",
       "tokensPerMerge": "Tokens pro gemergtem Pull Request",
       "count": "Anzahl",
-      "passedOnRepeat": "Beim Wiederholen grün",
+      "passedOnRepeat": "Beim Wiederholen bestanden",
       "done": "Erledigt",
       "backlog": "Im Backlog",
       "duplicate": "Als Duplikat abgelehnt",
-      "notWanted": "Als nicht gewünscht abgelehnt",
+      "notWanted": "Als nicht gewollt abgelehnt",
       "notRecorded": "Ohne Grund abgelehnt",
       "mergedWithLines": "Gemergte Aufgaben mit Zeilenzahlen",
       "linesAdded": "Hinzugefügte Zeilen",
@@ -3578,7 +3578,7 @@
     },
     "create": {
       "title": "Aufgabe anlegen",
-      "text": "windkraft schreibt die Beschreibung: die Verschwendung mit ihren Zahlen, die Ursache und den Vorschlag. Die Aufgabe startet wie eine aus „Neue Aufgabe“.",
+      "text": "windkraft schreibt die Beschreibung aus der Verschwendung mit ihren Zahlen, der Ursache und dem Vorschlag. Die Aufgabe startet wie eine, die du über „Neue Aufgabe“ anlegst.",
       "titleLabel": "Titel",
       "proposal": "Vorschlag",
       "project": "Projekt",
@@ -3596,7 +3596,7 @@
       "none": "In diesem Zeitraum wurde keine Aufgabe erledigt.",
       "notRecorded": "Nicht erfasst",
       "unknown": "Erledigte Aufgaben mit unbekannter Wartezeit: {count}. Sie fehlen in der Wartezeit.",
-      "difference": "Zählt die in diesem Zeitraum erledigten Aufgaben mit all ihren Wartezeiten. „Wartet auf dich“ in der Aktivität zählt auch Aufgaben, die Aufmerksamkeit brauchen, und Aufgaben, die nicht erledigt sind.",
+      "difference": "Diese Zahl erfasst alle Wartezeiten der Aufgaben, die in diesem Zeitraum erledigt wurden. „Wartet auf dich“ in der Aktivität zählt außerdem Aufgaben, die Aufmerksamkeit brauchen, und Aufgaben, die noch nicht erledigt sind.",
       "holdUps": "Engpässe in der Aktivität öffnen"
     },
     "furtherPlugins": "und 1 weiteres | und {count} weitere"

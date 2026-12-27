@@ -417,7 +417,7 @@ test('the German page has the same sections', async ({ page }) => {
   await expect(page.getByTestId('usage-saved')).toContainText('Durch den Cache gespart')
   await expect(page.getByTestId('usage-cache-change')).toContainText('Prozentpunkte')
   await expect(page.getByRole('heading', { name: 'Kosten nach Art der Tokens' })).toBeVisible()
-  await expect(page.getByTestId('usage-week-forecasts')).toContainText('Bei diesem Tempo reicht es')
+  await expect(page.getByTestId('usage-week-forecasts')).toContainText('Bei diesem Tempo reicht das Limit')
 })
 
 for (const scheme of ['light', 'dark'] as const) {
