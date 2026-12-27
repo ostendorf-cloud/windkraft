@@ -3,6 +3,7 @@
 package agent
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // MaxLoginFile bounds both status checks and renewal copies.
@@ -29,38 +31,89 @@ func CodexCredentialID(data []byte) [sha256.Size]byte {
 	return id
 }
 
+// Decode fields by exact name. Decoding straight into a map silently
+// replaces duplicate fields, while Codex refuses to load them.
+type fields map[string]json.RawMessage
+
+func object(data []byte) fields {
+	if !utf8.Valid(data) || !json.Valid(data) {
+		return nil
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	if first, err := d.Token(); err != nil || first != json.Delim('{') {
+		return nil
+	}
+	out := fields{}
+	for d.More() {
+		name, err := d.Token()
+		key, ok := name.(string)
+		var raw json.RawMessage
+		if err != nil || !ok || out[key] != nil || d.Decode(&raw) != nil {
+			return nil
+		}
+		out[key] = raw
+	}
+	return out
+}
+
+func (f fields) present(key string) bool {
+	return f[key] != nil && string(f[key]) != "null"
+}
+
+func (f fields) strings(keys ...string) bool {
+	for _, key := range keys {
+		if f.present(key) && f[key][0] != '"' {
+			return false
+		}
+	}
+	return f != nil
+}
+
+func (f fields) text(key string) string {
+	var s string
+	if json.Unmarshal(f[key], &s) != nil {
+		return ""
+	}
+	return s
+}
+
 func parseCredential(data []byte) (string, [sha256.Size]byte) {
-	var auth map[string]json.RawMessage
 	var invalid [sha256.Size]byte
-	if len(data) > MaxLoginFile || json.Unmarshal(data, &auth) != nil {
+	if len(data) > MaxLoginFile {
 		return "", invalid
 	}
-	var mode, key string
+	auth := object(data)
 	var refreshed time.Time
-	for name, target := range map[string]any{"auth_mode": &mode, "OPENAI_API_KEY": &key, "last_refresh": &refreshed} {
-		if raw, ok := auth[name]; ok && json.Unmarshal(raw, target) != nil {
-			return "", invalid
-		}
+	if !auth.strings("auth_mode", "OPENAI_API_KEY") ||
+		auth.present("last_refresh") && json.Unmarshal(auth["last_refresh"], &refreshed) != nil {
+		return "", invalid
 	}
 	var access string
-	if raw, ok := auth["tokens"]; ok && string(raw) != "null" {
-		var tokens map[string]json.RawMessage
-		var id string
-		var refresh, account *string
-		if json.Unmarshal(raw, &tokens) != nil || json.Unmarshal(tokens["access_token"], &access) != nil || string(tokens["access_token"]) == "null" ||
-			json.Unmarshal(tokens["refresh_token"], &refresh) != nil || refresh == nil ||
-			json.Unmarshal(tokens["id_token"], &id) != nil || !validIDToken(id) {
+	if auth.present("tokens") {
+		tokens := object(auth["tokens"])
+		if !tokens.strings("access_token", "refresh_token", "account_id", "login_owner_id") ||
+			!tokens.present("access_token") || !tokens.present("refresh_token") || !validIDToken(tokens.text("id_token")) {
 			return "", invalid
 		}
-		if raw, ok := tokens["account_id"]; ok && json.Unmarshal(raw, &account) != nil {
-			return "", invalid
+		if tokens.present("oauth_provenance") {
+			p := object(tokens["oauth_provenance"])
+			if !p.strings("issuer", "client_id") || !p.present("issuer") || !p.present("client_id") {
+				return "", invalid
+			}
+		}
+		access = strings.TrimSpace(tokens.text("access_token"))
+	}
+	mode := auth.text("auth_mode")
+	if !auth.present("auth_mode") {
+		mode = "chatgpt"
+		if auth.present("OPENAI_API_KEY") {
+			mode = "apikey"
 		}
 	}
-	key, access = strings.TrimSpace(key), strings.TrimSpace(access)
-	if (mode == "apikey" || mode == "") && key != "" {
+	if key := strings.TrimSpace(auth.text("OPENAI_API_KEY")); mode == "apikey" && key != "" {
 		return KindAPIKey, sha256.Sum256([]byte(key))
 	}
-	if (mode == "" || mode == "chatgpt" || mode == "chatgptAuthTokens") && access != "" {
+	if (mode == "chatgpt" || mode == "chatgptAuthTokens") && access != "" {
 		return KindSubscription, sha256.Sum256([]byte(access))
 	}
 	return "", invalid
@@ -69,12 +122,26 @@ func parseCredential(data []byte) (string, [sha256.Size]byte) {
 // Codex decodes the claims when loading a file. The provider verifies the signature.
 func validIDToken(id string) bool {
 	parts := strings.Split(id, ".")
-	if len(parts) != 3 || parts[0] == "" || parts[2] == "" {
+	if len(parts) != 3 || parts[0] == "" || parts[2] == "" || strings.ContainsAny(parts[1], "\r\n") {
 		return false
 	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
-	var claims map[string]json.RawMessage
-	return err == nil && json.Unmarshal(payload, &claims) == nil && claims != nil
+	payload, err := base64.RawURLEncoding.Strict().DecodeString(parts[1])
+	claims := object(payload)
+	if err != nil || !claims.strings("email") {
+		return false
+	}
+	const profile = "https://api.openai.com/profile"
+	if claims.present(profile) && !object(claims[profile]).strings("email") {
+		return false
+	}
+	const auth = "https://api.openai.com/auth"
+	if !claims.present(auth) {
+		return true
+	}
+	a := object(claims[auth])
+	flag := string(a["chatgpt_account_is_fedramp"])
+	return a.strings("chatgpt_plan_type", "chatgpt_user_id", "user_id", "chatgpt_account_id") &&
+		(flag == "" || flag == "true" || flag == "false")
 }
 
 // CodexHome resolves the directory seen by a command with this environment.
