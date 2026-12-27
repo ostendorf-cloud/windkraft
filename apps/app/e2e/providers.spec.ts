@@ -405,7 +405,7 @@ test('a long name is given in German, dark, at phone width', async ({ page }) =>
   await page.goto('/de-DE/providers')
   await chooseFromMenu(page.getByTestId('provider-account-personal'), 'Bearbeiten')
   const dialog = page.getByRole('dialog', { name: 'Konto personal ändern' })
-  await expect(dialog).toContainText('Benennst du das Konto um')
+  await expect(dialog).toContainText('Wenn du das Konto umbenennst')
   await dialog.getByLabel('Kontoname').fill(long)
   await dialog.getByRole('button', { name: 'Speichern' }).click()
   await expect(dialog).toHaveCount(0)

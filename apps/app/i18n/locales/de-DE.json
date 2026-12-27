@@ -599,7 +599,7 @@
     },
     "empty": {
       "title": "Keine Workflows gefunden",
-      "text": "Ein Workflow listet die Schritte, die eine Aufgabe durchläuft, zum Beispiel Plan, Umsetzung und Review. Ein Workflow kommt mit windkraft, ist eine Kopie davon oder stammt aus einer YAML-Datei. Diese importiert, wer windkraft betreibt, mit dem Befehl windkraft. Wähle ihn dann in einem Projekt."
+      "text": "Ein Workflow legt fest, welche Schritte eine Aufgabe durchläuft, zum Beispiel Plan, Implement und Review. Du kannst im Projekt einen eingebauten Workflow oder eine Kopie davon wählen. Wer windkraft betreibt, kann mit dem Befehl windkraft auch Workflows aus YAML-Dateien importieren. Danach stehen sie im Projekt zur Auswahl."
     },
     "checkAction": {
       "wait_for_ci": "Auf CI warten",
@@ -621,7 +621,7 @@
     "lastSeen": "Zuletzt gesehen {time}",
     "empty": {
       "title": "Keine Runner gefunden",
-      "text": "Ein Runner ist ein Rechner, auf dem die Agenten für deine Aufgaben laufen. Registriere hier einen und starte ihn auf dem Rechner mit dem Token, das du bekommst."
+      "text": "Auf einem Runner arbeiten die Agenten an deinen Aufgaben. Registriere hier einen Runner und starte ihn mit dem neuen Token auf deinem Rechner."
     },
     "metrics": {
       "unknown": "–",
@@ -629,8 +629,8 @@
     },
     "status": {
       "notReady": "Nicht bereit: {cause}",
-      "refused": "Nimmt keine Läufe an bis {time}",
-      "refusedProject": "Nimmt bis {time} keine Läufe von {project} an",
+      "refused": "Nimmt bis {time} keine Läufe an",
+      "refusedProject": "Nimmt bis {time} keine Läufe für das Projekt {project} an",
       "disconnected": "Nicht verbunden seit {time}"
     },
     "slots": "{used} von {n} Slots | {used} von {n} Slot | {used} von {n} Slots",
@@ -643,15 +643,15 @@
       "login": "Git kann sich nicht anmelden",
       "host_key": "Git vertraut dem SSH-Host-Schlüssel nicht",
       "network": "der Git-Host ist nicht erreichbar",
-      "disk": "die Festplatte des Hosts ist voll oder nicht beschreibbar",
+      "disk": "die Festplatte des Hosts ist voll, fast voll oder nicht beschreibbar",
       "preflight": "die Prüfung des Hosts ist fehlgeschlagen"
     },
     "message": {
-      "versionMismatch": "{program} {version} ist nicht die geprüfte Version {verified}",
+      "versionMismatch": "{program} hat Version {version}, geprüft ist Version {verified}",
       "programUnavailable": "{program} fehlt oder startet nicht",
       "notSignedIn": "{program} ist nicht angemeldet",
-      "pluginMissing": "Das verlangte Plugin {plugin} fehlt",
-      "pluginVersion": "Das verlangte Plugin {plugin} hat nicht die Version {version}",
+      "pluginMissing": "Das erforderliche Plugin {plugin} fehlt",
+      "pluginVersion": "Das erforderliche Plugin {plugin} hat nicht die Version {version}",
       "gitMissing": "git fehlt oder startet nicht",
       "ghMissing": "gh fehlt",
       "ghLogin": "gh ist nicht angemeldet",
@@ -670,7 +670,7 @@
       "done": "Pausiert: Der Rechner kann ausgeschaltet werden"
     },
     "outside": {
-      "runsLeft": "{count} Lauf läuft noch. | {count} Läufe laufen noch.",
+      "runsLeft": "Noch {count} Lauf ist aktiv. | Noch {count} Läufe sind aktiv.",
       "checksLeft": "{count} Prüfung läuft noch. | {count} Prüfungen laufen noch.",
       "done": "Der Rechner kann ausgeschaltet werden.",
       "again": "Nimmt wieder Arbeit an: {time}."
@@ -679,11 +679,11 @@
   "hosts": {
     "empty": {
       "title": "Noch keine Hosts",
-      "text": "Ein Host ist ein Linux-Rechner, der einen Runner ausführt. Füge einen mit einem einzigen Befehl hinzu."
+      "text": "Ein Host ist ein Linux-Rechner, auf dem ein Runner läuft. Du kannst ihn mit einem einzigen Befehl hinzufügen."
     },
     "off": {
       "title": "Hosts sind aus",
-      "text": "Der Server hat keinen Hauptschlüssel für die gespeicherten GitHub-Zugangsdaten, die Hosts brauchen. Setze WINDKRAFT_HOSTS_SECRET (oder WINDKRAFT_HOSTS_SECRET_FILE) auf 32 Zufallsbytes in base64 und starte den Server neu."
+      "text": "Dem Server fehlt der Hauptschlüssel, um die GitHub-Zugangsdaten für die Hosts verschlüsselt zu speichern. Hinterlege 32 zufällige Bytes in Base64 über WINDKRAFT_HOSTS_SECRET oder WINDKRAFT_HOSTS_SECRET_FILE und starte den Server neu."
     }
   },
   "board": {
@@ -708,27 +708,27 @@
       "running": "Der Scheduler läuft.",
       "paused": "Der Scheduler ist pausiert.",
       "waiting": "{count} Aufgabe wartet auf einen freien Slot. | {count} Aufgaben warten auf einen freien Slot.",
-      "text": "Pausiere den Scheduler, damit keine neue Arbeit beginnt: Es startet kein neuer Lauf und keine neue Prüfung. Läufe, die schon laufen, enden normal.",
+      "text": "Wenn du den Scheduler pausierst, starten keine neuen Läufe oder Prüfungen. Bereits gestartete Läufe gehen normal zu Ende.",
       "pause": "Pausieren",
       "resume": "Fortsetzen",
       "pauseTitle": "Scheduler pausieren?",
-      "pauseLost": "Es startet kein neuer Lauf und keine neue Prüfung, bis du fortsetzt. Laufende Läufe enden normal.",
+      "pauseLost": "Bis du den Scheduler fortsetzt, starten keine neuen Läufe oder Prüfungen. Bereits gestartete Läufe gehen normal zu Ende.",
       "pausedDone": "Scheduler pausiert",
       "resumedDone": "Scheduler fortgesetzt",
       "slotsTitle": "Slots",
       "noSlots": "Noch kein Runner hat Slots. Registriere einen Runner und gib ihm Slots für ein Agentenprogramm.",
-      "slotsOf": "{running} von {slots} laufen",
+      "slotsOf": "{running} von {slots} belegt",
       "limitsTitle": "Pausen nach einem Nutzungslimit",
       "noLimits": "Im Moment ist kein Konto pausiert.",
-      "limitUntil": "{type} auf {account} ist bis {time} pausiert",
+      "limitUntil": "{type} ist für das Konto {account} bis {time} pausiert",
       "budgetsTitle": "Durch ein Budget gestoppt",
       "noBudgetStops": "Kein Konto hat sein Budget aufgebraucht.",
-      "budgetUntil": "{account} hat {spent} von {budget} ausgegeben und startet bis {time} keinen neuen Lauf",
-      "budgetUntilDay": "{account} hat {spent} von seinem Tagesbudget {budget} ausgegeben und startet bis {time} keinen neuen Lauf"
+      "budgetUntil": "Für das Konto {account} wurden {spent} von {budget} ausgegeben. Bis {time} starten keine neuen Läufe.",
+      "budgetUntilDay": "Für das Konto {account} wurden heute {spent} von {budget} ausgegeben. Das Tagesbudget ist aufgebraucht. Bis {time} starten keine neuen Läufe."
     },
     "suggestions": {
       "title": "Vorschläge",
-      "text": "Wenn ein Agent bei der Arbeit etwas findet, das sich verbessern ließe, kann er es vorschlagen. Wähle für jede Art von Idee das Projekt, in dem daraus eine neue Aufgabe entsteht.",
+      "text": "Wähle für jede Art von Vorschlag ein Projekt. Hat ein Agent bei der Arbeit eine Idee, legt er dafür in diesem Projekt eine neue Aufgabe an.",
       "none": "Keines",
       "save": "Speichern",
       "done": "Einstellungen gespeichert",
@@ -737,26 +737,26 @@
       "target": {
         "tool": {
           "label": "Ideen zu windkraft selbst",
-          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er eine Idee für windkraft selbst hat, zum Beispiel einen fehlenden Button oder einen schwer verständlichen Text. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+          "hint": "Der Agent schlägt zum Beispiel vor, in windkraft einen fehlenden Button zu ergänzen oder einen Text verständlicher zu formulieren. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
         },
         "prompt": {
           "label": "Ideen zu Prompts",
-          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er findet, dass der Prompt eines Workflow-Schritts sich ändern sollte, zum Beispiel weil die Anweisung leicht misszuverstehen war. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+          "hint": "Der Agent schlägt vor, den Prompt eines Workflow-Schritts zu ändern, etwa weil eine Anweisung missverständlich ist. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
         },
         "skill": {
           "label": "Ideen zu Skills",
-          "hint": "Wähle das Projekt, in dem ein Agent eine neue Aufgabe anlegt, wenn er sich einen neuen oder besseren Skill wünscht, zum Beispiel für einen Testaufbau, den er selbst herausfinden musste. Ohne Projekt bleibt die Idee ein Kommentar an der Aufgabe."
+          "hint": "Der Agent schlägt einen neuen oder besseren Skill vor, etwa weil er selbst herausfinden musste, wie man die Tests einrichtet. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
         }
       }
     },
     "appearance": {
       "title": "Sprache und Darstellung",
-      "text": "Wähle die Sprache und die Darstellung der App. Beides merkt sich dieser Browser, und das Kontomenü in der Seitenleiste bietet dieselben zwei Auswahlen."
+      "text": "Wähle Sprache und Darstellung der App. Dieser Browser speichert beides. Du kannst die Einstellungen auch im Kontomenü in der Seitenleiste ändern."
     },
     "tokens": {
       "title": "API-Tokens",
-      "text": "Mit einem Token nutzt ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten, zum Beispiel um Aufgaben mit dem Kommandozeilenprogramm anzulegen. Für manches braucht es dich in der Web-App, zum Beispiel um ein Konzept freizugeben.",
-      "empty": "Du hast keine API-Tokens. Erstelle eins, damit sich ein Tool als du anmelden kann.",
+      "text": "Mit einem API-Token kann ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten nutzen und zum Beispiel mit dem Befehl windkraft Aufgaben anlegen. Manche Aktionen kannst du nur selbst in der Web-App ausführen, etwa ein Konzept freigeben.",
+      "empty": "Du hast noch kein API-Token. Erstelle eins, damit sich ein Tool in deinem Namen anmelden kann.",
       "new": "Neues Token",
       "name": "Name",
       "created": "Erstellt: {time}",
@@ -768,7 +768,7 @@
       "revoke": "Widerrufen",
       "revokeLabel": "Das Token {name} widerrufen",
       "revokeTitle": "Das Token {name} widerrufen?",
-      "revokeLost": "Jedes Skript, das dieses Token nutzt, funktioniert sofort nicht mehr. Das lässt sich nicht rückgängig machen.",
+      "revokeLost": "Skripte, die dieses Token nutzen, verlieren sofort den Zugriff. Das lässt sich nicht rückgängig machen.",
       "revoked": "Token widerrufen",
       "list": "Deine API-Tokens",
       "create": {
@@ -776,8 +776,8 @@
         "description": "Das Token hat deine Rechte. Du siehst es einmal, direkt nach dem Erstellen.",
         "submit": "Token erstellen",
         "tokenTitle": "Dein neues API-Token",
-        "tokenHint": "Das ist dein API-Token. Bewahre es in einer Datei auf, die nur du lesen kannst.",
-        "nameHint": "Wofür das Token ist, zum Beispiel claude.",
+        "tokenHint": "Speichere das API-Token in einer Datei, die nur du lesen kannst.",
+        "nameHint": "Gib an, wofür du das Token nutzt, zum Beispiel claude.",
         "expires": "Läuft ab",
         "expiresHint": "Nach diesem Zeitpunkt funktioniert das Token nicht mehr."
       },
@@ -790,8 +790,8 @@
     },
     "budgets": {
       "title": "Budgets",
-      "text": "Lege für ein Konto, das pro Token zahlt, ein Tages- oder ein Monatsbudget fest, oder beide. Erreichen die geschätzten Kosten seiner Läufe im laufenden UTC-Tag oder -Monat ein Budget, startet auf seinen Runnern kein neuer Lauf, bis der Tag oder der Monat endet. Laufende Läufe werden beendet. Ein Konto mit Abo braucht kein Budget.",
-      "none": "Kein Konto hat ein Budget. Füge eins hinzu, um die Ausgaben eines Kontos zu begrenzen.",
+      "text": "Wenn du pro Token zahlst, lege für das Konto ein Tagesbudget, ein Monatsbudget oder beides fest. Erreichen die geschätzten Kosten der Läufe für den aktuellen Tag das Tagesbudget, starten auf den Runnern des Kontos bis zum nächsten Tag keine neuen Läufe. Für das Monatsbudget gilt das Gleiche bis zum nächsten Monat. Beide Zeiträume richten sich nach UTC. Bereits gestartete Läufe gehen normal zu Ende. Für ein Abo brauchst du kein Budget.",
+      "none": "Noch kein Konto hat ein Budget. Füge ein Budget hinzu, um die Ausgaben für ein Konto zu begrenzen.",
       "account": "Konto",
       "monthly": "Monatsbudget (USD)",
       "daily": "Tagesbudget (USD)",
@@ -802,7 +802,7 @@
       "spent": "Diesen Monat ausgegeben: {spent} von {budget}",
       "spentToday": "Heute ausgegeben: {spent} von {budget}",
       "problem": {
-        "account": "Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, höchstens 60.",
+        "account": "Verwende höchstens 60 Zeichen. Erlaubt sind Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
         "duplicate": "Dieses Konto steht zweimal in der Liste.",
         "monthly": "Gib einen Betrag über null ein.",
         "none": "Gib einen Tages- oder einen Monatsbetrag ein.",
@@ -811,35 +811,35 @@
     },
     "limits": {
       "title": "Aufgabenlimits",
-      "text": "Die Limits jeder Aufgabe. Eine Aufgabe, die eines erreicht, hält vor ihrem nächsten Lauf an und wartet im Posteingang. Die Kosten sind eine Schätzung und zählen nur Agenten, die den Verbrauch melden. Lass ein Feld leer für kein Limit. Eine Aufgabe kann eigene Limits setzen.",
+      "text": "Lege fest, welche Limits für alle Aufgaben gelten. Erreicht eine Aufgabe ein Limit, wartet sie vor dem nächsten Lauf im Posteingang. Für die Kostenschätzung zählen nur Agenten, die ihren Verbrauch melden. Ein leeres Feld bedeutet kein Limit. Für einzelne Aufgaben kannst du eigene Limits festlegen.",
       "save": "Limits speichern",
       "done": "Limits gespeichert"
     },
     "notifications": {
-      "orchestrator": "Mich auch über das benachrichtigen, was beim Orchestrator liegt, und über nicht bereite oder nicht verbundene Runner",
-      "orchestratorText": "Was beim Orchestrator liegt, geht nur an deinen Webhook, ohne Push. Nicht bereite oder nicht verbundene Runner senden auch einen Push.",
+      "orchestrator": "Mich auch über Einträge beim Orchestrator und über Runner benachrichtigen, die nicht bereit oder nicht verbunden sind",
+      "orchestratorText": "Für Einträge beim Orchestrator bekommst du nur eine Nachricht über den Webhook. Ist ein Runner nicht bereit oder nicht verbunden, benachrichtigt dich windkraft per Push.",
       "title": "Benachrichtigungen",
-      "text": "Wähle, wo windkraft dir meldet, dass eine Aufgabe auf dich wartet oder erledigt ist. Jede Aufgabe erscheint außerdem im Posteingang, egal was du hier wählst.",
+      "text": "Wähle, wie du erfährst, dass eine Aufgabe auf dich wartet oder erledigt ist. Im Posteingang siehst du die Aufgabe in jedem Fall.",
       "webhook": {
         "title": "Webhook",
-        "text": "windkraft schickt eine signierte JSON-Nachricht an diese Adresse, wenn eine Aufgabe eine Person braucht oder erledigt ist. Die Adresse muss mit https:// beginnen und aus dem Internet erreichbar sein.",
+        "text": "Wenn eine Aufgabe auf eine Person wartet oder erledigt ist, sendet windkraft eine signierte JSON-Nachricht an diese Adresse. Sie muss mit https:// beginnen und aus dem Internet erreichbar sein.",
         "url": "Adresse",
-        "urlHint": "Lass den Schalter aus, um die Adresse zu behalten, ohne dorthin zu senden.",
+        "urlHint": "Wenn du den Schalter ausgeschaltet lässt, bleibt die Adresse gespeichert, ohne dass windkraft Nachrichten dorthin sendet.",
         "enabled": "Benachrichtigungen an diese Adresse senden",
         "secret": "Geheimnis",
-        "secretOnce": "Das ist das Geheimnis, mit dem jede Nachricht signiert wird. Kopiere es jetzt: Es wird nicht wieder angezeigt. Erzeuge ein neues, wenn du es verlierst.",
+        "secretOnce": "Mit diesem Geheimnis signiert windkraft jede Nachricht. Kopiere es jetzt, denn du siehst es nur einmal. Falls du es verlierst, kannst du ein neues erzeugen.",
         "latest": "Letzte Zustellung:",
         "none": "noch keine.",
         "delivered": "zugestellt am {time}.",
-        "pending": "fehlgeschlagen mit {error} am {time}. windkraft versucht es erneut.",
-        "failed": "fehlgeschlagen mit {error} am {time}. windkraft versucht es nicht erneut.",
-        "unknown": "einem unbekannten Fehler",
+        "pending": "am {time} fehlgeschlagen ({error}). windkraft versucht es erneut.",
+        "failed": "am {time} fehlgeschlagen ({error}). windkraft versucht es nicht erneut.",
+        "unknown": "unbekannter Fehler",
         "create": "Adresse speichern",
         "save": "Änderungen speichern",
         "rotate": "Neues Geheimnis erzeugen",
         "delete": "Webhook löschen",
         "deleteTitle": "Den Webhook löschen?",
-        "deleteLost": "windkraft sendet nicht mehr an diese Adresse. Nachrichten, die darauf warten, entfallen.",
+        "deleteLost": "windkraft sendet keine Nachrichten mehr an diese Adresse. Noch ausstehende Nachrichten werden verworfen.",
         "saved": "Webhook gespeichert",
         "deleted": "Webhook gelöscht",
         "problem": {
@@ -850,12 +850,12 @@
         },
         "copy": "Geheimnis kopieren",
         "copied": "Geheimnis kopiert",
-        "copyFailed": "Das Geheimnis ließ sich nicht kopieren. Markiere es und kopiere es von Hand.",
+        "copyFailed": "Das Geheimnis konnte nicht kopiert werden. Markiere es und kopiere es von Hand.",
         "dismiss": "Ich habe es kopiert",
         "waiting": "wartet auf den Versand.",
-        "gone": "der Webhook wurde ausgeschaltet oder gelöscht"
+        "gone": "Webhook ausgeschaltet oder gelöscht"
       },
-      "held": "Während der Ruhezeiten und deiner Abwesenheit werden nur dringende Nachrichten gepusht. Der Webhook wird nicht zurückgehalten.",
+      "held": "Während der Ruhezeiten und in deiner Abwesenheit bekommst du nur dringende Nachrichten per Push. Über den Webhook bekommst du weiterhin alle Nachrichten.",
       "quiet": {
         "title": "Ruhezeiten",
         "from": "Von",
@@ -878,15 +878,15 @@
     },
     "runnerLogin": {
       "title": "GitHub-Zugangsdaten der Runner-Hosts",
-      "text": "windkraft speichert die Zugangsdaten eines GitHub-Kontos verschlüsselt und schreibt sie auf die Hosts, die es einrichtet. Ein von Hand installierter Runner behält die Zugangsdaten seines Rechners.",
-      "tokenAdvice": "Nimm ein Token, das auf die Repositories begrenzt ist, die die Runner brauchen. Es erreicht jeden Host, und ein Agent auf einem Host kann es lesen.",
+      "text": "windkraft speichert die Zugangsdaten für ein GitHub-Konto verschlüsselt und überträgt sie auf alle Hosts, die windkraft einrichtet. Installierst du einen Runner von Hand, behält er die Zugangsdaten des Rechners.",
+      "tokenAdvice": "Beschränke das Token auf die Repositories, die deine Runner brauchen. Jeder Host erhält das Token und ein Agent auf dem Host kann es lesen.",
       "field": {
         "git_name": "Git-Name",
         "git_email": "Git-E-Mail",
         "gh_token": "GitHub-Token",
         "signing_key": "Signierschlüssel"
       },
-      "stored": "Gespeichert. Es wird nie wieder angezeigt.",
+      "stored": "Gespeichert. Das Token wird nicht mehr angezeigt.",
       "notStored": "Nicht gespeichert",
       "signingHint": "Trage diesen öffentlichen Schlüssel bei GitHub als Signierschlüssel ein.",
       "plugins": "Plugins",
@@ -897,16 +897,16 @@
       "clearLabel": "{field} leeren",
       "cleared": "Geleert",
       "clearTitle": "{field} leeren?",
-      "clearText": "Diese Hosts verlieren den Wert, und Läufe dort schlagen fehl, bis ein neuer gespeichert ist: {hosts}.",
+      "clearText": "Auf {hosts} wird der Wert gelöscht. Bis du einen neuen Wert speicherst, schlagen Läufe dort fehl.",
       "clearNoHosts": "Noch kein Host hat Zugangsdaten von windkraft.",
       "delete": "Zugangsdaten löschen",
       "deleteTitle": "Die gespeicherten Zugangsdaten löschen?",
       "deleted": "Zugangsdaten gelöscht",
-      "deleteText": "Diese Hosts behalten ihre Kopie, und erst das Widerrufen des Tokens bei GitHub beendet seinen Zugriff: {hosts}.",
-      "deleteNoHosts": "Kein Host hat Zugangsdaten von windkraft, auf keinem Host bleibt also etwas.",
+      "deleteText": "Auf {hosts} bleibt eine Kopie der Zugangsdaten gespeichert. Der Zugriff endet erst, wenn du das Token bei GitHub widerrufst.",
+      "deleteNoHosts": "Kein Host hat Zugangsdaten von windkraft erhalten. Deshalb bleibt auf keinem Host eine Kopie zurück.",
       "hostsUnknown": {
-        "loading": "Die Hosts werden noch gelesen. Warte, bevor du bestätigst.",
-        "failed": "Die Hosts konnten nicht gelesen werden, daher ist unbekannt, welche Hosts das betrifft. Schließe diesen Dialog und öffne ihn erneut."
+        "loading": "Die Hosts werden noch geladen. Warte mit dem Bestätigen, bis die Liste vollständig ist.",
+        "failed": "Die Hosts konnten nicht geladen werden. Daher ist unklar, welche Hosts betroffen sind. Schließe den Dialog und öffne ihn erneut."
       },
       "saved": "Zugangsdaten gespeichert",
       "privateKey": "Privater Schlüssel",
@@ -918,18 +918,18 @@
       },
       "dialog": {
         "title": "GitHub-Zugangsdaten ändern",
-        "description": "Ein leeres Feld bleibt, wie es ist.",
+        "description": "Lass die Felder leer, die du nicht ändern möchtest.",
         "submit": "Speichern",
-        "hosts": "Diese Hosts bekommen die Änderung jetzt, und dort von Hand eingetragene Zugangsdaten werden überschrieben: {hosts}."
+        "hosts": "windkraft überträgt die Änderung sofort auf {hosts} und überschreibt dort auch Zugangsdaten, die du von Hand eingetragen hast."
       }
     },
     "opinions": {
       "title": "Modelle für Meinungen",
-      "text": "Wähle die 2 bis 5 Modelle, die gefragt werden, wenn du mehrere Modelle zu einer Aufgabe fragst. Jede Runde kostet mehrere Läufe.",
-      "none": "Keine Modelle festgelegt. Du wählst sie dann bei jeder Runde, und keine Runde startet von selbst.",
+      "text": "Wähle 2 bis 5 Modelle, die du nach ihrer Meinung zu einer Aufgabe fragen möchtest. Für jede Runde sind mehrere Läufe nötig.",
+      "none": "Du hast noch keine Modelle festgelegt. Deshalb wählst du sie für jede Runde einzeln aus. Keine Runde startet automatisch.",
       "save": "Modelle speichern",
       "done": "Modelle gespeichert",
-      "auto": "Jeder neue Konzepttext startet von selbst eine Runde. Mit 3 Modellen sind das bis zu 8 Läufe pro Text, und ein neu geschriebener Text startet erneut."
+      "auto": "Für jeden neuen Konzepttext startet automatisch eine Runde, auch nach einer Überarbeitung. Bei 3 Modellen sind das bis zu 8 Läufe pro Text."
     },
     "decisions": {
       "title": "Globale Entscheidungen",
@@ -943,17 +943,17 @@
     },
     "usageReview": {
       "title": "Verbrauchsprüfung",
-      "text": "Wähle, ob windkraft seinen Verbrauch jede Woche prüft und welches Modell das tut. Jede Prüfung ist ein Agentenlauf und kostet Tokens.",
+      "text": "Lege fest, ob windkraft den Verbrauch wöchentlich prüft und welches Modell dafür zum Einsatz kommt. Jede Prüfung kostet Tokens für einen Agentenlauf.",
       "weekly": "Den Verbrauch jeden Montag um 06:00 UTC prüfen",
       "own": "Anbieter, Konto und Modell wählen",
-      "ownHint": "Ohne Auswahl läuft eine Prüfung mit dem Standard der Installation, sonst mit einem beliebigen Konto.",
+      "ownHint": "Ohne eigene Auswahl gilt der Standard der Installation. Ist kein Standard festgelegt, läuft die Prüfung mit einem beliebigen Konto.",
       "save": "Verbrauchsprüfung speichern",
       "done": "Die Einstellung zur Verbrauchsprüfung wurde gespeichert"
     },
     "reporters": {
       "title": "Rechner, die Verbrauch melden",
-      "text": "Lege einen Rechner an, damit die Tokens seiner Claude-Code-Sitzungen außerhalb von windkraft zählen. Er sendet das Modell, die Token-Zahlen und gehashte Anfrage- und Sitzungs-IDs, nie einen Prompt, einen Pfad oder einen Projektnamen. In keinem Budget zählt er.",
-      "empty": "Kein Rechner meldet Verbrauch. Lege einen an und führe dort den Befehl aus, den du dann siehst.",
+      "text": "Lege hier einen Rechner an, um auch die Tokens der Claude-Code-Sitzungen zu zählen, die dort außerhalb von windkraft laufen. Der Rechner meldet das Modell, die Anzahl der Tokens und die Hashwerte der Anfrage- und Sitzungs-IDs. Prompts, Pfade und Projektnamen überträgt er nie. Dieser Verbrauch zählt für kein Budget.",
+      "empty": "Noch kein Rechner meldet seinen Verbrauch. Lege einen Rechner an und führe dort den angezeigten Befehl aus.",
       "list": "Deine Rechner, die Verbrauch melden",
       "new": "Rechner anlegen",
       "name": "Name",
@@ -963,15 +963,15 @@
       "revoke": "Widerrufen",
       "revokeLabel": "Den Rechner {name} widerrufen",
       "revokeTitle": "Den Rechner {name} widerrufen?",
-      "revokeLost": "Sein Token funktioniert sofort nicht mehr, und er meldet nichts mehr. Der gemeldete Verbrauch bleibt. Das lässt sich nicht rückgängig machen.",
+      "revokeLost": "Das Token wird sofort ungültig. Der Rechner kann damit keinen Verbrauch mehr melden. Der bisher gemeldete Verbrauch bleibt erhalten. Das lässt sich nicht rückgängig machen.",
       "revoked": "Rechner widerrufen",
       "create": {
         "title": "Rechner anlegen",
-        "description": "Du bekommst ein Token für diesen Rechner. Es kann nur Verbrauch hinzufügen. Du siehst es einmal.",
+        "description": "Du erhältst ein Token, mit dem der Rechner nur Verbrauch melden kann. Du siehst es nur einmal.",
         "submit": "Rechner anlegen",
-        "nameHint": "Woran du den Rechner erkennst, zum Beispiel laptop.",
+        "nameHint": "Wähle einen Namen, an dem du den Rechner erkennst, zum Beispiel laptop.",
         "account": "Anbieterkonto",
-        "accountHint": "Das Konto, mit dem Claude Code auf diesem Rechner angemeldet ist. Seine Sitzungen zählen dort.",
+        "accountHint": "Wähle das Konto, mit dem du auf diesem Rechner bei Claude Code angemeldet bist. Der Verbrauch der Sitzungen zählt für dieses Konto.",
         "tokenTitle": "Das Token des Rechners",
         "tokenHint": "Führe den Befehl auf diesem Rechner aus und füge das Token ein, wenn er danach fragt."
       }
@@ -1087,8 +1087,8 @@
     }
   },
   "workflow": {
-    "builtInHint": "Dieser Workflow kommt mit windkraft und ändert sich mit jedem Release, deshalb ist er schreibgeschützt. Du kannst ändern, womit ein Agentenschritt läuft und wie lange er laufen darf. Für alles andere passe ihn an: Dabei entsteht eine eigene Kopie.",
-    "ownHint": "Dieser Workflow gehört dir. Eine Änderung gilt für Aufgaben, die noch nicht begonnen haben. Eine begonnene Aufgabe behält die Revision, mit der sie begonnen hat.",
+    "builtInHint": "Dieser eingebaute Workflow ist schreibgeschützt, weil er sich mit jedem Release ändert. Für jeden Agentenschritt kannst du trotzdem festlegen, womit er ausgeführt wird und wie lange er laufen darf. Für weitere Änderungen musst du den Workflow anpassen. Dabei entsteht eine eigene Kopie.",
+    "ownHint": "Das ist dein eigener Workflow. Änderungen gelten für Aufgaben, die noch nicht begonnen haben. Alle anderen behalten die Revision, mit der sie gestartet sind.",
     "agent": {
       "resultSchema": "Ergebnis",
       "instruction": "Anweisung",
@@ -1100,15 +1100,15 @@
       "default": "Standard der Installation:",
       "then": "dann",
       "anyProvider": "Beliebiger angemeldeter Anbieter",
-      "instructionHint": "Was der Agent dieses Schritts tut. Er bekommt außerdem die Regeln, die Aufgabe und die Kommentare.",
+      "instructionHint": "Beschreibe, was der Agent in diesem Schritt tun soll. Er erhält außerdem die Regeln, die Aufgabe und die Kommentare.",
       "push": "Pusht den Branch",
-      "pushHint": "Der Runner pusht den Branch nach dem Schritt. Für Schritte, die nur lesen, etwa ein Review, ausschalten: Der Lauf schlägt fehl, wenn so ein Schritt einen Commit hinterlässt.",
+      "pushHint": "Der Runner pusht den Branch nach diesem Schritt. Schalte die Option für Schritte wie Review aus, in denen der Agent nur liest. Hinterlässt er dann einen Commit, schlägt der Lauf fehl.",
       "independent": "Beurteilt die Arbeit anderer",
-      "independentHint": "Ist die Einstellung für unabhängige Prüfungen an, läuft der Schritt nicht auf der Modellfamilie, die die Arbeit geschrieben hat, zum Beispiel bei einem Review.",
+      "independentHint": "Wenn du unter „Anbieter“ die unabhängige Prüfung eingeschaltet hast, sind Modellfamilien ausgeschlossen, die an der Aufgabe mitgeschrieben haben. Das gilt zum Beispiel für den Schritt Review.",
       "readOtherRepositories": "Andere Repositories lesen",
       "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repositories deiner anderen Projekte.",
       "timeout": "Zeitlimit",
-      "timeoutHint": "Wie lange ein Lauf dieses Schritts dauern darf, in Sekunden. Ohne Zahl gilt der Standard von einer Stunde."
+      "timeoutHint": "Gib in Sekunden an, wie lange ein Lauf dieses Schritts dauern darf. Lässt du das Feld leer, gilt das Zeitlimit von einer Stunde."
     },
     "target": {
       "next": "Der nächste Schritt",
@@ -1124,14 +1124,14 @@
     "run": {
       "change": "Ändern, was läuft",
       "title": "Was {step} ausführt",
-      "description": "Wähle Anbieter, Konto und Modell dieses Schritts. Geht es dort nicht, übernimmt die nächste Wahl.",
+      "description": "Wähle Anbieter, Konto und Modell für diesen Schritt. Ist diese Kombination nicht verfügbar, versucht windkraft es mit der nächsten.",
       "submit": "Speichern",
       "done": "Gespeichert",
       "useDefault": "Standard der Installation verwenden",
-      "useDefaultHint": "Der Schritt läuft dort, wo der Standard der Installation es sagt. Du legst ihn auf der Seite Anbieter fest.",
+      "useDefaultHint": "Für diesen Schritt gilt der Standard der Installation. Du legst ihn auf der Seite „Anbieter“ fest.",
       "run": "Läuft auf",
       "fallbacks": "Wenn das nicht geht",
-      "fallbacksHint": "Bis zu {max} Wahlen, in dieser Reihenfolge versucht.",
+      "fallbacksHint": "Lege bis zu {max} Alternativen fest. windkraft probiert sie in der angegebenen Reihenfolge aus.",
       "addFallback": "Wahl hinzufügen",
       "removeFallback": "Entfernen",
       "moveUp": "Nach oben",
@@ -1144,7 +1144,7 @@
     "back": "Zurück zum Workflow",
     "name": "Name",
     "unsaved": "Ungespeicherte Änderungen",
-    "rulesHint": "Text, den jeder Agentenschritt dieses Workflows vor seiner Anweisung bekommt.",
+    "rulesHint": "In jedem Agentenschritt erhält der Agent diese Regeln vor der jeweiligen Anweisung.",
     "customize": {
       "button": "Anpassen",
       "done": "Kopie {name} angelegt"
@@ -1155,14 +1155,14 @@
     },
     "conflict": {
       "title": "Nicht gespeichert: Der Workflow hat eine neuere Version",
-      "text": "Jemand hat ihn gespeichert, nachdem du ihn geöffnet hast. Deine Eingaben sind noch da. Lade neu, um sie zu verwerfen, oder überschreibe, um die neuere Version durch deine zu ersetzen.",
+      "text": "Seit du den Workflow geöffnet hast, hat ihn jemand gespeichert. Deine Eingaben sind noch da. Mit „Neu laden“ verwirfst du sie. Mit „Überschreiben“ ersetzt du die neuere Version durch deine.",
       "reload": "Neu laden",
       "overwrite": "Überschreiben",
       "reloaded": "Neueste Version geladen"
     },
     "outdated": {
       "title": "Der Workflow hat sich geändert, während du ihn bearbeitet hast",
-      "text": "Deine Eingaben sind noch da. Lade neu, um sie zu verwerfen, oder überschreibe, um die neuere Version durch deine zu ersetzen."
+      "text": "Deine Eingaben sind noch da. Mit „Neu laden“ verwirfst du sie. Mit „Überschreiben“ ersetzt du die neuere Version durch deine."
     },
     "leave": {
       "title": "Ohne Speichern verlassen?",
@@ -1190,22 +1190,22 @@
       "remove": "{name} entfernen",
       "name": "Name",
       "key": "Schlüssel",
-      "keyFixed": "Aufgaben verweisen über den Schlüssel auf den Schritt, deshalb bleibt er wie gespeichert.",
-      "keyHint": "Kleinbuchstaben, Ziffern und Unterstriche, zum Beispiel review. Nach dem Speichern lässt er sich nicht mehr ändern.",
+      "keyFixed": "Aufgaben verweisen über diesen Schlüssel auf den Schritt. Deshalb kannst du ihn nicht mehr ändern.",
+      "keyHint": "Verwende Kleinbuchstaben, Ziffern und Unterstriche, zum Beispiel review. Nach dem Speichern kannst du den Schlüssel nicht mehr ändern.",
       "type": "Typ",
       "maxVisits": "Höchstzahl der Besuche",
-      "maxVisitsHint": "Wie oft eine Aufgabe diesen Schritt betreten darf. Ohne Zahl gibt es keine Grenze. Runden wegen eines Konflikts und Runden, die die Änderung der Aufgabe so lassen, wie sie war, zählen nicht.",
+      "maxVisitsHint": "Lege fest, wie oft eine Aufgabe diesen Schritt durchlaufen darf. Lässt du das Feld leer, gibt es kein Limit. Runden, in denen ein Konflikt gelöst wird, und Runden, nach denen der Code der Aufgabe unverändert ist, zählen nicht.",
       "skipForUsers": "Für Aufgaben von Personen überspringen",
-      "skipForUsersHint": "Eine Aufgabe, die eine Person angelegt hat, geht direkt zum nächsten Schritt.",
-      "emptyDefault": "In Sekunden. Ohne Zahl gilt der Standard."
+      "skipForUsersHint": "Hat eine Person die Aufgabe angelegt, geht es direkt mit dem nächsten Schritt weiter.",
+      "emptyDefault": "Gib die Zeit in Sekunden an. Lässt du das Feld leer, gilt der Standard."
     },
     "human": {
       "kind": "Was die Person tut",
       "instruction": "Anweisung",
       "skipWithout": "Ohne Fragen überspringen",
-      "skipWithoutHint": "Der Schritt endet sofort, wenn der letzte Agentenschritt nichts gefragt hat.",
+      "skipWithoutHint": "Hat der Agent im letzten Agentenschritt keine Fragen gestellt, endet dieser Schritt sofort.",
       "personOnly": "Nur ein Mensch kann freigeben",
-      "personOnlyHint": "Du gibst diesen Schritt in der Web-App frei oder lehnst ihn ab. API-Tokens werden abgewiesen, und die Beschreibung bleibt fest, solange eine Aufgabe hier wartet."
+      "personOnlyHint": "Du kannst den Schritt nur in der Web-App freigeben oder ablehnen. Der Server weist API-Tokens ab. Solange die Aufgabe hier wartet, kann niemand ihre Beschreibung ändern."
     },
     "check": {
       "action": "Was die Prüfung tut",
@@ -1216,9 +1216,9 @@
     },
     "outcome": {
       "title": "Ergebnisse",
-      "freeHint": "Der Agent nennt einen dieser Schlüssel. Jeder Schlüssel führt zu einem Schritt oder zu einem Ende.",
-      "singleHint": "Ein Warteschlangenschritt hat ein Ergebnis. Wähle, wohin es führt.",
-      "fixedHint": "Der Typ des Schritts legt die Schlüssel fest. Wähle, wohin jeder führt.",
+      "freeHint": "Der Agent gibt einen dieser Schlüssel zurück. Der Schlüssel bestimmt, welcher Schritt folgt oder wie die Aufgabe endet.",
+      "singleHint": "Für die Warteschlange gibt es nur ein Ergebnis. Wähle, wie es danach weitergeht.",
+      "fixedHint": "Der Schritttyp gibt die Schlüssel vor. Wähle für jeden Schlüssel, wie es weitergeht.",
       "key": "Schlüssel des Ergebnisses",
       "target": "Führt zu",
       "add": "Ergebnis hinzufügen",
@@ -1232,12 +1232,12 @@
       "copy": "YAML kopieren",
       "download": "YAML herunterladen",
       "copied": "Kopiert",
-      "copyFailed": "Der Browser hat das Kopieren nicht erlaubt. Markiere den Text und kopiere ihn."
+      "copyFailed": "Der YAML-Text konnte nicht kopiert werden, weil der Browser das Kopieren blockiert hat. Markiere ihn und kopiere ihn von Hand."
     },
     "compare": {
       "button": "Mit aktuellem Standard vergleichen",
       "title": "Änderungen in {name}",
-      "hint": "Verglichen mit {name} im heutigen Stand. Deine Kopie begann mit Revision {revision}. Die Laufeinstellungen werden nicht verglichen.",
+      "hint": "Du vergleichst deine Kopie mit der aktuellen Version von {name}. Die Kopie basiert auf Revision {revision}. Die Einstellungen für die Läufe sind vom Vergleich ausgenommen.",
       "equal": "Die Texte sind dieselben wie in {name}.",
       "order": "Reihenfolge der Schritte",
       "step": "Schritt {key}",
@@ -1248,7 +1248,7 @@
     "delete": {
       "button": "Workflow löschen",
       "title": "Workflow {name} löschen?",
-      "description": "Er verschwindet aus der Liste und lässt sich nicht wiederherstellen. Abgeschlossene Aufgaben zeigen seine Schritte weiterhin.",
+      "description": "Der Workflow verschwindet aus der Liste und lässt sich nicht wiederherstellen. Bei abgeschlossenen Aufgaben siehst du die Schritte weiterhin.",
       "done": "Workflow gelöscht"
     }
   },
@@ -1256,62 +1256,62 @@
     "create": {
       "button": "Neuer Runner",
       "title": "Neuer Runner",
-      "description": "Registriere einen Rechner, auf dem Agenten laufen. Du bekommst einmal ein Token. Damit startest du den Runner auf dem Rechner.",
+      "description": "Registriere den Rechner, auf dem die Agenten arbeiten sollen. Du siehst das Token nur einmal und brauchst es, um den Runner auf dem Rechner zu starten.",
       "submit": "Runner anlegen",
       "tokenTitle": "Token des neuen Runners"
     },
     "edit": {
       "button": "Bearbeiten",
       "title": "Runner bearbeiten",
-      "description": "Ändere Name, Runner-Priorität, Slots oder Zeiten. Ein pausierter Runner führt seine laufenden Läufe zu Ende und nimmt keine neue Arbeit an.",
+      "description": "Ändere den Namen, die Runner-Priorität, die Slots oder die Zeiten. Wenn du den Runner pausierst, schließt er bereits gestartete Läufe ab und nimmt keine neue Arbeit an.",
       "submit": "Speichern",
       "done": "Runner gespeichert"
     },
     "field": {
       "name": "Name",
       "priority": "Runner-Priorität",
-      "priorityHint": "Sind mehrere Runner für eine Aufgabe frei, bekommt sie der mit der höheren Zahl. -100 bis 100, 0 ist normal.",
+      "priorityHint": "Sind mehrere Runner frei, bekommt der Runner mit der höchsten Zahl die Aufgabe. Du kannst einen Wert von -100 bis 100 wählen. Der Standard ist 0.",
       "slots": "Slots",
-      "slotsHint": "Wie viele Läufe dieses Agenten der Runner gleichzeitig bearbeitet.",
+      "slotsHint": "Lege fest, wie viele Läufe der Runner jeweils gleichzeitig ausführen darf.",
       "slotsFor": "Slots für {type}",
       "readAccess": "Lesezugriff für Agenten",
-      "readAccessHint": "Läufe auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows von windkraft lesen.",
+      "readAccessHint": "Agenten auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows in windkraft lesen.",
       "slotsForAccount": "Slots für {type}, Konto {account}"
     },
     "rotate": {
       "button": "Token ersetzen",
       "title": "Token von {name} ersetzen?",
-      "lost": "Das alte Token gilt ab sofort nicht mehr, und der Runner wird getrennt. Hinterlege das neue Token auf dem Runner, sonst kann er sich nicht wieder verbinden.",
+      "lost": "Das alte Token wird sofort ungültig und die Verbindung zum Runner wird getrennt. Hinterlege das neue Token auf dem Runner, damit er sich wieder verbinden kann.",
       "confirm": "Token ersetzen",
       "tokenTitle": "Neues Token von {name}"
     },
     "box": {
       "off": {
         "title": "Agenten laufen ohne Box",
-        "text": "Die Einstellungen dieses Runners erlauben das. Seine Agenten können die Anmeldungen des Runners lesen."
+        "text": "Dieser Runner ist so eingestellt, dass Agenten ohne Box arbeiten dürfen. Sie können die Zugangsdaten des Runners lesen."
       },
       "unavailable": {
         "title": "Dieser Runner lehnt Läufe ab",
-        "text": "Er kann die Box nicht aufbauen, in der Agenten laufen."
+        "text": "Der Runner kann die Box für die Agenten nicht einrichten."
       },
       "reason": "Grund: {reason}",
-      "earlier": "Dieser Runner stammt aus einem früheren Release. Vor dem Update: Unter Linux braucht die nächste Version bubblewrap und auf von Hand eingerichteten Hosts eine Unit ohne RestrictSUIDSGID und ProtectKernelTunables.",
+      "earlier": "Dieser Runner stammt aus einem früheren Release. Unter Linux braucht die nächste Version bubblewrap. Installiere es vor dem Update. Hast du den Linux-Host von Hand eingerichtet, entferne vorher auch RestrictSUIDSGID und ProtectKernelTunables aus der systemd-Unit des Runners.",
       "upgradeGuide": "Anleitung zum Upgrade"
     },
     "version": "Version {version}",
     "noCapacity": "keine Slots",
     "problems": "Probleme des Runners",
-    "refused": "Nimmt keine Läufe an bis {time}: {reason}",
-    "refusedProject": "Nimmt bis {time} keine Läufe von {project} an: {reason}",
+    "refused": "Nimmt bis {time} keine Läufe an: {reason}",
+    "refusedProject": "Nimmt bis {time} keine Läufe für das Projekt {project} an: {reason}",
     "start": {
       "title": "Runner starten",
-      "text": "Führe diesen Befehl auf dem Rechner des Runners aus. Speichere vorher das Token in der Datei, die der Befehl nennt.",
+      "text": "Speichere das Token auf dem Rechner des Runners in der Datei, die im Befehl steht. Führe dann dort den Befehl aus.",
       "docs": "Dokumentation des Runners lesen"
     },
     "metrics": {
       "button": "Metriken",
       "title": "Metriken von {name}",
-      "description": "CPU, Arbeitsspeicher und die Festplatte des Arbeitsverzeichnisses dieses Runners, wie der Runner sie gemeldet hat. Der Verlauf wird so lange aufbewahrt wie der Verbrauch der Läufe.",
+      "description": "Der Runner meldet die CPU-Auslastung und die Belegung des Arbeitsspeichers und der Festplatte, auf der sein Arbeitsverzeichnis liegt. windkraft speichert den Verlauf genauso lange wie den Verbrauch der Läufe.",
       "rangeLabel": "Zeitraum",
       "range": {
         "1h": "Letzte Stunde",
@@ -1340,33 +1340,33 @@
       "againText": "Der Runner ist schon angemeldet. Eine neue Anmeldung ersetzt die jetzige.",
       "how": "So meldest du dich an",
       "check": "Erneut prüfen",
-      "checking": "Der Runner liest den Anmeldestatus erneut.",
+      "checking": "Der Runner prüft die Anmeldung erneut.",
       "badgeChecking": "Anmeldung wird geprüft",
-      "outdated": "Der Runner ist zu alt für dieses Konto. Aktualisiere den Runner."
+      "outdated": "Diese Version des Runners unterstützt das Konto noch nicht. Aktualisiere den Runner."
     },
     "delete": {
       "button": "Löschen",
       "hint": "Pausiere den Runner, bevor du ihn löschst.",
       "title": "Runner {name} löschen?",
-      "text": "Sein Token gilt nicht mehr und Projekte führen ihn nicht mehr auf. Sitzungen und Verbrauch bleiben unter seinem Namen. Dateien auf seinem Rechner bleiben. Das lässt sich nicht rückgängig machen.",
-      "atRisk": "Arbeit dieser Aufgaben liegt vielleicht nur auf diesem Runner. Wenn du ihn löschst, geht sie verloren.",
+      "text": "Das Token wird ungültig und der Runner verschwindet aus den Projekten. Sitzungen und Verbrauch bleiben unter dem Namen des Runners erhalten. Die Dateien auf dem Rechner bleiben unverändert. Das lässt sich nicht rückgängig machen.",
+      "atRisk": "Die Arbeit an den folgenden Aufgaben liegt möglicherweise nur auf diesem Runner. Wenn du ihn löschst, geht sie verloren.",
       "confirm": "Runner löschen",
       "anyway": "Trotzdem löschen",
       "done": "Runner gelöscht"
     },
     "accounts": {
       "list": "Konten der Agentenprogramme",
-      "none": "kein Konto, startet keinen Lauf",
+      "none": "Kein Konto zugewiesen, keine Läufe möglich",
       "put": "Unter Anbieter zuweisen"
     },
     "notReady": {
       "since": "Nicht bereit seit {time}: {reason}",
       "advice": {
-        "login": "Git kann sich nicht anmelden. Melde Git auf dem Host dieses Runners an, zum Beispiel mit gh auth setup-git. Der Runner prüft jede Minute erneut.",
-        "host_key": "Git vertraut dem SSH-Host-Schlüssel nicht. Trage auf dem Host dieses Runners den richtigen Schlüssel des Git-Hosts in known_hosts ein. Der Runner prüft jede Minute erneut.",
-        "network": "Der Host dieses Runners erreicht den Git-Host nicht. Prüfe Netzwerk, DNS und Zertifikate. Der Runner prüft jede Minute erneut.",
-        "disk": "Die Festplatte dieses Runners ist voll, fast voll oder nicht beschreibbar. Schaffe Platz oder repariere sie. Der Runner prüft jede Minute erneut.",
-        "preflight": "Die Prüfung des Hosts ist fehlgeschlagen. Führe dort windkraft-runner check aus und behebe, was der Befehl meldet. Der Runner prüft jede Minute erneut."
+        "login": "Git kann sich nicht anmelden. Richte auf dem Host dieses Runners die Anmeldung für Git ein, zum Beispiel mit gh auth setup-git. Der Runner prüft jede Minute erneut, ob er bereit ist.",
+        "host_key": "Git vertraut dem SSH-Host-Schlüssel nicht. Trage auf dem Host dieses Runners den richtigen Schlüssel des Git-Hosts in known_hosts ein. Der Runner prüft jede Minute erneut, ob er bereit ist.",
+        "network": "Der Git-Host ist nicht erreichbar. Prüfe auf dem Host dieses Runners die Netzwerkverbindung, die DNS-Einstellungen und die Zertifikate. Der Runner prüft jede Minute erneut, ob er bereit ist.",
+        "disk": "Die Festplatte ist voll, fast voll oder nicht beschreibbar. Schaffe auf dem Host dieses Runners Platz oder repariere die Festplatte. Der Runner prüft jede Minute erneut, ob er bereit ist.",
+        "preflight": "Die Prüfung des Hosts ist fehlgeschlagen. Führe auf dem Host dieses Runners windkraft-runner check aus und behebe die gemeldeten Probleme. Der Runner prüft jede Minute erneut, ob er bereit ist."
       }
     },
     "pause": {
@@ -1380,21 +1380,21 @@
     "hours": {
       "title": "Zeiten",
       "switch": "Nur zu bestimmten Zeiten",
-      "hint": "Außerhalb dieser Zeiten startet kein neuer Lauf und keine neue Prüfung, laufende Arbeit wird fertig. 00:00 bis 00:00 ist der ganze Tag. Ein Ende vor dem Beginn liegt am nächsten Tag.",
+      "hint": "Außerhalb dieser Zeiten startet der Runner keine neuen Läufe oder Prüfungen. Bereits begonnene Arbeit schließt er ab. Mit 00:00 bis 00:00 wählst du den ganzen Tag. Liegt die Endzeit vor der Startzeit, endet der Zeitraum am nächsten Tag.",
       "days": "Wochentage",
       "from": "Beginn",
       "to": "Ende",
       "add": "Zeiten hinzufügen",
       "remove": "Zeiten {number} entfernen",
       "zone": "Zeitzone",
-      "zoneHint": "Ein IANA-Name, zum Beispiel Europe/Berlin."
+      "zoneHint": "Gib den IANA-Namen der Zeitzone an, zum Beispiel Europe/Berlin."
     }
   },
   "host": {
     "create": {
       "button": "Host hinzufügen",
       "title": "Host hinzufügen",
-      "description": "Gib dem Rechner einen Namen. Danach bekommst du einen Befehl, den du auf ihm ausführst, und der Rechner verbindet sich selbst mit windkraft. Das geht auch hinter einem Router.",
+      "description": "Gib dem Rechner einen Namen und führe anschließend den angezeigten Befehl auf dem Rechner aus. Er verbindet sich dann automatisch mit windkraft, auch hinter einem Router.",
       "submit": "Host hinzufügen"
     },
     "edit": {
@@ -1411,7 +1411,7 @@
       "copyKey": "Schlüssel kopieren",
       "copyCommand": "Befehl kopieren",
       "copied": "Kopiert",
-      "copyFailed": "Kopieren war nicht möglich. Markiere den Text und kopiere ihn von Hand.",
+      "copyFailed": "Der Text konnte nicht kopiert werden. Markiere ihn und kopiere ihn von Hand.",
       "done": "Fertig"
     },
     "check": {
@@ -1420,12 +1420,12 @@
     "remove": {
       "button": "Entfernen",
       "title": "{name} entfernen?",
-      "text": "Das entfernt den Eintrag des Hosts und stoppt seinen Dienst. Der Runner bleibt auf dem Rechner. Um dort den Dienst zu löschen, führe aus: {command}",
+      "text": "windkraft entfernt den Eintrag für diesen Host und stoppt den Dienst. Der Runner bleibt auf dem Rechner. Mit diesem Befehl löschst du dort auch den Dienst: {command}",
       "confirm": "Host entfernen",
       "done": "Host entfernt"
     },
     "operation": {
-      "none": "Noch keine Prüfung gelaufen.",
+      "none": "Bisher gab es keine Prüfung.",
       "label": "{kind}",
       "kind": {
         "check": "Prüfung",
@@ -1441,12 +1441,12 @@
       }
     },
     "step": {
-      "connect": "Verbindung zum Rechner",
-      "privileges": "Rechte des Dienstes",
-      "os": "Betriebssystem",
-      "arch": "Architektur",
-      "systemd": "systemd",
-      "disk": "Freier Speicherplatz",
+      "connect": "Verbindung zum Rechner prüfen",
+      "privileges": "Rechte des Dienstes prüfen",
+      "os": "Betriebssystem prüfen",
+      "arch": "Rechnerarchitektur prüfen",
+      "systemd": "systemd prüfen",
+      "disk": "Freien Speicherplatz prüfen",
       "duration": "{seconds} s",
       "state": {
         "pending": "wartet",
@@ -1458,7 +1458,7 @@
       "user": "Benutzer windkraft anlegen",
       "apt-repositories": "apt-Repositories einrichten",
       "packages": "Pakete installieren",
-      "box": "Die Box der Agenten einrichten",
+      "box": "Box für die Agenten einrichten",
       "security-updates": "Automatische Sicherheitsupdates einrichten",
       "firewall": "Firewall einrichten",
       "ssh": "SSH absichern",
@@ -1473,62 +1473,62 @@
       "service": "Dienste einrichten",
       "runner-check": "Runner prüfen und starten",
       "old-caches": "Alten Build-Cache entfernen",
-      "sign-in": "Bei den Agenten anmelden",
+      "sign-in": "Anmeldebefehle für die ausgewählten Agentenprogramme anzeigen",
       "smoke-run": "Jedes Agentenprogramm ausprobieren",
-      "guard": "Prüfen, dass windkraft den Host eingerichtet hat",
-      "installed": "Installierten Stand lesen",
+      "guard": "Einrichtung des Hosts durch windkraft prüfen",
+      "installed": "Installierte Programme ermitteln",
       "drain": "Auf das Ende der Läufe warten",
       "restart": "Runner neu starten",
       "enable": "Runner fortsetzen",
-      "connected": "Warten, bis der Runner verbunden ist",
+      "connected": "Auf die Verbindung des Runners warten",
       "update": {
         "packages": "Pakete aktualisieren",
         "uv": "uv aktualisieren",
         "mise": "mise aktualisieren",
         "gh": "GitHub CLI aktualisieren",
-        "agents": "Agenten aktualisieren",
+        "agents": "Agentenprogramme aktualisieren",
         "runner-binary": "Runner aktualisieren",
         "git-access": "Git-Zugriff auf GitHub aktualisieren",
         "runner-unit": "Dienst des Runners aktualisieren"
       },
       "remove": {
-        "idle": "Runner pausieren (kein Lauf darf laufen)",
+        "idle": "Runner pausieren, wenn kein Lauf aktiv ist",
         "unpushed-work": "Nie gepushte Arbeit melden",
         "units": "Dienste stoppen und löschen",
-        "user": "Benutzer windkraft mit Home löschen",
+        "user": "Benutzer windkraft samt Home-Verzeichnis löschen",
         "config": "/etc/windkraft-runner löschen",
         "files": "/opt/windkraft-runner und die Links dorthin löschen",
-        "registration": "Registrierung des Runners abschneiden",
-        "packages-stay": "Was auf dem Host bleibt"
+        "registration": "Runner auf dem Server löschen und Token ungültig machen",
+        "packages-stay": "Verbleibende Pakete, apt-Repositories und Schutzmaßnahmen auflisten"
       },
       "login": "Nach Zugangsdaten suchen",
       "host-service": "Dienst auf dem Rechner aktualisieren",
-      "wsl": "Windows unerreichbar halten",
+      "wsl": "Auf eingebundene Windows-Laufwerke und ausführbare Windows-Programme prüfen",
       "wsl-clock": "Uhr Windows überlassen",
       "wsl-loopback": "Verbindungen zu geschlossenen lokalen Ports prüfen"
     },
     "setup": {
       "button": "Einrichten",
       "title": "{name} als Runner einrichten",
-      "description": "windkraft härtet den Host ab und installiert den Runner, die Agentenprogramme und die Dienste. Das dauert einige Minuten. Du kannst es jederzeit wiederholen: Was fertig ist, bleibt.",
+      "description": "windkraft härtet den Host ab und installiert den Runner, die Agentenprogramme und die Dienste. Das dauert einige Minuten. Du kannst die Einrichtung jederzeit wiederholen. Was schon eingerichtet ist, bleibt erhalten.",
       "submit": "Einrichtung starten",
       "started": "Einrichtung gestartet",
       "agentsTitle": "Agentenprogramme",
-      "agentsHint": "Wähle die Programme, die auf diesem Host laufen. Du kannst auch keines wählen. Nach der Einrichtung meldest du dich bei jedem Programm an.",
-      "agentsHintAgain": "Die Programme des Runners sind ausgewählt. Ihre Slots änderst du auf der Seite Runner. Bei einem neuen Programm meldest du dich nach der Einrichtung an.",
+      "agentsHint": "Wähle die Agentenprogramme für diesen Host aus. Du kannst die Auswahl auch leer lassen. Melde dich nach der Einrichtung bei jedem ausgewählten Programm an.",
+      "agentsHintAgain": "Die bisherigen Agentenprogramme sind schon ausgewählt. Ihre Slots änderst du auf der Seite „Runner“. Wenn du ein Programm hinzufügst, melde dich nach der Einrichtung dort an.",
       "agent": {
         "claude": "Claude Code",
         "codex": "Codex",
         "antigravity": "Antigravity"
       },
       "slots": "Slots für {agent}",
-      "slotsHint": "Wähle, wie viele Läufe dieses Programms auf diesem Host gleichzeitig arbeiten.",
+      "slotsHint": "Lege fest, wie viele Läufe dieses Programms auf dem Host gleichzeitig möglich sind.",
       "loginsTitle": "Zugangsdaten für den Runner-Benutzer",
       "copyCommand": "Befehl kopieren",
-      "loginsStored": "Die Einrichtung schreibt die gespeicherten Zugangsdaten auf den Host: {fields}.",
+      "loginsStored": "windkraft überträgt bei der Einrichtung die gespeicherten Zugangsdaten auf den Host: {fields}.",
       "loginsNone": "Es sind keine Zugangsdaten gespeichert.",
       "missingTitle": "Die Einrichtung wird an der Prüfung des Runners scheitern",
-      "missingText": "Den gespeicherten Zugangsdaten fehlt ein Wert, und für den Host ist keiner bekannt.",
+      "missingText": "In den gespeicherten Zugangsdaten fehlt ein Wert. windkraft weiß auch nicht, ob er auf dem Host hinterlegt ist.",
       "settingsLink": "In den Einstellungen speichern"
     },
     "update": {
@@ -1537,12 +1537,12 @@
     "removeRunner": {
       "button": "Runner entfernen",
       "title": "Runner von {name} entfernen?",
-      "text": "Das stoppt den Runner auf {name} und löscht auf dem Host: den Benutzer windkraft mit seinem Home /var/lib/windkraft (Zugangsdaten der Agenten, Tool-Caches, das Arbeitsverzeichnis jeder Aufgabe), /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Der Runner wird gelöscht und sein Token funktioniert nicht mehr. Seine Sitzungen und sein Verbrauch behalten seinen Namen. windkraft kann vor dem Entfernen nicht wissen, bei wie vielen Aufgaben auf diesem Host Arbeit liegt, die nie gepusht wurde: Auch diese Arbeit wird gelöscht. Die Schrittliste nennt diese Aufgaben danach. Pakete, apt-Repositories und die Härtung bleiben. Das lässt sich nicht rückgängig machen.",
+      "text": "windkraft stoppt den Runner auf {name} und löscht dort den Benutzer windkraft samt Home-Verzeichnis /var/lib/windkraft. Damit gehen die Zugangsdaten der Agenten, die Tool-Caches und die Arbeitsverzeichnisse aller Aufgaben verloren. Das betrifft auch Änderungen, die nie gepusht wurden. Wie viele Aufgaben betroffen sind, weiß windkraft erst danach. Du findest sie dann in der Schrittliste. windkraft löscht auch /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Pakete, apt-Repositories und die Härtung bleiben erhalten. Auf dem Server löscht windkraft den Runner. Sein Token wird ungültig, aber Sitzungen und Verbrauch bleiben unter seinem Namen erhalten. Das lässt sich nicht rückgängig machen.",
       "confirm": "Runner entfernen"
     },
     "login": {
       "outdatedTitle": "Zugangsdaten veraltet",
-      "outdatedText": "Die gespeicherten Zugangsdaten oder ihre Plugins wurden geändert, nachdem dieser Host zuletzt geschrieben wurde.",
+      "outdatedText": "Seit der letzten Übertragung auf diesen Host haben sich die gespeicherten Zugangsdaten oder die Plugins geändert.",
       "send": "Zugangsdaten senden"
     },
     "runner": {
@@ -1559,23 +1559,23 @@
       "noPrograms": "Der Runner hat kein Agentenprogramm. Führe die Einrichtung erneut aus und wähle eines.",
       "problems": "Der Runner meldet Probleme:",
       "checking": "Der Runner prüft die Anmeldung",
-      "command": "Führe diesen Befehl auf dem Host aus. Wähle danach Erneut prüfen.",
-      "signInUnknown": "Der Runner kann nicht feststellen, ob dieses Programm angemeldet ist. Wähle Erneut prüfen oder starte zum Testen eine Aufgabe.",
-      "privateOnly": "Das Konto {account} bedient nur private Projekte. Damit es öffentliche Projekte bedient, bearbeite es auf der Seite Anbieter.",
+      "command": "Führe diesen Befehl auf dem Host aus und wähle danach „Erneut prüfen“.",
+      "signInUnknown": "Der Runner kann nicht feststellen, ob dieses Programm angemeldet ist. Wähle „Erneut prüfen“ oder starte zur Probe eine Aufgabe.",
+      "privateOnly": "Das Konto {account} ist nur für private Projekte freigegeben. Du kannst es auf der Seite „Anbieter“ auch für öffentliche Projekte freigeben.",
       "missing": {
         "disabled": "Der Runner ist pausiert. Setze ihn fort, damit er Arbeit annimmt.",
-        "disconnected": "Der Runner ist nicht verbunden. Prüfe, ob der Host läuft, und wähle dann Prüfung starten.",
-        "notFound": "Der Runner hat {program} auf dem Host nicht gefunden. Wähle Aktualisieren, um es erneut zu installieren.",
-        "noSlots": "{program} hat 0 Slots. Gib ihm auf der Seite Runner mindestens 1 Slot.",
+        "disconnected": "Der Runner ist nicht verbunden. Prüfe, ob der Host läuft, und wähle dann „Prüfung starten“.",
+        "notFound": "Der Runner hat {program} auf dem Host nicht gefunden. Wähle „Aktualisieren“, um es erneut zu installieren.",
+        "noSlots": "Für {program} sind keine Slots eingerichtet. Weise dem Programm auf der Seite „Runner“ mindestens einen Slot zu.",
         "noAccount": "Wähle ein Konto für {program} oder lege eines an.",
         "signedOut": "{program} ist auf dem Host nicht angemeldet. Melde dich unten an.",
-        "signInKind": "Die Anmeldung auf dem Host passt nicht zur Art des Kontos. Ändere die Art des Kontos auf der Seite Anbieter oder melde dich mit einer Anmeldung dieser Art an.",
-        "billing_unknown": "Wähle, ob das Konto ein Abo ist oder nach Verbrauch zahlt.",
-        "api_without_budget": "Gib dem Konto ein Tages- oder ein Monatsbudget.",
-        "limit_pause": "Das Konto pausiert nach einem Nutzungslimit. Läufe starten wieder, wenn die Pause endet.",
-        "budget_spent": "Das Konto hat sein Budget verbraucht. Erhöhe das Budget in den Einstellungen oder warte auf den nächsten Tag oder Monat.",
-        "below_reserve": "Das Konto hat seine Reserve erreicht. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite Anbieter.",
-        "outsideHours": "Der Runner ist außerhalb seiner Zeiten. Er nimmt wieder Arbeit an: {time}."
+        "signInKind": "Die Anmeldung auf dem Host passt nicht zur Kontoart. Ändere die Kontoart auf der Seite „Anbieter“ oder melde dich auf dem Host mit den passenden Zugangsdaten an.",
+        "billing_unknown": "Wähle, ob du für dieses Konto ein Abo hast oder nach Verbrauch zahlst.",
+        "api_without_budget": "Lege für das Konto ein Tages- oder Monatsbudget fest.",
+        "limit_pause": "Das Konto hat ein Nutzungslimit erreicht. Nach der Pause starten wieder Läufe.",
+        "budget_spent": "Das Budget des Kontos ist aufgebraucht. Erhöhe es in den Einstellungen oder warte, bis der nächste Tag oder Monat beginnt.",
+        "below_reserve": "Das verbleibende Limit hat die Reserve erreicht oder unterschritten. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite „Anbieter“.",
+        "outsideHours": "Der Runner nimmt nur zu bestimmten Zeiten Arbeit an. Die nächste Arbeitszeit beginnt am {time}."
       },
       "account": {
         "label": "Konto für {program}",
@@ -1585,18 +1585,18 @@
         "change": "Konto ändern",
         "save": "Konto speichern",
         "saved": "Das Konto ist gespeichert",
-        "budgetHint": "Ein Konto, das nach Verbrauch zahlt, startet ohne Budget keinen Lauf. Gib einen Tages- oder einen Monatsbetrag an, oder beide.",
+        "budgetHint": "Wenn du nach Verbrauch zahlst, startet ohne Budget kein Lauf. Gib einen Betrag pro Tag, pro Monat oder für beide Zeiträume an.",
         "created": "Das Konto {name} ist angelegt.",
         "kindSaved": "Die Art von {name} ist gespeichert.",
         "budgetSaved": "Das Budget von {name} ist gespeichert.",
-        "failed": "Das Speichern ist abgebrochen: {reason}",
+        "failed": "Die Einstellungen für das Konto konnten nicht vollständig gespeichert werden. Grund: {reason}",
         "addAnother": "Weiteres Konto für {program} hinzufügen"
       }
     },
     "command": {
       "title": "Befehl für {name}",
-      "description": "Führe diesen Befehl auf dem Rechner als Benutzer aus, der sudo nutzen darf. Er installiert einen Dienst, der die Vorgänge dieses Hosts ausführt und sonst nichts.",
-      "expires": "Der Befehl funktioniert einmal, bis {time}.",
+      "description": "Führe diesen Befehl auf dem Rechner mit einem Benutzerkonto aus, das sudo nutzen darf. Der Befehl installiert einen Dienst, der ausschließlich die Vorgänge für diesen Host ausführt.",
+      "expires": "Du kannst den Befehl bis {time} einmal ausführen.",
       "waiting": "Wartet auf den Rechner",
       "connected": "Verbunden",
       "new": "Neuer Befehl"
@@ -1981,7 +1981,7 @@
       "billing_unknown": "Abrechnung ist unbekannt",
       "api_without_budget": "ein API-Konto braucht ein Budget",
       "limit_pause": "pausiert nach einem Nutzungslimit",
-      "budget_spent": "Monatsbudget aufgebraucht",
+      "budget_spent": "Budget aufgebraucht",
       "below_reserve": "verbleibendes Limit bei oder unter der Reserve"
     }
   },
@@ -2130,7 +2130,7 @@
     "titleAccount": "Konto {account} von {agent} auf {runner} anmelden"
   },
   "providers": {
-    "intro": "Lege die Konten jedes Agentenprogramms an, setze sie auf Runner und sieh ihre Limits. Ein Runner kann mehrere Konten von Claude Code und Codex halten, von Antigravity und von OpenCode je eines.",
+    "intro": "Lege für jedes Agentenprogramm Konten an, weise sie Runnern zu und prüfe die Limits. Pro Runner kannst du für Claude Code und Codex jeweils mehrere Konten nutzen, für Antigravity und OpenCode jeweils eins.",
     "name": {
       "claude": "Claude",
       "codex": "Codex",
@@ -2145,17 +2145,17 @@
     },
     "empty": {
       "title": "Noch keine Anbieter",
-      "text": "Anbieter erscheinen hier, sobald die Konten gelesen werden können."
+      "text": "Hier siehst du die Anbieter, sobald windkraft die Konten laden kann."
     },
     "independent": {
       "label": "Unabhängige Prüfung",
-      "hint": "Ein Schritt mit der Markierung unabhängig, etwa Review und Sicherheitsprüfung, läuft nie auf einer Modellfamilie, die an der Aufgabe geschrieben hat. Ist keine andere Familie frei, wartet der Schritt.",
+      "hint": "Ist ein Schritt wie Review oder Security als unabhängig markiert, kommen dafür nur Modellfamilien infrage, die an der Aufgabe nicht mitgeschrieben haben. Ist keine davon frei, wartet der Schritt.",
       "done": "Einstellung gespeichert"
     },
     "card": {
       "title": "{vendor} · {program}",
       "add": "Konto hinzufügen",
-      "none": "Noch kein Konto. Lege eines an, um es auf einen Runner zu setzen."
+      "none": "Noch kein Konto vorhanden. Lege ein Konto an und weise es einem Runner zu."
     },
     "apiKeys": {
       "title": "API-Schlüssel",
@@ -2166,23 +2166,23 @@
       "blocked": "Nimmt jetzt keinen Lauf an: {reason}",
       "usage": "Heute {today} Token · diese Woche {week} Token",
       "runners": "Runner",
-      "noRunner": "Noch auf keinem Runner. Setze es auf einen, um es zu nutzen.",
-      "putOn": "Auf Runner setzen",
+      "noRunner": "Das Konto ist noch keinem Runner zugewiesen. Weise es einem Runner zu, um es zu nutzen.",
+      "putOn": "Konto einem Runner zuweisen",
       "chooseRunner": "Runner wählen",
-      "put": "Auf Runner setzen",
-      "takeOff": "Konto von {runner} nehmen",
-      "takeOffShort": "Abnehmen",
+      "put": "Zuweisen",
+      "takeOff": "Zuweisung aufheben für {runner}",
+      "takeOffShort": "Zuweisung aufheben",
       "copyCommand": "Anmeldebefehl für {runner} kopieren",
       "edit": "Bearbeiten",
       "remove": "Entfernen",
-      "attached": "Das Konto ist auf dem Runner",
-      "detached": "Das Konto ist nicht mehr auf dem Runner",
+      "attached": "Konto dem Runner zugewiesen",
+      "detached": "Zuweisung aufgehoben",
       "replaceTitle": "Konto auf {runner} ersetzen?",
-      "replaceText": "Der Runner nutzt ein anderes Konto dieses Programms. {account} ersetzt es, bereits gestartete Läufe enden normal.",
+      "replaceText": "Der Runner nutzt für dieses Programm bereits ein anderes Konto. Du ersetzt es durch {account}. Bereits gestartete Läufe gehen normal zu Ende.",
       "replace": "Konto ersetzen",
       "removeTitle": "Konto {name} entfernen?",
-      "removeText": "Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal. | Es verlässt {count} Runner und seine Limits gehen verloren. Bereits gestartete Läufe enden normal.",
-      "removed": "Das Konto {name} ist entfernt"
+      "removeText": "windkraft hebt die Zuweisung zu {count} Runner auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende. | windkraft hebt die Zuweisung zu {count} Runnern auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende.",
+      "removed": "Konto {name} entfernt"
     },
     "limit": {
       "five_hour": "5 Stunden",
@@ -2190,14 +2190,14 @@
       "model": "Modell {model}",
       "barLabel": "{window}: {percent} Prozent übrig",
       "left": "{percent} übrig",
-      "resets": "setzt in {time} zurück",
-      "belowReserve": "unter der Reserve von {percent}",
-      "observed": "Gelesen {time}",
+      "resets": "wird in {time} zurückgesetzt",
+      "belowReserve": "Reserve von {percent} erreicht oder unterschritten",
+      "observed": "Zuletzt abgerufen {time}",
       "unavailable": {
-        "not_reported": "nicht verfügbar: noch kein Lauf hat es gemeldet",
-        "program_has_no_reading": "nicht verfügbar: das Programm zeigt kein Limit",
-        "api_key": "nicht verfügbar: ein API-Schlüssel hat kein Limit des Tarifs",
-        "read_failed": "nicht verfügbar: das Programm hat nicht geantwortet"
+        "not_reported": "Noch kein Lauf hat das Limit gemeldet.",
+        "program_has_no_reading": "Das Programm zeigt kein Limit an.",
+        "api_key": "Für API-Schlüssel gibt es kein Tariflimit.",
+        "read_failed": "Das Limit ist nicht verfügbar, weil das Programm nicht geantwortet hat."
       }
     },
     "tokens": {
@@ -2207,24 +2207,24 @@
     "dialog": {
       "addTitle": "Konto für {program} hinzufügen",
       "editTitle": "Konto {name} ändern",
-      "description": "Ein Konto ist eine Anmeldung von {program}. Setze es unten auf Runner und melde dich dann auf jedem Rechner an.",
+      "description": "Jedes Konto entspricht einer Anmeldung bei {program}. Weise das Konto unten den gewünschten Runnern zu und melde dich dann auf jedem Host an.",
       "name": "Kontoname",
-      "nameHint": "Der Name dieser Anmeldung, zum Beispiel simon-max. Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
-      "renameHint": "Benennst du das Konto um, gehen Verbrauch, Budgets, Runner und Workflows mit. Nutze Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
+      "nameHint": "Gib der Anmeldung einen Namen, zum Beispiel team-max. Verwende höchstens 60 Zeichen. Erlaubt sind Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
+      "renameHint": "Wenn du das Konto umbenennst, bleiben Verbrauch, Budgets, Runner und Workflows dem Konto zugeordnet. Verwende höchstens 60 Zeichen. Erlaubt sind Kleinbuchstaben, Ziffern, Punkte, Bindestriche und Unterstriche.",
       "kind": "Art",
-      "kindHint": "Ein Abo hat Limits. Ein API-Konto zahlt nach Verbrauch und braucht ein Budget. Bei unbekannter Abrechnung nimmt das Konto keinen Lauf an.",
+      "kindHint": "Bei einem Abo gelten Nutzungslimits. Für ein API-Konto zahlst du nach Verbrauch und brauchst ein Budget. Solange die Abrechnung unbekannt ist, startet mit diesem Konto kein Lauf.",
       "reserve": "Reserve in Prozent",
-      "reserveHint": "Der Anteil des Limits, der ungenutzt bleibt. Bei oder unter diesem Wert nimmt das Konto keinen neuen Lauf an.",
+      "reserveHint": "Lege fest, welcher Anteil des Limits ungenutzt bleiben soll. Sobald das verbleibende Limit die Reserve erreicht oder unterschreitet, starten mit diesem Konto keine neuen Läufe.",
       "publicProjects": "Bedient öffentliche Projekte",
-      "publicProjectsHint": "Schalte es aus, um das Konto auf private Projekte zu beschränken.",
+      "publicProjectsHint": "Schalte diese Option aus, wenn das Konto nur für private Projekte genutzt werden soll.",
       "publicProjectsWarning": "OpenAI schreibt zu einer gespeicherten ChatGPT-Anmeldung in der Automatisierung: „Do not use this workflow for public or open-source repositories.“",
       "publicProjectsWarningSource": "Quelle: OpenAI",
       "replaceTitle": "Konto auf {runners} ersetzen?",
-      "replaceText": "Das Konto ist gespeichert. {runners} nutzen ein anderes Konto dieses Programms. {account} ersetzt es, bereits gestartete Läufe enden normal.",
-      "attachFailed": "Das Konto ist gespeichert, aber nicht auf {runners}: {reason}",
+      "replaceText": "Das Konto ist gespeichert. Auf {runners} ist diesem Programm bereits ein anderes Konto zugewiesen. {account} ersetzt es. Bereits gestartete Läufe gehen normal zu Ende.",
+      "attachFailed": "Das Konto ist gespeichert, konnte aber {runners} nicht zugewiesen werden. Grund: {reason}",
       "runners": "Runner",
-      "runnersHint": "Beim Speichern kommt das Konto auf die gewählten Runner und von den anderen herunter.",
-      "noRunners": "Noch kein Runner. Lege einen auf der Seite Runner an.",
+      "runnersHint": "Beim Speichern weist windkraft das Konto den ausgewählten Runnern zu und hebt alle anderen Zuweisungen dieses Kontos auf.",
+      "noRunners": "Es gibt noch keinen Runner. Lege auf der Seite „Runner“ einen an.",
       "create": "Konto hinzufügen",
       "save": "Konto speichern",
       "created": "Konto hinzugefügt",
@@ -2232,18 +2232,18 @@
     },
     "default": {
       "title": "Standard der Installation",
-      "text": "Schritte ohne eigene Wahl nehmen diese. Ohne Standard nehmen sie ein beliebiges angemeldetes Konto eines beliebigen Anbieters.",
+      "text": "Lege den Standard für Schritte ohne eigene Auswahl fest. Ohne Standard kommen alle angemeldeten Konten aller Anbieter infrage.",
       "none": "Kein Standard",
-      "noneHint": "Ein Schritt nimmt dann das Konto mit dem größten verbleibenden Limit, bei jedem Anbieter.",
+      "noneHint": "windkraft wählt dann unter allen angemeldeten Konten das mit dem größten verbleibenden Limit.",
       "save": "Standard speichern",
       "done": "Standard gespeichert"
     },
     "pace": {
-      "week": "Bei diesem Tempo am {day} um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
-      "fiveHour": "Bei diesem Tempo um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
+      "week": "Bei diesem Tempo ist das Limit am {day} um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
+      "fiveHour": "Bei diesem Tempo ist das Limit um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
       "lasts": "Bei diesem Tempo reicht es bis zum Zurücksetzen",
       "usedUp": "Bis zum Zurücksetzen aufgebraucht",
-      "tooEarly": "Zu früh, um zu sagen, ob es reicht"
+      "tooEarly": "Noch lässt sich nicht sagen, ob das Limit reicht"
     }
   },
   "runChoice": {
@@ -2803,9 +2803,9 @@
   },
   "source": {
     "title": "Quellen",
-    "text": "Woher neue Issues kommen: ein GitHub-Repository oder ein Linear-Team. Nur du siehst deine Quellen und deren Issues, und windkraft schaltet eine Quelle aus, wenn du sie nicht mehr lesen darfst. Ein Issue wird zu einem Eintrag auf der Seite Issues. Eine Regel startet eine Aufgabe von selbst oder lässt den Eintrag auf dich warten. Ohne Triage-Freigabe im Workflow liegt die Aufgabe einer Regel im Backlog. windkraft schreibt einen Status-Kommentar ans Issue und ändert ihn, wenn sich die Aufgabe bewegt.",
-    "empty": "Noch keine Quelle. Füge ein Repository oder ein Team hinzu, um dessen Issues zu bekommen.",
-    "noKinds": "Auf diesem Server ist keine Art von Quelle eingerichtet. Wer windkraft betreibt, muss zuerst die Zugangsdaten der GitHub App oder von Linear setzen.",
+    "text": "Füge ein GitHub-Repository oder ein Linear-Team als Quelle hinzu. Nur du siehst deine Quellen und deren Issues. Verlierst du den Lesezugriff, schaltet windkraft die Quelle aus. Jedes neue Issue erscheint auf der Seite „Issues“. Deine Regel legt fest, ob windkraft automatisch eine Aufgabe startet oder der Eintrag auf dich wartet. Fehlt im Workflow die Triage-Freigabe, wartet die automatisch angelegte Aufgabe im Backlog. windkraft kommentiert das Issue einmal und aktualisiert den Kommentar, sobald sich der Status der Aufgabe ändert.",
+    "empty": "Du hast noch keine Quelle. Füge ein Repository oder ein Team hinzu, um neue Issues zu sehen.",
+    "noKinds": "Auf diesem Server sind noch keine Quellen eingerichtet. Wer windkraft betreibt, muss zuerst die Zugangsdaten für die GitHub App oder für Linear hinterlegen.",
     "list": "Quellen",
     "new": "Quelle hinzufügen",
     "off": "Aus",
@@ -2830,15 +2830,15 @@
     },
     "create": {
       "title": "Quelle hinzufügen",
-      "description": "Wähle, woher Issues kommen und welche Issues von selbst eine Aufgabe starten.",
+      "description": "Wähle die Quelle und lege fest, für welche Issues windkraft automatisch eine Aufgabe startet.",
       "submit": "Hinzufügen",
       "done": "Quelle hinzugefügt"
     },
     "edit": {
       "open": "Bearbeiten",
       "title": "Quelle bearbeiten",
-      "description": "Ändere die Regel oder das Projekt. Die Art bleibt, und das Repository auch, sobald die Quelle Einträge hat.",
-      "repositoryFixed": "Diese Quelle hat Einträge, deshalb lässt sich ihr Repository nicht ändern. Lege für das andere Repository eine neue Quelle an.",
+      "description": "Du kannst die Regel oder das Projekt ändern. Die Art der Quelle steht fest. Das Repository kannst du nur ändern, solange die Quelle noch keine Einträge hat.",
+      "repositoryFixed": "Diese Quelle hat bereits Einträge. Deshalb kannst du das Repository nicht mehr ändern. Lege für ein anderes Repository eine neue Quelle an.",
       "submit": "Speichern",
       "done": "Quelle gespeichert"
     },
@@ -2846,16 +2846,16 @@
       "kind": "Art",
       "name": "Name",
       "repository": "Repository",
-      "repositoryHint": "Als Besitzer/Name geschrieben. Du brauchst Lesezugriff, und die GitHub App muss darauf installiert sein.",
+      "repositoryHint": "Gib das Repository im Format Besitzer/Name an. Du brauchst Lesezugriff auf das Repository und die GitHub App muss dort installiert sein.",
       "team": "Linear-Team-ID",
-      "teamHint": "Die ID des Teams, nicht sein Kürzel. Du brauchst Lesezugriff, und wer windkraft betreibt, muss deine Linear-E-Mail-Adresse eingetragen haben.",
+      "teamHint": "Gib die ID des Teams an, nicht das Kürzel. Du brauchst Lesezugriff auf das Team. Wer windkraft betreibt, muss deine Linear-E-Mail-Adresse hinterlegt haben.",
       "linearProject": "Linear-Projekt-ID",
-      "linearProjectHint": "Optional. Leer lassen für alle Projekte des Teams.",
+      "linearProjectHint": "Lass das Feld leer, um alle Projekte des Teams einzubeziehen.",
       "project": "Projekt",
-      "projectHint": "Das Projekt, in dem die Aufgaben dieser Quelle landen.",
+      "projectHint": "In diesem Projekt legt windkraft die Aufgaben für Issues aus der Quelle an.",
       "projectByRepository": "Das Projekt mit diesem Repository",
       "labels": "Labels, die eine Aufgabe starten",
-      "labelsHint": "Eins pro Zeile oder durch Kommas getrennt. Leer lassen, damit jedes Issue auf dich wartet.",
+      "labelsHint": "Trenne die Labels durch Kommas oder schreibe jedes in eine eigene Zeile. Lass das Feld leer, damit jedes Issue auf dich wartet.",
       "authors": "Autoren, die eine Aufgabe starten",
       "authorsHintGithub": "GitHub-Benutzernamen, einer pro Zeile oder durch Kommas getrennt.",
       "authorsHintLinear": "E-Mail-Adressen von Linear-Nutzern, eine pro Zeile oder durch Kommas getrennt.",

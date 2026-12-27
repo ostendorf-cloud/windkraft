@@ -154,7 +154,7 @@ test('the status line says the pace in German', async ({ page }) => {
   await page.goto('/de-DE/tasks')
   const claude = page.getByTestId('status-line').getByTestId('status-claude')
   await expect(claude).toHaveAccessibleName(
-    /Bei diesem Tempo am \S+ um \d\d:\d\d aufgebraucht, 1 Tag vor dem Zurücksetzen$/,
+    /Bei diesem Tempo ist das Limit am \S+ um \d\d:\d\d aufgebraucht, 1 Tag vor dem Zurücksetzen$/,
   )
   await claude.click()
   await expect(page.getByRole('dialog')).toContainText('vor dem Zurücksetzen')
@@ -375,7 +375,7 @@ test('a long unbroken account name stays inside its card, in German and dark at 
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/de-DE')
   await expect(page.getByRole('heading', { name: 'Konten', level: 2 })).toBeVisible()
-  await expect(page.getByText('kein Konto, startet keinen Lauf')).toBeVisible()
+  await expect(page.getByText('Kein Konto zugewiesen, keine Läufe möglich')).toBeVisible()
   const parts = [
     page.getByTestId('overview-host').first(),
     page.getByTestId('provider-tile').filter({ hasText: name }),
