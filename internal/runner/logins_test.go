@@ -21,15 +21,16 @@ func TestRunnerReportsEveryAccountTheServerNames(t *testing.T) {
 	t.Parallel()
 	// The default login is signed in, the one of a further account is not.
 	program := filepath.Join(t.TempDir(), "codex")
-	script := "#!/bin/sh\ncase \"$1 $2\" in 'login status') case \"$CODEX_HOME\" in */codex/work-2) exit 1 ;; *) exit 0 ;; esac ;; esac\nexit 0\n"
+	script := "#!/bin/sh\ncase \"$1 $2\" in 'login status') [ -f \"$CODEX_HOME/auth.json\" ] || exit 1 ;; esac\nexit 0\n"
 	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // a test script
 		t.Fatal(err)
 	}
 	home := t.TempDir()
+	putFile(t, filepath.Join(home, ".codex/auth.json"), `{"tokens":{"access_token":"synthetic"}}`)
 	g := newRig(t, func(o *runner.Options) {
 		o.Adapters = []agent.Adapter{agent.Codex{Binary: program}}
 		o.Home = home
-		o.SignInEnv = func() []string { return []string{"PATH=" + os.Getenv("PATH")} }
+		o.SignInEnv = func() []string { return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home} }
 	})
 	g.start()
 	g.srv.waitFor("the first status", func() bool { return len(g.srv.signInStatuses) >= 1 })

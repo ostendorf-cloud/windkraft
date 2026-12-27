@@ -23,7 +23,7 @@ func TestSignInRunsTheProgramWithTheLoginDirectoryOfTheAccount(t *testing.T) {
 	t.Setenv(config.Prefix+"TOKEN", "token-of-the-runner")
 	t.Setenv(config.Prefix+"SERVER", "https://windkraft.example")
 	program := filepath.Join(t.TempDir(), "codex")
-	script := "#!/bin/sh\necho \"args=$* home=$CODEX_HOME key=${OPENAI_API_KEY:-none} runner=$(env | grep -c ^WINDKRAFT_RUNNER_)\"\nexit ${FAKE_EXIT:-0}\n"
+	script := "#!/bin/sh\nif [ -n \"$FAKE_EMPTY\" ]; then echo '{}'; else echo '{\"OPENAI_API_KEY\":\"synthetic\"}'; fi > \"$CODEX_HOME/auth.json\"\necho \"args=$* key=${OPENAI_API_KEY:-none} runner=$(env | grep -c ^WINDKRAFT_RUNNER_)\"\nexit ${FAKE_EXIT:-0}\n"
 	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // a test program
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestSignInRunsTheProgramWithTheLoginDirectoryOfTheAccount(t *testing.T) {
 
 	code, out := run("sign-in", "codex", "work-2")
 	dir := filepath.Join(home, ".windkraft-accounts", "codex", "work-2")
-	want := "args=login --device-auth home=" + dir + " key=none runner=0"
+	want := "args=login --device-auth key=none runner=0"
 	if code != 0 || !strings.Contains(out, want) {
 		t.Fatalf("exit %d, output %q, want %q", code, out, want)
 	}
@@ -49,6 +49,16 @@ func TestSignInRunsTheProgramWithTheLoginDirectoryOfTheAccount(t *testing.T) {
 		t.Fatalf("the login directory: %v %v", info, err)
 	}
 
+	if info, err := os.Stat(filepath.Join(dir, "auth.json")); err != nil || info.Size() == 0 {
+		t.Error("account did not receive login")
+	}
+	t.Setenv("FAKE_EMPTY", "yes")
+	if code, _ := run("sign-in", "codex", "work-2"); code == 0 {
+		t.Error("accepted a tokenless login")
+	}
+	if info, err := os.Stat(filepath.Join(dir, "auth.json")); err != nil || info.Size() <= 3 {
+		t.Error("lost the original login")
+	}
 	t.Setenv("FAKE_EXIT", "7")
 	if code, out := run("sign-in", "codex", "work-2"); code != 7 {
 		t.Errorf("exit %d, want the one of the program: %s", code, out)

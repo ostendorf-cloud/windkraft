@@ -60,9 +60,10 @@ func signInScript(t *testing.T, tail string) string {
 
 func signInRig(t *testing.T, a signInAdapter, opts ...rigOption) *rig {
 	t.Helper()
+	home := t.TempDir()
 	opts = append([]rigOption{func(o *runner.Options) {
 		o.Adapters = []agent.Adapter{a}
-		o.SignInEnv = func() []string { return []string{"PATH=" + os.Getenv("PATH")} }
+		o.SignInEnv = func() []string { return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home} }
 	}}, opts...)
 	return newRig(t, opts...)
 }

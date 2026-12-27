@@ -13,6 +13,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/accounts"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
@@ -78,7 +79,12 @@ func (a *app) signIn(cmd *cobra.Command, args []string) error {
 	}
 	run.Stdin, run.Stdout, run.Stderr = cmd.InOrStdin(), a.stdout, a.stderr
 	var exit *exec.ExitError
-	switch err := run.Run(); {
+	if agentType == gen.Codex {
+		err = runner.SignInCodex(run)
+	} else {
+		err = run.Run()
+	}
+	switch {
 	case errors.As(err, &exit):
 		return exitError{code: max(exit.ExitCode(), 1)}
 	case err != nil:

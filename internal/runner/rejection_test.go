@@ -17,9 +17,11 @@ func TestCodexRejection(t *testing.T) {
 	}
 	var gate loginGate
 	old, fresh := [32]byte{1}, [32]byte{2}
+	stale := gate.snapshot("work")
 	gate.reject("work", old)
-	gate.recover("work", old, old)
-	gate.recover("work", old, fresh)
+	gate.recover("work", stale, fresh, fresh)
+	gate.recover("work", gate.snapshot("work"), old, old)
+	gate.recover("work", gate.snapshot("work"), old, fresh)
 	f := wire.Start{AgentType: gen.Codex, Login: "work"}
 	if !gate.blocked(&f) || gate.blocked(&wire.Start{AgentType: gen.Claude, Login: "work"}) || gate.blocked(&wire.Start{AgentType: gen.Codex}) {
 		t.Error("wrong account blocked")
@@ -29,7 +31,7 @@ func TestCodexRejection(t *testing.T) {
 	if frame.Statuses[0].State != "signed_out" {
 		t.Error("stale check reopened login")
 	}
-	gate.recover("work", fresh, fresh)
+	gate.recover("work", gate.snapshot("work"), fresh, fresh)
 	if gate.blocked(&f) {
 		t.Error("fresh sign-in blocked")
 	}

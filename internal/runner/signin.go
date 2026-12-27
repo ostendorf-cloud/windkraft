@@ -96,13 +96,14 @@ func (r *Runner) collectSignIn(ctx context.Context) wire.SignInStatus {
 			if err != nil {
 				r.log.Warn("cannot read a sign-in state", "agent_type", agentType, "account", login, "error", err)
 			} else if rep, ok := a.(agent.SignInReporter); ok {
+				seen := r.gate.snapshot(login)
 				var before [32]byte
-				if agentType == gen.Codex {
+				if seen != nil && agentType == gen.Codex {
 					before = credentialID(r.signInEnv(a))
 				}
 				st := r.signInStatus(ctx, a, rep)
-				if agentType == gen.Codex && st.State == agent.StateSignedIn {
-					r.gate.recover(login, before, credentialID(r.signInEnv(a)))
+				if seen != nil && agentType == gen.Codex && st.State == agent.StateSignedIn {
+					r.gate.recover(login, seen, before, credentialID(r.signInEnv(a)))
 				}
 				entry.State, entry.Kind, entry.EndsAt, entry.Reason = st.State, st.Kind, st.EndsAt, st.Reason
 			}

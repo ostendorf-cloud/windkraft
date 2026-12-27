@@ -20,7 +20,15 @@ func codexRejected(line string) bool {
 
 type loginGate struct {
 	mu       sync.Mutex
-	rejected map[string][sha256.Size]byte
+	rejected map[string]*rejection
+}
+
+type rejection struct{ id [sha256.Size]byte }
+
+func (g *loginGate) snapshot(login string) *rejection {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.rejected[login]
 }
 
 func credentialID(env []string) [sha256.Size]byte {
@@ -45,17 +53,17 @@ func (g *loginGate) reject(login string, id [sha256.Size]byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.rejected == nil {
-		g.rejected = make(map[string][sha256.Size]byte)
+		g.rejected = make(map[string]*rejection)
 	}
-	g.rejected[login] = id
+	g.rejected[login] = &rejection{id: id}
 }
 
 // A check already in flight at rejection cannot prove recovery. The new
 // credential must be present both before and after the successful check.
-func (g *loginGate) recover(login string, before, after [sha256.Size]byte) {
+func (g *loginGate) recover(login string, seen *rejection, before, after [sha256.Size]byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if before == after && after != ([sha256.Size]byte{}) && after != g.rejected[login] {
+	if seen != nil && g.rejected[login] == seen && before == after && after != ([sha256.Size]byte{}) && after != seen.id {
 		delete(g.rejected, login)
 	}
 }
