@@ -237,7 +237,7 @@ func (r *Runner) handleSignInStart(f *wire.SignInStart) { //nolint:contextcheck 
 		defer cancel()
 		seen := r.gate.snapshot(f.Login)
 		outcome, reason := r.runSignIn(ctx, sess, adapter, starter)
-		if outcome == wire.SignInOK && f.AgentType == gen.Codex && keyringHome(agent.CodexHome(r.signInEnv(adapter))) {
+		if outcome == wire.SignInOK && f.AgentType == gen.Codex && agent.CodexKeyring(agent.CodexHome(r.signInEnv(adapter))) {
 			r.gate.signedIn(f.Login, seen)
 		}
 		r.signIn.mu.Lock()

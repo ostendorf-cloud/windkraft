@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/pelletier/go-toml/v2"
 )
 
 // MaxLoginFile bounds both status checks and renewal copies.
@@ -162,8 +164,21 @@ func CodexHome(env []string) string {
 	return dir
 }
 
-func storedCodexKind(dir string) (string, bool) {
+// CodexKeyring reports whether Codex uses only the system keyring.
+// Codex uses the canonical home as the keyring account identifier.
+func CodexKeyring(dir string) bool {
 	if dir == "" {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "config.toml")) //nolint:gosec // the configuration of this login
+	var cfg struct {
+		Store string `toml:"cli_auth_credentials_store"`
+	}
+	return err == nil && toml.Unmarshal(data, &cfg) == nil && cfg.Store == "keyring"
+}
+
+func storedCodexKind(dir string) (string, bool) {
+	if dir == "" || CodexKeyring(dir) {
 		return "", false
 	}
 	root, err := os.OpenRoot(dir)

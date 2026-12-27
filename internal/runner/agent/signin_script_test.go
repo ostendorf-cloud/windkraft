@@ -205,3 +205,21 @@ func TestCodexChecksTheEffectiveCredential(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexKeyringIgnoresStaleFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"config.toml": `cli_auth_credentials_store = "keyring"`,
+		"auth.json":   `{"auth_mode":"chatgpt"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := agent.Codex{Binary: fakeProgram(t, "", 0)}
+	st := c.SignInStatus(t.Context(), []string{"CODEX_HOME=" + dir}, nil)
+	if st.State != agent.StateSignedIn || st.Kind != agent.KindSubscription {
+		t.Fatal("an unused login file overrode keyring status")
+	}
+}

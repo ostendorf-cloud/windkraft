@@ -10,8 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/pelletier/go-toml/v2"
-
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 )
 
@@ -51,15 +49,6 @@ func SignInCodex(cmd *exec.Cmd) error {
 	return err
 }
 
-// Codex uses the canonical home as the keyring account identifier.
-func keyringHome(dir string) bool {
-	data, err := os.ReadFile(filepath.Join(dir, "config.toml")) //nolint:gosec // the configuration of this login
-	var cfg struct {
-		Store string `toml:"cli_auth_credentials_store"`
-	}
-	return err == nil && toml.Unmarshal(data, &cfg) == nil && cfg.Store == "keyring"
-}
-
 func (l *logins) privateHome(parent string, env []string, create bool, log *slog.Logger) ([]string, finishHome, error) {
 	dir := agent.CodexHome(env)
 	if !filepath.IsAbs(dir) {
@@ -68,7 +57,7 @@ func (l *logins) privateHome(parent string, env []string, create bool, log *slog
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, nil, err
 	}
-	if keyringHome(dir) {
+	if agent.CodexKeyring(dir) {
 		return env, func(bool) error { return nil }, nil
 	}
 	// The first run must create its transcript in the same place resume reads.

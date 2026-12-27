@@ -105,7 +105,7 @@ func commandCredential(env []string, box *runBox) [sha256.Size]byte {
 		}
 		return [sha256.Size]byte{}
 	}
-	if dir := agent.CodexHome(env); dir != "" && !keyringHome(dir) {
+	if dir := agent.CodexHome(env); dir != "" && !agent.CodexKeyring(dir) {
 		data, err := hostLogin(filepath.Join(dir, "auth.json"))
 		if err == nil {
 			return agent.CodexCredentialID(data)
