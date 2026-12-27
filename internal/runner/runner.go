@@ -397,9 +397,6 @@ func (r *Runner) Run(ctx context.Context) error {
 	} else if state, reason := r.sandbox.State(); state == boundary.StateOff {
 		r.log.Warn("agents run without a box, as the settings allow", "reason", reason)
 	}
-	if err := r.gate.restore(r.o.Workspace.Root(), r.log); err != nil {
-		return err
-	}
 	r.recoverRuns(r.workCtx) //nolint:contextcheck // recovered runs belong to the runner, not to its caller
 
 	loopCtx, stopLoop := context.WithCancel(context.WithoutCancel(ctx))

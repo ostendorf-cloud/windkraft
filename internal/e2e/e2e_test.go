@@ -982,15 +982,23 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 	w.startWithAdapter(w.token, agent.Codex{Binary: program})
 	w.waitConnected(true)
 	task := w.newTask("Wait for sign-in")
-	w.eventually("signed out", func() bool {
-		var out bool
-		return w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' AND sign_in_reason='not_signed_in' FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&out) == nil && out
-	})
-	w.waitAt(task.Id, "research", "waiting")
-	var failures, visits int
-	if err := w.pool.QueryRow(t.Context(), "SELECT failures,visits FROM task_step_counters WHERE task_id=$1 AND step_key='research'", task.Id).Scan(&failures, &visits); err != nil || failures != 1 || visits != 1 {
-		t.Errorf("failures = %d, visits = %d, %v", failures, visits, err)
+	waitForRejection := func(runs int) {
+		t.Helper()
+		w.eventually("refused start", func() bool {
+			var count int
+			return w.pool.QueryRow(t.Context(), "SELECT count(*) FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&count) == nil && count == runs
+		})
+		w.eventually("signed out", func() bool {
+			var out bool
+			return w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' AND sign_in_reason='not_signed_in' FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&out) == nil && out
+		})
+		w.waitAt(task.Id, "research", "waiting")
+		var failures, visits int
+		if err := w.pool.QueryRow(t.Context(), "SELECT failures,visits FROM task_step_counters WHERE task_id=$1 AND step_key='research'", task.Id).Scan(&failures, &visits); err != nil || failures != 1 || visits != 1 {
+			t.Errorf("failures = %d, visits = %d, %v", failures, visits, err)
+		}
 	}
+	waitForRejection(2)
 	var rejected uuid.UUID
 	if err := w.pool.QueryRow(t.Context(), "SELECT r.id FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1 ORDER BY r.id DESC LIMIT 1", task.Id).Scan(&rejected); err != nil {
 		t.Fatal(err)
@@ -1015,10 +1023,7 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 	w.startWithAdapter(w.token, agent.Codex{Binary: program})
 	w.waitConnected(true)
 	check()
-	var blocked bool
-	if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&blocked); err != nil || !blocked {
-		t.Fatalf("runner restart lost rejection: %v", err)
-	}
+	waitForRejection(3)
 	put("repaired")
 	check()
 	w.waitAt(task.Id, "answers", "waiting_for_person")
@@ -1030,8 +1035,8 @@ func TestCodexRejectedLoginWaits(t *testing.T) {
 		t.Errorf("login after duplicate finish = %q, %v", state, err)
 	}
 	var count int
-	if err := w.pool.QueryRow(t.Context(), "SELECT count(*) FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&count); err != nil || count != 3 {
-		t.Errorf("runs = %d, want one failure, one rejection and one success, %v", count, err)
+	if err := w.pool.QueryRow(t.Context(), "SELECT count(*) FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&count); err != nil || count != 4 {
+		t.Errorf("runs = %d, want one failure, two rejections and one success, %v", count, err)
 	}
 }
 

@@ -3,7 +3,6 @@
 package runner
 
 import (
-	"log/slog"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -92,27 +91,16 @@ func TestOverlappingCodexRejections(t *testing.T) {
 	for name, order := range map[string][][32]byte{"old first": {a, b}, "old last": {b, a}} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			root := t.TempDir()
-			load := func() *loginGate {
-				t.Helper()
-				g := new(loginGate)
-				if err := g.restore(root, slog.New(slog.DiscardHandler)); err != nil {
-					t.Fatal(err)
-				}
-				return g
-			}
-			g := load()
+			var g loginGate
 			for _, id := range order {
 				g.reject("work", id, b)
 			}
-			for _, gate := range []*loginGate{g, load()} {
-				gate.recover("work", gate.snapshot("work"), b, b)
-				if gate.snapshot("work") == nil {
-					t.Fatal("unchanged rejected login reopened")
-				}
+			g.recover("work", g.snapshot("work"), b, b)
+			if g.snapshot("work") == nil {
+				t.Fatal("unchanged rejected login reopened")
 			}
 			g.recover("work", g.snapshot("work"), c, c)
-			if load().snapshot("work") != nil {
+			if g.snapshot("work") != nil {
 				t.Fatal("third credential did not restore access")
 			}
 		})
