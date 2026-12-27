@@ -1795,8 +1795,8 @@
       "fromCacheText": "Cache gelesen / (Eingabe + Cache gelesen + Cache geschrieben).",
       "cacheRead": "{tokens} Tokens aus dem Cache gelesen",
       "change": {
-        "more": "{points} Prozentpunkte: mehr als im Zeitraum davor",
-        "less": "{points} Prozentpunkte: weniger als im Zeitraum davor",
+        "more": "{points} Prozentpunkte mehr als im Zeitraum davor",
+        "less": "{points} Prozentpunkte weniger als im Zeitraum davor",
         "same": "Unverändert zum Zeitraum davor"
       },
       "saved": "Durch den Cache gespart",
@@ -1909,7 +1909,7 @@
       "merged": "{merged} gemergt",
       "noMerge": "In diesem Zeitraum wurde kein Pull Request gemergt.",
       "failed": "Fehlgeschlagen oder wiederholt",
-      "failedText": "Läufe, die nicht erfolgreich waren oder einen Schritt einer Aufgabe erneut ausgeführt haben, jeder einmal gezählt, und ihr Anteil an den Kosten aller Läufe.",
+      "failedText": "Hier siehst du die Kosten der Läufe, die nicht erfolgreich waren oder einen Schritt einer Aufgabe wiederholt haben, und ihren Anteil an den Kosten aller Läufe. Jeder Lauf zählt nur einmal.",
       "runs": "Läufe: {runs}",
       "perLine": "Pro geänderter Zeile",
       "line": {
@@ -2469,7 +2469,7 @@
       },
       "rounds": {
         "title": "Erster Versuch und Runden",
-        "text": "Jeder Schritt, der eine Aufgabe zurückgeben kann, hat für sie einen ersten Versuch, nämlich sein erstes Ergebnis. Bestanden ist der Versuch, wenn der Schritt die Aufgabe dabei nicht zurückgegeben hat. Eine erledigte Aufgabe hat eine Runde und für jede Rückgabe eine weitere.",
+        "text": "Als erster Versuch zählt das erste Ergebnis einer Aufgabe in jedem Schritt, der sie zurückgeben kann. Der Versuch ist bestanden, wenn der Schritt die Aufgabe dabei nicht zurückgegeben hat. Eine erledigte Aufgabe hat eine Runde und für jede Rückgabe eine weitere.",
         "passCaption": "Erste Ergebnisse der Schritte",
         "roundsCaption": "Runden erledigter Aufgaben"
       },
@@ -2628,8 +2628,8 @@
       "slots_full_host_unknown": "Alle Slots waren {full} der Zeit belegt, und Aufgaben mussten auf einen Runner warten (Median: {median}). Wie stark die Hosts ausgelastet waren, ist nicht bekannt.",
       "runner_missing": "Aufgaben warteten {held} ohne nutzbaren Runner ({share} der gesamten Wartezeit). Häufigster Grund: {reason}.",
       "limit": "Aufgaben warteten {held} auf ein Limit ({share} der gesamten Wartezeit). {quota}",
-      "person": "Aufgaben warteten {held} auf dich ({share} der gesamten Wartezeit). Nur beendete Wartezeiten zählen für Median ({median}) und langsamstes Zehntel ({slow}).",
-      "orchestrator": "Aufgaben warteten {held} auf den Orchestrator ({share} der gesamten Wartezeit). Nur beendete Wartezeiten zählen für Median ({median}) und langsamstes Zehntel ({slow}).",
+      "person": "Aufgaben warteten {held} auf dich ({share} der gesamten Wartezeit). In den Median ({median}) und das langsamste Zehntel ({slow}) fließen nur beendete Wartezeiten ein.",
+      "orchestrator": "Aufgaben warteten {held} auf den Orchestrator ({share} der gesamten Wartezeit). In den Median ({median}) und das langsamste Zehntel ({slow}) fließen nur beendete Wartezeiten ein.",
       "dependency": "Aufgaben warteten {held} auf andere Aufgaben ({share} der gesamten Wartezeit).",
       "paused": "Aufgaben warteten {held}, während der Scheduler pausiert war ({share} der gesamten Wartezeit).",
       "little_work": "Die Slots waren zu {use} genutzt, und die Wartezeit auf einen Runner war kurz (Median: {median}). Es war also Platz für mehr Arbeit.",
@@ -2702,7 +2702,7 @@
       },
       "turns": {
         "title": "Durchgänge und Kosten",
-        "text": "Entscheidend ist, wann ein Durchgang angelegt wurde. Zu diesem Zeitpunkt zählen die Tokens und Kosten aller seiner Läufe. Eine externe Sitzung meldet keinen Verbrauch.",
+        "text": "Gezählt werden alle Durchgänge, die in diesem Zeitraum angelegt wurden. Für jeden Durchgang zählen die Tokens und Kosten aller zugehörigen Läufe. Eine externe Sitzung meldet keinen Verbrauch.",
         "caption": "Durchgänge des Orchestrators mit Tokens und Kosten",
         "kind": "Durchgang",
         "sort": "Einsortieren",
@@ -2717,7 +2717,7 @@
       },
       "decisions": {
         "title": "Entscheidungen",
-        "text": "Entscheidend ist, wann eine Aktion angelegt wurde. Eine zurückgenommene Aktion zählt außerdem als allein ausgeführt oder angenommen.",
+        "text": "Gezählt werden alle Aktionen, die in diesem Zeitraum angelegt wurden. Eine zurückgenommene Aktion zählt außerdem als allein ausgeführt oder angenommen.",
         "caption": "Entscheidungen nach Art der Aktion",
         "action": "Art der Aktion",
         "now": "Aktuelle Befugnis: {mode}",
@@ -2731,7 +2731,7 @@
       },
       "answers": {
         "title": "Deine Antwortzeiten",
-        "text": "Entscheidend ist, wann du geantwortet hast. Als langsamstes Zehntel steht hier die Zeit, die 9 von 10 Antworten nicht überschritten haben.",
+        "text": "Gezählt werden alle Antworten, die du in diesem Zeitraum gegeben hast. Als langsamstes Zehntel steht hier die Zeit, die 9 von 10 Antworten nicht überschritten haben.",
         "caption": "Median und langsamstes Zehntel der Zeit bis zur Antwort",
         "kind": "Antwort auf",
         "total": "Alle",
@@ -2984,7 +2984,7 @@
       "authority": "Befugnisse",
       "authorityText": "Wähle für jede Art von Aktion, ob der Orchestrator sie allein ausführt, dir zur Annahme vorschlägt oder nie ausführt.",
       "fixed": "{mode}, nicht änderbar",
-      "person": "Alles andere bleibt Personen vorbehalten. Dazu gehört, ein Limit zu senken und die Rückfragestufe oder den Branch einer Aufgabe, die Anweisungen und Regeln eines Workflows, Projekte, Runner, Konten, Tokens oder diese Einstellungen zu ändern.",
+      "person": "Alles, was hier nicht aufgeführt ist, bleibt Personen vorbehalten. Nur sie dürfen ein Limit senken, die Rückfragestufe oder den Branch einer Aufgabe ändern oder die Anweisungen und Regeln eines Workflows bearbeiten. Das gilt auch für alle weiteren Änderungen an Projekten, Runnern, Konten, Tokens und diesen Einstellungen.",
       "log": "Vorschläge und Protokoll anzeigen",
       "token": {
         "title": "Token",
@@ -3132,7 +3132,7 @@
     "notReacting": {
       "title": "Der Orchestrator reagiert nicht",
       "limitTitle": "Das Tageslimit des Orchestrators ist erreicht",
-      "failed_turns": "Seit {time} sind seine letzten Durchgänge fehlgeschlagen, deshalb kommen seine Einträge zu dir. Beantworte sie selbst und suche die Ursache im Protokoll.",
+      "failed_turns": "Seit {time} kommen seine Einträge zu dir, weil seine letzten Durchgänge fehlgeschlagen sind. Beantworte sie selbst und suche die Ursache im Protokoll.",
       "no_call": "Seit {time} meldet sich die externe Sitzung nicht, deshalb kommen ihre Einträge zu dir. Starte die Sitzung neu oder beantworte die Einträge selbst.",
       "daily_limit": "Seit {time} kommen seine Einträge zu dir, bis das Limit wieder frei ist. Beantworte sie selbst oder warte bis zum nächsten Tag.",
       "link": "Orchestrator anzeigen"
