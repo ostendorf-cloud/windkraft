@@ -252,11 +252,15 @@ func (r *Runner) runSignIn(ctx context.Context, sess *signInSession, a agent.Ada
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments are fixed
 	cmd.Env = r.signInEnv(a)
 	if a.Type() == "codex" {
-		env, done, err := r.privateCodexHome(cmd.Env, true)
+		env, done, err := r.prepareCodexHome(cmd.Env, true)
 		if err != nil {
 			return wire.SignInFailed, "start_failed"
 		}
-		defer done()
+		defer func() {
+			if done(outcome == wire.SignInOK && ctx.Err() == nil) != nil {
+				outcome, reason = wire.SignInFailed, agent.ReasonIncomplete
+			}
+		}()
 		cmd.Env = env
 	}
 	ptmx, tty, err := startTerminal(cmd, &pty.Winsize{Rows: 40, Cols: 120})

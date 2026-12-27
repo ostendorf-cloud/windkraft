@@ -3,18 +3,31 @@
 package runner
 
 import (
+	"bytes"
 	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 )
 
 // privateCodexHome keeps direct commands on the same copy-back path as
 // boxed commands. Existing configuration and session directories stay shared.
-func (r *Runner) privateCodexHome(env []string, create bool) ([]string, func(), error) {
+func (r *Runner) privateCodexHome(env []string) ([]string, func(), error) {
+	local, finish, err := r.prepareCodexHome(env, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	return local, func() { _ = finish(true) }, nil
+}
+
+type finishHome func(success bool) error
+
+func (r *Runner) prepareCodexHome(env []string, create bool) ([]string, finishHome, error) {
 	parent := filepath.Join(r.o.Workspace.Root(), signInHomes)
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return nil, nil, err
@@ -30,31 +43,37 @@ func SignInCodex(cmd *exec.Cmd) error {
 	if err != nil {
 		return err
 	}
-	defer done()
 	cmd.Env = local
-	if err := cmd.Run(); err != nil {
-		_ = os.Remove(filepath.Join(agent.CodexHome(local), "auth.json"))
-		return err
+	err = cmd.Run()
+	if installErr := done(err == nil); installErr != nil {
+		return installErr
 	}
-	data, err := hostLogin(filepath.Join(agent.CodexHome(local), "auth.json"))
-	if os.IsNotExist(err) {
-		return nil
-	} // A login in the system keyring has no file.
-	if err != nil || agent.CodexCredential(data) == "" {
-		return errors.New("the Codex credentials are incomplete")
-	}
-	return nil
+	return err
 }
 
-func (l *logins) privateHome(parent string, env []string, create bool, log *slog.Logger) ([]string, func(), error) {
+// Codex uses the canonical home as the keyring account identifier.
+func keyringHome(dir string) bool {
+	data, err := os.ReadFile(filepath.Join(dir, "config.toml")) //nolint:gosec // the configuration of this login
+	var cfg struct {
+		Store string `toml:"cli_auth_credentials_store"`
+	}
+	return err == nil && toml.Unmarshal(data, &cfg) == nil && cfg.Store == "keyring"
+}
+
+func (l *logins) privateHome(parent string, env []string, create bool, log *slog.Logger) ([]string, finishHome, error) {
 	dir := agent.CodexHome(env)
 	if !filepath.IsAbs(dir) {
 		return nil, nil, errors.New("the Codex login directory must be absolute")
 	}
-	if create {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, nil, err
-		}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, nil, err
+	}
+	if keyringHome(dir) {
+		return env, func(bool) error { return nil }, nil
+	}
+	// The first run must create its transcript in the same place resume reads.
+	if err := os.MkdirAll(filepath.Join(dir, "sessions"), 0o700); err != nil {
+		return nil, nil, err
 	}
 	home, err := os.MkdirTemp(parent, "codex-")
 	if err != nil {
@@ -81,5 +100,27 @@ func (l *logins) privateHome(parent string, env []string, create bool, log *slog
 		cleanup()
 		return nil, nil, err
 	}
-	return append(without(env, []string{"CODEX_HOME"}), "CODEX_HOME="+home), func() { l.remove(b); cleanup() }, nil
+	return append(without(env, []string{"CODEX_HOME"}), "CODEX_HOME="+home), func(success bool) error {
+		defer cleanup()
+		if !create {
+			l.remove(b)
+			return nil
+		}
+		b.group.mu.Lock()
+		defer b.group.mu.Unlock()
+		defer delete(b.group.live, b)
+		if !success {
+			return nil
+		}
+		data, err := hostLogin(filepath.Join(home, "auth.json"))
+		if err != nil || agent.CodexCredential(data) == "" {
+			return errors.New("the Codex credentials are incomplete")
+		}
+		l.syncLocked(b)
+		installed, err := hostLogin(b.files[0].host)
+		if err != nil || !bytes.Equal(installed, data) {
+			return errors.New("the Codex login could not be installed")
+		}
+		return nil
+	}, nil
 }

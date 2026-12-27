@@ -40,7 +40,7 @@ func (r *Runner) signInStatus(ctx context.Context, a agent.Adapter, reporter age
 	}
 	if !r.sandbox.Boxed() {
 		if a.Type() == "codex" {
-			local, done, err := r.privateCodexHome(env, false)
+			local, done, err := r.privateCodexHome(env)
 			if err != nil {
 				return unknown(err)
 			}

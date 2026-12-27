@@ -156,7 +156,7 @@ func homeDir() string {
 
 func (r *Runner) accountLimits(ctx context.Context, a agent.Adapter) []agent.Limit {
 	if c, ok := a.(agent.Codex); ok {
-		return c.LimitsWithHome(ctx, func() ([]string, func(), error) { return r.privateCodexHome(r.signInEnv(c), false) })
+		return c.LimitsWithHome(ctx, func() ([]string, func(), error) { return r.privateCodexHome(r.signInEnv(c)) })
 	}
 	return a.Limits(ctx)
 }

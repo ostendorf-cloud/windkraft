@@ -341,3 +341,70 @@ func TestConcurrentCodexPromotion(t *testing.T) {
 		t.Error("no renewal reached the host")
 	}
 }
+
+func TestDirectCodexHomes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	var all logins
+	open := func(create bool) (string, finishHome) {
+		t.Helper()
+		local, done, err := all.privateHome(t.TempDir(), []string{"CODEX_HOME=" + dir}, create, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return lookupEnv(local)("CODEX_HOME"), done
+	}
+	put := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, finish := open(false)
+	put(filepath.Join(first, "sessions", "session"), "first")
+	if err := finish(true); err != nil {
+		t.Fatal(err)
+	}
+	resume, end := open(false)
+	if data, err := os.ReadFile(filepath.Join(resume, "sessions", "session")); err != nil || string(data) != "first" {
+		t.Error("lost the first session")
+	}
+	if err := end(true); err != nil {
+		t.Fatal(err)
+	}
+	host := filepath.Join(dir, "auth.json")
+	const old = `{"OPENAI_API_KEY":"old"}`
+	const fresh = `{"OPENAI_API_KEY":"new"}`
+	put(host, old)
+	for _, tc := range []struct {
+		candidate         string
+		success, conflict bool
+	}{
+		{fresh, false, false}, {`{}`, true, false}, {fresh, true, true},
+	} {
+		put(host, old)
+		local, done := open(true)
+		put(filepath.Join(local, "auth.json"), tc.candidate)
+		if tc.conflict {
+			put(host, old+" ")
+		}
+		if err := done(tc.success); (err != nil) != tc.success {
+			t.Error("unexpected installation result")
+		}
+		if data, err := hostLogin(host); err != nil || strings.TrimSpace(string(data)) != old {
+			t.Error("overwrote a working login")
+		}
+	}
+	put(filepath.Join(dir, "config.toml"), `cli_auth_credentials_store = "keyring"`)
+	signIn, done := open(true)
+	if err := done(true); err != nil {
+		t.Fatal(err)
+	}
+	status, done := open(false)
+	if signIn != dir || status != signIn {
+		t.Error("keyring account changed")
+	}
+	if err := done(true); err != nil {
+		t.Fatal(err)
+	}
+}

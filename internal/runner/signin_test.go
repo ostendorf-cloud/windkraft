@@ -93,7 +93,7 @@ func TestRunnerReportsAgainOnRequest(t *testing.T) {
 func TestRunnerStartsASignInAndSendsThePrompt(t *testing.T) {
 	t.Parallel()
 	// The command prints its screen and ends: the person has entered the code.
-	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, "sleep 1")}})
+	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, `echo '{"OPENAI_API_KEY":"test"}' > "$CODEX_HOME/auth.json"; sleep 1`)}})
 	g.start()
 	id := uuid.New()
 	g.srv.send(wire.SignInStart{Type: wire.TypeSignInStart, SignInID: id, AgentType: gen.Codex})
@@ -213,7 +213,7 @@ func TestRunnerEndsASignInWhenTheConnectionDrops(t *testing.T) {
 func TestRunnerLogsNeitherLinkNorCode(t *testing.T) {
 	t.Parallel()
 	logs := &syncBuffer{}
-	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, "sleep 1")}}, func(o *runner.Options) {
+	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, `echo '{"OPENAI_API_KEY":"test"}' > "$CODEX_HOME/auth.json"; sleep 1`)}}, func(o *runner.Options) {
 		o.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	})
 	g.start()
@@ -222,5 +222,38 @@ func TestRunnerLogsNeitherLinkNorCode(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if out := logs.String(); strings.Contains(out, "WXYZ-12345") || strings.Contains(out, "auth.openai.com") {
 		t.Fatalf("the log holds the link or the code:\n%s", out)
+	}
+}
+
+func TestDeviceSignInDiscardsUnusableWrites(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ body, want string }{
+		"incomplete":          {`echo '{}' > "$CODEX_HOME/auth.json";sleep 1`, wire.SignInFailed},
+		"canceled":            {`echo '{"OPENAI_API_KEY":"test"}' > "$CODEX_HOME/auth.json";touch "$HOME/written";sleep 30`, wire.SignInCanceled},
+		"failed installation": {`echo '{"OPENAI_API_KEY":"test"}' > "$CODEX_HOME/auth.json";mkdir "$HOME/.codex/auth.lock";sleep 1`, wire.SignInFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, tc.body)}}, func(o *runner.Options) {
+				o.SignInEnv = func() []string { return []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home} }
+			})
+			g.start()
+			id := uuid.New()
+			g.srv.send(wire.SignInStart{Type: wire.TypeSignInStart, SignInID: id, AgentType: gen.Codex})
+			if tc.want == wire.SignInCanceled {
+				g.srv.waitFor("private login", func() bool { _, err := os.Stat(filepath.Join(home, "written")); return err == nil })
+				g.srv.send(wire.SignInCancel{Type: wire.TypeSignInCancel, SignInID: id})
+			}
+			g.srv.waitFor("end", func() bool { return len(g.srv.signInFinished) > 0 })
+			g.srv.mu.Lock()
+			defer g.srv.mu.Unlock()
+			if f := g.srv.signInFinished[0]; f.Outcome != tc.want || f.Reason == "" {
+				t.Error("wrong sign-in result")
+			}
+			if _, err := os.Stat(filepath.Join(home, ".codex", "auth.json")); !os.IsNotExist(err) {
+				t.Error("published a failed sign-in")
+			}
+		})
 	}
 }

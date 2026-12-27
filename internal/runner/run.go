@@ -1355,7 +1355,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		cmd, err = box.command(ctx, prep.Worktree, env, command.Path, command.Args...)
 	} else {
 		if f.AgentType == gen.Codex {
-			local, cleanup, err := r.privateCodexHome(env, false)
+			local, cleanup, err := r.privateCodexHome(env)
 			if err != nil {
 				done()
 				return nil, nil, err
