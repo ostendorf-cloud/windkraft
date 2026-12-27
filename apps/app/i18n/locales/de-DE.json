@@ -1795,8 +1795,8 @@
       "fromCacheText": "Cache gelesen / (Eingabe + Cache gelesen + Cache geschrieben).",
       "cacheRead": "{tokens} Tokens aus dem Cache gelesen",
       "change": {
-        "more": "{points} Prozentpunkte mehr als im Zeitraum davor",
-        "less": "{points} Prozentpunkte weniger als im Zeitraum davor",
+        "more": "{points} Prozentpunkte gegenüber dem Zeitraum davor",
+        "less": "{points} Prozentpunkte gegenüber dem Zeitraum davor",
         "same": "Unverändert zum Zeitraum davor"
       },
       "saved": "Durch den Cache gespart",
