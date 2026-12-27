@@ -92,8 +92,8 @@ func TestTheSignInStateIsTheOneOfTheBox(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			g, home := codexRig(t, statusProgram(t, c.login, ""))
-			putFile(t, filepath.Join(home, ".codex", c.login), `{"token":"x"}`)
-			putFile(t, filepath.Join(home, ".windkraft-accounts/codex/work-2", c.login), `{"token":"y"}`)
+			putFile(t, filepath.Join(home, ".codex", c.login), `{"OPENAI_API_KEY":"x"}`)
+			putFile(t, filepath.Join(home, ".windkraft-accounts/codex/work-2", c.login), `{"OPENAI_API_KEY":"y"}`)
 			got := states(t, g, "work-2")
 			if got[""] != c.want || got["work-2"] != c.want {
 				t.Errorf("states = %v, want %s for both", got, c.want)
@@ -106,6 +106,9 @@ func TestTheSignInStateIsTheOneOfTheBox(t *testing.T) {
 func TestWithoutABoxTheSignInStateIsTheOneOfTheHost(t *testing.T) {
 	t.Parallel()
 	g, home := codexRig(t, statusProgram(t, "auth-renamed.json", ""), func(o *runner.Options) { o.Boundary, o.AllowWithoutBoundary = noBox{}, true })
+	if err := os.Remove(filepath.Join(home, ".codex/auth.json")); err != nil {
+		t.Fatal(err)
+	}
 	putFile(t, filepath.Join(home, ".codex", "auth-renamed.json"), `{}`)
 	if got := states(t, g); got[""] != agent.StateSignedIn {
 		t.Errorf("states = %v", got)
@@ -114,13 +117,15 @@ func TestWithoutABoxTheSignInStateIsTheOneOfTheHost(t *testing.T) {
 
 func TestALoginTheStatusCommandRenewsReachesTheHost(t *testing.T) {
 	t.Parallel()
-	g, home := codexRig(t, statusProgram(t, "auth.json", `echo '{"token":"renewed"}' > "$dir/new" && mv "$dir/new" "$dir/auth.json"`))
+	g, home := codexRig(t, statusProgram(t, "auth.json", `echo '{"OPENAI_API_KEY":"renewed"}' > "$dir/new" && mv "$dir/new" "$dir/auth.json"`))
+	putFile(t, filepath.Join(home, ".codex/auth.json"), `{"OPENAI_API_KEY":"old"}`)
 	if got := states(t, g); got[""] != agent.StateSignedIn {
 		t.Fatalf("states = %v", got)
 	}
+	noHomes(t, g)
 	data, err := os.ReadFile(filepath.Join(home, ".codex/auth.json")) //nolint:gosec // a file of the test
-	if err != nil || string(data) != "{\"token\":\"renewed\"}\n" {
-		t.Errorf("the host has %q, %v", data, err)
+	if err != nil || string(data) != "{\"OPENAI_API_KEY\":\"renewed\"}\n" {
+		t.Error("missing host renewal")
 	}
 	noHomes(t, g)
 }
@@ -157,5 +162,14 @@ func TestAStartRemovesTheLoginsACrashedCheckLeft(t *testing.T) {
 	states(t, g)
 	if _, err := os.Stat(left); err == nil {
 		t.Error("the login is still there")
+	}
+}
+
+func TestCodexStatusRejectsIncompleteLogin(t *testing.T) {
+	t.Parallel()
+	g, home := codexRig(t, statusProgram(t, "auth.json", ""))
+	putFile(t, filepath.Join(home, ".codex/auth.json"), `{"auth_mode":"chatgpt"}`)
+	if got := states(t, g); got[""] != agent.StateSignedOut {
+		t.Errorf("states = %v", got)
 	}
 }

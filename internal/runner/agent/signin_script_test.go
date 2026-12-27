@@ -176,3 +176,27 @@ func TestCallsEndWhenAChildKeepsTheOutputOpen(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexChecksTheEffectiveCredential(t *testing.T) {
+	t.Parallel()
+	c := agent.Codex{Binary: fakeProgram(t, "", 0)}
+	dir := t.TempDir()
+	for data, want := range map[string]string{
+		`{"auth_mode":"chatgpt"}`:                                  "",
+		`{"tokens":{"access_token":" ","refresh_token":"marker"}}`: "",
+		`{"tokens":{"access_token":"marker"}}`:                     agent.KindSubscription,
+		`{"auth_mode":"apikey","OPENAI_API_KEY":"marker"}`:         agent.KindAPIKey,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		env := []string{"CODEX_HOME=" + dir}
+		st := c.SignInStatus(t.Context(), env, nil)
+		if st.Kind != want || want == "" && (st.State != agent.StateSignedOut || st.Reason != agent.ReasonIncomplete) {
+			t.Error("wrong credential status")
+		}
+		if c.SignInStatus(t.Context(), append(env, "CODEX_API_KEY=override"), nil).Kind != agent.KindAPIKey {
+			t.Error("key did not take precedence")
+		}
+	}
+}

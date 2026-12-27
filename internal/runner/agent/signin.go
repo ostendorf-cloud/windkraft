@@ -33,6 +33,7 @@ const (
 
 // Reasons of a status. They are fixed codes and never text of a program.
 const (
+	ReasonIncomplete    = "incomplete_credentials"
 	ReasonNotSignedIn   = "not_signed_in"
 	ReasonStatusFailed  = "status_failed"
 	ReasonStatusTimeout = "status_timeout"
@@ -230,7 +231,15 @@ const codexKey = "CODEX_API_KEY"
 // cannot start or cannot load its configuration.
 func (c Codex) SignInStatus(ctx context.Context, env []string, run checks.Exec) SignInStatus {
 	r := runStatus(ctx, env, run, c.Binary, "login", "status")
-	keyed := presentEnv(env, codexKey)
+	keyed := valueEnv(env, func(v string) bool { return strings.TrimSpace(v) != "" }, codexKey)
+	if !keyed && !r.failed && !r.timedOut && r.exit == 0 {
+		if kind, exists := storedCodexKind(CodexHome(env)); exists {
+			if kind == "" {
+				return SignInStatus{State: StateSignedOut, Reason: ReasonIncomplete}
+			}
+			return SignInStatus{State: StateSignedIn, Kind: kind}
+		}
+	}
 	if keyed && r.exit == 1 && r.errLine("Not logged in") {
 		return SignInStatus{State: StateSignedIn, Kind: KindAPIKey}
 	}

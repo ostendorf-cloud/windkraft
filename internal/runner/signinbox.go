@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
@@ -40,9 +40,17 @@ func (r *Runner) signInStatus(ctx context.Context, a agent.Adapter, reporter age
 		return unknown(err)
 	}
 	if !r.sandbox.Boxed() {
+		if a.Type() == "codex" {
+			local, done, err := r.privateCodexHome(env, false)
+			if err != nil {
+				return unknown(err)
+			}
+			defer done()
+			return reporter.SignInStatus(ctx, local, nil)
+		}
 		return reporter.SignInStatus(ctx, env, nil)
 	}
-	run, done, err := r.signInBox(ctx, a, program, env)
+	run, done, err := r.signInBox(ctx, a, program, &env)
 	if err != nil {
 		return unknown(err)
 	}
@@ -53,14 +61,14 @@ func (r *Runner) signInStatus(ctx context.Context, a agent.Adapter, reporter age
 	}
 	// A box that cannot start the program ends with exit code 1 too, as a program that is signed out.
 	if out, err := run(ctx, program, "--version"); err != nil || out.ExitCode != 0 {
-		return unknown(errors.Join(fmt.Errorf("the agent program does not run in the box: %s", strings.TrimSpace(clip(out.Stderr, 200))), err))
+		return unknown(errors.Join(errors.New("the agent program does not run in the box"), err))
 	}
 	return st
 }
 
 // signInBox builds the box of a sign-in check, with a home of its own. done stores a renewed login
 // back and removes the home.
-func (r *Runner) signInBox(ctx context.Context, a agent.Adapter, program string, env []string) (run checks.Exec, done func(), err error) {
+func (r *Runner) signInBox(ctx context.Context, a agent.Adapter, program string, statusEnv *[]string) (run checks.Exec, done func(), err error) {
 	base := r.o.Workspace.BaseEnv()
 	getenv := lookupEnv(base)
 	realHome := getenv("HOME")
@@ -104,6 +112,10 @@ func (r *Runner) signInBox(ctx context.Context, a agent.Adapter, program string,
 	}
 	if err := b.mountPoints(); err != nil {
 		return nil, nil, fmt.Errorf("prepare the home of the check: %w", err)
+	}
+	env := *statusEnv
+	if a.Type() == "codex" && len(b.logins.files) == 1 {
+		*statusEnv = append(without(env, []string{"CODEX_HOME"}), "CODEX_HOME="+filepath.Dir(filepath.Join(home, b.logins.files[0].name)))
 	}
 	env = append(without(env, []string{"TMPDIR", "TMP", "TEMP"}), "TMPDIR=/tmp")
 	ready = true

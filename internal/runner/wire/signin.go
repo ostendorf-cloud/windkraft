@@ -37,7 +37,7 @@ const (
 // SignInReasons are the fixed codes a sign-in frame may carry. A frame never
 // carries text of a program.
 var SignInReasons = []string{
-	"not_signed_in", "status_failed", "status_timeout", "no_sign_in", // the status
+	"not_signed_in", "incomplete_credentials", "status_failed", "status_timeout", "no_sign_in", // the status
 	"no_prompt", "start_failed", "exited", "canceled", "timeout", "runner_disconnected", // the end of a sign-in
 }
 

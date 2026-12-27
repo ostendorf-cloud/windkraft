@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -19,7 +20,7 @@ import (
 )
 
 // maxLoginFile is the most bytes of a login file the runner copies.
-const maxLoginFile = 1 << 20
+const maxLoginFile = agent.MaxLoginFile
 
 // copiedFile names what the runner copied into the home beside it. It lies
 // outside every box.
@@ -75,12 +76,15 @@ func removeCopies(home string, log *slog.Logger) {
 
 // loginFile is one login file of a run.
 type loginFile struct {
-	host string // the file of the runner user
-	name string // the file in the home of the task, relative to it
+	codex  bool
+	create bool
+	host   string // the file of the runner user
+	name   string // the file in the home of the task, relative to it
 }
 
 // loginBox is the login files of one live run.
 type loginBox struct {
+	group *loginGroup
 	home  string
 	files []loginFile
 	seen  map[string][sha256.Size]byte // by name: what the box or the host held last
@@ -89,23 +93,41 @@ type loginBox struct {
 
 // logins copies renewed logins from a box back to the host and to the other
 // boxes that hold the same file.
-type logins struct {
+type logins struct{ groups sync.Map }
+type loginGroup struct {
 	mu   sync.Mutex
 	live map[*loginBox]bool
 }
 
 // add copies the logins of the host into the home of a task.
 func (l *logins) add(home string, files []loginFile, log *slog.Logger) (*loginBox, error) {
-	box := &loginBox{home: home, files: files, seen: map[string][sha256.Size]byte{}, log: log}
+	key := ""
+	if len(files) == 1 && files[0].codex {
+		dir := filepath.Dir(files[0].host)
+		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+			dir = resolved
+			files[0].host = filepath.Join(dir, "auth.json")
+		}
+		key = dir
+	}
+	g, _ := l.groups.LoadOrStore(key, &loginGroup{})
+	box := &loginBox{group: g.(*loginGroup), home: home, files: files, seen: map[string][sha256.Size]byte{}, log: log}
 	root, err := os.OpenRoot(home)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	group := box.group
+	group.mu.Lock()
+	defer group.mu.Unlock()
 	for _, f := range files {
-		data, err := os.ReadFile(f.host)
+		var data []byte
+		var err error
+		if f.codex {
+			data, err = hostLogin(f.host)
+		} else {
+			data, err = os.ReadFile(f.host)
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			_ = root.Remove(f.name)
 			continue
@@ -118,17 +140,18 @@ func (l *logins) add(home string, files []loginFile, log *slog.Logger) (*loginBo
 		}
 		box.seen[f.name] = sha256.Sum256(data)
 	}
-	if l.live == nil {
-		l.live = map[*loginBox]bool{}
+	if group.live == nil {
+		group.live = map[*loginBox]bool{}
 	}
-	l.live[box] = true
+	group.live[box] = true
 	return box, nil
 }
 
 // sync copies what the program of a box renewed to the host and the other boxes.
 func (l *logins) sync(box *loginBox) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	group := box.group
+	group.mu.Lock()
+	defer group.mu.Unlock()
 	l.syncLocked(box)
 }
 
@@ -151,17 +174,23 @@ func (l *logins) syncLocked(box *loginBox) {
 		if old, ok := box.seen[f.name]; ok && old == sum {
 			continue
 		}
+		if f.codex {
+			if !promote(f, box.seen[f.name], data) {
+				continue
+			}
+		} else {
+			// A login the host does not have is one the agent made up.
+			if _, err := os.Stat(f.host); err != nil {
+				continue
+			}
+			if err := workspace.WriteFileAtomic(f.host, data); err != nil {
+				box.log.Warn("a renewed login is not stored", "file", f.host, "error", err)
+				continue
+			}
+		}
 		box.seen[f.name] = sum
-		// A login the host does not have is one the agent made up.
-		if _, err := os.Stat(f.host); err != nil {
-			continue
-		}
-		if err := workspace.WriteFileAtomic(f.host, data); err != nil {
-			box.log.Warn("a renewed login is not stored", "file", f.host, "error", err)
-			continue
-		}
 		box.log.Info("a renewed login is stored", "file", f.host)
-		for other := range l.live {
+		for other := range box.group.live {
 			if other != box {
 				other.take(f.host, data)
 			}
@@ -180,6 +209,12 @@ func (b *loginBox) take(host string, data []byte) {
 		if f.host != host {
 			continue
 		}
+		if f.codex {
+			current, err := readLogin(root, f.name)
+			if err != nil || sha256.Sum256(current) != b.seen[f.name] {
+				continue
+			}
+		}
 		if err := writeInside(root, f.name, data); err != nil {
 			b.log.Warn("a renewed login does not reach the box", "file", host, "error", err)
 			continue
@@ -190,10 +225,11 @@ func (b *loginBox) take(host string, data []byte) {
 
 // remove copies a last renewal back and removes the logins from the home.
 func (l *logins) remove(box *loginBox) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	group := box.group
+	group.mu.Lock()
+	defer group.mu.Unlock()
 	l.syncLocked(box)
-	delete(l.live, box)
+	delete(group.live, box)
 	root, err := os.OpenRoot(box.home)
 	if err != nil {
 		return
@@ -268,4 +304,46 @@ func writeInside(root *os.Root, name string, data []byte) error {
 		return err
 	}
 	return root.Rename(tmp, name)
+}
+
+func hostLogin(path string) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	return readLogin(root, filepath.Base(path))
+}
+
+// promote compares the snapshot under Codex's own write lock. Only an
+// interactive sign-in may create a login that was absent at the start.
+func promote(file loginFile, baseline [sha256.Size]byte, data []byte) bool {
+	dir := filepath.Dir(file.host)
+	lock, err := os.OpenFile(filepath.Join(dir, "auth.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = lock.Close() }()
+	if lockAuth(lock) != nil {
+		return false
+	}
+	current, err := hostLogin(file.host)
+	if err != nil {
+		if !file.create || !errors.Is(err, fs.ErrNotExist) || baseline != ([sha256.Size]byte{}) {
+			return false
+		}
+	} else if sha256.Sum256(current) != baseline {
+		return false
+	}
+	stage, err := os.CreateTemp(dir, ".auth-*")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = os.Remove(stage.Name()) }()
+	_, err = stage.Write(data)
+	if errors.Join(err, stage.Close()) != nil {
+		return false
+	}
+	staged, err := hostLogin(stage.Name())
+	return err == nil && sha256.Sum256(staged) == sha256.Sum256(data) && agent.CodexCredential(staged) != "" && os.Rename(stage.Name(), file.host) == nil
 }

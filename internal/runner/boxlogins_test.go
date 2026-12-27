@@ -131,3 +131,61 @@ func TestAStartingRunnerRemovesTheCopiesACrashLeft(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexRenewals(t *testing.T) {
+	t.Parallel()
+	for _, first := range []int{0, 1} {
+		var all logins
+		host := filepath.Join(t.TempDir(), "auth.json")
+		put := func(path, value string) {
+			t.Helper()
+			if err := os.WriteFile(path, []byte(value), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		initial := `{"tokens":{"access_token":"initial"}}`
+		renewed := `{"tokens":{"access_token":"renewed"}}`
+		put(host, initial)
+		name := ".codex/auth.json"
+		var boxes []*loginBox
+		for range 5 {
+			b, err := all.add(t.TempDir(), []loginFile{{host: host, name: name, codex: true}}, slog.New(slog.DiscardHandler))
+			if err != nil {
+				t.Fatal(err)
+			}
+			boxes = append(boxes, b)
+		}
+		for i, b := range boxes {
+			candidate := renewed
+			if i == 0 {
+				candidate = `{"auth_mode":"chatgpt"}`
+			}
+			put(filepath.Join(b.home, name), candidate)
+		}
+		check := func(expected string) {
+			t.Helper()
+			data, err := os.ReadFile(host)
+			if err != nil || string(data) != expected {
+				t.Error("unexpected host login")
+			}
+		}
+		all.sync(boxes[first])
+		if first == 0 {
+			check(initial)
+			all.sync(boxes[1])
+		}
+		check(renewed)
+		fresh := `{"tokens":{"access_token":"fresh"}}`
+		put(host, fresh)
+		start := make(chan struct{})
+		end := make(chan struct{}, 5)
+		for _, b := range boxes {
+			go func() { <-start; all.remove(b); end <- struct{}{} }()
+		}
+		close(start)
+		for range boxes {
+			<-end
+			check(fresh)
+		}
+	}
+}

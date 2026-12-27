@@ -1347,6 +1347,16 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		box = &program
 		cmd, err = box.command(ctx, prep.Worktree, env, command.Path, command.Args...)
 	} else {
+		if f.AgentType == gen.Codex {
+			local, cleanup, err := r.privateCodexHome(env, false)
+			if err != nil {
+				done()
+				return nil, nil, err
+			}
+			env = local
+			end := done
+			done = func() { cleanup(); end() }
+		}
 		cmd, err = boundary.None{}.Command(ctx, boundary.Box{Dir: prep.Worktree, Env: env}, command.Path, command.Args...)
 	}
 	if err != nil {
