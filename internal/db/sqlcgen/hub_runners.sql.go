@@ -333,21 +333,22 @@ func (q *Queries) TouchRunner(ctx context.Context, arg TouchRunnerParams) (Touch
 
 const updateRunnerHello = `-- name: UpdateRunnerHello :exec
 WITH projects_cleared AS (
-    DELETE FROM runner_project_refusals WHERE runner_id = $8
+    DELETE FROM runner_project_refusals WHERE runner_id = $9
 )
 UPDATE runners
 SET version = $1, agent_types = $2::text[], problems = $3::text[],
     last_seen_at = $4::timestamptz, updated_at = $4::timestamptz,
     refused_reason = NULL, refused_until = NULL, outdated_since = NULL,
     boundary_state = $5, boundary_reason = $6,
+    platform = $7,
     -- Only a runner that checks its host itself can end the state "not ready".
-    not_ready_cause = CASE WHEN $7::boolean THEN not_ready_cause END,
-    not_ready_reason = CASE WHEN $7::boolean THEN not_ready_reason END,
-    not_ready_since = CASE WHEN $7::boolean THEN not_ready_since END,
-    not_ready_audience = CASE WHEN $7::boolean THEN not_ready_audience END,
-    not_ready_repository_url = CASE WHEN $7::boolean THEN not_ready_repository_url END,
-    not_ready_push = CASE WHEN $7::boolean THEN not_ready_push END
-WHERE id = $8
+    not_ready_cause = CASE WHEN $8::boolean THEN not_ready_cause END,
+    not_ready_reason = CASE WHEN $8::boolean THEN not_ready_reason END,
+    not_ready_since = CASE WHEN $8::boolean THEN not_ready_since END,
+    not_ready_audience = CASE WHEN $8::boolean THEN not_ready_audience END,
+    not_ready_repository_url = CASE WHEN $8::boolean THEN not_ready_repository_url END,
+    not_ready_push = CASE WHEN $8::boolean THEN not_ready_push END
+WHERE id = $9
 `
 
 type UpdateRunnerHelloParams struct {
@@ -357,6 +358,7 @@ type UpdateRunnerHelloParams struct {
 	SeenAt         time.Time
 	BoundaryState  *string
 	BoundaryReason *string
+	Platform       *string
 	ReadyCheck     bool
 	ID             uuid.UUID
 }
@@ -370,6 +372,7 @@ func (q *Queries) UpdateRunnerHello(ctx context.Context, arg UpdateRunnerHelloPa
 		arg.SeenAt,
 		arg.BoundaryState,
 		arg.BoundaryReason,
+		arg.Platform,
 		arg.ReadyCheck,
 		arg.ID,
 	)

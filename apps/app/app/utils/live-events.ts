@@ -48,7 +48,7 @@ const keysByEvent: Record<EventName, readonly string[]> = {
     'orchestrator-turns',
   ],
   // A pause and a resume change what a task waits for.
-  runner: ['runners', 'provider-accounts', 'run-blockers', 'task'],
+  runner: ['runners', 'hosts', 'provider-accounts', 'run-blockers', 'task'],
   host: ['hosts'],
   scheduler: ['scheduler'],
   inbox: ['inbox'],

@@ -218,7 +218,7 @@ func TestRunnersListShowsTheAccountOfEachAgentType(t *testing.T) {
 		t.Fatalf("list: %d %q", res.code, res.out)
 	}
 	for i, want := range []string{"claude=claude-a,codex=codex-b", "claude=ultra,codex=-", "-"} {
-		if f := strings.Fields(lines[i+1]); len(f) != 9 || f[7] != want {
+		if f := strings.Fields(lines[i+1]); len(f) != 10 || f[8] != want {
 			t.Errorf("row %d: ACCOUNTS is not %q: %q", i+1, want, lines[i+1])
 		}
 	}
@@ -243,7 +243,7 @@ func TestRunnersListKeepsALongNameInItsRow(t *testing.T) {
 	if strings.ContainsRune(res.out, 0x1b) {
 		t.Errorf("an escape reached the terminal: %q", res.out)
 	}
-	for _, want := range []string{"ID", "STATE", "CONNECTED", "BOX", "SLOTS", "ACCOUNTS", "PROBLEMS"} {
+	for _, want := range []string{"ID", "STATE", "CONNECTED", "BOX", "PLATFORM", "SLOTS", "ACCOUNTS", "PROBLEMS"} {
 		if !strings.Contains(lines[0], want) {
 			t.Errorf("header lacks %s: %s", want, lines[0])
 		}
@@ -918,6 +918,33 @@ func TestRunnersShowTheBox(t *testing.T) {
 				if strings.Contains(show.out, not) {
 					t.Errorf("show has %q:\n%s", not, show.out)
 				}
+			}
+		})
+	}
+}
+
+func TestRunnersShowThePlatform(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		platform *gen.RunnerPlatform
+		want     string
+	}{
+		{new(gen.RunnerPlatformWSL), "wsl"},
+		{nil, "-"},
+	} {
+		t.Run(c.want, func(t *testing.T) {
+			t.Parallel()
+			api, _, env := newRunnersAPI(t)
+			api.runners[0].Platform = c.platform
+
+			list := run(t, env, "", "runners", "list")
+			lines := strings.Split(strings.TrimRight(list.out, "\n"), "\n")
+			if f := strings.Fields(lines[1]); list.code != 0 || !regexp.MustCompile(`BOX +PLATFORM +SLOTS`).MatchString(lines[0]) || len(f) < 6 || f[5] != c.want {
+				t.Errorf("list: PLATFORM is not %q: %s", c.want, list.out)
+			}
+			show := run(t, env, "", "runners", "show", "workstation")
+			if !regexp.MustCompile(`(?m)^platform +` + regexp.QuoteMeta(c.want) + `$`).MatchString(show.out) {
+				t.Errorf("show: platform is not %q:\n%s", c.want, show.out)
 			}
 		})
 	}

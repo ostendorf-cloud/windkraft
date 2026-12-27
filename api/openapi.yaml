@@ -6730,8 +6730,23 @@ components:
           description: >-
             Whether the agents of the runner run in a box, as its last connection said. Absent for a
             runner that never said it: one of an earlier release, or one that never connected.
+        platform:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerPlatform" }
+          nullable: true
+          description: >-
+            What the runner reported it runs on when it connected last. `null` for a runner that did
+            not say it: one of an earlier release, one on another system, or one that never connected.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    RunnerPlatform:
+      type: string
+      description: |
+        What a runner runs on. The runner checks in this order, only on Linux: `kubernetes` when
+        `KUBERNETES_SERVICE_HOST` is set, `wsl` when the kernel release names Microsoft, else `linux`.
+        It reports nothing when it cannot read the kernel release.
+      enum: [wsl, kubernetes, linux]
+      x-enum-varnames: [RunnerPlatformWSL, RunnerPlatformKubernetes, RunnerPlatformLinux]
     RunnerBoundary:
       type: object
       description: The box that keeps agents away from the logins of the runner.
@@ -10287,6 +10302,13 @@ components:
         last_seen_at: { type: string, format: date-time, nullable: true, description: "When the service was connected last." }
         service_version: { type: string, nullable: true, description: "The version of the service on the machine." }
         runner_id: { type: string, format: uuid, nullable: true }
+        platform:
+          allOf:
+            - { $ref: "#/components/schemas/RunnerPlatform" }
+          nullable: true
+          description: >-
+            The platform of the runner of the host, as that runner reported it when it connected
+            last. `null` without a runner, or when the runner did not say it.
         last_operation: { allOf: [{ $ref: "#/components/schemas/HostOperation" }], nullable: true }
         login_state: { $ref: "#/components/schemas/HostLoginState" }
         has_login: { type: boolean, nullable: true, description: "Whether the runner user had a git name, an email, a signing key and a GitHub login when the last check or setup looked. `null` while nobody looked." }

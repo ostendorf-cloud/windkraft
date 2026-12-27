@@ -16,10 +16,11 @@ import (
 // queue or numbers a brief holds the lock.
 //
 // The lock is a file that only one process can create, because that works on
-// every system.
+// every system. It has no order: with many agents one waits for all the others,
+// so the deadline is only there for a lock that nobody gives back.
 func LockAgentDir(dir string) (func(), error) {
 	path := filepath.Join(dir, "lock")
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(time.Minute)
 	for {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // a path of the test
 		if err == nil {

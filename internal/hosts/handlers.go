@@ -166,6 +166,9 @@ func (h *Handlers) toHost(r sqlcgen.GetHostRow, last *gen.HostOperation) gen.Hos
 		RunnerId: r.RunnerID, LastOperation: last, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
 		HasLogin: r.HasLogin, LoginState: gen.HostLoginState(r.LoginState), LastSeenAt: r.LastSeenAt,
 	}
+	if r.RunnerPlatform != nil {
+		out.Platform = new(gen.RunnerPlatform(*r.RunnerPlatform))
+	}
 	return out
 }
 

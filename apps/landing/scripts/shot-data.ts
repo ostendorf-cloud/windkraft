@@ -57,7 +57,7 @@ function runner(
   n: number,
   name: string,
   host: { cpu: number; memory: [number, number]; disk: [number, number] },
-  rest: Pick<Schemas['Runner'], 'capacity' | 'live_runs' | 'boundary'>,
+  rest: Pick<Schemas['Runner'], 'platform' | 'capacity' | 'live_runs' | 'boundary'>,
 ): Schemas['Runner'] {
   return {
     id: id(30 + n),
@@ -94,6 +94,7 @@ export const runners: Schemas['Runner'][] = [
     'linux-server',
     { cpu: 88, memory: [25, 32], disk: [210, 500] },
     {
+      platform: 'linux',
       live_runs: 3,
       boundary: { state: 'active' },
       capacity: [capacity('claude', 2, 'work'), capacity('claude', 1, 'team')],
@@ -104,6 +105,7 @@ export const runners: Schemas['Runner'][] = [
     'windows-wsl',
     { cpu: 58, memory: [9, 16], disk: [96, 250] },
     {
+      platform: 'wsl',
       live_runs: 2,
       boundary: { state: 'active' },
       capacity: [capacity('codex', 1, 'night'), capacity('antigravity', 1, 'lab')],
@@ -114,7 +116,12 @@ export const runners: Schemas['Runner'][] = [
     2,
     'cluster-pod',
     { cpu: 47, memory: [5, 8], disk: [14, 50] },
-    { live_runs: 1, boundary: { state: 'off' }, capacity: [capacity('claude', 1, 'work')] },
+    {
+      platform: 'kubernetes',
+      live_runs: 1,
+      boundary: { state: 'off' },
+      capacity: [capacity('claude', 1, 'work')],
+    },
   ),
 ]
 

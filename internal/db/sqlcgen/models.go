@@ -895,6 +895,7 @@ type Runner struct {
 	Hours                  json.RawMessage
 	OutsideHoursUntil      *time.Time
 	TakesWork              bool
+	Platform               *string
 }
 
 type RunnerCapacity struct {
@@ -987,6 +988,7 @@ type RunnersPublic struct {
 	Hours             json.RawMessage
 	OutsideHoursUntil *time.Time
 	TakesWork         bool
+	Platform          *string
 }
 
 type Session struct {

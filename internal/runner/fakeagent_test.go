@@ -3,6 +3,7 @@
 package runner_test
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -118,6 +119,7 @@ func TestFakeAgentsThatStartTogetherTakeEntriesOfTheirOwn(t *testing.T) {
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "FAKE_AGENT_DIR="+dir, "FAKE_AGENT_ROOT="+root, "WINDKRAFT_BRIEF_FILE="+brief,
 			"WINDKRAFT_RESULT_FILE="+filepath.Join(root, fmt.Sprintf("result-%d", i)))
+		cmd.Stdout = &bytes.Buffer{}
 		cmds = append(cmds, cmd)
 	}
 	for _, cmd := range cmds {
@@ -127,7 +129,7 @@ func TestFakeAgentsThatStartTogetherTakeEntriesOfTheirOwn(t *testing.T) {
 	}
 	for i, cmd := range cmds {
 		if err := cmd.Wait(); err != nil {
-			t.Errorf("agent %d: %v", i, err)
+			t.Errorf("agent %d: %v\n%s", i, err, cmd.Stdout)
 		}
 	}
 

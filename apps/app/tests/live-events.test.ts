@@ -91,7 +91,13 @@ describe('queryKeysForEvent', () => {
     }
     expect(queryKeysForEvent('task')).toContain('tasks')
     expect(queryKeysForEvent('orchestrator')).toContain('inbox')
-    expect(queryKeysForEvent('runner')).toEqual(['runners', 'provider-accounts', 'run-blockers', 'task'])
+    expect(queryKeysForEvent('runner')).toEqual([
+      'runners',
+      'hosts',
+      'provider-accounts',
+      'run-blockers',
+      'task',
+    ])
   })
 
   it('lets a run change the inbox and the board too', () => {

@@ -127,6 +127,9 @@ type Hello struct {
 	// Boundary says whether agents run in a box. A runner of an earlier release
 	// does not send it.
 	Boundary *Boundary `json:"boundary,omitempty"`
+	// Platform is wsl, kubernetes or linux, empty when the runner cannot tell. A runner of an
+	// earlier release does not send it.
+	Platform string `json:"platform,omitempty"`
 }
 
 // Boundary is the state of the box agents run in.

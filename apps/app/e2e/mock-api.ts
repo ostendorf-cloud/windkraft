@@ -124,6 +124,7 @@ const workflow = {
 const runner = {
   id: id(30),
   name: 'workstation',
+  platform: 'linux',
   enabled: true,
   read_access: true,
   priority: 0,

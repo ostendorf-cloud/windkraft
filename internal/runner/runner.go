@@ -692,6 +692,7 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
 		ReadyCheck: true, Features: []string{wire.FeatureAccounts, wire.FeatureRepositories, wire.FeatureCheckedCleanup},
 		AllowedRepositories: r.o.Policy.Repositories,
+		Platform:            hostPlatform(),
 	}
 	// Without a box for tests there is nothing to say.
 	if _, none := r.o.Boundary.(boundary.None); !none {

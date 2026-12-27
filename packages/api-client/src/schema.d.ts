@@ -4983,11 +4983,20 @@ export interface components {
             metrics?: components["schemas"]["RunnerMetrics"] | null;
             /** @description Whether the agents of the runner run in a box, as its last connection said. Absent for a runner that never said it: one of an earlier release, or one that never connected. */
             boundary?: components["schemas"]["RunnerBoundary"];
+            /** @description What the runner reported it runs on when it connected last. `null` for a runner that did not say it: one of an earlier release, one on another system, or one that never connected. */
+            platform?: components["schemas"]["RunnerPlatform"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
         };
+        /**
+         * @description What a runner runs on. The runner checks in this order, only on Linux: `kubernetes` when
+         *     `KUBERNETES_SERVICE_HOST` is set, `wsl` when the kernel release names Microsoft, else `linux`.
+         *     It reports nothing when it cannot read the kernel release.
+         * @enum {string}
+         */
+        RunnerPlatform: "wsl" | "kubernetes" | "linux";
         /** @description The box that keeps agents away from the logins of the runner. */
         RunnerBoundary: {
             /**
@@ -8604,6 +8613,8 @@ export interface components {
             service_version?: string | null;
             /** Format: uuid */
             runner_id?: string | null;
+            /** @description The platform of the runner of the host, as that runner reported it when it connected last. `null` without a runner, or when the runner did not say it. */
+            platform?: components["schemas"]["RunnerPlatform"] | null;
             last_operation?: components["schemas"]["HostOperation"] | null;
             login_state: components["schemas"]["HostLoginState"];
             /** @description Whether the runner user had a git name, an email, a signing key and a GitHub login when the last check or setup looked. `null` while nobody looked. */

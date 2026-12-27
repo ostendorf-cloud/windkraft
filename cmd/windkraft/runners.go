@@ -42,7 +42,7 @@ func (a *app) runnersList() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the runners with their state, slots, accounts and problems",
-		Long: "Lists the runners with their ID, name, whether they are enabled, whether they are connected, the state of the box agents run in (active, off, unavailable, or - for a runner that never said it), the slots in use and in all, the runner priority, the accounts of each agent type and what they found missing on their host.\n" +
+		Long: "Lists the runners with their ID, name, whether they are enabled, whether they are connected, the state of the box agents run in (active, off, unavailable, or - for a runner that never said it), what the runner runs on (platform wsl, kubernetes or linux, or - for a runner that did not say it), the slots in use and in all, the runner priority, the accounts of each agent type and what they found missing on their host.\n" +
 			"-o json prints the runners as the API returns them.",
 		Example: "  windkraft runners list\n  windkraft runners list -o json",
 		Args:    cobra.NoArgs,
@@ -68,10 +68,10 @@ func (a *app) runnersList() *cobra.Command {
 			}
 			used := cli.RunningSlots(sessions)
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tCONNECTED\tBOX\tSLOTS\tPRIORITY\tACCOUNTS\tPROBLEMS")
+			_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tCONNECTED\tBOX\tPLATFORM\tSLOTS\tPRIORITY\tACCOUNTS\tPROBLEMS")
 			for _, r := range runners {
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d/%d\t%d\t%s\t%s\n", r.Id, oneLine(r.Name), runnerState(r), yesNo(r.Connected),
-					oneLine(cli.BoxState(r)), used[r.Id], cli.TotalSlots(r), r.Priority, accountsText(r.Capacity), problemsText(r.Problems))
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d/%d\t%d\t%s\t%s\n", r.Id, oneLine(r.Name), runnerState(r), yesNo(r.Connected),
+					oneLine(cli.BoxState(r)), platformText(r.Platform), used[r.Id], cli.TotalSlots(r), r.Priority, accountsText(r.Capacity), problemsText(r.Problems))
 			}
 			return w.Flush()
 		},
@@ -111,6 +111,14 @@ func runnerState(r gen.Runner) string {
 		return "not ready"
 	}
 	return enabledText(r.Enabled)
+}
+
+// platformText is what a runner runs on, - when it did not say it.
+func platformText(p *gen.RunnerPlatform) string {
+	if p == nil {
+		return "-"
+	}
+	return oneLine(string(*p))
 }
 
 func yesNo(b bool) string {
@@ -194,6 +202,7 @@ func (a *app) printRunner(r gen.Runner, used int) {
 	row("priority", strconv.Itoa(r.Priority))
 	row("read access", yesNo(r.ReadAccess))
 	row("box", oneLine(cli.BoxState(r)))
+	row("platform", platformText(r.Platform))
 	if b := r.Boundary; b != nil && b.Reason != nil {
 		row("box reason", oneLine(*b.Reason))
 	}
