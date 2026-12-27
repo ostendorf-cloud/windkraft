@@ -87,6 +87,26 @@ test('a refused removal leaves the account on its runners', async ({ page }) => 
   expect(sent).toEqual(['/v1/provider-accounts/personal'])
 })
 
+// Voice control reaches a button by the words it shows, so its accessible name holds them. axe tags the rule
+// experimental, so the scan names it.
+for (const locale of ['en-US', 'de-DE']) {
+  test(`the names in an account row on a runner contain the visible words, ${locale}`, async ({ page }) => {
+    const list = (await (await page.request.get(`${apiOrigin}/v1/runners`)).json()) as {
+      items: { id: string; name: string }[]
+    }
+    const workstation = list.items.find((runner) => runner.name === 'workstation')!
+    const attached = await page.request.put(
+      `${apiOrigin}/v1/provider-accounts/personal/runners/${workstation.id}`,
+    )
+    expect(attached.ok()).toBe(true)
+    await page.goto(`/${locale}/providers`)
+    const row = '[data-testid="account-runner-workstation"]'
+    await expect(page.getByTestId('provider-account-personal').locator(row)).toBeVisible()
+
+    expect(await accessibilityFindings(page, row, ['label-content-name-mismatch'])).toEqual([])
+  })
+}
+
 test('a program with one login asks before its account is replaced', async ({ page }) => {
   await page.goto('/en-US/providers')
   const card = page.getByTestId('provider-antigravity')

@@ -42,12 +42,17 @@ export async function expectFormFits(page: Page, label: string) {
  * the contrast. The style stays until the next page load, so it also covers a toast that appears during the
  * scan.
  */
-export async function accessibilityFindings(page: Page, include?: string): Promise<string[]> {
+export async function accessibilityFindings(
+  page: Page,
+  include?: string,
+  rules?: string[],
+): Promise<string[]> {
   await page.addStyleTag({
     content: '*, *::before, *::after { transition: none !important; animation: none !important }',
   })
   const scan = new AxeBuilder({ page })
   if (include) scan.include(include)
+  if (rules) scan.withRules(rules)
   const { violations } = await scan.analyze()
   return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`)
 }
