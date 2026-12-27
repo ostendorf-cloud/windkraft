@@ -77,6 +77,13 @@ func TestOnlyLiveUsageReviewCanRejectCodex(t *testing.T) {
 			w.eventually("review running", func() bool {
 				return w.pool.QueryRow(t.Context(), "SELECT run_id FROM usage_reviews WHERE id=$1 AND state='running'", review.Id).Scan(&run) == nil
 			})
+			other := post[gen.RunnerWithToken](w, "/runners", map[string]any{
+				"name": "another", "enabled": true, "read_access": true, "capacity": []map[string]any{{"agent_type": "codex", "slots": 1}},
+			}, http.StatusCreated)
+			w.exec("INSERT INTO provider_accounts (name,family,billing) VALUES ('second','openai','subscription')")
+			if status, _ := w.do(http.MethodPut, "/provider-accounts/second/runners/"+w.runner.Id.String(), nil); status != http.StatusOK {
+				t.Fatalf("attach peer: %d", status)
+			}
 			if !live {
 				// Model a delayed finish while the review has already moved on.
 				w.exec("UPDATE usage_reviews SET run_id=NULL,state='done' WHERE id=$1", review.Id)
@@ -85,8 +92,15 @@ func TestOnlyLiveUsageReviewCanRejectCodex(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out bool
-			if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&out); err != nil || out != live {
+			if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' FROM runner_capacities WHERE runner_id=$1 AND account='personal'", w.runner.Id).Scan(&out); err != nil || out != live {
 				t.Fatalf("signed out = %v, %v", out, err)
+			}
+			for id, name := range map[uuid.UUID]string{w.runner.Id: "second", other.Runner.Id: "personal"} {
+				var c engine.Candidate
+				c.Account = &engine.AccountInfo{Name: name, Family: "openai", Billing: engine.BillingSubscription, PublicProjects: true}
+				if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state FROM runner_capacities WHERE runner_id=$1 AND account=$2", id, name).Scan(&c.SignInState); err != nil || engine.Eligible(c) != "" {
+					t.Errorf("peer %s lost eligibility (%s): %v", name, engine.Eligible(c), err)
+				}
 			}
 		})
 	}
