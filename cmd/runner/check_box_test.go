@@ -32,7 +32,7 @@ func TestCheckAsksForTheSignInInTheBox(t *testing.T) {
 		data  string
 		warns bool
 	}{
-		"a login the box gets":  {"auth.json", `{"tokens":{"access_token":"synthetic"}}`, false},
+		"a login the box gets":  {"auth.json", `{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"synthetic"}}`, false},
 		"an incomplete login":   {"auth.json", `{}`, true},
 		"a login the box lacks": {"auth-renamed.json", `{"OPENAI_API_KEY":"synthetic"}`, true},
 	} {
