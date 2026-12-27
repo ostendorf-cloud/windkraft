@@ -299,14 +299,14 @@ func TestConcurrentCodexPromotion(t *testing.T) {
 	host := filepath.Join(t.TempDir(), name)
 	put(host, initial)
 	writer, peer := add(host), add(host)
-	const tokens = `"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"next"}`
+	const fixture = `"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"next"}`
 	for label, candidate := range map[string]string{
 		"incomplete":       `{"tokens":{"access_token":"test"}}`,
-		"empty mode":       `{"auth_mode":"",` + tokens + `}`,
-		"duplicate mode":   `{"auth_mode":"chatgpt","auth_mode":"chatgpt",` + tokens + `}`,
-		"empty key":        `{"OPENAI_API_KEY":"",` + tokens + `}`,
-		"numeric email":    strings.Replace(`{`+tokens+`}`, "e30", "eyJlbWFpbCI6MX0", 1),
-		"duplicate access": strings.Replace(`{`+tokens+`}`, `"next"`, `"next","access_token":"another"`, 1),
+		"empty mode":       `{"auth_mode":"",` + fixture + `}`,
+		"duplicate mode":   `{"auth_mode":"chatgpt","auth_mode":"chatgpt",` + fixture + `}`,
+		"empty key":        `{"OPENAI_API_KEY":"",` + fixture + `}`,
+		"numeric email":    strings.Replace(`{`+fixture+`}`, "e30", "eyJlbWFpbCI6MX0", 1),
+		"duplicate access": strings.Replace(`{`+fixture+`}`, `"next"`, `"next","access_token":"another"`, 1),
 	} {
 		put(filepath.Join(writer.home, name), candidate)
 		all.sync(writer)
