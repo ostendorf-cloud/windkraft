@@ -78,6 +78,9 @@ function outcome(value: string): string {
       <ul v-if="question.commands.length > 0" class="flex flex-col gap-2">
         <li v-for="(command, index) in question.commands" :key="index" class="flex min-w-0 flex-col gap-1">
           <pre
+            tabindex="0"
+            role="group"
+            :aria-label="t('chat.card.command')"
             class="max-h-60 overflow-auto rounded-md bg-muted p-3 font-mono whitespace-pre-wrap wrap-anywhere"
           ><code>{{ command }}</code></pre>
           <div>

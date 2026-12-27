@@ -4,7 +4,7 @@ import { renderToString } from 'vue/server-renderer'
 import { describe, expect, it } from 'vitest'
 import { renderMarkdown } from '../app/utils/markdown'
 
-const html = (source: string) => renderToString(renderMarkdown(source))
+const html = (source: string) => renderToString(renderMarkdown(source, { code: 'Code', table: 'Table' }))
 
 describe('renderMarkdown', () => {
   it('renders the usual elements', async () => {
@@ -81,5 +81,22 @@ describe('renderMarkdown', () => {
     expect(out).toContain('done')
     expect(out).toContain('todo')
     expect(out).not.toContain('[x]')
+  })
+
+  const attributes = (name: string) => `tabindex="0" role="group" aria-label="${name}"`
+
+  it('lets the keyboard reach a code block, by its name', async () => {
+    const out = await html('```\nls\n```')
+    expect(out).toMatch(new RegExp(`<pre[^>]* ${attributes('Code')}`))
+  })
+
+  it('lets the keyboard reach the box of a table, by its name', async () => {
+    const out = await html('| A |\n|---|\n| 1 |')
+    expect(out).toMatch(new RegExp(`<div[^>]* ${attributes('Table')}[^>]*><table`))
+  })
+
+  it('names a code block inside a list item', async () => {
+    const out = await html('- item\n\n  ```\n  ls\n  ```')
+    expect(out).toMatch(new RegExp(`<li>.*<pre[^>]* ${attributes('Code')}`, 's'))
   })
 })

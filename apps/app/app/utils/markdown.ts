@@ -57,7 +57,16 @@ function inline(tokens: Token[] | undefined): VNodeChild[] {
   })
 }
 
-function block(tokens: Token[]): VNodeChild[] {
+/** The accessible names of the blocks that scroll. */
+interface BlockNames {
+  code: string
+  table: string
+}
+
+// A block that scrolls takes the focus, so that the keyboard can scroll it, and has a name.
+const scrolls = (name: string) => ({ tabindex: 0, role: 'group', 'aria-label': name })
+
+function block(tokens: Token[], names: BlockNames): VNodeChild[] {
   return tokens.map((token): VNodeChild => {
     switch (token.type) {
       case 'space':
@@ -72,25 +81,25 @@ function block(tokens: Token[]): VNodeChild[] {
         return h(
           'blockquote',
           { class: 'border-l-2 pl-4 text-muted-foreground' },
-          block((token as Tokens.Blockquote).tokens),
+          block((token as Tokens.Blockquote).tokens, names),
         )
       case 'code':
         return h(
           'pre',
-          { class: 'overflow-x-auto rounded-md bg-muted p-3 font-mono text-sm' },
+          { class: 'overflow-x-auto rounded-md bg-muted p-3 font-mono text-sm', ...scrolls(names.code) },
           h('code', (token as Tokens.Code).text),
         )
       case 'hr':
         return h('hr')
       case 'list': {
         const list = token as Tokens.List
-        const items = list.items.map((item) => listItem(item))
+        const items = list.items.map((item) => listItem(item, names))
         const tasks = list.items.some((item) => item.task)
         if (list.ordered) return h('ol', { class: 'list-decimal pl-6' }, items)
         return h('ul', { class: tasks ? 'flex flex-col gap-1' : 'list-disc pl-6' }, items)
       }
       case 'table':
-        return table(token as Tokens.Table)
+        return table(token as Tokens.Table, names)
       default:
         return h('p', (token as { raw: string }).raw)
     }
@@ -100,8 +109,11 @@ function block(tokens: Token[]): VNodeChild[] {
 let itemCounter = 0
 
 // A task list item is a disabled checkbox with its text. The text names the checkbox.
-function listItem(item: Tokens.ListItem): VNode {
-  const content = block(item.tokens.filter((token) => token.type !== 'checkbox'))
+function listItem(item: Tokens.ListItem, names: BlockNames): VNode {
+  const content = block(
+    item.tokens.filter((token) => token.type !== 'checkbox'),
+    names,
+  )
   if (!item.task) return h('li', content)
   itemCounter += 1
   const id = `markdown-task-${itemCounter}`
@@ -120,10 +132,10 @@ function listItem(item: Tokens.ListItem): VNode {
 const alignClass = { left: 'text-left', center: 'text-center', right: 'text-right' } as const
 
 // A table scrolls inside its own box, so that the page does not scroll sideways.
-function table(token: Tokens.Table): VNode {
+function table(token: Tokens.Table, names: BlockNames): VNode {
   const cell = (tag: 'th' | 'td', item: Tokens.TableCell) =>
     h(tag, { class: `border px-2 py-1 ${item.align ? alignClass[item.align] : ''}` }, inline(item.tokens))
-  return h('div', { class: 'overflow-x-auto' }, [
+  return h('div', { class: 'overflow-x-auto', ...scrolls(names.table) }, [
     h('table', { class: 'w-full border-collapse text-sm' }, [
       h('thead', [
         h(
@@ -145,6 +157,6 @@ function table(token: Tokens.Table): VNode {
 }
 
 /** The elements of a Markdown text. Headings are bold paragraphs, so they never break the heading order. */
-export function renderMarkdown(source: string): VNode {
-  return h('div', { class: 'flex flex-col gap-3 text-sm break-words' }, block(new Lexer().lex(source)))
+export function renderMarkdown(source: string, names: BlockNames): VNode {
+  return h('div', { class: 'flex flex-col gap-3 text-sm break-words' }, block(new Lexer().lex(source), names))
 }

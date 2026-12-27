@@ -3346,7 +3346,8 @@
       "output": "Ausgabe",
       "outputHint": "Füge ein, was die Befehle ausgegeben haben. Entferne vorher Geheimnisse.",
       "send": "Ausgabe senden",
-      "sent": "Ausgabe gespeichert"
+      "sent": "Ausgabe gespeichert",
+      "command": "Befehl"
     },
     "day": {
       "approved": "{count} Plan freigegeben | {count} Pläne freigegeben",
@@ -3597,5 +3598,9 @@
   },
   "row": {
     "actions": "Aktionen für {name}"
+  },
+  "markdown": {
+    "code": "Code",
+    "table": "Tabelle"
   }
 }
