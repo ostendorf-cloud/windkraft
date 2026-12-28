@@ -741,3 +741,38 @@ func TestNativePluginSync(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeSetupOverrideAndAddedProgram(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	r.store = fullStore(t)
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	list := pinned(strings.Repeat("a", 40), "one@skills")
+	body.Plugins = &list
+	r.mustSetUp(body)
+	if !r.fake.CodexPlugin || len(r.reg.loginPlugins) != 0 || !strings.Contains(r.fake.Content(configYAML), "one@skills") {
+		t.Fatal("setup override was not required separately from the list")
+	}
+	body.Agents.Antigravity = new(true)
+	r.mustSetUp(body)
+	if !r.fake.AgyPlugin {
+		t.Fatal("added program lacks plugin")
+	}
+	if got := r.changedBy(func() { r.mustSetUp(body) }); len(got) != 0 {
+		t.Errorf("unchanged setup changed %v", got)
+	}
+}
+
+func TestNativeSetupRefusesAnUnverifiedPin(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Antigravity: new(true)}
+	list := pinned(strings.Repeat("b", 40), "one@skills")
+	body.Plugins = &list
+	steps, ok := r.run(body)
+	if ok || r.fake.AgyPlugin || !strings.Contains(failedStep(steps).Message, "cannot verify acme/skills") {
+		t.Fatalf("pin mismatch: %+v", failedStep(steps))
+	}
+}

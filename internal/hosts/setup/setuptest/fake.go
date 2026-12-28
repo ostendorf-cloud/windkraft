@@ -316,6 +316,10 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			return hoststest.Answer{Out: `[{"name":"one","enabled":true,"version":"1.0"}]`}
 		}
 		return hoststest.Answer{Out: "[]"}
+	case cmd == "git -C '/var/lib/windkraft/.codex/.tmp/marketplaces/skills' rev-parse HEAD":
+		return hoststest.Answer{Out: strings.Repeat("a", 40)}
+	case strings.HasPrefix(cmd, "diff -qr --exclude=.git --exclude=plugin.json '/tmp/windkraft-plugin.fixture'"):
+		return ok
 	case cmd == "mktemp -d /tmp/windkraft-plugin.XXXXXXXXXX":
 		return hoststest.Answer{Out: "/tmp/windkraft-plugin.fixture"}
 	case strings.HasPrefix(cmd, "git -C '/tmp/windkraft-plugin.fixture' init -q") && strings.Contains(cmd, "acme/skills.git"):

@@ -258,3 +258,21 @@ func TestNativeInventory(t *testing.T) {
 		})
 	}
 }
+
+func TestInventoryDistinguishesNoneFromUnknown(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ program, empty, incomplete string }{
+		{"codex", `{"installed":[]}`, `{"installed":[{"pluginId":"one@market"}]}`},
+		{"antigravity", "[]", `[{"name":"one"}]`},
+	} {
+		t.Run(tc.program, func(t *testing.T) {
+			t.Parallel()
+			if got, err := plugins.Parse(tc.program, tc.empty, ""); err != nil || len(got) != 0 {
+				t.Fatalf("empty list %v, %v", got, err)
+			}
+			if _, err := plugins.Parse(tc.program, tc.incomplete, ""); err == nil || !strings.Contains(err.Error(), "incomplete") {
+				t.Fatalf("incomplete list: %v", err)
+			}
+		})
+	}
+}

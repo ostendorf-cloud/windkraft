@@ -19,7 +19,9 @@ describe('runContextView', () => {
   })
 
   it('keeps an Antigravity name without a marketplace or version', () => {
-    expect(runContextView({ plugins: [{ id: 'conventions', version: '' }] })?.plugins).toEqual(['conventions'])
+    expect(runContextView({ plugins: [{ id: 'conventions', version: '' }] })?.plugins).toEqual([
+      'conventions',
+    ])
   })
 
   it('labels a plugin with its version when it has one', () => {

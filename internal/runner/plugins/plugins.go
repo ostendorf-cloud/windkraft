@@ -119,10 +119,12 @@ func Loaded(ctx context.Context, run checks.Exec, binary, dir string) ([]Plugin,
 // CodexConfig applies the same per-command overrides to inventory and sessions.
 // Codex treats quotes around a plugin ID in a dotted override as literal characters.
 func CodexConfig() []string {
-	return []string{"-c", "features.omit_skill_descriptions=false",
+	return []string{
+		"-c", "features.omit_skill_descriptions=false",
 		"-c", "plugins.pages@openai-curated-remote.enabled=false",
 		"-c", "plugins.work-pets@openai-curated-remote.enabled=false",
-		"-c", "plugins.plugin-management@openai-curated-remote.enabled=false"}
+		"-c", "plugins.plugin-management@openai-curated-remote.enabled=false",
+	}
 }
 
 // Inventory lists active plugins using the program's native format.
@@ -150,8 +152,8 @@ func Parse(program, data, dir string) ([]Plugin, error) {
 		var list struct {
 			Installed []struct {
 				ID        string `json:"pluginId"`
-				Enabled   bool
-				Installed bool
+				Enabled   *bool
+				Installed *bool
 				Version   string
 			}
 		}
@@ -160,10 +162,10 @@ func Parse(program, data, dir string) ([]Plugin, error) {
 		}
 		var loaded []Plugin
 		for _, entry := range list.Installed {
-			if entry.ID == "" {
-				return nil, errors.New("missing Codex plugin ID")
+			if !strings.Contains(entry.ID, "@") || entry.Enabled == nil || entry.Installed == nil {
+				return nil, errors.New("incomplete Codex plugin entry")
 			}
-			if entry.Installed && entry.Enabled && !strings.HasSuffix(entry.ID, "@builtin") {
+			if *entry.Installed && *entry.Enabled && !strings.HasSuffix(entry.ID, "@builtin") {
 				loaded = append(loaded, Plugin{ID: entry.ID, Version: entry.Version})
 			}
 		}
@@ -171,7 +173,7 @@ func Parse(program, data, dir string) ([]Plugin, error) {
 	case "antigravity":
 		var entries []struct {
 			Name    string
-			Enabled bool
+			Enabled *bool
 			Version string
 			Skills  []string
 			Source  string
@@ -181,10 +183,10 @@ func Parse(program, data, dir string) ([]Plugin, error) {
 		}
 		var loaded []Plugin
 		for _, entry := range entries {
-			if entry.Name == "" {
-				return nil, errors.New("missing Antigravity plugin name")
+			if entry.Name == "" || entry.Enabled == nil {
+				return nil, errors.New("incomplete Antigravity plugin entry")
 			}
-			if entry.Enabled && entry.Source != "builtin" {
+			if *entry.Enabled && entry.Source != "builtin" {
 				loaded = append(loaded, Plugin{ID: entry.Name, Version: entry.Version, Skills: entry.Skills})
 			}
 		}
