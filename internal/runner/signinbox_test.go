@@ -173,3 +173,43 @@ func TestCodexStatusRejectsIncompleteLogin(t *testing.T) {
 		t.Errorf("states = %v", got)
 	}
 }
+
+func TestCodexChecksTheLoginBeforeLaunch(t *testing.T) {
+	t.Parallel()
+	const incomplete = `{"auth_mode":"chatgpt"}`
+	for name, tc := range map[string]struct{ initial, state string }{
+		"already dispatched":  {incomplete, agent.StateSignedOut},
+		"changed after check": {`{"OPENAI_API_KEY":"first"}`, agent.StateSignedIn},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g, home := codexRig(t, statusProgram(t, "auth.json", `if [ "$1" = exec ]; then
+  echo '{"outcome":"implemented","comment":"ok"}' > "$WINDKRAFT_RESULT_FILE"
+  exit 0
+fi`))
+			path := filepath.Join(home, ".codex", "auth.json")
+			putFile(t, path, tc.initial)
+			if got := states(t, g); got[""] != tc.state {
+				t.Fatalf("states = %v", got)
+			}
+			task := newStart("dispatched")
+			start := func(wantStarts int) {
+				t.Helper()
+				s := newStart("dispatched", func(s *wire.Start) { s.AgentType = gen.Codex })
+				s.TaskID = task.TaskID
+				g.srv.send(s)
+				fin := g.srv.waitFinished(s.RunID, 1)
+				g.srv.ack(s.RunID)
+				g.srv.mu.Lock()
+				defer g.srv.mu.Unlock()
+				if g.srv.started[s.RunID] != wantStarts || fin.SignedOut != (wantStarts == 0) {
+					t.Fatalf("starts = %d, signed out = %t", g.srv.started[s.RunID], fin.SignedOut)
+				}
+			}
+			putFile(t, path, incomplete)
+			start(0)
+			putFile(t, path, `{"OPENAI_API_KEY":"repaired"}`)
+			start(1)
+		})
+	}
+}

@@ -1321,7 +1321,7 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 // file of an earlier attempt, sets the directory and the environment, and starts
 // the receiver of the usage export when the runner collects usage. The returned
 // function ends the receiver.
-func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, command agent.Command, credential *[32]byte) (*boundary.Command, func(), error) {
+func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, command agent.Command, credential *launchCredential) (*boundary.Command, func(), error) {
 	// A result file of an earlier attempt of this run must not count for the next.
 	_ = os.Remove(prep.ResultFile)
 

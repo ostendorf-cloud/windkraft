@@ -47,32 +47,46 @@ func (g *loginGate) snapshot(login string) *rejection {
 	return g.rejected[login]
 }
 
-func credentialID(env []string) [sha256.Size]byte { return commandCredential(env, nil) }
+type launchCredential struct {
+	id         [sha256.Size]byte
+	incomplete bool
+}
 
-func commandCredential(env []string, box *runBox) [sha256.Size]byte {
+func credentialID(env []string) [sha256.Size]byte { return commandCredential(env, nil).id }
+
+func commandCredential(env []string, box *runBox) launchCredential {
 	if key := strings.TrimSpace(lookupEnv(env)("CODEX_API_KEY")); key != "" {
-		return sha256.Sum256([]byte(key))
+		return launchCredential{id: sha256.Sum256([]byte(key))}
 	}
 	if box != nil {
-		if box.logins != nil && len(box.logins.files) == 1 {
-			root, err := os.OpenRoot(box.logins.home)
-			if err == nil {
-				defer func() { _ = root.Close() }()
-				data, err := readLogin(root, box.logins.files[0].name)
-				if err == nil {
-					return agent.CodexCredentialID(data)
-				}
-			}
+		if box.logins == nil || len(box.logins.files) != 1 {
+			return launchCredential{}
 		}
-		return [sha256.Size]byte{}
+		file := box.logins.files[0]
+		if agent.CodexKeyring(filepath.Dir(file.host)) {
+			return launchCredential{}
+		}
+		root, err := os.OpenRoot(box.logins.home)
+		if err != nil {
+			return launchCredential{incomplete: true}
+		}
+		defer func() { _ = root.Close() }()
+		return fileCredential(boundedLogin(root, file.name))
 	}
 	if dir := agent.CodexHome(env); dir != "" && !agent.CodexKeyring(dir) {
-		data, err := hostLogin(filepath.Join(dir, "auth.json"))
-		if err == nil {
-			return agent.CodexCredentialID(data)
-		}
+		return fileCredential(hostLogin(filepath.Join(dir, "auth.json")))
 	}
-	return [sha256.Size]byte{}
+	return launchCredential{}
+}
+
+// Without a file Codex can still use a non-file login. A present file
+// must supply a credential even when the status command succeeded.
+func fileCredential(data []byte, err error) launchCredential {
+	if os.IsNotExist(err) {
+		return launchCredential{}
+	}
+	id := agent.CodexCredentialID(data)
+	return launchCredential{id: id, incomplete: err != nil || id == ([sha256.Size]byte{})}
 }
 
 func (g *loginGate) blocked(f *wire.Start) bool {

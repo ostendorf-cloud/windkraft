@@ -216,7 +216,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
 	}
-	var credential [32]byte
+	var credential launchCredential
 	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command, &credential)
 	if err != nil {
 		return outcome{}, nil, err
@@ -247,7 +247,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	}
 	cmd.Stdout, cmd.Stderr = outW, errW
 	r.gate.mu.Lock()
-	blocked := r.gate.blocked(f)
+	blocked := credential.incomplete || r.gate.blocked(f)
 	if !blocked {
 		err = cmd.Start()
 	}
@@ -351,7 +351,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 		!out.usageLimit.Hit && !out.timedOut && !out.stopped && !out.shutdown && !out.failed && !run.stopRequested() && ctx.Err() == nil &&
 		cmd.ProcessState != nil && cmd.ProcessState.ExitCode() > 0 {
 		if _, valid, _ := readResult(prep.ResultFile); !valid {
-			r.gate.reject(f.Login, credential, credentialID(r.signInEnv(adapter)))
+			r.gate.reject(f.Login, credential.id, credentialID(r.signInEnv(adapter)))
 			out.signedOut = true
 		}
 	}
