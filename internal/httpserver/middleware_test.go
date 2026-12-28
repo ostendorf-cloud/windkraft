@@ -12,8 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
@@ -625,9 +623,9 @@ func (a bearerOnly) CheckToken(ctx context.Context, value string) error {
 	return err
 }
 
-func (bearerOnly) AuthenticateToken(_ context.Context, value string) (auth.User, uuid.UUID, error) {
+func (bearerOnly) AuthenticateToken(_ context.Context, value string) (auth.User, auth.APIToken, error) {
 	if value == "wkp_"+strings.Repeat("a", 43) {
-		return auth.User{Login: "tester"}, uuid.Nil, nil
+		return auth.User{Login: "tester"}, auth.APIToken{Access: "full"}, nil
 	}
-	return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
+	return auth.User{}, auth.APIToken{}, auth.ErrUnauthenticated
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
@@ -26,6 +27,8 @@ const (
 
 // Errors of the API tokens. The caller turns them into answers.
 var (
+	// ErrTokenAccess indicates an unknown kind of token.
+	ErrTokenAccess = errors.New("unknown API token access")
 	// ErrTokenLimit says the person holds MaxAPITokens tokens already.
 	ErrTokenLimit = errors.New("the limit of API tokens is reached")
 	// ErrTokenName says the name is empty or too long.
@@ -38,6 +41,7 @@ var (
 
 // APIToken is a personal API token without the secret.
 type APIToken struct {
+	Access     gen.ApiTokenAccess
 	ID         uuid.UUID
 	Name       string
 	ExpiresAt  *time.Time
@@ -45,15 +49,18 @@ type APIToken struct {
 	CreatedAt  time.Time
 }
 
-func apiTokenOf(id uuid.UUID, name string, expires, lastUsed *time.Time, created time.Time) APIToken {
-	return APIToken{ID: id, Name: name, ExpiresAt: expires, LastUsedAt: lastUsed, CreatedAt: created}
+func apiTokenOf(id uuid.UUID, name, access string, expires, lastUsed *time.Time, created time.Time) APIToken {
+	return APIToken{ID: id, Access: gen.ApiTokenAccess(access), Name: name, ExpiresAt: expires, LastUsedAt: lastUsed, CreatedAt: created}
 }
 
 // CreateAPIToken makes a token for the user. expiresInDays is 30, 90 or 365,
 // or nil for a token that does not expire. It returns the token, which is
 // never readable again, and the stored row. It returns ErrTokenLimit when the
 // user holds MaxAPITokens tokens.
-func (s *Service) CreateAPIToken(ctx context.Context, user User, name string, expiresInDays *int) (string, APIToken, error) {
+func (s *Service) CreateAPIToken(ctx context.Context, user User, name string, expiresInDays *int, access gen.ApiTokenAccess) (string, APIToken, error) {
+	if !access.Valid() {
+		return "", APIToken{}, ErrTokenAccess
+	}
 	name = strings.TrimSpace(name)
 	if n := utf8.RuneCountInString(name); n < 1 || n > MaxAPITokenNameLength {
 		return "", APIToken{}, ErrTokenName
@@ -97,7 +104,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, user User, name string, ex
 		return "", APIToken{}, ErrTokenLimit
 	}
 	row, err := q.InsertAPIToken(ctx, sqlcgen.InsertAPITokenParams{
-		ID: id, UserID: user.ID, Name: name, TokenHash: hash, ExpiresAt: expires, CreatedAt: now,
+		ID: id, UserID: user.ID, Name: name, Access: string(access), TokenHash: hash, ExpiresAt: expires, CreatedAt: now,
 	})
 	if err != nil {
 		return "", APIToken{}, fmt.Errorf("store the API token: %w", err)
@@ -105,7 +112,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, user User, name string, ex
 	if err := tx.Commit(ctx); err != nil {
 		return "", APIToken{}, fmt.Errorf("commit: %w", err)
 	}
-	return tok, apiTokenOf(row.ID, row.Name, row.ExpiresAt, row.LastUsedAt, row.CreatedAt), nil
+	return tok, apiTokenOf(row.ID, row.Name, row.Access, row.ExpiresAt, row.LastUsedAt, row.CreatedAt), nil
 }
 
 // ListAPITokens returns the tokens of the user, newest first.
@@ -116,7 +123,7 @@ func (s *Service) ListAPITokens(ctx context.Context, user User) ([]APIToken, err
 	}
 	out := make([]APIToken, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, apiTokenOf(r.ID, r.Name, r.ExpiresAt, r.LastUsedAt, r.CreatedAt))
+		out = append(out, apiTokenOf(r.ID, r.Name, r.Access, r.ExpiresAt, r.LastUsedAt, r.CreatedAt))
 	}
 	return out, nil
 }
@@ -141,10 +148,10 @@ func IsAPIToken(value string) bool { return strings.HasPrefix(value, token.Perso
 // ErrUnauthenticated when the value has not the shape of a token, when the
 // token is unknown or expired, or when the owner is no longer on the list of
 // allowed logins. The time of the last use is updated at most once a minute.
-func (s *Service) AuthenticateToken(ctx context.Context, value string) (User, uuid.UUID, error) {
+func (s *Service) AuthenticateToken(ctx context.Context, value string) (User, APIToken, error) {
 	row, err := s.findToken(ctx, value)
 	if err != nil {
-		return User{}, uuid.Nil, err
+		return User{}, APIToken{}, err
 	}
 	now := s.now()
 	if row.LastUsedAt == nil || now.Sub(*row.LastUsedAt) >= touchInterval {
@@ -153,7 +160,7 @@ func (s *Service) AuthenticateToken(ctx context.Context, value string) (User, uu
 			s.log.WarnContext(ctx, "update of the last use of an API token failed", "error", err)
 		}
 	}
-	return User{ID: row.UserID, GitHubID: row.GithubID, Login: row.GithubLogin, Name: row.UserName, AvatarURL: row.AvatarUrl}, row.ID, nil
+	return User{ID: row.UserID, GitHubID: row.GithubID, Login: row.GithubLogin, Name: row.UserName, AvatarURL: row.AvatarUrl}, apiTokenOf(row.ID, row.Name, row.Access, row.ExpiresAt, row.LastUsedAt, row.CreatedAt), nil
 }
 
 // CheckToken is AuthenticateToken without the use: it leaves the time of the

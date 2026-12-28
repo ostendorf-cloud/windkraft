@@ -105,7 +105,7 @@ func startServer(t *testing.T, publicURL string) (*windkraftcli.Client, string) 
 			t.Errorf("close the server: %v", err)
 		}
 	})
-	apiToken, _, err := tokens.CreateAPIToken(t.Context(), user, "host-setup", nil)
+	apiToken, _, err := tokens.CreateAPIToken(t.Context(), user, "host-setup", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

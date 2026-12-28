@@ -21,7 +21,7 @@ func (e *env) withToken(method, path string, body any) *httptest.ResponseRecorde
 	inner := e.h
 	token := uuid.New()
 	e.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		inner.ServeHTTP(w, r.WithContext(auth.WithAPIToken(r.Context(), token)))
+		inner.ServeHTTP(w, r.WithContext(auth.WithAPIToken(r.Context(), auth.APIToken{ID: token, Access: "full"})))
 	})
 	defer func() { e.h = inner }()
 	return e.do(method, path, body)

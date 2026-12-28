@@ -30,6 +30,7 @@ type ApiToken struct {
 	LastUsedAt *time.Time
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
+	Access     string
 }
 
 type CaughtSecret struct {

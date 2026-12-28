@@ -25,7 +25,7 @@ import (
 // capacities stay as they were.
 func TestATokenDisablesAndEnablesARunner(t *testing.T) {
 	w := newWorld(t, 1)
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestATokenDisablesAndEnablesARunner(t *testing.T) {
 // is refused while enabled, and while work of a task may exist only there until that is confirmed.
 func TestATokenDeletesARunner(t *testing.T) {
 	w := newWorld(t, 1)
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestATokenDeletesARunner(t *testing.T) {
 // tool list_provider_accounts do.
 func TestAnAccountListsARunnerOnce(t *testing.T) {
 	w := newWorld(t, 1)
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

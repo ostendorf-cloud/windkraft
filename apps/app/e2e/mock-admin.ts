@@ -1098,6 +1098,7 @@ export function createAdmin(seed: Seed) {
       const created = {
         id: next(),
         name: body.name,
+        access: body.access ?? 'full',
         expires_at:
           body.expires_in_days === null
             ? null

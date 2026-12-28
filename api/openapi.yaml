@@ -390,6 +390,26 @@ paths:
               schema: { $ref: "#/components/schemas/User" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /me/token:
+    get:
+      tags: [auth]
+      operationId: getCurrentAPIToken
+      summary: Check the access of the current personal API token
+      description: |
+        Every kind of personal token may read its access. A session has no token
+        and gets 404 `not_found`. Run and orchestrator tokens get 403 `forbidden`.
+        Older servers return 404 for every token and give all tokens full access.
+        A client requiring limited access must accept only a 200 response with
+        the exact kind it expects.
+      security:
+        - token: []
+      responses:
+        "200":
+          description: The access of the personal token used for this request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CurrentApiToken" }
+        default: { $ref: "#/components/responses/Problem" }
   /me/tokens:
     get:
       tags: [auth]
@@ -397,7 +417,7 @@ paths:
       summary: List the API tokens of the signed-in user
       description: |
         Returns the personal API tokens of the user, newest first. A token is
-        never part of the answer, only its name, its times and its ID. Only a
+        never part of the answer, only its name, access, times and its ID. Only a
         session may call it: a call with a token is answered with
         `session_required`.
       security:
@@ -414,7 +434,7 @@ paths:
       operationId: createAPIToken
       summary: Create an API token
       description: |
-        Creates a personal API token. The token has the rights of the user. It
+        Creates a personal API token. Choose its access once at creation. It
         is shown this one time, the server stores only a hash. `expires_in_days`
         is `30`, `90` or `365`, or `null` for a token that does not expire.
         A user holds at most 50 tokens: the 51st is answered with
@@ -1858,6 +1878,7 @@ paths:
         given. The workflow is the one `workflow_id` names, else the one of the
         project. Set `state` to `backlog` to park it. `activate` makes such a
         task `new`.
+        A `create_tasks` token may set only project_id, title, description, priority and state (`new` or `backlog`).
       security:
         - session: []
         - token: []
@@ -4855,7 +4876,7 @@ components:
     token:
       type: http
       scheme: bearer
-      description: "A personal API token that starts with `wkp_`. It has the rights of its owner. It is valid on every operation that lists `token` or has no `security` of its own. An operation that lists `session` but not `token` answers `session_required`. So do `respondToTask` on a step only a person approves and `moveTask` past one."
+      description: "A personal API token that starts with `wkp_`. It can be limited to reading or creating tasks. A full token is valid on every operation that lists `token` or has no `security` of its own. Limited tokens receive `forbidden` outside their route lists. For full tokens, an operation that lists `session` but not `token` answers `session_required`. So do `respondToTask` on a step only a person approves and `moveTask` past one."
     usage_reporter:
       type: http
       scheme: bearer
@@ -5906,11 +5927,25 @@ components:
         name: { type: string, nullable: true, example: Mona Lisa }
         avatar_url: { type: string, format: uri }
 
+    ApiTokenAccess:
+      type: string
+      enum: [full, read, create_tasks]
+      x-enum-varnames: [AccessFull, AccessRead, AccessCreateTasks]
+      description: |
+        `full` allows all personal token operations. `read` allows reads except
+        runner sign-in codes. `create_tasks` lists projects and files basic tasks.
+        All three can read their own access.
+    CurrentApiToken:
+      type: object
+      required: [access]
+      properties:
+        access: { $ref: "#/components/schemas/ApiTokenAccess" }
     ApiToken:
       type: object
       description: A personal API token without the token itself.
-      required: [id, name, expires_at, last_used_at, created_at]
+      required: [id, name, access, expires_at, last_used_at, created_at]
       properties:
+        access: { $ref: "#/components/schemas/ApiTokenAccess" }
         id: { type: string, format: uuid }
         name: { type: string, minLength: 1, maxLength: 100, example: claude }
         expires_at: { type: string, format: date-time, nullable: true, description: "`null` for a token that does not expire." }
@@ -5920,6 +5955,10 @@ components:
       type: object
       required: [name, expires_in_days]
       properties:
+        access:
+          allOf:
+            - { $ref: "#/components/schemas/ApiTokenAccess" }
+          default: full
         name: { type: string, minLength: 1, maxLength: 100, example: claude }
         expires_in_days:
           type: integer

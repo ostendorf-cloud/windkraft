@@ -49,7 +49,7 @@ func TestAPublishedReleaseShowsATaskOfTheNextTag(t *testing.T) {
 	w.exec(`UPDATE tasks SET state = 'done', step_key = NULL, step_status = NULL, target_release = '0.9.0',
 		pull_request_url = 'https://github.com/example/shop/pull/7', state_changed_at = now() - interval '1 hour' WHERE id = $1`, task.Id)
 
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

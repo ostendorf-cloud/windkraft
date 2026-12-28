@@ -700,6 +700,12 @@ test.describe('API tokens', () => {
     const dialog = page.getByRole('dialog', { name: 'New API token' })
     await dialog.getByRole('button', { name: 'Create token' }).click()
     await expect(dialog.getByText('This field is required.')).toBeVisible()
+    const access = dialog.getByLabel('Access')
+    await expect(access).toHaveValue('full')
+    await access.selectOption('read')
+    await expect(dialog).toContainText(
+      'Can read everything a full access token can read, including recordings and the orchestrator conversation',
+    )
     await dialog.getByLabel('Name').fill('claude')
     await expect(dialog.getByLabel('Expires')).toHaveValue('90')
     await dialog.getByLabel('Expires').selectOption('30')
@@ -717,6 +723,7 @@ test.describe('API tokens', () => {
     const list = page.getByRole('list', { name: 'Your API tokens' })
     await expect(list.getByText('claude')).toBeVisible()
     await expect(list).toContainText('Never used')
+    await expect(list).toContainText('Access: Read only')
     // The expiry of a token of 30 days is a date, not "Never".
     const expiry = list.getByText(/^Expires: /)
     await expect(expiry).toHaveCount(1)
@@ -735,6 +742,7 @@ test.describe('API tokens', () => {
     await page.goto('/en-US/settings?tab=connections')
     await page.getByRole('button', { name: 'New token' }).click()
     const dialog = page.getByRole('dialog', { name: 'New API token' })
+    await page.setViewportSize({ width: 390, height: 844 })
     await dialog.getByLabel('Name').fill('forever')
     await dialog.getByLabel('Expires').selectOption('unlimited')
     await dialog.getByRole('button', { name: 'Create token' }).click()

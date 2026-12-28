@@ -760,7 +760,7 @@
     },
     "tokens": {
       "title": "API-Tokens",
-      "text": "Mit einem API-Token kann ein Skript oder eine Claude-Sitzung windkraft mit deinen Rechten nutzen und zum Beispiel mit dem Befehl windkraft Aufgaben anlegen. Manche Aktionen kannst du nur selbst in der Web-App ausführen, etwa ein Konzept freigeben.",
+      "text": "Du bestimmst für jedes Token, was ein Programm damit tun darf. Ein Konzept kannst nur du in der Web-App freigeben.",
       "empty": "Du hast noch kein API-Token. Erstelle eins, damit sich ein Tool in deinem Namen anmelden kann.",
       "new": "Neues Token",
       "name": "Name",
@@ -778,7 +778,7 @@
       "list": "Deine API-Tokens",
       "create": {
         "title": "Neues API-Token",
-        "description": "Das Token hat deine Rechte. Du siehst es einmal, direkt nach dem Erstellen.",
+        "description": "Wähle die Rechte und die Gültigkeitsdauer. Du siehst das Token nur einmal direkt nach dem Erstellen.",
         "submit": "Token erstellen",
         "tokenTitle": "Dein neues API-Token",
         "tokenHint": "Speichere das API-Token in einer Datei, die nur du lesen kannst.",
@@ -791,6 +791,18 @@
         "30": "In 30 Tagen",
         "90": "In 90 Tagen",
         "365": "In 365 Tagen"
+      },
+      "access": "Zugriff",
+      "accessLine": "Zugriff: {kind}",
+      "kinds": {
+        "full": "Voller Zugriff",
+        "read": "Nur lesen",
+        "create_tasks": "Aufgaben anlegen"
+      },
+      "hints": {
+        "full": "Darf alles lesen und ändern, was mit einem persönlichen Token möglich ist.",
+        "read": "Darf alles lesen, was ein Token mit vollem Zugriff lesen darf, auch Aufzeichnungen und die Unterhaltung mit dem Orchestrator. Darf nichts ändern und sieht keine Links oder Codes zur Anmeldung eines Runners.",
+        "create_tasks": "Darf Projekte auflisten und Aufgaben mit wenigen Angaben anlegen. Eine neue Aufgabe kann einen Agentenlauf starten."
       }
     },
     "budgets": {

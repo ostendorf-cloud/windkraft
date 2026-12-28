@@ -676,3 +676,7 @@ func (unimplemented) GetExternalUsage(context.Context, gen.GetExternalUsageReque
 func (unimplemented) ReportExternalUsage(context.Context, gen.ReportExternalUsageRequestObject) (gen.ReportExternalUsageResponseObject, error) {
 	return nil, ErrNotImplemented
 }
+
+func (unimplemented) GetCurrentAPIToken(context.Context, gen.GetCurrentAPITokenRequestObject) (gen.GetCurrentAPITokenResponseObject, error) {
+	return nil, ErrNotImplemented
+}

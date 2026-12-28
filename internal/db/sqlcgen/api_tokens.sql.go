@@ -41,7 +41,7 @@ func (q *Queries) DeleteAPIToken(ctx context.Context, arg DeleteAPITokenParams) 
 }
 
 const getAPITokenByHash = `-- name: GetAPITokenByHash :one
-SELECT t.id, t.token_hash, t.expires_at, t.last_used_at, t.created_at,
+SELECT t.id, t.name, t.access, t.token_hash, t.expires_at, t.last_used_at, t.created_at,
        u.id AS user_id, u.github_id, u.github_login, u.name AS user_name, u.avatar_url
 FROM api_tokens t
 JOIN users u ON u.id = t.user_id
@@ -50,6 +50,8 @@ WHERE t.token_hash = $1
 
 type GetAPITokenByHashRow struct {
 	ID          uuid.UUID
+	Name        string
+	Access      string
 	TokenHash   []byte
 	ExpiresAt   *time.Time
 	LastUsedAt  *time.Time
@@ -68,6 +70,8 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (GetA
 	var i GetAPITokenByHashRow
 	err := row.Scan(
 		&i.ID,
+		&i.Name,
+		&i.Access,
 		&i.TokenHash,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
@@ -83,15 +87,16 @@ func (q *Queries) GetAPITokenByHash(ctx context.Context, tokenHash []byte) (GetA
 
 const insertAPIToken = `-- name: InsertAPIToken :one
 
-INSERT INTO api_tokens (id, user_id, name, token_hash, expires_at, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id, user_id, name, expires_at, last_used_at, created_at
+INSERT INTO api_tokens (id, user_id, name, access, token_hash, expires_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+RETURNING id, user_id, name, access, expires_at, last_used_at, created_at
 `
 
 type InsertAPITokenParams struct {
 	ID        uuid.UUID
 	UserID    uuid.UUID
 	Name      string
+	Access    string
 	TokenHash []byte
 	ExpiresAt *time.Time
 	CreatedAt time.Time
@@ -101,6 +106,7 @@ type InsertAPITokenRow struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
 	Name       string
+	Access     string
 	ExpiresAt  *time.Time
 	LastUsedAt *time.Time
 	CreatedAt  time.Time
@@ -112,6 +118,7 @@ func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) 
 		arg.ID,
 		arg.UserID,
 		arg.Name,
+		arg.Access,
 		arg.TokenHash,
 		arg.ExpiresAt,
 		arg.CreatedAt,
@@ -121,6 +128,7 @@ func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) 
 		&i.ID,
 		&i.UserID,
 		&i.Name,
+		&i.Access,
 		&i.ExpiresAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
@@ -129,7 +137,7 @@ func (q *Queries) InsertAPIToken(ctx context.Context, arg InsertAPITokenParams) 
 }
 
 const listAPITokens = `-- name: ListAPITokens :many
-SELECT id, user_id, name, expires_at, last_used_at, created_at
+SELECT id, user_id, name, access, expires_at, last_used_at, created_at
 FROM api_tokens
 WHERE user_id = $1
 ORDER BY created_at DESC, id DESC
@@ -139,6 +147,7 @@ type ListAPITokensRow struct {
 	ID         uuid.UUID
 	UserID     uuid.UUID
 	Name       string
+	Access     string
 	ExpiresAt  *time.Time
 	LastUsedAt *time.Time
 	CreatedAt  time.Time
@@ -157,6 +166,7 @@ func (q *Queries) ListAPITokens(ctx context.Context, userID uuid.UUID) ([]ListAP
 			&i.ID,
 			&i.UserID,
 			&i.Name,
+			&i.Access,
 			&i.ExpiresAt,
 			&i.LastUsedAt,
 			&i.CreatedAt,

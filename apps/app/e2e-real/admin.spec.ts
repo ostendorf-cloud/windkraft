@@ -731,6 +731,27 @@ test.describe('removing an account', () => {
 })
 
 test.describe('settings', () => {
+  test('a token keeps its task creation access after reload at phone width', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/en-US/settings?tab=connections')
+    const name = unique('alerts')
+    await page.getByRole('button', { name: 'New token', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'New API token' })
+    await dialog.getByLabel('Name').fill(name)
+    await dialog.getByLabel('Access').selectOption('create_tasks')
+    await expect(dialog).toContainText('A new task can start an agent run')
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await dialog.getByRole('button', { name: 'Create token' }).click()
+    await page
+      .getByRole('dialog', { name: 'Your new API token' })
+      .getByRole('button', { name: 'I have copied it' })
+      .click()
+    await page.reload()
+    const list = page.getByRole('list', { name: 'Your API tokens' })
+    await expect(list.getByRole('listitem').filter({ hasText: name })).toContainText('Access: Create tasks')
+    expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  })
+
   test('the project for suggestions is kept by the server', async ({ page }) => {
     const name = unique('ideas')
     await createProject(page, name)

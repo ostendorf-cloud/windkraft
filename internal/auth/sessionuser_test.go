@@ -22,7 +22,7 @@ func TestSessionUser(t *testing.T) {
 	if err != nil || got.ID != user.ID {
 		t.Errorf("a session: user = %+v, err = %v", got, err)
 	}
-	if _, err := auth.SessionUser(auth.WithAPIToken(signedIn, uuid.New())); !errors.Is(err, problem.ErrSessionRequired) {
+	if _, err := auth.SessionUser(auth.WithAPIToken(signedIn, auth.APIToken{ID: uuid.New(), Access: "full"})); !errors.Is(err, problem.ErrSessionRequired) {
 		t.Errorf("a token: err = %v, want session required", err)
 	}
 	if _, err := auth.SessionUser(context.Background()); !errors.Is(err, problem.ErrUnauthenticated) {

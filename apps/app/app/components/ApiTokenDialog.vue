@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// Create an API token: a name and how long it works. The new token goes to the parent, which shows
+import type { Schemas } from '@windkraft/api-client'
+
+// Create an API token. The new token goes to the parent, which shows
 // it once.
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ created: [token: string] }>()
@@ -9,6 +11,10 @@ const { t } = useI18n()
 const mutations = useAdminMutations()
 const dialog = ref<{ focusInvalid: () => void } | null>(null)
 
+const access = ref<Schemas['ApiTokenAccess']>('full')
+const accessOptions = computed(() =>
+  ['full', 'read', 'create_tasks'].map((value) => ({ value, label: t(`settings.tokens.kinds.${value}`) })),
+)
 const expiryChoices = ['unlimited', '30', '90', '365'] as const
 const options = computed(() =>
   expiryChoices.map((value) => ({ value, label: t(`settings.tokens.expiry.${value}`) })),
@@ -23,6 +29,7 @@ const busy = ref(false)
 watch(open, (isOpen) => {
   if (!isOpen) return
   name.value = ''
+  access.value = 'full'
   expiry.value = '90'
   errors.value = {}
   failure.value = null
@@ -41,6 +48,7 @@ async function submit() {
     // The token goes to the dialog that shows it and to nothing else.
     const result = await mutations.createApiToken({
       name: name.value.trim(),
+      access: access.value,
       expires_in_days: expiry.value === 'unlimited' ? null : (Number(expiry.value) as 30 | 90 | 365),
     })
     emit('created', result.token)
@@ -74,6 +82,14 @@ async function submit() {
         :hint="t('settings.tokens.create.nameHint')"
         :error="errors.name"
         :maxlength="100"
+        required
+      />
+      <SelectField
+        v-model="access"
+        :label="t('settings.tokens.access')"
+        :hint="t(`settings.tokens.hints.${access}`)"
+        :options="accessOptions"
+        :error="errors.access"
         required
       />
       <SelectField

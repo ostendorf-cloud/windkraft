@@ -112,6 +112,27 @@ func (e AgentType) Valid() bool {
 	}
 }
 
+// Defines values for ApiTokenAccess.
+const (
+	AccessCreateTasks ApiTokenAccess = "create_tasks"
+	AccessFull        ApiTokenAccess = "full"
+	AccessRead        ApiTokenAccess = "read"
+)
+
+// Valid indicates whether the value is a known member of the ApiTokenAccess enum.
+func (e ApiTokenAccess) Valid() bool {
+	switch e {
+	case AccessCreateTasks:
+		return true
+	case AccessFull:
+		return true
+	case AccessRead:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ApiTokenCreateExpiresInDays.
 const (
 	N30  ApiTokenCreateExpiresInDays = 30
@@ -3961,7 +3982,11 @@ type Answer struct {
 
 // ApiToken A personal API token without the token itself.
 type ApiToken struct {
-	CreatedAt time.Time `json:"created_at"`
+	// Access `full` allows all personal token operations. `read` allows reads except
+	// runner sign-in codes. `create_tasks` lists projects and files basic tasks.
+	// All three can read their own access.
+	Access    ApiTokenAccess `json:"access"`
+	CreatedAt time.Time      `json:"created_at"`
 
 	// ExpiresAt `null` for a token that does not expire.
 	ExpiresAt *time.Time         `json:"expires_at"`
@@ -3974,8 +3999,15 @@ type ApiToken struct {
 	Name string `json:"name"`
 }
 
+// ApiTokenAccess `full` allows all personal token operations. `read` allows reads except
+// runner sign-in codes. `create_tasks` lists projects and files basic tasks.
+// All three can read their own access.
+type ApiTokenAccess string
+
 // ApiTokenCreate defines model for ApiTokenCreate.
 type ApiTokenCreate struct {
+	Access *ApiTokenAccess `json:"access,omitempty"`
+
 	// ExpiresInDays Days until the token expires. `null` for a token that does not expire.
 	ExpiresInDays *ApiTokenCreateExpiresInDays `json:"expires_in_days"`
 
@@ -4232,6 +4264,14 @@ type CommentKind string
 type CommentList struct {
 	Items      []Comment `json:"items"`
 	NextCursor *string   `json:"next_cursor"`
+}
+
+// CurrentApiToken defines model for CurrentApiToken.
+type CurrentApiToken struct {
+	// Access `full` allows all personal token operations. `read` allows reads except
+	// runner sign-in codes. `create_tasks` lists projects and files basic tasks.
+	// All three can read their own access.
+	Access ApiTokenAccess `json:"access"`
 }
 
 // Decision defines model for Decision.
@@ -11794,6 +11834,9 @@ type ServerInterface interface {
 	// PutMyNotifications Set how the signed-in user is notified
 	// (PUT /me/notifications)
 	PutMyNotifications(w http.ResponseWriter, r *http.Request)
+	// GetCurrentAPIToken Check the access of the current personal API token
+	// (GET /me/token)
+	GetCurrentAPIToken(w http.ResponseWriter, r *http.Request)
 	// ListAPITokens List the API tokens of the signed-in user
 	// (GET /me/tokens)
 	ListAPITokens(w http.ResponseWriter, r *http.Request)
@@ -13459,6 +13502,20 @@ func (siw *ServerInterfaceWrapper) PutMyNotifications(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutMyNotifications(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCurrentAPIToken operation middleware
+func (siw *ServerInterfaceWrapper) GetCurrentAPIToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCurrentAPIToken(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19215,6 +19272,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/github/callback", wrapper.FinishGithubLogin)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/logout", wrapper.Logout)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/token", wrapper.GetCurrentAPIToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/me/tokens", wrapper.ListAPITokens)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/me/tokens", wrapper.CreateAPIToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/me/tokens/{token_id}", wrapper.DeleteAPIToken)
@@ -20710,6 +20768,44 @@ type PutMyNotificationsdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PutMyNotificationsdefaultApplicationProblemPlusJSONResponse) VisitPutMyNotificationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCurrentAPITokenRequestObject struct {
+}
+
+type GetCurrentAPITokenResponseObject interface {
+	VisitGetCurrentAPITokenResponse(w http.ResponseWriter) error
+}
+
+type GetCurrentAPIToken200JSONResponse CurrentApiToken
+
+func (response GetCurrentAPIToken200JSONResponse) VisitGetCurrentAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCurrentAPITokendefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetCurrentAPITokendefaultApplicationProblemPlusJSONResponse) VisitGetCurrentAPITokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -26698,6 +26794,9 @@ type StrictServerInterface interface {
 	// PutMyNotifications Set how the signed-in user is notified
 	// (PUT /me/notifications)
 	PutMyNotifications(ctx context.Context, request PutMyNotificationsRequestObject) (PutMyNotificationsResponseObject, error)
+	// GetCurrentAPIToken Check the access of the current personal API token
+	// (GET /me/token)
+	GetCurrentAPIToken(ctx context.Context, request GetCurrentAPITokenRequestObject) (GetCurrentAPITokenResponseObject, error)
 	// ListAPITokens List the API tokens of the signed-in user
 	// (GET /me/tokens)
 	ListAPITokens(ctx context.Context, request ListAPITokensRequestObject) (ListAPITokensResponseObject, error)
@@ -28056,6 +28155,30 @@ func (sh *strictHandler) PutMyNotifications(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutMyNotificationsResponseObject); ok {
 		if err := validResponse.VisitPutMyNotificationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCurrentAPIToken operation middleware
+func (sh *strictHandler) GetCurrentAPIToken(w http.ResponseWriter, r *http.Request) {
+	var request GetCurrentAPITokenRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCurrentAPIToken(ctx, request.(GetCurrentAPITokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCurrentAPIToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCurrentAPITokenResponseObject); ok {
+		if err := validResponse.VisitGetCurrentAPITokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

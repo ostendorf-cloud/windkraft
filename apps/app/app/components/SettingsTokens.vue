@@ -72,6 +72,7 @@ async function revoke() {
                 <ListRow
                   :title="item.name"
                   :line="[
+                    t('settings.tokens.accessLine', { kind: t(`settings.tokens.kinds.${item.access}`) }),
                     t('settings.tokens.created', { time: format.dateTime(item.created_at) }),
                     t('settings.tokens.expires', { time: expires(item) }),
                     t('settings.tokens.lastUsed', {

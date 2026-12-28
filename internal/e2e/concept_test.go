@@ -56,7 +56,7 @@ func TestAConceptTaskIsDoneOnlyAfterAPersonApprovesIt(t *testing.T) {
 	if !task.DescriptionLocked || task.Description != "## Goal\n\nPage the list." || task.PendingRequest == nil {
 		t.Fatalf("task = %+v", task)
 	}
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "script", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "script", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

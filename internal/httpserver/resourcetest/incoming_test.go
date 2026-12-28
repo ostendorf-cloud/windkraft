@@ -50,11 +50,11 @@ func (t tokenAuth) CheckToken(ctx context.Context, value string) error {
 	return err
 }
 
-func (t tokenAuth) AuthenticateToken(_ context.Context, v string) (auth.User, uuid.UUID, error) {
+func (t tokenAuth) AuthenticateToken(_ context.Context, v string) (auth.User, auth.APIToken, error) {
 	if v != personalTok {
-		return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
+		return auth.User{}, auth.APIToken{}, auth.ErrUnauthenticated
 	}
-	return t.user, uuid.New(), nil
+	return t.user, auth.APIToken{ID: uuid.New(), Access: "full"}, nil
 }
 
 // linearFake is a small GraphQL server of Linear.

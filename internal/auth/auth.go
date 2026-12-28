@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 )
 
@@ -239,15 +240,21 @@ func RunIDFrom(ctx context.Context) (uuid.UUID, bool) {
 	return id, ok
 }
 
-// WithAPIToken returns a context that carries the ID of the API token the
+// WithAPIToken returns a context that carries the API token the
 // request came with. A request with a session has none.
-func WithAPIToken(ctx context.Context, id uuid.UUID) context.Context {
-	return context.WithValue(ctx, keyAPIToken, id)
+func WithAPIToken(ctx context.Context, t APIToken) context.Context {
+	return context.WithValue(ctx, keyAPIToken, t)
 }
 
 // APITokenFrom returns the ID of the API token the request came with, and
 // whether it came with one.
 func APITokenFrom(ctx context.Context) (uuid.UUID, bool) {
-	id, ok := ctx.Value(keyAPIToken).(uuid.UUID)
-	return id, ok
+	t, ok := ctx.Value(keyAPIToken).(APIToken)
+	return t.ID, ok
+}
+
+// APITokenAccess returns the personal token access, or empty for other callers.
+func APITokenAccess(ctx context.Context) gen.ApiTokenAccess {
+	t, _ := ctx.Value(keyAPIToken).(APIToken)
+	return t.Access
 }
