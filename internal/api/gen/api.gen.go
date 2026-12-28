@@ -4753,7 +4753,7 @@ type HostSetup struct {
 	// MiseEnv Lines `KEY=value` for mise, for example `GITHUB_TOKEN`.
 	MiseEnv *string `json:"mise_env,omitempty"`
 
-	// Plugins Claude Code plugins to install instead of the stored list. Missing means the stored list, empty means none. The stored list decides again the next time the login is written to the host.
+	// Plugins Plugins for Claude Code, Codex and Antigravity to install instead of the stored list. Missing means the stored list, empty means none. The stored list decides again the next time the login is written to the host.
 	Plugins *[]HostSetupPlugin `json:"plugins,omitempty"`
 
 	// RunnerName Without it the runner is named like the host.
@@ -7020,7 +7020,7 @@ type Run struct {
 	// Outcome The outcome key the agent returned.
 	Outcome *string `json:"outcome"`
 
-	// Plugins The plugins the session loaded, without built-in ones, also those the repository does not enable. An empty list is none. `null` is unknown: the agent program is not Claude Code, the plugins could not be listed, or the runner or the run is older.
+	// Plugins The plugins the session loaded, without built-in ones, also those the repository does not enable. An empty list is none. `null` is unknown: the program has no plugin inventory, the plugins could not be listed, or the runner or the run is older.
 	Plugins *[]RunPlugin `json:"plugins"`
 
 	// RecordingSize The number of bytes of terminal output the server holds, at most 50 MiB. Later output is not kept.
@@ -7858,7 +7858,7 @@ type RunnerLogin struct {
 	GitEmail   *string `json:"git_email"`
 	GitName    *string `json:"git_name"`
 
-	// Plugins Claude Code plugins every host gets.
+	// Plugins Plugins for Claude Code, Codex and Antigravity on each host.
 	Plugins []HostSetupPlugin `json:"plugins"`
 
 	// SigningPublicKey The public part of the signing key. Add it to GitHub as a signing key.

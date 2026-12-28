@@ -6733,7 +6733,7 @@ export interface components {
              * @example 49152
              */
             brief_bytes: number | null;
-            /** @description The plugins the session loaded, without built-in ones, also those the repository does not enable. An empty list is none. `null` is unknown: the agent program is not Claude Code, the plugins could not be listed, or the runner or the run is older. */
+            /** @description The plugins the session loaded, without built-in ones, also those the repository does not enable. An empty list is none. `null` is unknown: the program has no plugin inventory, the plugins could not be listed, or the runner or the run is older. */
             plugins: components["schemas"]["RunPlugin"][] | null;
             /**
              * @description The names of the skills the run used, each once, sorted. An empty list is none. `null` is unknown: the agent program is not Claude Code, the runner collects no usage, the run reported no request, or the runner or the run is older.
@@ -8677,7 +8677,7 @@ export interface components {
             gh_token_set: boolean;
             /** @description The public part of the signing key. Add it to GitHub as a signing key. */
             signing_public_key?: string | null;
-            /** @description Claude Code plugins every host gets. */
+            /** @description Plugins for Claude Code, Codex and Antigravity on each host. */
             plugins: components["schemas"]["HostSetupPlugin"][];
             /**
              * Format: date-time
@@ -8763,7 +8763,7 @@ export interface components {
             claude_settings?: string;
             /** @description JSON for ~/.claude.json. */
             claude_json?: string;
-            /** @description Claude Code plugins to install instead of the stored list. Missing means the stored list, empty means none. The stored list decides again the next time the login is written to the host. */
+            /** @description Plugins for Claude Code, Codex and Antigravity to install instead of the stored list. Missing means the stored list, empty means none. The stored list decides again the next time the login is written to the host. */
             plugins?: components["schemas"]["HostSetupPlugin"][];
         };
         HostSignIn: {
