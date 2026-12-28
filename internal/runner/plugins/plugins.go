@@ -116,11 +116,24 @@ func Loaded(ctx context.Context, run checks.Exec, binary, dir string) ([]Plugin,
 	return Inventory(ctx, run, "claude", binary, dir)
 }
 
+// CodexConfig applies the same per-command overrides to inventory and sessions.
+// Codex treats quotes around a plugin ID in a dotted override as literal characters.
+func CodexConfig() []string {
+	return []string{"-c", "features.omit_skill_descriptions=false",
+		"-c", "plugins.pages@openai-curated-remote.enabled=false",
+		"-c", "plugins.work-pets@openai-curated-remote.enabled=false",
+		"-c", "plugins.plugin-management@openai-curated-remote.enabled=false"}
+}
+
 // Inventory lists active plugins using the program's native format.
 func Inventory(ctx context.Context, run checks.Exec, program, binary, dir string) ([]Plugin, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := run(ctx, binary, "plugin", "list", "--json")
+	args := []string{"plugin", "list", "--json"}
+	if program == "codex" {
+		args = append(args, CodexConfig()...)
+	}
+	out, err := run(ctx, binary, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list plugins: %w", err)
 	}

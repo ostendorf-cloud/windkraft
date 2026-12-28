@@ -1165,14 +1165,16 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 	}
 	newExec := r.o.PluginExec
 	if newExec == nil {
-		newExec = checks.OSExec
+		newExec = func(dir string) checks.Exec {
+			return checks.WithEnvironment(dir, time.Minute, loginEnv(adapter, r.o.Workspace.BaseEnv()))
+		}
 	}
 	exec := newExec(prep.Worktree)
 	if box != nil && r.o.PluginExec == nil {
 		// The program reads what the repository says, so it runs in the box.
 		exec = box.exec(loginEnv(adapter, r.o.Workspace.BaseEnv()), prep.Worktree, time.Minute)
 	}
-	loaded, err := plugins.Loaded(ctx, exec, lister.PluginBinary(), prep.Worktree)
+	loaded, err := plugins.Inventory(ctx, exec, string(adapter.Type()), lister.PluginBinary(), prep.Worktree)
 	if err != nil {
 		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
 		if r.o.RequireEnabledPlugins && len(enabled) > 0 {

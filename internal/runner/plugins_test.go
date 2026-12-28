@@ -19,7 +19,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
@@ -320,6 +322,32 @@ func TestMissingRequiredPluginStillSaysWhatWasLoaded(t *testing.T) {
 	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
 	if err != nil || !strings.Contains(string(brief), "skills@market@abc") ||
 		!strings.Contains(string(brief), "Missing plugins: other@market.") || strings.Contains(string(brief), "off@market") {
+		t.Fatalf("brief %q %v", brief, err)
+	}
+	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
+}
+
+func TestCodexMissingRequiredPluginKeepsInventory(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, func(o *runner.Options) {
+		o.Adapters = []agent.Adapter{agent.Codex{Binary: o.Adapters[0].Program()}}
+		o.RequireEnabledPlugins = true
+		o.PluginExec = func(string) checks.Exec {
+			return func(_ context.Context, _ string, args ...string) (checks.Output, error) {
+				if !strings.HasPrefix(strings.Join(args, " "), "plugin list --json -c features.omit_skill_descriptions=false") {
+					return checks.Output{}, errors.New("unexpected inventory command")
+				}
+				return checks.Output{Stdout: `{"installed":[{"pluginId":"skills@market","version":"abc","installed":true,"enabled":true}]}`}, nil
+			}
+		}
+	})
+	commitSettings(t, g, `{"enabledPlugins":{"skills@market":true,"other@market":true}}`)
+	start, fin := runOne(t, g, "mode=ok\n", func(s *wire.Start) { s.AgentType = gen.Codex })
+	if fin.Error == nil || !strings.Contains(*fin.Error, "other@market") {
+		t.Fatalf("frame %+v", fin)
+	}
+	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
+	if err != nil || !strings.Contains(string(brief), "skills@market@abc") || !strings.Contains(string(brief), "Missing plugins: other@market.") {
 		t.Fatalf("brief %q %v", brief, err)
 	}
 	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})

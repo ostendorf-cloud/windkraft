@@ -303,7 +303,11 @@ func (a *app) check(cmd *cobra.Command, _ []string) error {
 		problems = append(problems, access.Problems...)
 		warnings = append(warnings, access.Warnings...)
 	}
-	problems = append(problems, a.checkPlugins(cmd.Context(), cfg.ClaudeBinary, slices.Contains(types, gen.Claude))...)
+	for _, ad := range agentsOf(adapters) {
+		if ad.PluginProgram != "" && slices.Contains(types, gen.AgentType(ad.Type)) {
+			problems = append(problems, a.checkPlugins(cmd.Context(), ad)...)
+		}
+	}
 	problems = append(problems, boxProblems...)
 	// screens holds the last output of a failed smoke run, below the line of its problem.
 	screens := map[string]string{}
@@ -398,9 +402,8 @@ func agentsOf(adapters []agent.Adapter) []host.Agent {
 	var out []host.Agent
 	for _, ad := range adapters {
 		a := host.Agent{Type: string(ad.Type()), Program: ad.Program()}
-		switch a.Type {
-		case "claude", "codex", "antigravity":
-			a.PluginProgram = ad.Program()
+		if p, ok := ad.(interface{ PluginBinary() string }); ok {
+			a.PluginProgram = p.PluginBinary()
 		}
 		out = append(out, a)
 	}
@@ -476,20 +479,16 @@ func adaptersFor(b config.Binaries) []agent.Adapter {
 }
 
 // checkPlugins prints the loaded plugins and returns a problem for each plugin
-// the repository in --repository-dir enables and the host lacks. It runs only
-// when claude was found: a missing claude is a problem already.
-func (a *app) checkPlugins(ctx context.Context, binary string, found bool) []string {
-	if !found {
-		return nil
-	}
+// the repository in --repository-dir enables and the host lacks.
+func (a *app) checkPlugins(ctx context.Context, ad host.Agent) []string {
 	dir := a.repositoryDir
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	loaded, err := plugins.Loaded(ctx, checks.OSExec(dir), binary, a.repositoryDir)
+	loaded, err := plugins.Inventory(ctx, checks.OSExec(dir), ad.Type, ad.PluginProgram, a.repositoryDir)
 	if err != nil {
 		if a.repositoryDir != "" {
-			return []string{"the plugins cannot be listed: " + err.Error()}
+			return []string{ad.Type + ": the plugins cannot be listed: " + err.Error()}
 		}
 		return nil
 	}
@@ -505,7 +504,13 @@ func (a *app) checkPlugins(ctx context.Context, binary string, found bool) []str
 	}
 	var problems []string
 	for _, id := range plugins.Missing(enabled, loaded) {
-		problems = append(problems, "enabled plugin "+id+" is not loaded: install it with claude plugin install "+id)
+		problem := "enabled plugin " + id + " is not loaded"
+		if ad.Type == "claude" {
+			problem += ": install it with claude plugin install " + id
+		} else {
+			problem += " by " + ad.Type
+		}
+		problems = append(problems, problem)
 	}
 	return problems
 }

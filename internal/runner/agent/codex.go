@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
@@ -82,6 +83,7 @@ func (c Codex) HeadlessCommand(spec Spec) (Command, error) {
 			args = append(args, "--add-dir", dir)
 		}
 	}
+	args = append(args, plugins.CodexConfig()...)
 	args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	if spec.Resume {
 		args = append(args, spec.AgentSessionID)
@@ -215,3 +217,6 @@ func (Codex) VerifiedVersion() string { return "0.179.0" }
 
 // TelemetryEnv is nil: Codex has no OTLP export, the usage comes from the event stream.
 func (Codex) TelemetryEnv(string) []string { return nil }
+
+// PluginBinary lists the plugins of the current account.
+func (c Codex) PluginBinary() string { return c.Binary }
