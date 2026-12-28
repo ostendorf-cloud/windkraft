@@ -4037,7 +4037,6 @@ paths:
       operationId: acceptIncomingItem
       summary: Start the task of a waiting item
       description: |
-        A `create_tasks` token may set only project_id, title, description, priority and state (`new` or `backlog`).
         Creates a task in state `new` in the project of the source. The task has
         `created_by` `user` with the person. Only a session may call it: a call
         with a token is answered with `session_required`. An item that is not
@@ -4877,7 +4876,7 @@ components:
     token:
       type: http
       scheme: bearer
-      description: "A personal API token that starts with `wkp_`. It can be limited to reading or creating tasks. A full token is valid on every operation that lists `token` or has no `security` of its own. An operation that lists `session` but not `token` answers `session_required`. So do `respondToTask` on a step only a person approves and `moveTask` past one."
+      description: "A personal API token that starts with `wkp_`. It can be limited to reading or creating tasks. A full token is valid on every operation that lists `token` or has no `security` of its own. Limited tokens receive `forbidden` outside their route lists. For full tokens, an operation that lists `session` but not `token` answers `session_required`. So do `respondToTask` on a step only a person approves and `moveTask` past one."
     usage_reporter:
       type: http
       scheme: bearer

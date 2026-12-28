@@ -226,7 +226,7 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		var current gen.CurrentApiToken
 		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&current) != nil || string(current.Access) != access {
 			t.Fatalf("current token: %d %v", resp.StatusCode, current)

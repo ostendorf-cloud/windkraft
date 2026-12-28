@@ -134,7 +134,7 @@ func TestAPITokens(t *testing.T) {
 			t.Error("the table holds the token")
 		}
 
-		// The token has the rights of the session.
+		// The full token identifies its owner.
 		me := decodeReply[gen.User](t, e.call(nil, created.Token, http.MethodGet, "/v1/me", nil), http.StatusOK)
 		if me.GithubLogin != "octocat" {
 			t.Errorf("me = %+v", me)

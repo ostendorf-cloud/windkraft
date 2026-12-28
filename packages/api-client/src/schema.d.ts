@@ -2942,8 +2942,7 @@ export interface paths {
         put?: never;
         /**
          * Start the task of a waiting item
-         * @description A `create_tasks` token may set only project_id, title, description, priority and state (`new` or `backlog`).
-         *     Creates a task in state `new` in the project of the source. The task has
+         * @description Creates a task in state `new` in the project of the source. The task has
          *     `created_by` `user` with the person. Only a session may call it: a call
          *     with a token is answered with `session_required`. An item that is not
          *     waiting is answered with `invalid_state`. The item of another person is

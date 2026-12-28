@@ -66,7 +66,7 @@ type SessionAuthenticator interface {
 // TokenAuthenticator finds the user of a personal API token.
 type TokenAuthenticator interface {
 	// AuthenticateToken returns auth.ErrUnauthenticated for a token that is not
-	// valid. It returns the ID of the token as well.
+	// valid. It also returns the token metadata.
 	AuthenticateToken(ctx context.Context, token string) (auth.User, auth.APIToken, error)
 	// CheckToken is AuthenticateToken for a connection that is open already: it
 	// does not count as use of the token.
@@ -198,7 +198,8 @@ func protected(pattern, path string) bool {
 // sessionMiddleware requires a session or a bearer token for every route under
 // /v1 except the list above and the runner connection, and puts the user into
 // the context. A request with an Authorization header is checked as a token
-// alone and never falls back to the cookie: a personal API token is limited by its access, and the read token of an agent run has no user and reads the
+// alone and never falls back to the cookie. Personal tokens have fixed access.
+// The read token of an agent run has no user and reads the
 // listed routes only. The runner connection is checked by runner instead.
 func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, reporters UsageReporterAuthenticator, runner RunnerAuthenticator, runRead RunReadAuthenticator, orch Orchestrator, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
