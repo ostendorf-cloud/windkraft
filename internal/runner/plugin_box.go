@@ -76,6 +76,11 @@ func pluginTree(dir, target string, enabled []string, all bool) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
+	out, err := os.OpenRoot(target)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = out.Close() }()
 	return fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || path == "." {
 			return err
@@ -90,9 +95,9 @@ func pluginTree(dir, target string, enabled []string, all bool) error {
 		if d.Type()&fs.ModeSymlink != 0 {
 			return fmt.Errorf("link in plugin tree: %s", path)
 		}
-		dest := filepath.Join(target, filepath.FromSlash(path))
+		dest := filepath.FromSlash(path)
 		if d.IsDir() {
-			return os.Mkdir(dest, 0o700)
+			return out.Mkdir(dest, 0o700)
 		}
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("unexpected plugin file: %s", path)
@@ -111,7 +116,7 @@ func pluginTree(dir, target string, enabled []string, all bool) error {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(dest, data, 0o600|st.Mode()&0o100)
+		return out.WriteFile(dest, data, 0o600|st.Mode()&0o100)
 	})
 }
 
