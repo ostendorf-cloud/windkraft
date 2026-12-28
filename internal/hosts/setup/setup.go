@@ -79,7 +79,8 @@ type state struct {
 	// The facts of an update, read or done by its steps.
 	disabledByDrain, drained, reenabled bool
 	// sync is what the operation takes from the stored login.
-	sync storeSync
+	sync          storeSync
+	nativeApplied bool
 	// boxApplied is set once the box step did what it can for the box.
 	boxApplied bool
 	// unitChanged is set from the write of the unit of the runner until the restart.

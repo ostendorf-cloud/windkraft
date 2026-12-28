@@ -17,6 +17,8 @@ import (
 
 // storeSync is what an operation takes from the stored login.
 type storeSync struct {
+	// Keep ownership conservative when any program already had the plugin.
+	personal []string
 	// on is set when the operation brings the host to the store.
 	on    bool
 	login ops.HostLogin
@@ -107,7 +109,7 @@ func (st *state) removeCleared(ctx context.Context) error {
 
 // listPlugins are the plugins of the store this operation brings to the host.
 func (st *state) listPlugins() []gen.HostSetupPlugin {
-	if !st.sync.on || !st.sync.fromList || !claudeChosen(st.body.Agents) {
+	if !st.sync.on || !st.sync.fromList || (!claudeChosen(st.body.Agents) && len(st.chosenAgents()) == 0) {
 		return nil
 	}
 	return st.sync.login.Login.Plugins
@@ -297,7 +299,7 @@ func (st *state) listApply(ctx context.Context) error {
 	add := slices.Concat(work.repin, work.install)
 	// Noted before the install: an install that stops halfway is still one of the list.
 	for _, p := range add {
-		if !slices.Contains(st.sync.installed, p.Plugin) && !slices.Contains(work.before, p.Plugin) {
+		if !slices.Contains(st.sync.installed, p.Plugin) && !slices.Contains(work.before, p.Plugin) && !slices.Contains(st.sync.personal, p.Plugin) {
 			st.sync.installed = append(st.sync.installed, p.Plugin)
 		}
 	}
@@ -368,7 +370,7 @@ func (st *state) sent(ctx context.Context) error {
 			return err
 		}
 	}
-	if st.sync.fromList && claudeChosen(st.body.Agents) {
+	if st.sync.fromList && (claudeChosen(st.body.Agents) || len(st.chosenAgents()) > 0) {
 		// What the list no longer names and the host no longer has is forgotten.
 		names := map[string]bool{}
 		for _, p := range st.listPlugins() {

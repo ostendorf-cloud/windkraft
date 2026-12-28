@@ -710,3 +710,34 @@ func TestAPluginOfASetupFileAtTheRefOfTheListIsNotMoved(t *testing.T) {
 	}
 	r.wantPlugins([]string{"one@skills"})
 }
+
+func TestNativePluginSync(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name               string
+		claude, codex, agy bool
+	}{
+		{"codex", false, true, false}, {"antigravity", false, false, true}, {"mixed", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "0.7.1")
+			r.store = fullStore(t)
+			r.store.Plugins = listOf("one@skills")
+			body := baseBody()
+			body.Agents = gen.HostSetupAgents{Claude: &tc.claude, Codex: &tc.codex, Antigravity: &tc.agy}
+			r.mustSetUp(body)
+			if r.fake.CodexPlugin != tc.codex || r.fake.AgyPlugin != tc.agy || !slices.Equal(r.reg.loginPlugins, []string{"one@skills"}) {
+				t.Fatalf("codex %v agy %v recorded %v", r.fake.CodexPlugin, r.fake.AgyPlugin, r.reg.loginPlugins)
+			}
+			if got := r.changedBy(func() { r.mustLogin() }); len(got) != 0 {
+				t.Errorf("second sync changed %v", got)
+			}
+			r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = nil })
+			r.mustLogin()
+			if r.fake.CodexPlugin || r.fake.AgyPlugin || len(r.reg.loginPlugins) != 0 {
+				t.Fatal("managed plugin remains")
+			}
+		})
+	}
+}

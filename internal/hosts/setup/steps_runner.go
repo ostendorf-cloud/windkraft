@@ -116,9 +116,9 @@ func repositoryNote(list []string) string {
 	return "It takes work for these repositories only: " + strings.Join(list, ", ") + "."
 }
 
-// plugins are the plugins the setup installs. They are plugins of Claude Code.
+// plugins are the plugins the setup installs.
 func (st *state) plugins() []gen.HostSetupPlugin {
-	if st.body.Plugins == nil || !claudeChosen(st.body.Agents) {
+	if st.body.Plugins == nil || (!claudeChosen(st.body.Agents) && len(st.chosenAgents()) == 0) {
 		return nil
 	}
 	return *st.body.Plugins

@@ -54,7 +54,8 @@ type Host struct {
 	SmokeExit               int
 	SmokeOutput, SmokeError string
 	// FailPlugin makes the install of a plugin fail with this output.
-	FailPlugin string
+	FailPlugin             string
+	CodexPlugin, AgyPlugin bool
 	// Installed is the content of installed_plugins.json.
 	Installed string
 	// Marketplaces maps the name of a marketplace to the ref it is at.
@@ -305,6 +306,37 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return answer
 	}
 	switch {
+	case cmd == "codex plugin list --json --disable remote_plugin":
+		if f.CodexPlugin {
+			return hoststest.Answer{Out: `{"installed":[{"pluginId":"one@skills","enabled":true,"installed":true,"version":"1.0"}]}`}
+		}
+		return hoststest.Answer{Out: `{"installed":[]}`}
+	case cmd == "agy plugin list --json":
+		if f.AgyPlugin {
+			return hoststest.Answer{Out: `[{"name":"one","enabled":true,"version":"1.0"}]`}
+		}
+		return hoststest.Answer{Out: "[]"}
+	case cmd == "mktemp -d /tmp/windkraft-plugin.XXXXXXXXXX":
+		return hoststest.Answer{Out: "/tmp/windkraft-plugin.fixture"}
+	case strings.HasPrefix(cmd, "git -C '/tmp/windkraft-plugin.fixture' init -q") && strings.Contains(cmd, "acme/skills.git"):
+		return hoststest.Answer{Out: strings.Repeat("a", 40)}
+	case cmd == "cat '/tmp/windkraft-plugin.fixture/.claude-plugin/marketplace.json'":
+		return hoststest.Answer{Out: `{"name":"skills","plugins":[{"name":"one","source":"./"}]}`}
+	case strings.HasPrefix(cmd, "test \"$(realpath '/tmp/windkraft-plugin.fixture')"):
+		return hoststest.Answer{Out: `{"name":"one","version":"1.0"}`}
+	case cmd == "rm -rf -- '/tmp/windkraft-plugin.fixture'":
+		return ok
+	case strings.HasPrefix(cmd, "codex plugin marketplace add 'https://github.com/acme/skills.git' --ref '"):
+		mutate()
+		return ok
+	case cmd == "codex plugin add 'one@skills'", cmd == "codex plugin remove 'one@skills'":
+		mutate()
+		f.CodexPlugin = strings.Contains(cmd, " add ")
+		return ok
+	case cmd == "agy plugin install '/tmp/windkraft-plugin.fixture'", cmd == "agy plugin uninstall 'one'":
+		mutate()
+		f.AgyPlugin = strings.Contains(cmd, " install ")
+		return ok
 	case strings.Contains(cmd, "apt-get indextargets"):
 		if len(f.SourceConflicts) == 0 {
 			return ok
