@@ -707,14 +707,27 @@ func (r *ReportsHandler) pause(ctx context.Context, q *sqlcgen.Queries, run sqlc
 		return nil
 	}
 	now := r.s.now()
+	var window *string
 	at := now.Add(DefaultLimitPause)
 	if until != nil && until.After(now) {
 		at = *until
+		minute := at.UTC().Truncate(time.Minute)
+		match, err := q.LimitWindowAtReset(ctx, sqlcgen.LimitWindowAtResetParams{
+			Name: *run.Account, Oldest: now.Add(-QuotaMaxAge), HitAt: now,
+			MinuteStart: minute, MinuteEnd: minute.Add(time.Minute),
+		})
+		if err == nil {
+			window = &match
+		} else if !db.IsNoRows(err) {
+			return fmt.Errorf("identify limit window: %w", err)
+		}
 	}
 	if longest := now.Add(MaxLimitPause); at.After(longest) {
 		at = longest
 	}
-	if err := q.UpsertLimitPause(ctx, sqlcgen.UpsertLimitPauseParams{Account: *run.Account, AgentType: run.AgentType, PausedUntil: at}); err != nil {
+	if err := q.UpsertLimitPause(ctx, sqlcgen.UpsertLimitPauseParams{
+		Account: *run.Account, AgentType: run.AgentType, PausedUntil: at, HitAt: now, LimitWindow: window,
+	}); err != nil {
 		return fmt.Errorf("store limit pause: %w", err)
 	}
 	return nil

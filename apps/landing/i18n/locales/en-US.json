@@ -115,7 +115,7 @@
       "text": "The Helm chart windkraft-runner installs a runner as one pod. The pod has no box around the agent."
     },
     "accountsTitle": "Several accounts on one runner",
-    "accountsText": "A runner holds several accounts of Claude Code and Codex, each with its own sign-in, slots and limits. When a usage limit is detected, windkraft pauses that account until the reset. A step can name up to three fallbacks with another program, account or model.",
+    "accountsText": "A runner holds several accounts of Claude Code and Codex, each with its own sign-in, slots and limits. When a usage limit is detected, windkraft pauses that account. The pause can end early when a runner reports quota left in the same window. A step can name up to three fallbacks with another program, account or model.",
     "programsTitle": "Four agent programs and what is verified",
     "claude": "The default. Sign-in, resume and usage are verified. The pause at a usage limit is not checked against a real limit screen.",
     "codex": "A single run with build and tests on Linux is verified. A whole accepted task and the pause at a usage limit are not.",

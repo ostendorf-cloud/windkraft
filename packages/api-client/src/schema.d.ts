@@ -6916,7 +6916,7 @@ export interface components {
             slots: number;
             running: number;
         };
-        /** @description No run of this agent type starts on a runner with this account before `paused_until`. */
+        /** @description Runs of this agent type on this account pause until `paused_until` unless a fresh reading shows quota left in the affected window sooner. */
         LimitPause: {
             /** @example personal */
             account: string;
@@ -7117,7 +7117,7 @@ export interface components {
             runners: components["schemas"]["ProviderAccountRunner"][];
             /**
              * Format: date-time
-             * @description Set while a usage limit pause applies to the account. Read only.
+             * @description Expiry of the current usage limit pause. A fresh reading with quota left in the affected window can end it sooner. Read only.
              */
             paused_until?: string | null;
             /**

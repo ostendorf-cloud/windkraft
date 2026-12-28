@@ -1485,6 +1485,33 @@ test.describe('settings', () => {
     })
   }
 
+  test.describe('early quota recovery', () => {
+    test.use({ liveEvents: true })
+    test('an early quota reset clears the scheduler pause', async ({ page, request }) => {
+      let recovered = false
+      await page.route(/\/v1\/scheduler$/, async (route) => {
+        const response = await route.fetch()
+        const data = await response.json()
+        await route.fulfill({
+          response,
+          json: {
+            ...data,
+            limit_pauses: recovered
+              ? []
+              : [{ account: 'personal', agent_type: 'claude', paused_until: '2099-01-01T00:00:00Z' }],
+          },
+        })
+      })
+      await page.goto('/en-US/settings?tab=work')
+      const pause = page.getByText('personal paused claude until')
+      await expect(pause).toBeVisible()
+      recovered = true
+      await request.post(`${apiOrigin}/__mock/emit/scheduler`)
+      await expect(page.getByText('No account is paused at the moment.')).toBeVisible()
+      await expect(pause).toHaveCount(0)
+    })
+  })
+
   test('the scheduler is paused after a question and resumed', async ({ page }) => {
     await page.goto('/en-US/settings?tab=work')
     await expect(page.getByText('The scheduler is running.')).toBeVisible()

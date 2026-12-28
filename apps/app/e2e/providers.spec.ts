@@ -198,6 +198,25 @@ test.describe('with live events', () => {
     { locale: 'en-US', scheme: 'dark', width: 360 },
     { locale: 'de-DE', scheme: 'light', width: 360 },
   ] as const) {
+    test(`an early quota reset clears the account blocker, ${view.locale} ${view.scheme}`, async ({
+      page,
+      request,
+    }) => {
+      const items = [account('claude', [green()])]
+      Object.assign(items[0]!, { paused_until: '2099-01-01T00:00:00Z', blocked_by: 'limit_pause' })
+      await useAccounts(page, items)
+      await page.emulateMedia({ colorScheme: view.scheme })
+      await page.setViewportSize({ width: view.width, height: 800 })
+      await page.goto(`/${view.locale}/providers`)
+      const row = page.getByTestId('provider-account-claude-main')
+      await expect(row).toContainText('2099')
+      items[0] = account('claude', [green()])
+      await request.post(`${apiOrigin}/__mock/emit/runner`)
+      await expect(row).not.toContainText('2099')
+      await expect(row).toBeVisible()
+      await expect(row).not.toContainText(/paused|pausiert/i)
+    })
+
     test(`two accounts of one program on a runner, ${view.locale} at ${view.width} px`, async ({
       page,
       request,

@@ -14,6 +14,7 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -163,6 +164,7 @@ type cleanupCall struct{ RunnerID, TaskID uuid.UUID }
 
 // fakeReports is the engine side in a test.
 type fakeReports struct {
+	wakes     atomic.Int64
 	mu        sync.Mutex
 	finishErr error
 	reconcile engine.Reconcile
@@ -233,7 +235,7 @@ func (f *fakeReports) RunnerConnected(ctx context.Context, _ uuid.UUID, h engine
 	return r, nil
 }
 
-func (f *fakeReports) Wake() {}
+func (f *fakeReports) Wake() { f.wakes.Add(1) }
 
 func (f *fakeReports) RunnerDisconnected(_ context.Context, id uuid.UUID) {
 	f.mu.Lock()

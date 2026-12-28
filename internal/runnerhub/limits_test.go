@@ -6,6 +6,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -167,6 +170,18 @@ func TestTwoRunnersOnOneAccountDoNotOverwriteEachOther(t *testing.T) {
 		c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat, Limits: map[string][]wire.Limit{"claude": limits}})
 		recv(t, e.handled, "the heartbeat to be handled")
 	}
+	now := e.clock.Now()
+	e.exec(`INSERT INTO limit_pauses(account,agent_type,limit_window,hit_at,paused_until)
+		VALUES ('acc','claude','five_hour',$1,$2)`, now.Add(-time.Minute), now.Add(time.Hour))
+	send(c1, wire.Limit{Window: "five_hour", LeftPercent: ptr(0), ObservedAt: &now})
+	send(c2, wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: ptr(now.Add(-time.Second))})
+	if e.bus.count(events.KindScheduler, uuid.Nil) != 0 {
+		t.Fatal("older reading from second runner released pause")
+	}
+	send(c1, wire.Limit{Window: "five_hour", LeftPercent: ptr(62), ObservedAt: &now})
+	if e.bus.count(events.KindScheduler, uuid.Nil) != 1 {
+		t.Fatal("current reading from first runner did not release pause")
+	}
 	// The first runner read the limits. The second one had no run yet and reports that, at every heartbeat.
 	send(c1, wire.Limit{Window: "five_hour", LeftPercent: ptr(62)}, wire.Limit{Window: "week", LeftPercent: ptr(41)})
 	for range 3 {
@@ -176,5 +191,112 @@ func TestTwoRunnersOnOneAccountDoNotOverwriteEachOther(t *testing.T) {
 	got := e.limitsOfAcc()
 	if f := got["five_hour"]; f.left == nil || *f.left != 62 || got["week"].left == nil || *got["week"].left != 41 {
 		t.Fatalf("limits = %+v, want the readings of the first runner kept", got)
+	}
+}
+
+func TestLimitPauseNeedsANewAcceptedObservation(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.exec(`INSERT INTO provider_accounts(name,family) VALUES ('acc','anthropic')`)
+	e.exec(`INSERT INTO runner_capacities(runner_id,agent_type,slots,account) SELECT id,'claude',1,'acc' FROM runners`)
+	hit := e.clock.Now()
+	pause := func() {
+		e.exec(`INSERT INTO limit_pauses(account,agent_type,limit_window,hit_at,paused_until)
+			VALUES ('acc','claude','five_hour',$1,$2)`, e.clock.Now(), e.clock.Now().Add(12*time.Hour))
+	}
+	pause()
+	e.clock.Advance(time.Second)
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	send := func(l wire.Limit, want int) {
+		t.Helper()
+		c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat, Limits: map[string][]wire.Limit{"claude": {l}}})
+		recv(t, e.handled, "heartbeat")
+		var n int
+		if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM limit_pauses WHERE account='acc' AND agent_type='claude'").Scan(&n); err != nil || n != want {
+			t.Fatalf("after %+v got %d pauses, want %d: %v", l, n, want, err)
+		}
+	}
+	send(wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: ptr(hit.Add(-time.Minute))}, 1)
+	send(wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: &hit}, 1)
+	e.clock.Advance(7 * time.Hour)
+	// The seven-hour jump also expires the runner heartbeat timeout.
+	c, _ = e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	now := e.clock.Now()
+	for _, at := range []*time.Time{ptr(hit.Add(time.Minute)), nil, ptr(now.Add(time.Hour))} {
+		send(wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: at}, 1)
+	}
+	send(wire.Limit{Window: "week", LeftPercent: ptr(80), ObservedAt: &now}, 1)
+	send(wire.Limit{Window: "five_hour", Unavailable: wire.LimitReadFailed, ObservedAt: &now}, 1)
+	send(wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: &now, ResetsAt: &now}, 1)
+	send(wire.Limit{Window: "five_hour", LeftPercent: ptr(0), ObservedAt: &now}, 1)
+	send(wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: ptr(now.Add(-time.Minute))}, 1)
+	sample := wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ResetsAt: ptr(now.Add(time.Hour))}
+	send(sample, 1)
+	e.exec(`INSERT INTO limit_pauses(account,agent_type,limit_window,hit_at,paused_until)
+		VALUES ('other','claude','five_hour',$1,$2),('acc','codex','five_hour',$1,$2)`, hit, now.Add(time.Hour))
+	before := e.bus.count(events.KindRunner, e.runnerID)
+	wakes := e.reports.wakes.Load()
+	e.clock.Advance(time.Second)
+	sample.ObservedAt = ptr(e.clock.Now())
+	send(sample, 0)
+	var other int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM limit_pauses").Scan(&other); err != nil || other != 2 {
+		t.Fatalf("unrelated pauses = %d, %v", other, err)
+	}
+	if e.bus.count(events.KindRunner, e.runnerID) != before+1 || e.bus.count(events.KindScheduler, uuid.Nil) != 1 || e.reports.wakes.Load() != wakes+1 {
+		t.Fatal("missing refresh after only the observation time changed")
+	}
+	e.clock.Advance(time.Second)
+	pause()
+	send(sample, 1)
+	send(sample, 1)
+	if e.bus.count(events.KindRunner, e.runnerID) != before+1 || e.bus.count(events.KindScheduler, uuid.Nil) != 1 || e.reports.wakes.Load() != wakes+1 {
+		t.Fatal("replay published a refresh")
+	}
+}
+
+func TestLimitPauseRechecksHitAfterWaitingForLock(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := t.Context()
+	e.exec(`INSERT INTO provider_accounts(name,family) VALUES ('acc','anthropic')`)
+	e.exec(`INSERT INTO runner_capacities(runner_id,agent_type,slots,account) SELECT id,'claude',1,'acc' FROM runners`)
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	now := e.clock.Now()
+	e.exec(`INSERT INTO limit_pauses(account,agent_type,limit_window,hit_at,paused_until)
+		VALUES ('acc','claude','five_hour',$1,$2)`, now.Add(-time.Minute), now.Add(time.Hour))
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, "UPDATE limit_pauses SET hit_at=$1", now); err != nil {
+		t.Fatal(err)
+	}
+	sample := wire.Limit{Window: "five_hour", LeftPercent: ptr(100), ObservedAt: ptr(now.Add(-time.Second))}
+	c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat, Limits: map[string][]wire.Limit{"claude": {sample}}})
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		var blocked bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_stat_get_activity(NULL) WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid)))`).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("release never waited for pause lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	recv(t, e.handled, "heartbeat")
+	var n int
+	if err := e.pool.QueryRow(ctx, "SELECT count(*) FROM limit_pauses").Scan(&n); err != nil || n != 1 || e.bus.count(events.KindScheduler, uuid.Nil) != 0 {
+		t.Fatalf("new hit lost: %d pauses, %v", n, err)
 	}
 }

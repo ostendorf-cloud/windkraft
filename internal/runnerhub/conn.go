@@ -684,6 +684,7 @@ var limitWindowPattern = regexp.MustCompile(`^(five_hour|week|model:[A-Za-z0-9][
 
 // limitRow is one limit as the query takes it.
 type limitRow struct {
+	sourceTime  bool       // false when the heartbeat supplied the display time
 	Window      string     `json:"window"`
 	LeftPercent *int       `json:"left_percent"`
 	ResetsAt    *time.Time `json:"resets_at"`
@@ -705,6 +706,7 @@ func cleanLimits(in []wire.Limit, now time.Time) []limitRow {
 		row := limitRow{Window: l.Window, ResetsAt: l.ResetsAt, ObservedAt: now}
 		if l.ObservedAt != nil && !l.ObservedAt.After(now) && now.Sub(*l.ObservedAt) <= 24*time.Hour {
 			row.ObservedAt = *l.ObservedAt
+			row.sourceTime = l.Unavailable == ""
 		}
 		switch {
 		case l.LeftPercent != nil && *l.LeftPercent >= 0 && *l.LeftPercent <= 100:
@@ -784,11 +786,40 @@ func (c *conn) takeLoginLimits(agentType, login string, list []wire.Limit) {
 	for _, r := range rows {
 		windows = append(windows, r.Window)
 	}
-	// Only a change tells the app to read again: the observation time moves at every heartbeat.
-	changed := limitsChanged(c.lastLimits, agentType+"/"+login, rows)
-	if err := h.q.UpsertProviderLimits(c.hctx, sqlcgen.UpsertProviderLimitsParams{Name: account, Limits: raw, MaxAgeSeconds: int32(engine.QuotaMaxAge.Seconds())}); err != nil {
+	var released bool
+	err = db.InTx(c.hctx, h.pool, func(q *sqlcgen.Queries) error {
+		accepted, err := q.UpsertProviderLimits(c.hctx, sqlcgen.UpsertProviderLimitsParams{
+			Name: account, Limits: raw, MaxAgeSeconds: int32(engine.QuotaMaxAge.Seconds()),
+		})
+		if err != nil {
+			return fmt.Errorf("store current limits: %w", err)
+		}
+		for _, row := range rows {
+			if !row.sourceTime || row.LeftPercent == nil || *row.LeftPercent == 0 ||
+				now.Sub(row.ObservedAt) > engine.QuotaMaxAge || (row.ResetsAt != nil && !row.ResetsAt.After(now)) ||
+				!slices.Contains(accepted, row.Window) {
+				continue
+			}
+			n, err := q.ReleaseLimitPause(c.hctx, sqlcgen.ReleaseLimitPauseParams{
+				Account: account, AgentType: agentType, LimitWindow: row.Window, Now: now, ObservedAt: row.ObservedAt,
+			})
+			if err != nil {
+				return fmt.Errorf("end limit pause: %w", err)
+			}
+			if n > 0 {
+				released = true
+				break
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		h.log.WarnContext(c.hctx, "could not store the limits", "runner_id", c.runnerID, "error", err)
 		return
+	}
+	if released {
+		h.publish(events.KindScheduler, uuid.Nil, nil)
+		h.reports.Wake()
 	}
 	// The history is not critical for the connection: a failure is logged.
 	if err := h.recordReadings(c.hctx, account); err != nil {
@@ -797,7 +828,7 @@ func (c *conn) takeLoginLimits(agentType, login string, list []wire.Limit) {
 	if err := h.q.DeleteStaleProviderLimits(c.hctx, sqlcgen.DeleteStaleProviderLimitsParams{Name: account, Windows: windows, OlderThan: now.Add(-engine.QuotaMaxAge)}); err != nil {
 		h.log.WarnContext(c.hctx, "could not drop old limits", "runner_id", c.runnerID, "error", err)
 	}
-	if changed {
+	if limitsChanged(c.lastLimits, agentType+"/"+login, rows) || released {
 		h.publish(events.KindRunner, c.runnerID, nil)
 	}
 }

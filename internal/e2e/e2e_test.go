@@ -26,6 +26,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
@@ -689,6 +690,103 @@ func TestAServerRestartInTheMiddleOfARunIsRecoveredFromTheDatabase(t *testing.T)
 	var state string
 	if err := w.pool.QueryRow(t.Context(), "SELECT state FROM runs WHERE id = $1", run).Scan(&state); err != nil || state != "succeeded" {
 		t.Errorf("run state = %q, %v", state, err)
+	}
+}
+
+func TestFreshQuotaEndsOnlyTheCurrentLimitPause(t *testing.T) {
+	// The runner checks for quiet output on a real ticker. Keep both clock
+	// advances behind it and use whole seconds for the database round trip.
+	start := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Second)
+	w := newWorldWithClock(t, 1, gen.Claude, &clock{t: start})
+	ctx := t.Context()
+	reset := start.Add(3 * time.Hour)
+	limit := agentEntry{Mode: "usage", Output: fmt.Sprintf("Claude usage limit reached|%d", reset.Unix())}
+	// Another runner can read the same account without read access.
+	reader := post[gen.RunnerWithToken](w, "/runners", map[string]any{
+		"name": "reader", "enabled": true, "read_access": false,
+		"capacity": []map[string]any{{"agent_type": "claude", "slots": 1}},
+	}, http.StatusCreated)
+	ws, resp, err := websocket.Dial(ctx, "ws://"+w.addr+"/v1/runner/connect", &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + reader.Token}}})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ws.CloseNow() }()
+	send := func(v any) {
+		t.Helper()
+		raw, err := wire.Marshal(v)
+		if err == nil {
+			err = ws.Write(ctx, websocket.MessageText, raw)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol, Version: w.version})
+	if _, _, err := ws.Read(ctx); err != nil {
+		t.Fatal(err)
+	}
+	beat := func(week int, limits ...wire.Limit) {
+		t.Helper()
+		now := w.clock.Now()
+		limits = append(limits, wire.Limit{Window: "week", LeftPercent: &week, ObservedAt: &now})
+		send(wire.Heartbeat{Type: wire.TypeHeartbeat, Limits: map[string][]wire.Limit{"claude": limits}})
+		w.eventually("weekly heartbeat marker", func() bool {
+			var got int
+			return w.pool.QueryRow(ctx, `SELECT left_percent FROM provider_account_limits WHERE "window"='week'`).Scan(&got) == nil && got == week
+		})
+	}
+	left, at := 100, w.clock.Now()
+	sample := wire.Limit{Window: "five_hour", LeftPercent: &left, ObservedAt: &at, ResetsAt: &reset}
+	beat(98, sample)
+	w.script(limit, limit, ok(questionsResult))
+	task := w.newTask("Early reset")
+	paused := func() bool {
+		s := get[gen.Scheduler](w, "/scheduler")
+		for _, a := range get[gen.ProviderAccountList](w, "/provider-accounts").Items {
+			if a.Name == "personal" {
+				return len(s.LimitPauses) == 1 && a.PausedUntil != nil && a.PausedUntil.Equal(reset)
+			}
+		}
+		return false
+	}
+	w.eventually("first pause", paused)
+	w.clock.Advance(time.Second)
+	beat(97)
+	beat(96, sample)
+	if !paused() {
+		t.Fatal("weekly or cached reading released the account")
+	}
+	fresh := w.clock.Now()
+	sample.ObservedAt = &fresh
+	beat(95, sample)
+	w.eventually("second limit before the deadline", func() bool { return w.starts() == 2 && paused() })
+	beat(94, sample)
+	// Require a scheduler pass after the replay.
+	w.exec(`UPDATE task_stays SET reason='' WHERE task_id=$1 AND ended_at IS NULL`, task.Id)
+	waitReason := func(want string) {
+		t.Helper()
+		w.eventually("scheduler records "+want, func() bool {
+			var reason string
+			return w.pool.QueryRow(ctx, "SELECT reason FROM task_stays WHERE task_id=$1 AND ended_at IS NULL", task.Id).Scan(&reason) == nil && reason == want
+		})
+	}
+	waitReason("limit_pause")
+	if !paused() || w.starts() != 2 || !w.clock.Now().Before(reset) {
+		t.Fatal("replay did not preserve the second pause")
+	}
+	// A genuine recovery still has to clear the reserve.
+	w.exec("UPDATE provider_accounts SET reserve_percent=20 WHERE name='personal'")
+	w.clock.Advance(time.Second)
+	low := w.clock.Now()
+	sample.ObservedAt = &low
+	left = 10
+	beat(93, sample)
+	waitReason("below_reserve")
+	if len(get[gen.Scheduler](w, "/scheduler").LimitPauses) != 0 || w.starts() != 2 {
+		t.Fatal("reserve did not hold after recovery")
 	}
 }
 

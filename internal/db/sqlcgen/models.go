@@ -392,6 +392,8 @@ type LimitPause struct {
 	PausedUntil time.Time
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	HitAt       *time.Time
+	LimitWindow *string
 }
 
 type LoginAttempt struct {

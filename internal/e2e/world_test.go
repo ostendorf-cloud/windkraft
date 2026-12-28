@@ -73,6 +73,10 @@ func (c *clock) Now() time.Time {
 	return c.t
 }
 
+func (c *clock) AfterFunc(d time.Duration, f func()) func() bool {
+	return time.AfterFunc(d, f).Stop
+}
+
 func (c *clock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -148,16 +152,17 @@ const ghLogin = "value-of-the-gh-login-of-the-test"
 
 // world is the whole system of one test.
 type world struct {
-	t       *testing.T
-	pool    *pgxpool.Pool
-	logs    *syncBuffer
-	logger  *slog.Logger
-	user    auth.User
-	tokens  *auth.Service
-	clock   *clock
-	dataDir string
-	addr    string
-	srv     *server
+	t        *testing.T
+	pool     *pgxpool.Pool
+	logs     *syncBuffer
+	logger   *slog.Logger
+	user     auth.User
+	tokens   *auth.Service
+	clock    *clock
+	hubClock *clock
+	dataDir  string
+	addr     string
+	srv      *server
 	// version is the release of the server. A test of the host setup sets one and restarts.
 	version string
 	// githubChecksApp is the App of the server. A test of the default branch sets one and restarts.
@@ -203,8 +208,16 @@ func newWorld(t *testing.T, slots int) *world { return newWorldOf(t, slots, gen.
 
 // newWorldOf is a world whose only runner holds one account of the program.
 func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
+	return newWorldWithClock(t, slots, program, nil)
+}
+
+func newWorldWithClock(t *testing.T, slots int, program gen.AgentType, shared *clock) *world {
 	t.Helper()
 	w := &world{t: t, program: program, logs: &syncBuffer{}, clock: &clock{t: time.Now().UTC()}, settle: 300 * time.Millisecond}
+	if shared != nil {
+		w.clock = shared
+		w.hubClock = shared
+	}
 	w.logger = slog.New(slog.NewJSONHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
@@ -305,10 +318,14 @@ func (w *world) startServer(addr string) {
 		w.t.Fatalf("auth.New: %v", err)
 	}
 	w.tokens = tokens
-	a, err := app.New(app.Options{
+	opts := app.Options{
 		Config: cfg, Pool: w.pool, Logger: w.logger, Auth: tokens, Sessions: allowAll{user: w.user}, Lifecycle: lifecycle,
 		Now: w.clock.Now, Tick: 50 * time.Millisecond, Version: w.version, WebhookClient: w.webhook.srv.Client(),
-	})
+	}
+	if w.hubClock != nil {
+		opts.HubClock = w.hubClock
+	}
+	a, err := app.New(opts)
 	if err != nil {
 		w.t.Fatalf("app.New: %v", err)
 	}
