@@ -787,8 +787,20 @@ func TestCodexRepinsEveryCachedPlugin(t *testing.T) {
 	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
 	r.mustSetUp(body)
 	r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = pinned("v2", "one@skills", "two@skills") })
+	r.fake.FailPlugin = "cannot refresh with " + storedToken
+	steps, ok := r.login()
+	if ok || !strings.Contains(failedStep(steps).Message, "cannot refresh with") {
+		t.Fatalf("interrupted update: %+v", failedStep(steps))
+	}
+	noSecret(t, steps, storedToken)
+	want := strings.Repeat("c", 40)
+	if r.fake.CodexRevision != want || r.fake.SecondRevision != strings.Repeat("a", 40) {
+		t.Fatal("expected only the first plugin to be updated")
+	}
+	// HEAD already matches. Only the second plugin's files are stale.
+	r.fake.FailPlugin = ""
 	r.mustLogin()
-	if want := strings.Repeat("c", 40); r.fake.CodexRevision != want || r.fake.SecondRevision != want {
+	if r.fake.CodexRevision != want || r.fake.SecondRevision != want {
 		t.Fatalf("cached revisions %q and %q", r.fake.CodexRevision, r.fake.SecondRevision)
 	}
 }
@@ -833,5 +845,63 @@ func TestNativeDisabledPersonalPlugin(t *testing.T) {
 				t.Fatalf("personal plugin: %+v, owned %v", failedStep(steps), r.reg.loginPlugins)
 			}
 		})
+	}
+}
+
+func TestCodexMarketplaceChanges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		wanted []string
+	}{
+		{"replace", []string{"two@skills"}}, {"new first", []string{"two@skills", "one@skills"}}, {"relist", []string{"one@skills"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "0.7.1")
+			r.store = fullStore(t)
+			r.store.Plugins = listOf("one@skills")
+			body := baseBody()
+			body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+			r.mustSetUp(body)
+			if tc.name == "relist" {
+				r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = nil })
+				r.mustLogin()
+			}
+			r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = pinned("v2", tc.wanted...) })
+			r.mustLogin()
+			want := strings.Repeat("c", 40)
+			if r.fake.CodexPlugin != slices.Contains(tc.wanted, "one@skills") || r.fake.CodexPlugin && r.fake.CodexRevision != want || slices.Contains(tc.wanted, "two@skills") && r.fake.SecondRevision != want {
+				t.Fatalf("cached revisions %q and %q", r.fake.CodexRevision, r.fake.SecondRevision)
+			}
+		})
+	}
+}
+
+func TestCodexConflictingSources(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	list := append(listOf("one@skills"), pinned("v2", "two@skills")...)
+	body.Plugins = &list
+	steps, ok := r.run(body)
+	if ok || !strings.Contains(failedStep(steps).Message, "one@skills and two@skills") || r.fake.CodexPlugin {
+		t.Fatalf("conflict: %+v", failedStep(steps))
+	}
+}
+
+func TestCodexProtectsAnotherPlugin(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	list := listOf("one@skills")
+	body.Plugins = &list
+	r.mustSetUp(body)
+	list = pinned("v2", "two@skills")
+	steps, ok := r.run(body)
+	if ok || !strings.Contains(failedStep(steps).Message, "one@skills uses it") || r.fake.SecondRevision != "" {
+		t.Fatalf("foreign plugin: %+v", failedStep(steps))
 	}
 }

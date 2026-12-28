@@ -53,7 +53,7 @@ func (st *state) nativeList(ctx context.Context, a download) ([]plugins.Plugin, 
 		return nil, err
 	}
 	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("%s cannot list plugins (exit %d)", a.name, res.ExitCode)
+		return nil, fmt.Errorf("%s cannot list plugins (exit %d): %s", a.name, res.ExitCode, st.h.output(res))
 	}
 	return plugins.ParseInstalled(a.name, res.Stdout)
 }
@@ -77,6 +77,16 @@ func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
 		notes = append(notes, note)
 	}
 	for _, a := range st.chosenAgents() {
+		if a.name == "codex" {
+			first := map[string]gen.HostSetupPlugin{}
+			for _, p := range wanted {
+				name := marketplaceName(p.Plugin)
+				if prev, ok := first[name]; ok && !sourceOf(prev).is(sourceOf(p)) {
+					return false, "", fmt.Errorf("codex plugins %s and %s need different sources for marketplace %s (%s and %s)", prev.Plugin, p.Plugin, name, sourceOf(prev), sourceOf(p))
+				}
+				first[name] = p
+			}
+		}
 		loaded, err := st.nativeList(ctx, a)
 		if err != nil {
 			return false, "", err
@@ -162,7 +172,8 @@ func (st *state) nativeApply(ctx context.Context, a download) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range st.nativeRemovals(loaded) {
+	removed := st.nativeRemovals(loaded)
+	for _, id := range removed {
 		cmd := "agy plugin uninstall "
 		if a.name == "codex" {
 			cmd = "codex plugin remove "
@@ -198,14 +209,7 @@ func (st *state) nativeApply(ctx context.Context, a download) error {
 				return err
 			}
 		}
-		if a.name == "codex" && i >= 0 {
-			for _, other := range loaded {
-				if strings.HasSuffix(other.ID, "@"+marketplaceName(p.Plugin)) && !slices.ContainsFunc(st.wantedPlugins(), func(w gen.HostSetupPlugin) bool { return w.Plugin == other.ID }) {
-					return fmt.Errorf("cannot change the marketplace of %s because %s uses it", p.Plugin, other.ID)
-				}
-			}
-		}
-		if err := st.installNative(ctx, a, p, i >= 0); err != nil {
+		if err := st.installNative(ctx, a, p, loaded, removed); err != nil {
 			return fmt.Errorf("install %s: %w", p.Plugin, err)
 		}
 	}
@@ -218,7 +222,7 @@ func (st *state) pluginCommand(ctx context.Context, cmd string) (string, error) 
 		return "", err
 	}
 	if res.ExitCode != 0 {
-		return "", fmt.Errorf("plugin command failed (exit %d)", res.ExitCode)
+		return "", fmt.Errorf("plugin command failed (exit %d): %s", res.ExitCode, st.h.output(res))
 	}
 	return strings.TrimSpace(res.Stdout), nil
 }
@@ -242,7 +246,10 @@ func (st *state) withSource(ctx context.Context, p gen.HostSetupPlugin, use func
 	}
 	git := "git -C " + ops.Quote(tmp)
 	revision, err := st.pluginCommand(ctx, git+" init -q && "+git+" fetch -q --depth=1 -- "+ops.Quote("https://github.com/"+p.Marketplace+".git")+" "+ops.Quote(ref)+" && "+git+" checkout -q --detach FETCH_HEAD && "+git+" rev-parse HEAD")
-	if err != nil || !fullCommit.MatchString(revision) || fullCommit.MatchString(ref) && revision != ref {
+	if err != nil {
+		return fmt.Errorf("cannot verify %s at %s: %w", p.Marketplace, ref, err)
+	}
+	if !fullCommit.MatchString(revision) || fullCommit.MatchString(ref) && revision != ref {
 		return fmt.Errorf("cannot verify %s at %s", p.Marketplace, ref)
 	}
 	raw, err := st.pluginCommand(ctx, "cat "+ops.Quote(tmp+"/.claude-plugin/marketplace.json"))
@@ -291,8 +298,14 @@ func (st *state) nativeCurrent(ctx context.Context, a download, p gen.HostSetupP
 			if v.Version != version {
 				return nil
 			}
-			have, err := st.h.user(ctx, "git -C "+ops.Quote(homeDir+"/.codex/.tmp/marketplaces/"+marketplaceName(p.Plugin))+" rev-parse HEAD")
-			current = have.ExitCode == 0 && strings.TrimSpace(have.Stdout) == revision
+			_, matches, err := st.codexSource(ctx, p, revision)
+			if err != nil || !matches {
+				return err
+			}
+			name, market, _ := strings.Cut(p.Plugin, "@")
+			cache := path.Join(homeDir, ".codex/plugins/cache", market, name, version)
+			have, err := st.h.user(ctx, "diff -qr --no-dereference --exclude=.git "+ops.Quote(dir)+" "+ops.Quote(cache))
+			current = have.ExitCode == 0
 			return err
 		}
 		if v.Version != version {
@@ -306,20 +319,62 @@ func (st *state) nativeCurrent(ctx context.Context, a download, p gen.HostSetupP
 	return current, err
 }
 
-func (st *state) installNative(ctx context.Context, a download, p gen.HostSetupPlugin, replace bool) error {
+// A marketplace remains registered after its last plugin is removed.
+func (st *state) codexSource(ctx context.Context, p gen.HostSetupPlugin, revision string) (registered, current bool, err error) {
+	raw, err := st.pluginCommand(ctx, "codex plugin marketplace list --json")
+	if err != nil {
+		return false, false, err
+	}
+	var list struct {
+		Marketplaces []struct {
+			Name, Root        string
+			MarketplaceSource struct{ SourceType, Source string }
+		}
+	}
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		return false, false, fmt.Errorf("read codex marketplaces: %w", err)
+	}
+	for _, m := range list.Marketplaces {
+		if m.Name != marketplaceName(p.Plugin) {
+			continue
+		}
+		if m.MarketplaceSource.SourceType != "git" || !strings.EqualFold(m.MarketplaceSource.Source, "https://github.com/"+p.Marketplace+".git") || m.Root != homeDir+"/.codex/.tmp/marketplaces/"+m.Name {
+			return true, false, nil
+		}
+		head, err := st.pluginCommand(ctx, "git -C "+ops.Quote(m.Root)+" rev-parse HEAD")
+		return true, head == revision, err
+	}
+	return false, false, nil
+}
+
+func (st *state) codexMarketplace(ctx context.Context, p gen.HostSetupPlugin, revision string, loaded []plugins.Plugin, removed []string) error {
+	registered, current, err := st.codexSource(ctx, p, revision)
+	if err != nil || current {
+		return err
+	}
+	if registered {
+		market := marketplaceName(p.Plugin)
+		for _, other := range loaded {
+			if strings.HasSuffix(other.ID, "@"+market) && !slices.Contains(removed, other.ID) && !slices.ContainsFunc(st.wantedPlugins(), func(w gen.HostSetupPlugin) bool { return w.Plugin == other.ID }) {
+				return fmt.Errorf("cannot change the marketplace of %s because %s uses it", p.Plugin, other.ID)
+			}
+		}
+		if _, err := st.pluginCommand(ctx, "codex plugin marketplace remove "+ops.Quote(market)); err != nil {
+			return err
+		}
+	}
+	_, err = st.pluginCommand(ctx, "codex plugin marketplace add "+ops.Quote("https://github.com/"+p.Marketplace+".git")+" --ref "+ops.Quote(revision))
+	return err
+}
+
+func (st *state) installNative(ctx context.Context, a download, p gen.HostSetupPlugin, loaded []plugins.Plugin, removed []string) error {
 	return st.withSource(ctx, p, func(dir, revision, version string) error {
 		cmd := "agy plugin install " + ops.Quote(dir)
 		if a.name == "codex" {
 			if version == "" {
 				version = "local"
 			}
-			if replace {
-				// Removing the marketplace snapshot leaves the plugin cache intact.
-				if _, err := st.pluginCommand(ctx, "codex plugin marketplace remove "+ops.Quote(marketplaceName(p.Plugin))); err != nil {
-					return err
-				}
-			}
-			if _, err := st.pluginCommand(ctx, "codex plugin marketplace add "+ops.Quote("https://github.com/"+p.Marketplace+".git")+" --ref "+ops.Quote(revision)); err != nil {
+			if err := st.codexMarketplace(ctx, p, revision, loaded, removed); err != nil {
 				return err
 			}
 			cmd = "codex plugin add " + ops.Quote(p.Plugin)

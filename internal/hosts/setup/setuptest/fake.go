@@ -323,8 +323,18 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			return hoststest.Answer{Out: fmt.Sprintf(`[{"name":"one","enabled":%t}]`, !f.NativeDisabled)}
 		}
 		return hoststest.Answer{Out: "[]"}
+	case cmd == "codex plugin marketplace list --json":
+		if f.marketRevision == "" {
+			return hoststest.Answer{Out: `{"marketplaces":[]}`}
+		}
+		return hoststest.Answer{Out: `{"marketplaces":[{"name":"skills","root":"/var/lib/windkraft/.codex/.tmp/marketplaces/skills","marketplaceSource":{"sourceType":"git","source":"https://github.com/acme/skills.git"}}]}`}
 	case cmd == "git -C '/var/lib/windkraft/.codex/.tmp/marketplaces/skills' rev-parse HEAD":
 		return hoststest.Answer{Out: f.marketRevision}
+	case strings.HasPrefix(cmd, "diff -qr --no-dereference --exclude=.git "):
+		if strings.HasSuffix(cmd, "/cache/skills/one/local'") && f.checkout == f.CodexRevision || strings.HasSuffix(cmd, "/cache/skills/two/local'") && f.checkout == f.SecondRevision {
+			return ok
+		}
+		return hoststest.Answer{Code: 1}
 	case strings.HasPrefix(cmd, "diff -qr --exclude=.git --exclude=plugin.json '/tmp/windkraft-plugin.fixture'"):
 		if f.checkout != f.AgyRevision {
 			return hoststest.Answer{Code: 1}
@@ -347,6 +357,9 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 	case cmd == "rm -rf -- '/tmp/windkraft-plugin.fixture'":
 		return ok
 	case strings.HasPrefix(cmd, "codex plugin marketplace add 'https://github.com/acme/skills.git' --ref '"):
+		if f.marketRevision != "" && f.marketRevision != f.checkout {
+			return hoststest.Answer{Code: 1, Out: "marketplace 'skills' is already added from a different source"}
+		}
 		f.marketRevision = f.checkout
 		mutate()
 		return ok
@@ -355,6 +368,9 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		f.marketRevision = ""
 		return ok
 	case cmd == "codex plugin add 'two@skills'":
+		if f.FailPlugin != "" {
+			return hoststest.Answer{Code: 1, Out: f.FailPlugin}
+		}
 		mutate()
 		f.SecondRevision = f.marketRevision
 		return ok
