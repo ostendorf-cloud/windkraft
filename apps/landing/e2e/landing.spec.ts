@@ -330,17 +330,19 @@ async function holdScripts(page: Page, url: string) {
   }
 }
 
-// Opens a page and waits until the application runs, so a click on a prerendered control reaches
-// its listener. The theme button names the current choice only after mount.
 async function openHydrated(page: Page, url: string) {
-  await page.goto(url)
-  await expect(page.getByRole('banner').getByRole('button', { name: /^Theme: / })).toBeVisible()
+  await page.goto(url, { waitUntil: 'networkidle' })
 }
 
-const shownThemeIcons = (page: Page) =>
-  page
-    .locator('[data-theme-icon]:visible')
-    .evaluateAll((icons) => icons.map((i) => i.getAttribute('data-theme-icon')))
+const themeButton = (page: Page) =>
+  page.getByRole('banner').getByRole('button', { name: 'Theme', exact: true })
+
+async function expectThemeIcon(page: Page, choice: 'light' | 'dark' | 'system') {
+  const icon = { light: 'sun', dark: 'moon', system: 'monitor' }[choice]
+  const visible = themeButton(page).locator('svg:visible')
+  await expect(visible).toHaveCount(1)
+  await expect(visible).toHaveClass(new RegExp('lucide-' + icon + '\\b'))
+}
 
 test('the language control is the flag named for the current locale and switching keeps the page', async ({
   page,
@@ -386,12 +388,13 @@ for (const choice of ['light', 'dark', 'system'] as const) {
       ['ui-color-mode', choice],
     )
     const run = await holdScripts(page, '/en-US')
-    expect(await shownThemeIcons(page)).toEqual([choice])
+    await expectThemeIcon(page, choice)
     await run()
-    // The application agrees: same icon, and the name of the control names the choice.
-    expect(await shownThemeIcons(page)).toEqual([choice])
+    // The application agrees: same icon and selected menu item.
+    await expectThemeIcon(page, choice)
     const name = { light: 'Light', dark: 'Dark', system: 'System' }[choice]
-    await expect(page.getByRole('banner').getByRole('button', { name: `Theme: ${name}` })).toBeVisible()
+    await themeButton(page).click()
+    await expect(page.getByRole('menuitemradio', { name })).toBeChecked()
   })
 }
 
@@ -404,67 +407,107 @@ test('the color mode control updates at once, changes the page and the picture, 
   // The address in the markup: a lazy picture further down has not been loaded yet.
   const visiblePictures = () =>
     page.locator('img:visible').evaluateAll((images) => images.map((i) => i.getAttribute('src')))
-  expect(await shownThemeIcons(page)).toEqual(['system'])
+  await expectThemeIcon(page, 'system')
   await expect(html).not.toHaveClass(/dark/)
   const light = await visiblePictures()
   expect(light).toHaveLength(pictures)
   expect(light.every((src) => src?.includes('-light-'))).toBe(true)
 
   const choose = async (name: string) => {
-    await page
-      .getByRole('banner')
-      .getByRole('button', { name: /^Theme/ })
-      .click()
+    await themeButton(page).click()
     await page.getByRole('menuitemradio', { name }).click()
   }
 
   await choose('Dark')
   await expect(html).toHaveClass(/dark/)
-  expect(await shownThemeIcons(page)).toEqual(['dark'])
+  await expectThemeIcon(page, 'dark')
   const dark = await visiblePictures()
   expect(dark).toHaveLength(pictures)
   expect(dark.every((src) => src?.includes('-dark-'))).toBe(true)
 
   const run = await holdScripts(page, '/en-US')
-  expect(await shownThemeIcons(page)).toEqual(['dark'])
+  await expectThemeIcon(page, 'dark')
   await run()
   await expect(html).toHaveClass(/dark/)
 
   await choose('Light')
-  expect(await shownThemeIcons(page)).toEqual(['light'])
+  await expectThemeIcon(page, 'light')
   await expect(html).not.toHaveClass(/dark/)
 
   await choose('System')
-  expect(await shownThemeIcons(page)).toEqual(['system'])
+  await expectThemeIcon(page, 'system')
   await expect(html).not.toHaveClass(/dark/)
 })
 
 test('the color mode menu lists light, dark and system and marks the current one', async ({ page }) => {
   await openHydrated(page, '/en-US')
-  await page
-    .getByRole('banner')
-    .getByRole('button', { name: /^Theme/ })
-    .click()
+  await themeButton(page).click()
   await expect(page.getByRole('menuitemradio', { name: 'System' })).toBeChecked()
   await expect(page.getByRole('menuitemradio')).toHaveCount(3)
 })
 
-test('the header has the documentation, the language, the color mode and the repository, in that order', async ({
-  page,
-}) => {
-  await page.goto('/en-US')
-  await expect(page.getByRole('banner').getByRole('button', { name: 'Theme: System' })).toBeVisible()
-  const names = await page
-    .getByRole('banner')
-    .locator('nav a, nav button')
-    .evaluateAll((items) => items.map((i) => i.getAttribute('aria-label') ?? i.textContent?.trim()))
-  expect(names).toEqual([
-    'Documentation',
-    'Language: English',
-    'Theme: System',
-    'Source repository on GitHub',
-  ])
-})
+async function checkHeader(page: Page, locale: string, width: number) {
+  const banner = page.getByRole('banner')
+  const english = locale === 'en-US'
+  const home = banner.getByRole('link', { name: english ? /to the top/ : /Seitenanfang/ })
+  const documentation = banner.getByRole('link', {
+    name: english ? 'Documentation' : 'Dokumentation',
+    exact: true,
+  })
+  const language = banner.getByRole('button', { name: english ? 'Language: English' : 'Sprache: Deutsch' })
+  const theme = banner.getByRole('button', { name: english ? /^Theme/ : /^Darstellung/ })
+  const github = banner.getByRole('link', { name: /GitHub/ })
+  await expect(home).toHaveAttribute('href', '/' + locale)
+  await expect(documentation).toHaveCount(1)
+  await expect(documentation).toHaveAttribute('href', docs + (english ? '' : '/' + locale))
+  await expect(github).toHaveAttribute('href', repository)
+
+  const bounds = await home.evaluate((link) => {
+    const { left, top, height } = link.getBoundingClientRect()
+    return {
+      left,
+      center: top + height / 2,
+      gap: parseFloat(getComputedStyle(link.parentElement!).columnGap),
+    }
+  })
+  await home.focus()
+  let right = bounds.left
+  for (const item of [home, documentation, language, theme, github]) {
+    if (item !== home) await page.keyboard.press('Tab')
+    await expect(item).toBeFocused()
+    const box = await item.evaluate((element) => {
+      const rect = element.getBoundingClientRect()
+      return {
+        left: rect.left,
+        right: rect.right,
+        center: rect.top + rect.height / 2,
+        clipped: element.scrollWidth > element.clientWidth,
+      }
+    })
+    expect(box.left).toBeGreaterThanOrEqual(right)
+    if (item === documentation) expect(box.left - right).toBeLessThanOrEqual(bounds.gap + 1)
+    expect(box.center).toBeCloseTo(bounds.center, 0)
+    expect(box.clipped).toBe(false)
+    right = box.right
+  }
+  await expect(documentation.locator('svg')).toBeVisible()
+  await expect(documentation.locator('span')).toBeVisible({ visible: width > 360 })
+  expect(width - right).toBeCloseTo(bounds.left, 0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+}
+
+for (const { locale } of pages) {
+  for (const width of [1440, 360]) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      test(`Docs beside Home in ${locale} at ${width} in ${colorScheme}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 })
+        await page.emulateMedia({ colorScheme })
+        await openHydrated(page, '/' + locale)
+        await checkHeader(page, locale, width)
+      })
+    }
+  }
+}
 
 test('the system theme follows the preference of the browser', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -504,7 +547,9 @@ test('the root page links both languages without a script', async ({ browser, ba
 })
 
 test('an unknown address answers 404 with the page of the site', async ({ page }) => {
-  const response = await page.goto('/no-such-page')
+  await page.setViewportSize({ width: 360, height: 780 })
+  const response = await page.goto('/no-such-page', { waitUntil: 'networkidle' })
+  await checkHeader(page, 'en-US', 360)
   expect(response?.status()).toBe(404)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
 })

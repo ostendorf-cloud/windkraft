@@ -85,19 +85,6 @@
   display: none;
 }
 
-/* The color mode control has an icon for each choice. The attribute on the html element, set before
-   the first paint from the stored choice, decides which one shows. Without it the choice is system. */
-.theme-icon {
-  display: none;
-}
-
-html:not([data-theme-preference]) .theme-icon-system,
-html[data-theme-preference='system'] .theme-icon-system,
-html[data-theme-preference='light'] .theme-icon-light,
-html[data-theme-preference='dark'] .theme-icon-dark {
-  display: block;
-}
-
 /* A jump to an anchor leaves room for the sticky header. */
 html {
   scroll-padding-top: 5rem;
