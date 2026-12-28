@@ -350,7 +350,7 @@ func (r *Runner) homeBox(adapter agent.Adapter, getenv func(string) string, real
 	var logins []loginFile
 	for _, path := range files.Login {
 		if name := rel(path); name != "" {
-			logins = append(logins, loginFile{host: path, name: name})
+			logins = append(logins, loginFile{host: path, name: name, codex: adapter.Type() == "codex"})
 		}
 	}
 	if b.logins, err = r.logins.add(taskHome, logins, log); err != nil {

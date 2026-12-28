@@ -203,6 +203,10 @@ func TestCheckRunnerSignInSurfacesTheProblem(t *testing.T) {
 func TestSignInHintAsksForNothingWhileTheRunnerChecks(t *testing.T) {
 	command := "claude auth login"
 	r := gen.ProviderAccountRunner{SignInCommand: &command, SignIn: gen.RunnerSignIn{State: gen.RunnerSignInStateSignedOut}}
+	r.SignIn.Reason = ptr("incomplete_credentials")
+	if !strings.Contains(SignInText(r.SignIn), "incomplete Codex credentials") {
+		t.Error("missing reason")
+	}
 	if got := SignInHint(r); got != command {
 		t.Errorf("signed out: %q", got)
 	}

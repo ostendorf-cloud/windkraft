@@ -863,6 +863,13 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		fail("%v", err)
 		return
 	}
+	r.gate.mu.Lock()
+	blocked := r.gate.blocked(f)
+	r.gate.mu.Unlock()
+	if blocked {
+		r.finishWithoutResult(ctx, run, wire.Finished{SignedOut: true})
+		return
+	}
 	// A stop during the preflight and the preparation ends them.
 	prepCtx, cancelPrep := context.WithCancel(ctx)
 	defer cancelPrep()
@@ -1226,7 +1233,7 @@ func (r *Runner) allowedReadonly(run *run, f *wire.Start) []wire.ReadonlyReposit
 // resumeFailed tells that a resumed start ended within the probe time with
 // nothing useful: no result, no stop, no timeout, no output failure.
 func (r *Runner) resumeFailed(run *run, out outcome, ps *os.ProcessState, prep workspace.Prepared, took time.Duration) bool {
-	if took > r.o.ResumeProbe || out.timedOut || out.stopped || out.shutdown || out.failed || out.usageLimit.Hit || ps == nil {
+	if out.signedOut || took > r.o.ResumeProbe || out.timedOut || out.stopped || out.shutdown || out.failed || out.usageLimit.Hit || ps == nil {
 		return false
 	}
 	if _, err := os.Lstat(prep.ResultFile); err == nil {
@@ -1314,12 +1321,24 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 // file of an earlier attempt, sets the directory and the environment, and starts
 // the receiver of the usage export when the runner collects usage. The returned
 // function ends the receiver.
-func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, command agent.Command) (*boundary.Command, func(), error) {
+func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, command agent.Command, credential *launchCredential) (*boundary.Command, func(), error) {
 	// A result file of an earlier attempt of this run must not count for the next.
 	_ = os.Remove(prep.ResultFile)
 
 	allow := r.envAllow(adapter)
-	env := loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID))
+	base := r.o.Workspace.BaseEnv()
+	// Resolve the host login before adding any values from the run.
+	var home string
+	if f.AgentType == gen.Codex {
+		login := loginEnv(adapter, statusEnv(base, allow))
+		if box == nil {
+			home = agent.CodexHome(login)
+		} else {
+			// The box already maps the login, including the default under HOME.
+			home = lookupEnv(login)("CODEX_HOME")
+		}
+	}
+	var telemetry []string
 	done := func() {}
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
@@ -1328,15 +1347,19 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 			run.log.Warn("the agent runs without usage collection", "error", err.Error())
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
-			if telemetry := adapter.TelemetryEnv(sink.Endpoint()); len(telemetry) > 0 {
+			telemetry = adapter.TelemetryEnv(sink.Endpoint())
+			if len(telemetry) > 0 {
 				run.keepMeta(func(m *runMeta) { m.SkillsCollected = true })
-				env = loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, telemetry...))
 			}
 		}
 	}
+	env := loginEnv(adapter, agentEnv(base, allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, telemetry...))
 	var cmd *boundary.Command
 	var err error
 	if box != nil {
+		if f.AgentType == gen.Codex {
+			env = withCodexHome(env, home)
+		}
 		// The program of the command, where the adapter names another one.
 		program := *box
 		program.addAgent(ctx, r.o.Workspace.BaseEnv(), command.Path)
@@ -1347,11 +1370,25 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		box = &program
 		cmd, err = box.command(ctx, prep.Worktree, env, command.Path, command.Args...)
 	} else {
+		if f.AgentType == gen.Codex {
+			var finish finishHome
+			home, finish, err = r.openCodexHome(home, false)
+			if err != nil {
+				done()
+				return nil, nil, err
+			}
+			env = withCodexHome(env, home)
+			end := done
+			done = func() { _ = finish(true); end() }
+		}
 		cmd, err = boundary.None{}.Command(ctx, boundary.Box{Dir: prep.Worktree, Env: env}, command.Path, command.Args...)
 	}
 	if err != nil {
 		done()
 		return nil, nil, fmt.Errorf("build the box of the agent: %w", err)
+	}
+	if credential != nil && f.AgentType == gen.Codex {
+		*credential = commandCredential(env, home, box)
 	}
 	return cmd, done, nil
 }
@@ -1377,7 +1414,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 		withTTY.box.Terminal = true
 		box = &withTTY
 	}
-	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command)
+	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command, nil)
 	if err != nil {
 		return outcome{}, nil, err
 	}
@@ -1532,6 +1569,7 @@ func (r *Runner) watchStartup(run *run, terminal agent.Terminal, sw *startupWatc
 }
 
 type outcome struct {
+	signedOut  bool
 	failed     bool
 	timedOut   bool
 	stopped    bool
@@ -1679,13 +1717,16 @@ func (r *Runner) terminate(cmd *boundary.Command, exitCh <-chan struct{}) {
 
 // report reads the result, pushes the branch and stores the final frame.
 func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.ProcessState, out outcome, prep workspace.Prepared) {
-	fin := wire.Finished{TimedOut: out.timedOut, Stopped: out.stopped}
+	fin := wire.Finished{SignedOut: out.signedOut, TimedOut: out.timedOut, Stopped: out.stopped}
 	if ps != nil {
 		code := exitCode(ps)
 		fin.ExitCode = &code
 	}
 
 	result, valid, rerr := readResult(prep.ResultFile)
+	if out.signedOut && !valid {
+		result = nil
+	}
 	if result != nil {
 		redacted := run.redact(wire.PlaceResult, *result)
 		result = &redacted

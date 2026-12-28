@@ -382,6 +382,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if run.State != "starting" && run.State != "running" {
 			return nil // Already handled: the runner repeats the frame until it is confirmed.
 		}
+		fin.SignedOut = fin.SignedOut && run.AgentType == "codex" && !fin.Stopped && !fin.TimedOut && !fin.Interrupted && !fin.UsageLimit && fin.Result == nil
 		if run.OrchestratorTurnID != nil {
 			return r.orchestratorFinished(ctx, tx, run, fin, forced)
 		}
@@ -491,6 +492,15 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, Detail: detail, Interrupted: true})
 		}
 
+		if fin.SignedOut && fin.Lease == row.Lease {
+			if err := r.signOut(ctx, tx, run); err != nil {
+				return err
+			}
+			if err := end("failed", nil, &failure{kind: "runner_error", detail: "Codex is signed out."}); err != nil {
+				return err
+			}
+			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, SignedOut: true})
+		}
 		f := classify(fin)
 		if forced != nil {
 			f = forced
@@ -953,6 +963,27 @@ func (s *Service) holdOff(ctx context.Context, q *sqlcgen.Queries, runnerID, run
 	}
 	if err := q.SetRunnerRefused(ctx, sqlcgen.SetRunnerRefusedParams{ID: runnerID, Reason: &reason, Until: until}); err != nil {
 		return fmt.Errorf("mark runner refused: %w", err)
+	}
+	return nil
+}
+
+// signOut resolves the login from the assigned account, never from a frame.
+func (r *ReportsHandler) signOut(ctx context.Context, tx *Tx, run sqlcgen.GetRunForUpdateRow) error {
+	q := tx.Queries()
+	rows, err := q.ListRunnerCapacities(ctx, []uuid.UUID{run.RunnerID})
+	if err != nil {
+		return fmt.Errorf("read assigned login: %w", err)
+	}
+	for _, row := range rows {
+		if row.AgentType != run.AgentType || deref(row.Account) != deref(run.Account) {
+			continue
+		}
+		now, reason := r.s.now(), "not_signed_in"
+		if err := q.SetCapacitySignIn(ctx, sqlcgen.SetCapacitySignInParams{RunnerID: run.RunnerID, AgentType: run.AgentType, Login: row.Login, State: "signed_out", Reason: &reason, CheckedAt: &now}); err != nil {
+			return fmt.Errorf("sign out assigned login: %w", err)
+		}
+		tx.Publish(events.Event{Kind: events.KindRunner, ID: run.RunnerID})
+		break
 	}
 	return nil
 }

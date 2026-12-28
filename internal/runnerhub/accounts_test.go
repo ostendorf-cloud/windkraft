@@ -56,8 +56,11 @@ func TestEachAccountKeepsItsSignInStateAndLimits(t *testing.T) {
 
 	c.reportSignIn(e,
 		wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedIn, Kind: wire.KindSubscription},
-		wire.SignInStatusEntry{AgentType: gen.Codex, Login: "second", State: wire.SignedOut, Reason: "not_signed_in"},
+		wire.SignInStatusEntry{AgentType: gen.Codex, Login: "second", State: wire.SignedOut, Reason: "incomplete_credentials"},
 	)
+	if e.ofAccount("sign_in_reason", "second") != "incomplete_credentials" {
+		t.Error("missing reason")
+	}
 	if first, second := e.ofAccount("sign_in_state", "first"), e.ofAccount("sign_in_state", "second"); first != "signed_in" || second != "signed_out" {
 		t.Errorf("states = %q and %q", first, second)
 	}

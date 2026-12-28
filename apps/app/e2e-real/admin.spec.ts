@@ -301,6 +301,59 @@ test.describe('what blocks runs', () => {
     name: string
   }
 
+  test('a runner reports incomplete Codex credentials and recovers', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 800 })
+    await page.goto('/en-US/runners')
+    const name = unique('codex')
+    const created = await call(page, 'POST', '/runners', {
+      name,
+      enabled: true,
+      read_access: true,
+      capacity: [{ agent_type: 'codex', slots: 1 }],
+    })
+    expect(created.status).toBe(201)
+    const runner = created.body.runner as Runner
+    // Node accepts request headers in the WebSocket options.
+    const options = { headers: { Authorization: `Bearer ${created.body.token}` } }
+    const socket = new WebSocket(
+      apiUrl.replace(/^http/, 'ws') + '/v1/runner/connect',
+      options as unknown as string[],
+    )
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.onerror = () => reject(new Error('runner connection failed'))
+        socket.onopen = () =>
+          socket.send(
+            JSON.stringify({
+              type: 'hello',
+              protocol: 4,
+              version: '0.0.1',
+              agent_types: ['codex'],
+              runs: [],
+              checks: [],
+              workspaces: [],
+              problems: [],
+            }),
+          )
+        socket.onmessage = () => resolve()
+      })
+      const report = (status: object) =>
+        socket.send(
+          JSON.stringify({ type: 'sign_in_status', statuses: [{ agent_type: 'codex', ...status }] }),
+        )
+      report({ state: 'signed_out', reason: 'incomplete_credentials' })
+      await page.reload()
+      const row = page.getByRole('listitem').filter({ hasText: name }).first()
+      await expect(row.getByTestId('codex-sign-out')).toContainText('incomplete')
+      report({ state: 'signed_in', kind: 'subscription' })
+      await expect(row.getByTestId('sign-in-codex')).toHaveText('Signed in')
+      await expect(row.getByTestId('codex-sign-out')).toHaveCount(0)
+    } finally {
+      socket.close()
+      await remove(page, { runner })
+    }
+  })
+
   // A runner and an account with unknown billing that is linked to it: the account blocks runs.
   // Each step reports what it created, so that the cleanup also works after a failed step.
   async function block(page: Page, account: string, created: { runner?: Runner; account?: string }) {

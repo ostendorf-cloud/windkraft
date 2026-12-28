@@ -523,7 +523,7 @@ func TestFinishedIsRepeatedUntilAcknowledged(t *testing.T) {
 
 	exit := 1
 	msg := "boom"
-	finished := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, Error: &msg}
+	finished := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, Error: &msg, SignedOut: true}
 	c.sendJSON(finished)
 	recv(t, e.reports.finished, "the first RunFinished")
 	// The engine failed: no acknowledgment, the connection ends.
@@ -541,7 +541,9 @@ func TestFinishedIsRepeatedUntilAcknowledged(t *testing.T) {
 	c2, _ := e.connect(wire.Hello{Version: "1", Runs: []wire.RunReport{{RunID: s.RunID, State: wire.RunFinished}}})
 	recv(t, e.reports.hellos, "second hello")
 	c2.sendJSON(finished)
-	recv(t, e.reports.finished, "the second RunFinished")
+	if !recv(t, e.reports.finished, "the second RunFinished").Info.SignedOut {
+		t.Error("replay lost the sign-out")
+	}
 	expect[*wire.FinishedAck](c2)
 	// A repeat after the acknowledgment is acknowledged again.
 	c2.sendJSON(finished)

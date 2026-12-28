@@ -1386,7 +1386,7 @@ export function createAdmin(seed: Seed) {
               state: 'signed_out',
               kind: null,
               ends_at: null,
-              reason: 'not_signed_in',
+              reason: found.provider === 'codex' ? 'incomplete_credentials' : 'not_signed_in',
               checked_at: null,
               checking: false,
             },

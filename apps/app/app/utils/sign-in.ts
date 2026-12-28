@@ -17,6 +17,13 @@ export function signInBadge(signIn: SignIn | null | undefined): SignInBadge {
   return 'unknown'
 }
 
+export function codexSignOut(agentType: AgentType, signIn: SignIn | null | undefined) {
+  if (agentType !== 'codex' || signInBadge(signIn) !== 'signedOut') return null
+  if (signIn?.reason === 'incomplete_credentials') return 'runner.signIn.incomplete'
+  if (signIn?.reason === 'not_signed_in') return 'runner.signIn.rejected'
+  return null
+}
+
 /** A further account on a runner that is too old to use it: signing in there does not help. */
 export function runnerOutdated(signIn: SignIn | null | undefined): boolean {
   return signIn?.reason === 'runner_outdated'

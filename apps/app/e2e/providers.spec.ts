@@ -195,6 +195,8 @@ test.describe('with live events', () => {
   for (const view of [
     { locale: 'en-US', scheme: 'light', width: 1280 },
     { locale: 'de-DE', scheme: 'dark', width: 320 },
+    { locale: 'en-US', scheme: 'dark', width: 360 },
+    { locale: 'de-DE', scheme: 'light', width: 360 },
   ] as const) {
     test(`two accounts of one program on a runner, ${view.locale} at ${view.width} px`, async ({
       page,
@@ -218,7 +220,12 @@ test.describe('with live events', () => {
       const onRunner = card
         .getByTestId(`provider-account-${second}`)
         .getByTestId('account-runner-workstation')
-      await onRunner.getByRole('button', { name: english ? 'Sign in' : 'Anmelden', exact: true }).click()
+      await expect(onRunner.getByTestId('codex-sign-out')).toContainText(
+        english ? 'incomplete' : 'unvollständig',
+      )
+      await onRunner
+        .getByRole('button', { name: english ? 'Sign in' : 'Anmelden', exact: true })
+        .press('Enter')
       const signingIn = page.getByRole('dialog')
       await expect(signingIn).toContainText(second)
       await expect(signingIn.getByTestId('sign-in-code')).toBeVisible()

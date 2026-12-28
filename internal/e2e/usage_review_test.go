@@ -9,7 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -57,5 +60,48 @@ func TestAUsageReviewFromTheRequestToATask(t *testing.T) {
 	}
 	if len(w.remoteBranches()) != 0 {
 		t.Errorf("branches = %v", w.remoteBranches())
+	}
+}
+
+func TestOnlyLiveUsageReviewCanRejectCodex(t *testing.T) {
+	for _, live := range []bool{false, true} {
+		t.Run(map[bool]string{false: "superseded", true: "current"}[live], func(t *testing.T) {
+			w := newWorldOf(t, 1, gen.Codex)
+			w.script(ok(questionsResult), agentEntry{Mode: "gate_ok", NoCommit: true})
+			task := w.newTask("Usage sample")
+			w.waitAt(task.Id, "answers", "waiting_for_person")
+			w.exec(`UPDATE runs SET usage_requests=1, usage_costed_requests=1, usage_input_tokens=1000, usage_output_tokens=100,
+ usage_cache_read_tokens=0, usage_cache_creation_tokens=0, usage_cost_micros=1000 WHERE ended_at IS NOT NULL`)
+			review := post[gen.UsageReview](w, "/usage/reviews", map[string]any{}, http.StatusCreated)
+			var run uuid.UUID
+			w.eventually("review running", func() bool {
+				return w.pool.QueryRow(t.Context(), "SELECT run_id FROM usage_reviews WHERE id=$1 AND state='running'", review.Id).Scan(&run) == nil
+			})
+			other := post[gen.RunnerWithToken](w, "/runners", map[string]any{
+				"name": "another", "enabled": true, "read_access": true, "capacity": []map[string]any{{"agent_type": "codex", "slots": 1}},
+			}, http.StatusCreated)
+			w.exec("INSERT INTO provider_accounts (name,family,billing) VALUES ('second','openai','subscription')")
+			if status, _ := w.do(http.MethodPut, "/provider-accounts/second/runners/"+w.runner.Id.String(), nil); status != http.StatusOK {
+				t.Fatalf("attach peer: %d", status)
+			}
+			if !live {
+				// Model a delayed finish while the review has already moved on.
+				w.exec("UPDATE usage_reviews SET run_id=NULL,state='done' WHERE id=$1", review.Id)
+			}
+			if err := w.srv.app.Engine.Reports().RunFinished(t.Context(), run, engine.RunFinished{SignedOut: true}); err != nil {
+				t.Fatal(err)
+			}
+			var out bool
+			if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' FROM runner_capacities WHERE runner_id=$1 AND account='personal'", w.runner.Id).Scan(&out); err != nil || out != live {
+				t.Fatalf("signed out = %v, %v", out, err)
+			}
+			for id, name := range map[uuid.UUID]string{w.runner.Id: "second", other.Runner.Id: "personal"} {
+				var c engine.Candidate
+				c.Account = &engine.AccountInfo{Name: name, Family: "openai", Billing: engine.BillingSubscription, PublicProjects: true}
+				if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state FROM runner_capacities WHERE runner_id=$1 AND account=$2", id, name).Scan(&c.SignInState); err != nil || engine.Eligible(c) != "" {
+					t.Errorf("peer %s lost eligibility (%s): %v", name, engine.Eligible(c), err)
+				}
+			}
+		})
 	}
 }

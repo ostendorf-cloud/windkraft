@@ -187,6 +187,13 @@ const badgeKey: Record<SignInBadge, string> = {
               >{{ t('providers.account.takeOffShort') }}</UiButton
             >
           </div>
+          <p
+            v-if="codexSignOut(item.agent_type, item.sign_in)"
+            class="basis-full break-words"
+            data-testid="codex-sign-out"
+          >
+            {{ t(codexSignOut(item.agent_type, item.sign_in)!) }}
+          </p>
           <p v-if="runnerOutdated(item.sign_in)" data-testid="runner-outdated">
             {{ t('runner.signIn.outdated') }}
           </p>

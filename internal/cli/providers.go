@@ -151,6 +151,9 @@ func SignInText(s gen.RunnerSignIn) string {
 	if s.Checking {
 		return "checking"
 	}
+	if s.State == gen.RunnerSignInStateSignedOut && s.Reason != nil && *s.Reason == "incomplete_credentials" {
+		return "signed_out (incomplete Codex credentials)"
+	}
 	return string(s.State)
 }
 

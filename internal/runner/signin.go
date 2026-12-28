@@ -96,7 +96,15 @@ func (r *Runner) collectSignIn(ctx context.Context) wire.SignInStatus {
 			if err != nil {
 				r.log.Warn("cannot read a sign-in state", "agent_type", agentType, "account", login, "error", err)
 			} else if rep, ok := a.(agent.SignInReporter); ok {
+				seen := r.gate.snapshot(login)
+				var before [32]byte
+				if seen != nil && agentType == gen.Codex {
+					before = credentialID(r.signInEnv(a))
+				}
 				st := r.signInStatus(ctx, a, rep)
+				if seen != nil && agentType == gen.Codex && st.State == agent.StateSignedIn {
+					r.gate.recover(login, seen, before, credentialID(r.signInEnv(a)))
+				}
 				entry.State, entry.Kind, entry.EndsAt, entry.Reason = st.State, st.Kind, st.EndsAt, st.Reason
 			}
 			add(entry)
@@ -135,7 +143,10 @@ func (r *Runner) checkSignIn() {
 		for {
 			// A host with no program that can report sends nothing: it has no state to show.
 			if frame := r.collectSignIn(r.workCtx); r.workCtx.Err() == nil && len(frame.Statuses) > 0 {
+				r.gate.mu.Lock()
+				r.gate.filter(frame)
 				r.emitLive(frame)
+				r.gate.mu.Unlock()
 			}
 			r.signIn.mu.Lock()
 			if !r.signIn.again {
@@ -224,7 +235,11 @@ func (r *Runner) handleSignInStart(f *wire.SignInStart) { //nolint:contextcheck 
 	go func() {
 		defer r.jobs.Done()
 		defer cancel()
+		seen := r.gate.snapshot(f.Login)
 		outcome, reason := r.runSignIn(ctx, sess, adapter, starter)
+		if outcome == wire.SignInOK && f.AgentType == gen.Codex && agent.CodexKeyring(agent.CodexHome(r.signInEnv(adapter))) {
+			r.gate.signedIn(f.Login, seen)
+		}
 		r.signIn.mu.Lock()
 		delete(r.signIn.sessions, key)
 		r.signIn.mu.Unlock()
@@ -240,6 +255,18 @@ func (r *Runner) runSignIn(ctx context.Context, sess *signInSession, a agent.Ada
 	command := starter.SignInCommand()
 	cmd := exec.CommandContext(ctx, command.Path, command.Args...) //nolint:gosec // the program comes from the adapter, the arguments are fixed
 	cmd.Env = r.signInEnv(a)
+	if a.Type() == "codex" {
+		env, done, err := r.prepareCodexHome(cmd.Env, true)
+		if err != nil {
+			return wire.SignInFailed, "start_failed"
+		}
+		defer func() {
+			if done(outcome == wire.SignInOK && ctx.Err() == nil) != nil {
+				outcome, reason = wire.SignInFailed, agent.ReasonIncomplete
+			}
+		}()
+		cmd.Env = env
+	}
 	ptmx, tty, err := startTerminal(cmd, &pty.Winsize{Rows: 40, Cols: 120})
 	if err != nil {
 		return wire.SignInFailed, "start_failed"

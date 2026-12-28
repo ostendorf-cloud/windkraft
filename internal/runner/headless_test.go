@@ -7,10 +7,13 @@ package runner_test
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
@@ -348,5 +351,49 @@ func TestHeadlessRunWithoutAModelReportsItsTokens(t *testing.T) {
 	}
 	if len(fin.Usage.Models) != 0 || len(fin.Usage.Events) != 1 || fin.Usage.Events[0].Model != "" || !fin.Usage.Valid() {
 		t.Fatalf("usage %+v", fin.Usage)
+	}
+}
+
+func TestCodexRejectsOnlyFailedStarts(t *testing.T) {
+	t.Parallel()
+	const diagnostic = "Error: Not logged in. Run `codex login` or set CODEX_API_KEY."
+	for name, tc := range map[string]struct {
+		body    string
+		blocked bool
+	}{
+		"rejection":       {"echo '" + diagnostic + "' >&2\nexit 1", true},
+		"success":         {"echo '" + diagnostic + "' >&2\nexit 0", false},
+		"quotation":       {"echo 'task said: " + diagnostic + "' >&2\nexit 1", false},
+		"standard output": {"echo '" + diagnostic + "'\nexit 1", false},
+		"valid result":    {"echo '{\"outcome\":\"implemented\",\"comment\":\"ok\"}' > \"$WINDKRAFT_RESULT_FILE\"\necho '" + diagnostic + "' >&2\nexit 1", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			program := filepath.Join(t.TempDir(), "codex")
+			script := "#!/bin/sh\n[ \"$1\" = exec ] || exit 0\n" + tc.body + "\n"
+			if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // executable test program
+				t.Fatal(err)
+			}
+			g := newRig(t, func(o *runner.Options) { o.Adapters = []agent.Adapter{agent.Codex{Binary: program}} })
+			base := g.ws.Environ
+			g.ws.Environ = func() []string { return append(base(), "CODEX_HOME="+dir, "CODEX_API_KEY=") }
+			start := func(s *wire.Start) { s.AgentType = gen.Codex }
+			_, fin := runOne(t, g, "a task", start)
+			if fin.SignedOut != tc.blocked {
+				t.Fatal("wrong sign-out disposition")
+			}
+			if !tc.blocked {
+				return
+			}
+			next := newStart("already dispatched", start)
+			g.srv.send(next)
+			refused := g.srv.waitFinished(next.RunID, 1)
+			g.srv.mu.Lock()
+			defer g.srv.mu.Unlock()
+			if !refused.SignedOut || g.srv.started[next.RunID] != 0 {
+				t.Error("another process started after rejection")
+			}
+		})
 	}
 }

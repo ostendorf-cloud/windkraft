@@ -525,6 +525,11 @@ func (r *ReportsHandler) orchestratorFinished(ctx context.Context, tx *Tx, run s
 		return err
 	}
 	live = live && turn.RunID != nil && *turn.RunID == runID
+	if live && fin.SignedOut {
+		if err := r.signOut(ctx, tx, run); err != nil {
+			return err
+		}
+	}
 	tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
 
 	end := func(state string, outcome *string, f *failure) error {

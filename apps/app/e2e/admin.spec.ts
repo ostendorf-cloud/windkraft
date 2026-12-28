@@ -1013,6 +1013,7 @@ test.describe('runners', () => {
     await page.getByRole('button', { name: 'Show details' }).click()
     await expect(page.getByTestId('runner-details')).toContainText('Claude Code: Sign-in ends 03/01/2027')
     await expect(page.getByTestId('sign-in-codex')).toHaveText('Not signed in')
+    await expect(page.getByTestId('codex-sign-out')).toContainText('Sign in under Providers')
     await expect(page.getByTestId('sign-in-antigravity')).toHaveText('Signed in with an API key')
     // Only the program that is signed out has something to do.
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(1)

@@ -23,6 +23,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -793,6 +795,10 @@ func TestAnswersLeftToTheAgent(t *testing.T) {
 
 // A host with one Codex account and nothing chosen: the steps take that account.
 func TestAStepWithoutAChoiceRunsOnTheOnlyCodexAccount(t *testing.T) {
+	caller := t.TempDir()
+	t.Setenv("HOME", caller)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CODEX_API_KEY", "")
 	w := newWorldOf(t, 1, gen.Codex)
 	w.script(ok(questionsResult))
 	task := w.newTask("Add cursor pagination")
@@ -800,6 +806,9 @@ func TestAStepWithoutAChoiceRunsOnTheOnlyCodexAccount(t *testing.T) {
 	sessions := w.sessions(task.Id)
 	if len(sessions) != 1 || sessions[0].AgentType != gen.Codex || sessions[0].Account != "personal" || sessions[0].Model != "" {
 		t.Fatalf("sessions = %+v, want one on codex and the account personal with the default model", sessions)
+	}
+	if _, err := os.Stat(filepath.Join(caller, ".codex")); !os.IsNotExist(err) {
+		t.Errorf("expected no Codex home in the caller's directory, stat error = %v", err)
 	}
 }
 
@@ -951,5 +960,111 @@ func TestBriefAsksToLookForSimilarTasksBeforeFiling(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("the brief lacks %q:\n%s", want, got)
 		}
+	}
+}
+
+func TestCodexRejectedLoginWaits(t *testing.T) {
+	w := newWorldOf(t, 1, gen.Codex)
+	w.stopRunner()
+	dir := filepath.Join(w.runnerHome, ".codex")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(t.TempDir(), "codex")
+	script := "#!/bin/sh\n[ \"$1\" = exec ] || exit 0\nif mkdir \"$CODEX_HOME/sessions/first\" 2>/dev/null; then echo 'ordinary failure' >&2; exit 1; fi\nif grep -q repaired \"$CODEX_HOME/auth.json\"; then\n echo '" + questionsResult + "' > \"$WINDKRAFT_RESULT_FILE\"\n exit 0\nfi\necho 'Error: Not logged in. Run `codex login` or set CODEX_API_KEY.' >&2\nexit 1\n"
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // executable test program
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	put := func(value string) {
+		t.Helper()
+		if err := root.WriteFile("auth.json", []byte(`{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"`+value+`"}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("initial")
+	w.startWithAdapter(w.token, agent.Codex{Binary: program})
+	w.waitConnected(true)
+	task := w.newTask("Wait for sign-in")
+	waitForRejection := func(runs int) {
+		t.Helper()
+		w.eventually("refused start", func() bool {
+			var count int
+			return w.pool.QueryRow(t.Context(), "SELECT count(*) FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&count) == nil && count == runs
+		})
+		w.eventually("signed out", func() bool {
+			var out bool
+			return w.pool.QueryRow(t.Context(), "SELECT sign_in_state='signed_out' AND sign_in_reason='not_signed_in' FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&out) == nil && out
+		})
+		w.waitAt(task.Id, "research", "waiting")
+		var failures, visits int
+		if err := w.pool.QueryRow(t.Context(), "SELECT failures,visits FROM task_step_counters WHERE task_id=$1 AND step_key='research'", task.Id).Scan(&failures, &visits); err != nil || failures != 1 || visits != 1 {
+			t.Errorf("failures = %d, visits = %d, %v", failures, visits, err)
+		}
+	}
+	waitForRejection(2)
+	var rejected uuid.UUID
+	if err := w.pool.QueryRow(t.Context(), "SELECT r.id FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1 ORDER BY r.id DESC LIMIT 1", task.Id).Scan(&rejected); err != nil {
+		t.Fatal(err)
+	}
+	if pauses := get[gen.Scheduler](w, "/scheduler").LimitPauses; len(pauses) != 0 {
+		t.Error("a rejection paused the account")
+	}
+	w.stopServer()
+	w.startServer(w.addr)
+	w.waitConnected(true)
+	check := func() {
+		t.Helper()
+		w.eventually("runner accepts a sign-in check", func() bool { return w.srv.app.Hub.RequestSignInCheck(w.runner.Id) == nil })
+		w.eventually("answer to the check", func() bool { return !w.srv.app.Hub.SignInChecking(w.runner.Id) })
+	}
+	check()
+	if statusOf(w.task(task.Id)) != "waiting" {
+		t.Error("an unchanged login resumed the step")
+	}
+	w.stopRunner()
+	w.waitConnected(false)
+	w.startWithAdapter(w.token, agent.Codex{Binary: program})
+	w.waitConnected(true)
+	check()
+	waitForRejection(3)
+	put("repaired")
+	check()
+	w.waitAt(task.Id, "answers", "waiting_for_person")
+	if err := w.srv.app.Engine.Reports().RunFinished(t.Context(), rejected, engine.RunFinished{SignedOut: true}); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&state); err != nil || state != "signed_in" {
+		t.Errorf("login after duplicate finish = %q, %v", state, err)
+	}
+	var count int
+	if err := w.pool.QueryRow(t.Context(), "SELECT count(*) FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1", task.Id).Scan(&count); err != nil || count != 4 {
+		t.Errorf("runs = %d, want one failure, two rejections and one success, %v", count, err)
+	}
+}
+
+func TestOldLeaseCannotSignOutCodex(t *testing.T) {
+	w := newWorldOf(t, 1, gen.Codex)
+	w.script(agentEntry{Mode: "gate_ok", Result: questionsResult, NoCommit: true}, ok(questionsResult))
+	task := w.newTask("Old lease")
+	var id uuid.UUID
+	var lease int64
+	w.eventually("running Codex", func() bool {
+		return w.pool.QueryRow(t.Context(), "SELECT current_run_id,lease FROM tasks WHERE id=$1 AND step_status='running'", task.Id).Scan(&id, &lease) == nil
+	})
+	if err := w.srv.app.Engine.Reports().RunFinished(t.Context(), id, engine.RunFinished{Lease: lease - 1, SignedOut: true}); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := w.pool.QueryRow(t.Context(), "SELECT sign_in_state FROM runner_capacities WHERE runner_id=$1", w.runner.Id).Scan(&state); err != nil || state == "signed_out" {
+		t.Errorf("login after old lease = %q, %v", state, err)
+	}
+	if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -4885,7 +4885,7 @@ export interface components {
              * @description When the sign-in ends, when the program says so.
              */
             ends_at: string | null;
-            /** @description A fixed code that says why the state is not `signed_in`, such as `not_signed_in`, `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account. */
+            /** @description A fixed code that says why the state is not `signed_in`, such as `not_signed_in` (including a rejected login), `incomplete_credentials` (Codex has no usable stored access token or API key), `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account. */
             reason: string | null;
             /**
              * Format: date-time

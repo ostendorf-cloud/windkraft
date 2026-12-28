@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -92,8 +93,8 @@ func TestTheSignInStateIsTheOneOfTheBox(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			g, home := codexRig(t, statusProgram(t, c.login, ""))
-			putFile(t, filepath.Join(home, ".codex", c.login), `{"token":"x"}`)
-			putFile(t, filepath.Join(home, ".windkraft-accounts/codex/work-2", c.login), `{"token":"y"}`)
+			putFile(t, filepath.Join(home, ".codex", c.login), `{"OPENAI_API_KEY":"x"}`)
+			putFile(t, filepath.Join(home, ".windkraft-accounts/codex/work-2", c.login), `{"OPENAI_API_KEY":"y"}`)
 			got := states(t, g, "work-2")
 			if got[""] != c.want || got["work-2"] != c.want {
 				t.Errorf("states = %v, want %s for both", got, c.want)
@@ -106,6 +107,9 @@ func TestTheSignInStateIsTheOneOfTheBox(t *testing.T) {
 func TestWithoutABoxTheSignInStateIsTheOneOfTheHost(t *testing.T) {
 	t.Parallel()
 	g, home := codexRig(t, statusProgram(t, "auth-renamed.json", ""), func(o *runner.Options) { o.Boundary, o.AllowWithoutBoundary = noBox{}, true })
+	if err := os.Remove(filepath.Join(home, ".codex/auth.json")); err != nil {
+		t.Fatal(err)
+	}
 	putFile(t, filepath.Join(home, ".codex", "auth-renamed.json"), `{}`)
 	if got := states(t, g); got[""] != agent.StateSignedIn {
 		t.Errorf("states = %v", got)
@@ -113,14 +117,29 @@ func TestWithoutABoxTheSignInStateIsTheOneOfTheHost(t *testing.T) {
 }
 
 func TestALoginTheStatusCommandRenewsReachesTheHost(t *testing.T) {
-	t.Parallel()
-	g, home := codexRig(t, statusProgram(t, "auth.json", `echo '{"token":"renewed"}' > "$dir/new" && mv "$dir/new" "$dir/auth.json"`))
+	caller := t.TempDir()
+	t.Setenv("CODEX_HOME", caller)
+	t.Setenv("CODEX_API_KEY", "synthetic")
+	login := filepath.Join(caller, "auth.json")
+	const original = `{"OPENAI_API_KEY":"caller"}`
+	putFile(t, login, original)
+	g, home := codexRig(t, statusProgram(t, "auth.json", `echo '{"OPENAI_API_KEY":"renewed"}' > "$dir/new" && mv "$dir/new" "$dir/auth.json"`))
+	putFile(t, filepath.Join(home, ".codex/auth.json"), `{"OPENAI_API_KEY":"old"}`)
 	if got := states(t, g); got[""] != agent.StateSignedIn {
 		t.Fatalf("states = %v", got)
 	}
+	noHomes(t, g)
 	data, err := os.ReadFile(filepath.Join(home, ".codex/auth.json")) //nolint:gosec // a file of the test
-	if err != nil || string(data) != "{\"token\":\"renewed\"}\n" {
-		t.Errorf("the host has %q, %v", data, err)
+	if err != nil || string(data) != "{\"OPENAI_API_KEY\":\"renewed\"}\n" {
+		t.Error("missing host renewal")
+	}
+	if data, err := os.ReadFile(login); err != nil || string(data) != original { //nolint:gosec // a file of the test
+		t.Error("status check changed the caller's login")
+	}
+	for _, entry := range g.ws.BaseEnv() {
+		if strings.HasPrefix(entry, "CODEX_HOME=") || strings.HasPrefix(entry, "CODEX_API_KEY=") {
+			t.Error("workspace inherited a Codex override")
+		}
 	}
 	noHomes(t, g)
 }
@@ -157,5 +176,54 @@ func TestAStartRemovesTheLoginsACrashedCheckLeft(t *testing.T) {
 	states(t, g)
 	if _, err := os.Stat(left); err == nil {
 		t.Error("the login is still there")
+	}
+}
+
+func TestCodexStatusRejectsIncompleteLogin(t *testing.T) {
+	t.Parallel()
+	g, home := codexRig(t, statusProgram(t, "auth.json", ""))
+	putFile(t, filepath.Join(home, ".codex/auth.json"), `{"auth_mode":"chatgpt"}`)
+	if got := states(t, g); got[""] != agent.StateSignedOut {
+		t.Errorf("states = %v", got)
+	}
+}
+
+func TestCodexChecksTheLoginBeforeLaunch(t *testing.T) {
+	t.Parallel()
+	const incomplete = `{"auth_mode":"chatgpt"}`
+	for name, tc := range map[string]struct{ initial, state string }{
+		"already dispatched":  {incomplete, agent.StateSignedOut},
+		"changed after check": {`{"OPENAI_API_KEY":"first"}`, agent.StateSignedIn},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g, home := codexRig(t, statusProgram(t, "auth.json", `if [ "$1" = exec ]; then
+  echo '{"outcome":"implemented","comment":"ok"}' > "$WINDKRAFT_RESULT_FILE"
+  exit 0
+fi`))
+			path := filepath.Join(home, ".codex", "auth.json")
+			putFile(t, path, tc.initial)
+			if got := states(t, g); got[""] != tc.state {
+				t.Fatalf("states = %v", got)
+			}
+			task := newStart("dispatched")
+			start := func(wantStarts int) {
+				t.Helper()
+				s := newStart("dispatched", func(s *wire.Start) { s.AgentType = gen.Codex })
+				s.TaskID = task.TaskID
+				g.srv.send(s)
+				fin := g.srv.waitFinished(s.RunID, 1)
+				g.srv.ack(s.RunID)
+				g.srv.mu.Lock()
+				defer g.srv.mu.Unlock()
+				if g.srv.started[s.RunID] != wantStarts || fin.SignedOut != (wantStarts == 0) {
+					t.Fatalf("starts = %d, signed out = %t", g.srv.started[s.RunID], fin.SignedOut)
+				}
+			}
+			putFile(t, path, incomplete)
+			start(0)
+			putFile(t, path, `{"OPENAI_API_KEY":"repaired"}`)
+			start(1)
+		})
 	}
 }

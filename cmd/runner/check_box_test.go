@@ -29,10 +29,12 @@ func TestCheckAsksForTheSignInInTheBox(t *testing.T) {
 	const warning = "warning: the agent codex reports that it is not signed in"
 	for name, tt := range map[string]struct {
 		login string
+		data  string
 		warns bool
 	}{
-		"a login the box gets":  {"auth.json", false},
-		"a login the box lacks": {"auth-renamed.json", true},
+		"a login the box gets":  {"auth.json", `{"tokens":{"id_token":"a.e30.c","refresh_token":"test","access_token":"synthetic"}}`, false},
+		"an incomplete login":   {"auth.json", `{}`, true},
+		"a login the box lacks": {"auth-renamed.json", `{"OPENAI_API_KEY":"synthetic"}`, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
@@ -43,7 +45,7 @@ func TestCheckAsksForTheSignInInTheBox(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(login), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(login, []byte(`{}`), 0o600); err != nil {
+			if err := os.WriteFile(login, []byte(tt.data), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			program := filepath.Join(t.TempDir(), "codex")

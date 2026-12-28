@@ -3,6 +3,7 @@
 package runnerhub
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"time"
@@ -445,4 +446,35 @@ func (s *signInStore) init() {
 	s.sessions = map[uuid.UUID]*signInSession{}
 	s.statuses = map[uuid.UUID]signInStatuses{}
 	s.checks = map[uuid.UUID]*signInCheck{}
+}
+
+// refreshRejected mirrors committed state, including on replay. A finish is
+// not a snapshot and cannot reset the other accounts.
+func (c *conn) refreshRejected(ctx context.Context) {
+	h := c.h
+	rows, err := h.q.ListRunnerCapacities(ctx, []uuid.UUID{c.runnerID})
+	if err != nil {
+		h.log.WarnContext(ctx, "read login after rejection", "error", err)
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.conns[c.runnerID] != c {
+		return
+	}
+	cur := h.signIns.statuses[c.runnerID]
+	if cur.entries == nil {
+		cur = signInStatuses{name: c.name, entries: map[string]wire.SignInStatusEntry{}, accounts: map[string]string{}}
+	}
+	for _, row := range rows {
+		if row.AgentType != "codex" || row.SignInState != "signed_out" || row.SignInReason == nil {
+			continue
+		}
+		key := loginKey(row.AgentType, row.Login)
+		cur.entries[key] = wire.SignInStatusEntry{AgentType: gen.Codex, Login: row.Login, State: row.SignInState, Reason: *row.SignInReason}
+		if row.Account != nil {
+			cur.accounts[key] = *row.Account
+		}
+	}
+	h.signIns.statuses[c.runnerID] = cur
 }

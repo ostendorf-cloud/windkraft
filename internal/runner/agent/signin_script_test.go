@@ -176,3 +176,50 @@ func TestCallsEndWhenAChildKeepsTheOutputOpen(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexChecksTheEffectiveCredential(t *testing.T) {
+	t.Parallel()
+	c := agent.Codex{Binary: fakeProgram(t, "", 0)}
+	dir := t.TempDir()
+	for data, want := range map[string]string{
+		`{"auth_mode":"chatgpt"}`:                                                          "",
+		`{"tokens":{"access_token":" ","refresh_token":"marker"}}`:                         "",
+		`{"tokens":{"access_token":"marker"}}`:                                             "",
+		`{"tokens":{"id_token":"a.bad.c","access_token":"marker","refresh_token":"test"}}`: "",
+		`{"tokens":{"id_token":"a.e30.c","access_token":"marker","refresh_token":"test"}}`: agent.KindSubscription,
+		`{"tokens":{"id_token":"a.e30.c","access_token":"marker"}}`:                        "",
+		`{"openai_api_key":"marker"}`:                                                      "",
+		`{"OPENAI_API_KEY":"marker","tokens":{"access_token":"test"}}`:                     "",
+		`{"auth_mode":"apikey","OPENAI_API_KEY":"marker"}`:                                 agent.KindAPIKey,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		env := []string{"CODEX_HOME=" + dir}
+		st := c.SignInStatus(t.Context(), env, nil)
+		if st.Kind != want || want == "" && (st.State != agent.StateSignedOut || st.Reason != agent.ReasonIncomplete) {
+			t.Error("wrong credential status")
+		}
+		if c.SignInStatus(t.Context(), append(env, "CODEX_API_KEY=override"), nil).Kind != agent.KindAPIKey {
+			t.Error("key did not take precedence")
+		}
+	}
+}
+
+func TestCodexKeyringIgnoresStaleFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"config.toml": `cli_auth_credentials_store = "keyring"`,
+		"auth.json":   `{"auth_mode":"chatgpt"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := agent.Codex{Binary: fakeProgram(t, "", 0)}
+	st := c.SignInStatus(t.Context(), []string{"CODEX_HOME=" + dir}, nil)
+	if st.State != agent.StateSignedIn || st.Kind != agent.KindSubscription {
+		t.Fatal("an unused login file overrode keyring status")
+	}
+}
