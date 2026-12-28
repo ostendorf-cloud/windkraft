@@ -330,7 +330,11 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return hoststest.Answer{Out: `{"marketplaces":[{"name":"skills","root":"/var/lib/windkraft/.codex/.tmp/marketplaces/skills","marketplaceSource":{"sourceType":"git","source":"https://github.com/acme/skills.git"}}]}`}
 	case cmd == "git -C '/var/lib/windkraft/.codex/.tmp/marketplaces/skills' rev-parse HEAD":
 		return hoststest.Answer{Out: f.marketRevision}
-	case strings.HasPrefix(cmd, "diff -qr --no-dereference --exclude=.git "):
+	case strings.Contains(cmd, "diff -qr --no-dereference --exclude=.git "):
+		// The checkout holds a link, which Codex leaves out of its cache.
+		if !strings.HasPrefix(cmd, "find '/tmp/windkraft-plugin.fixture") || !strings.Contains(cmd, " -type l -delete && diff ") {
+			return hoststest.Answer{Code: 1, Out: "Only in /tmp/windkraft-plugin.fixture: CLAUDE.md"}
+		}
 		if strings.HasSuffix(cmd, "/cache/skills/one/local'") && f.checkout == f.CodexRevision || strings.HasSuffix(cmd, "/cache/skills/two/local'") && f.checkout == f.SecondRevision {
 			return ok
 		}

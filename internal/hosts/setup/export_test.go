@@ -88,3 +88,6 @@ var (
 	WriteScript = writeScript
 	AsUserIn    = asUserIn
 )
+
+// CodexDiff compares the checkout of a plugin with the cache of Codex.
+func CodexDiff(checkout, cache string) string { return codexDiff(checkout, cache) }

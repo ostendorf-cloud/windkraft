@@ -288,6 +288,12 @@ func (st *state) withSource(ctx context.Context, p gen.HostSetupPlugin, use func
 	return errors.New("plugin absent from marketplace")
 }
 
+// codexDiff succeeds when the cache holds the files of the temporary checkout.
+// Codex leaves links out of its cache, so they leave the checkout first.
+func codexDiff(checkout, cache string) string {
+	return "find " + ops.Quote(checkout) + " -type l -delete && diff -qr --no-dereference --exclude=.git " + ops.Quote(checkout) + " " + ops.Quote(cache)
+}
+
 func (st *state) nativeCurrent(ctx context.Context, a download, p gen.HostSetupPlugin, v plugins.Plugin) (bool, error) {
 	current := false
 	err := st.withSource(ctx, p, func(dir, revision, version string) error {
@@ -304,7 +310,7 @@ func (st *state) nativeCurrent(ctx context.Context, a download, p gen.HostSetupP
 			}
 			name, market, _ := strings.Cut(p.Plugin, "@")
 			cache := path.Join(homeDir, ".codex/plugins/cache", market, name, version)
-			have, err := st.h.user(ctx, "diff -qr --no-dereference --exclude=.git "+ops.Quote(dir)+" "+ops.Quote(cache))
+			have, err := st.h.user(ctx, codexDiff(dir, cache))
 			current = have.ExitCode == 0
 			return err
 		}

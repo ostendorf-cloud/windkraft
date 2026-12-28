@@ -803,6 +803,9 @@ func TestCodexRepinsEveryCachedPlugin(t *testing.T) {
 	if r.fake.CodexRevision != want || r.fake.SecondRevision != want {
 		t.Fatalf("cached revisions %q and %q", r.fake.CodexRevision, r.fake.SecondRevision)
 	}
+	if got := r.changedBy(func() { r.mustLogin() }); len(got) != 0 {
+		t.Errorf("unchanged sync changed %v", got)
+	}
 }
 
 func TestNativeSyncRestoresStoredSource(t *testing.T) {
