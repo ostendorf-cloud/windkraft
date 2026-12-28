@@ -102,12 +102,18 @@ func Enabled(dir string) ([]string, error) {
 // session loads the first entry of a plugin in list order that has no
 // projectPath or has the folder of the session as projectPath. The scope does
 // not decide. Verified with Claude Code 2.1.354, which does not document it.
+//
+// A plugin the session cannot load, for example without the manifest of its
+// marketplace, stays enabled and names the reason in errors. Broken hooks or
+// MCP servers of a loaded plugin are not in errors (2.1.354).
 type listEntry struct {
 	ID          string `json:"id"`
 	Version     string `json:"version"`
 	Enabled     bool   `json:"enabled"`
 	InstallPath string `json:"installPath"`
 	ProjectPath string `json:"projectPath"`
+
+	Errors []json.RawMessage `json:"errors"`
 }
 
 // Loaded runs `<binary> plugin list --json` and returns the enabled plugins
@@ -227,6 +233,9 @@ func claudePlugins(data, dir string) ([]Plugin, error) {
 			continue
 		}
 		seen[e.ID] = true
+		if len(e.Errors) > 0 {
+			continue
+		}
 		path := e.InstallPath
 		if path == "" {
 			if installed == nil {

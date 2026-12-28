@@ -73,8 +73,9 @@ func TestLoaded(t *testing.T) {
 	}
 	list := `[
 	 {"id":"cc-plugin-easel@builtin","version":"unknown","enabled":true},
+	 {"id":"broken@m","version":"1","enabled":true,"installPath":` + string(path) + `,"errors":["Marketplace m failed to load: cache-miss"]},
 	 {"id":"off@m","version":"1","enabled":false,"installPath":` + string(path) + `},
-	 {"id":"on@m","version":"abc","enabled":true,"installPath":` + string(path) + `}]`
+	 {"id":"on@m","version":"abc","enabled":true,"installPath":` + string(path) + `,"errors":[]}]`
 	got, err := plugins.Loaded(context.Background(), fake(checks.Output{Stdout: list}, nil), "claude", "")
 	want := []plugins.Plugin{{ID: "on@m", Version: "abc", Skills: []string{"api", "go"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
