@@ -814,3 +814,36 @@ func TestLimitPauseNeedsOneCurrentResetMinute(t *testing.T) {
 	reading("week", short.Add(time.Hour), now)
 	hit(fourth, short.Add(time.Hour), "")
 }
+
+func TestLimitPauseOverlapAndExpiry(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		previous  any
+		remaining time.Duration
+		want      string
+	}{
+		{"different windows", "week", time.Hour, ""},
+		{"legacy pause", nil, time.Hour, ""},
+		{"expired pause", "week", 0, "five_hour"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e, project, _ := reportsEnv(t)
+			_, start := e.running(project.Id)
+			now := e.clock.Now()
+			reset := now.Add(2 * time.Hour)
+			e.exec(`INSERT INTO limit_pauses(account,agent_type,paused_until,limit_window)
+				VALUES ('personal','claude',$1,$2)`, now.Add(tc.remaining), tc.previous)
+			e.exec(`INSERT INTO provider_account_limits(account_id,"window",left_percent,resets_at,observed_at)
+				SELECT id,'five_hour',0,$1,$2 FROM provider_accounts WHERE name='personal'`, reset, now)
+			if err := e.run(engine.RunFinished{UsageLimit: true, UsageLimitUntil: &reset}, start.RunID); err != nil {
+				t.Fatal(err)
+			}
+			var window string
+			if err := e.pool.QueryRow(t.Context(), `SELECT coalesce(limit_window,'') FROM limit_pauses WHERE account='personal'`).Scan(&window); err != nil || window != tc.want {
+				t.Fatalf("window = %q, %v, want %q", window, err, tc.want)
+			}
+		})
+	}
+}

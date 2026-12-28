@@ -54,11 +54,26 @@ func TestLimitPauseWindowMigration(t *testing.T) {
 			t.Fatalf("legacy pause changed: %v", err)
 		}
 	}
+	schema := func() string {
+		t.Helper()
+		var result string
+		if err := conn.QueryRowContext(t.Context(), "SELECT string_agg(line, chr(10) ORDER BY line) FROM ("+schemaQuery+") AS schema_lines").Scan(&result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	original := schema()
+	var upgraded string
 	for i := range 2 {
 		if _, err := provider.UpTo(t.Context(), version); err != nil {
 			t.Fatal(err)
 		}
 		check(true)
+		if i == 0 {
+			upgraded = schema()
+		} else if schema() != upgraded {
+			t.Fatal("second upgrade gave a different schema")
+		}
 		if _, err := conn.ExecContext(t.Context(), `UPDATE limit_pauses SET limit_window='model:'`); err == nil {
 			t.Fatal("accepted empty model key")
 		}
@@ -68,6 +83,9 @@ func TestLimitPauseWindowMigration(t *testing.T) {
 				t.Fatal(err)
 			}
 			check(false)
+			if schema() != original {
+				t.Fatal("down did not restore the schema")
+			}
 			if _, err := conn.ExecContext(t.Context(), `SELECT hit_at FROM limit_pauses`); err == nil {
 				t.Fatal("hit_at survived down")
 			}

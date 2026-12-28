@@ -213,7 +213,7 @@ func TestLimitPauseNeedsANewAcceptedObservation(t *testing.T) {
 		c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat, Limits: map[string][]wire.Limit{"claude": {l}}})
 		recv(t, e.handled, "heartbeat")
 		var n int
-		if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM limit_pauses").Scan(&n); err != nil || n != want {
+		if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM limit_pauses WHERE account='acc' AND agent_type='claude'").Scan(&n); err != nil || n != want {
 			t.Fatalf("after %+v got %d pauses, want %d: %v", l, n, want, err)
 		}
 	}
@@ -228,11 +228,17 @@ func TestLimitPauseNeedsANewAcceptedObservation(t *testing.T) {
 	send(wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: ptr(now.Add(-time.Minute))}, 1)
 	sample := wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ResetsAt: ptr(now.Add(time.Hour))}
 	send(sample, 1)
+	e.exec(`INSERT INTO limit_pauses(account,agent_type,limit_window,hit_at,paused_until)
+		VALUES ('other','claude','five_hour',$1,$2),('acc','codex','five_hour',$1,$2)`, hit, now.Add(time.Hour))
 	before := e.bus.count(events.KindRunner, e.runnerID)
 	wakes := e.reports.wakes.Load()
 	e.clock.Advance(time.Second)
 	sample.ObservedAt = ptr(e.clock.Now())
 	send(sample, 0)
+	var other int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM limit_pauses").Scan(&other); err != nil || other != 2 {
+		t.Fatalf("unrelated pauses = %d, %v", other, err)
+	}
 	if e.bus.count(events.KindRunner, e.runnerID) != before+1 || e.bus.count(events.KindScheduler, uuid.Nil) != 1 || e.reports.wakes.Load() != wakes+1 {
 		t.Fatal("missing refresh after only the observation time changed")
 	}
