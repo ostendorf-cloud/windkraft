@@ -38,7 +38,18 @@ DELETE FROM provider_account_limits
 WHERE account_id = (SELECT id FROM provider_accounts WHERE name = @name)
   AND NOT ("window" = ANY(@windows::text[])) AND observed_at < @older_than::timestamptz;
 
--- name: UpsertProviderLimits :exec
+-- name: LimitWindowAtReset :one
+-- A finish only reports the reset minute. Shared minutes leave the pause on its timer.
+SELECT min(l."window")::text AS limit_window
+FROM provider_account_limits l JOIN provider_accounts a ON a.id = l.account_id
+WHERE a.name = @name AND l.left_percent IS NOT NULL AND l.unavailable IS NULL
+  AND l.observed_at BETWEEN @oldest::timestamptz AND @hit_at::timestamptz
+  AND l.resets_at > @hit_at::timestamptz
+  AND l.resets_at >= @minute_start::timestamptz
+  AND l.resets_at < @minute_end::timestamptz
+HAVING count(*) = 1;
+
+-- name: UpsertProviderLimits :many
 -- The readings of one account. An account can sit on several runners, so a reading is not
 -- replaced by one that has no value, nor by an older one. A reading that is too old to count is.
 INSERT INTO provider_account_limits (account_id, "window", left_percent, resets_at, observed_at, unavailable)
@@ -51,7 +62,8 @@ SET left_percent = EXCLUDED.left_percent, resets_at = EXCLUDED.resets_at,
     observed_at = EXCLUDED.observed_at, unavailable = EXCLUDED.unavailable, updated_at = now()
 WHERE provider_account_limits.left_percent IS NULL
    OR provider_account_limits.observed_at < EXCLUDED.observed_at - make_interval(secs => @max_age_seconds::int)
-   OR (EXCLUDED.left_percent IS NOT NULL AND EXCLUDED.observed_at >= provider_account_limits.observed_at);
+   OR (EXCLUDED.left_percent IS NOT NULL AND EXCLUDED.observed_at >= provider_account_limits.observed_at)
+RETURNING "window";
 
 -- name: ListAccountRunners :many
 -- The runners an account is on, with the sign-in state the runner reported.

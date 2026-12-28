@@ -262,6 +262,39 @@ func (q *Queries) InsertCapacity(ctx context.Context, arg InsertCapacityParams) 
 	return err
 }
 
+const limitWindowAtReset = `-- name: LimitWindowAtReset :one
+SELECT min(l."window")::text AS limit_window
+FROM provider_account_limits l JOIN provider_accounts a ON a.id = l.account_id
+WHERE a.name = $1 AND l.left_percent IS NOT NULL AND l.unavailable IS NULL
+  AND l.observed_at BETWEEN $2::timestamptz AND $3::timestamptz
+  AND l.resets_at > $3::timestamptz
+  AND l.resets_at >= $4::timestamptz
+  AND l.resets_at < $5::timestamptz
+HAVING count(*) = 1
+`
+
+type LimitWindowAtResetParams struct {
+	Name        string
+	Oldest      time.Time
+	HitAt       time.Time
+	MinuteStart time.Time
+	MinuteEnd   time.Time
+}
+
+// A finish only reports the reset minute. Shared minutes leave the pause on its timer.
+func (q *Queries) LimitWindowAtReset(ctx context.Context, arg LimitWindowAtResetParams) (string, error) {
+	row := q.db.QueryRow(ctx, limitWindowAtReset,
+		arg.Name,
+		arg.Oldest,
+		arg.HitAt,
+		arg.MinuteStart,
+		arg.MinuteEnd,
+	)
+	var limit_window string
+	err := row.Scan(&limit_window)
+	return limit_window, err
+}
+
 const listAccountFamilies = `-- name: ListAccountFamilies :many
 SELECT name, family FROM provider_accounts WHERE name = ANY($1::text[])
 `
@@ -895,7 +928,7 @@ func (q *Queries) UpdateProviderAccount(ctx context.Context, arg UpdateProviderA
 	return err
 }
 
-const upsertProviderLimits = `-- name: UpsertProviderLimits :exec
+const upsertProviderLimits = `-- name: UpsertProviderLimits :many
 INSERT INTO provider_account_limits (account_id, "window", left_percent, resets_at, observed_at, unavailable)
 SELECT a.id, l."window", l.left_percent, l.resets_at, l.observed_at, l.unavailable
 FROM provider_accounts a,
@@ -907,6 +940,7 @@ SET left_percent = EXCLUDED.left_percent, resets_at = EXCLUDED.resets_at,
 WHERE provider_account_limits.left_percent IS NULL
    OR provider_account_limits.observed_at < EXCLUDED.observed_at - make_interval(secs => $3::int)
    OR (EXCLUDED.left_percent IS NOT NULL AND EXCLUDED.observed_at >= provider_account_limits.observed_at)
+RETURNING "window"
 `
 
 type UpsertProviderLimitsParams struct {
@@ -917,7 +951,22 @@ type UpsertProviderLimitsParams struct {
 
 // The readings of one account. An account can sit on several runners, so a reading is not
 // replaced by one that has no value, nor by an older one. A reading that is too old to count is.
-func (q *Queries) UpsertProviderLimits(ctx context.Context, arg UpsertProviderLimitsParams) error {
-	_, err := q.db.Exec(ctx, upsertProviderLimits, arg.Limits, arg.Name, arg.MaxAgeSeconds)
-	return err
+func (q *Queries) UpsertProviderLimits(ctx context.Context, arg UpsertProviderLimitsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, upsertProviderLimits, arg.Limits, arg.Name, arg.MaxAgeSeconds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var window string
+		if err := rows.Scan(&window); err != nil {
+			return nil, err
+		}
+		items = append(items, window)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

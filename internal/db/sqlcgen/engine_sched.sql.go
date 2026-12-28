@@ -1721,6 +1721,34 @@ func (q *Queries) NextAttempt(ctx context.Context, sessionID uuid.UUID) (NextAtt
 	return i, err
 }
 
+const releaseLimitPause = `-- name: ReleaseLimitPause :execrows
+DELETE FROM limit_pauses
+WHERE account = $1 AND agent_type = $2 AND limit_window = $3::text
+  AND paused_until > $4::timestamptz AND hit_at < $5::timestamptz
+`
+
+type ReleaseLimitPauseParams struct {
+	Account     string
+	AgentType   string
+	LimitWindow string
+	Now         time.Time
+	ObservedAt  time.Time
+}
+
+func (q *Queries) ReleaseLimitPause(ctx context.Context, arg ReleaseLimitPauseParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseLimitPause,
+		arg.Account,
+		arg.AgentType,
+		arg.LimitWindow,
+		arg.Now,
+		arg.ObservedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const restartUnsentChecks = `-- name: RestartUnsentChecks :exec
 UPDATE checks SET scheduler_resumed_at = now(), updated_at = now() WHERE state = 'pending' AND sent_at IS NULL
 `
@@ -1901,20 +1929,33 @@ func (q *Queries) UnbindWaitingTask(ctx context.Context, arg UnbindWaitingTaskPa
 }
 
 const upsertLimitPause = `-- name: UpsertLimitPause :exec
-INSERT INTO limit_pauses (account, agent_type, paused_until)
-VALUES ($1, $2, $3)
+INSERT INTO limit_pauses (account, agent_type, paused_until, hit_at, limit_window)
+VALUES ($1, $2, $3, $4::timestamptz, $5)
 ON CONFLICT (account, agent_type) DO UPDATE
-SET paused_until = GREATEST(limit_pauses.paused_until, EXCLUDED.paused_until), updated_at = now()
+SET paused_until = GREATEST(limit_pauses.paused_until, EXCLUDED.paused_until),
+    hit_at = GREATEST(limit_pauses.hit_at, EXCLUDED.hit_at),
+    limit_window = CASE WHEN limit_pauses.paused_until <= EXCLUDED.hit_at
+                         OR limit_pauses.limit_window = EXCLUDED.limit_window
+                        THEN EXCLUDED.limit_window END,
+    updated_at = now()
 `
 
 type UpsertLimitPauseParams struct {
 	Account     string
 	AgentType   string
 	PausedUntil time.Time
+	HitAt       time.Time
+	LimitWindow *string
 }
 
 func (q *Queries) UpsertLimitPause(ctx context.Context, arg UpsertLimitPauseParams) error {
-	_, err := q.db.Exec(ctx, upsertLimitPause, arg.Account, arg.AgentType, arg.PausedUntil)
+	_, err := q.db.Exec(ctx, upsertLimitPause,
+		arg.Account,
+		arg.AgentType,
+		arg.PausedUntil,
+		arg.HitAt,
+		arg.LimitWindow,
+	)
 	return err
 }
 

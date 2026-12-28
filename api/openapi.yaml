@@ -226,7 +226,9 @@ info:
     fresh session there.
 
     A usage limit pauses the agent type for every runner with the same
-    `account` until the reset time, at most 7 days from now. A later pause never
+    `account` until the reset time, at most 7 days from now. A fresh reading after the latest hit
+    can end the pause early if it shows quota left in the window uniquely
+    identified by the reported reset minute. A later pause never
     shortens a longer one. Resuming the scheduler clears the pauses that have
     ended and no other.
 
@@ -8840,7 +8842,7 @@ components:
         running: { type: integer }
     LimitPause:
       type: object
-      description: No run of this agent type starts on a runner with this account before `paused_until`.
+      description: Runs of this agent type on this account pause until `paused_until` unless a fresh reading shows quota left in the affected window sooner.
       required: [account, agent_type, paused_until]
       properties:
         account: { type: string, example: personal }
@@ -8993,7 +8995,7 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: Set while a usage limit pause applies to the account. Read only.
+          description: Expiry of the current usage limit pause. A fresh reading with quota left in the affected window can end it sooner. Read only.
         blocked_by:
           type: string
           nullable: true

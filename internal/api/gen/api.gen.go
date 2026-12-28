@@ -4945,7 +4945,7 @@ type LimitActivity struct {
 	To       time.Time       `json:"to"`
 }
 
-// LimitPause No run of this agent type starts on a runner with this account before `paused_until`.
+// LimitPause Runs of this agent type on this account pause until `paused_until` unless a fresh reading shows quota left in the affected window sooner.
 type LimitPause struct {
 	// Account Example: personal
 	Account string `json:"account"`
@@ -6406,7 +6406,7 @@ type ProviderAccount struct {
 	// Name Example: claude-a
 	Name string `json:"name"`
 
-	// PausedUntil Set while a usage limit pause applies to the account. Read only.
+	// PausedUntil Expiry of the current usage limit pause. A fresh reading with quota left in the affected window can end it sooner. Read only.
 	PausedUntil *time.Time `json:"paused_until"`
 
 	// Provider The agent program the account signs in with. It follows from the family. Read only.

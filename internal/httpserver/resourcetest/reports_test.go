@@ -776,3 +776,41 @@ func TestEveryRunHasItsOwnReadToken(t *testing.T) {
 		t.Errorf("two runs share a read token: %q", second.ReadToken)
 	}
 }
+
+func TestLimitPauseNeedsOneCurrentResetMinute(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	_, first := e.running(project.Id)
+	_, second := e.running(project.Id)
+	_, third := e.running(project.Id)
+	_, fourth := e.running(project.Id)
+	now := e.clock.Now()
+	reset := now.Add(9 * 24 * time.Hour).Truncate(time.Minute)
+	short := now.Add(time.Hour).Truncate(time.Minute)
+	reading := func(window string, at, observed time.Time) {
+		e.exec(`INSERT INTO provider_account_limits(account_id,"window",left_percent,resets_at,observed_at)
+			SELECT id,$1,40,$2,$3 FROM provider_accounts WHERE name='personal'
+			ON CONFLICT (account_id,"window") DO UPDATE SET resets_at=$2,observed_at=$3`, window, at, observed)
+	}
+	hit := func(run engine.RunStart, at time.Time, want string) {
+		t.Helper()
+		if err := e.run(engine.RunFinished{UsageLimit: true, UsageLimitUntil: &at}, run.RunID); err != nil {
+			t.Fatal(err)
+		}
+		var window string
+		var cutoff, deadline time.Time
+		if err := e.pool.QueryRow(t.Context(), `SELECT coalesce(limit_window,''),hit_at,paused_until FROM limit_pauses WHERE account='personal'`).Scan(&window, &cutoff, &deadline); err != nil || window != want || cutoff.Sub(e.clock.Now()).Abs() > time.Microsecond || deadline.Sub(now.Add(engine.MaxLimitPause)).Abs() > time.Microsecond {
+			t.Fatalf("pause = %q, %v, %v, %v, want %q at %v with original cap", window, cutoff, deadline, err, want, e.clock.Now())
+		}
+		e.clock.Advance(time.Minute)
+	}
+	reading("five_hour", reset.Add(53*time.Second), now)
+	reading("week", reset, now.Add(-7*time.Hour))
+	hit(first, reset, "five_hour")
+	reading("five_hour", short, now)
+	hit(second, short, "five_hour")
+	reading("week", short, now)
+	hit(third, short, "")
+	reading("week", short.Add(time.Hour), now)
+	hit(fourth, short.Add(time.Hour), "")
+}

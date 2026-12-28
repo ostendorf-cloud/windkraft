@@ -243,10 +243,20 @@ WHERE r.state IN ('starting', 'running');
 SELECT paused_until FROM limit_pauses WHERE account = @account AND agent_type = @agent_type;
 
 -- name: UpsertLimitPause :exec
-INSERT INTO limit_pauses (account, agent_type, paused_until)
-VALUES (@account, @agent_type, @paused_until)
+INSERT INTO limit_pauses (account, agent_type, paused_until, hit_at, limit_window)
+VALUES (@account, @agent_type, @paused_until, @hit_at::timestamptz, sqlc.narg(limit_window))
 ON CONFLICT (account, agent_type) DO UPDATE
-SET paused_until = GREATEST(limit_pauses.paused_until, EXCLUDED.paused_until), updated_at = now();
+SET paused_until = GREATEST(limit_pauses.paused_until, EXCLUDED.paused_until),
+    hit_at = GREATEST(limit_pauses.hit_at, EXCLUDED.hit_at),
+    limit_window = CASE WHEN limit_pauses.paused_until <= EXCLUDED.hit_at
+                         OR limit_pauses.limit_window = EXCLUDED.limit_window
+                        THEN EXCLUDED.limit_window END,
+    updated_at = now();
+
+-- name: ReleaseLimitPause :execrows
+DELETE FROM limit_pauses
+WHERE account = @account AND agent_type = @agent_type AND limit_window = @limit_window::text
+  AND paused_until > @now::timestamptz AND hit_at < @observed_at::timestamptz;
 
 -- name: DeleteExpiredLimitPauses :exec
 DELETE FROM limit_pauses WHERE paused_until <= @now::timestamptz;
