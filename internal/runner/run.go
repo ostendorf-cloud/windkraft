@@ -1326,7 +1326,19 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 	_ = os.Remove(prep.ResultFile)
 
 	allow := r.envAllow(adapter)
-	env := loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID))
+	base := r.o.Workspace.BaseEnv()
+	// Resolve the host login before adding any values from the run.
+	var home string
+	if f.AgentType == gen.Codex {
+		login := loginEnv(adapter, statusEnv(base, allow))
+		if box == nil {
+			home = agent.CodexHome(login)
+		} else {
+			// The box already maps the login, including the default under HOME.
+			home = lookupEnv(login)("CODEX_HOME")
+		}
+	}
+	var telemetry []string
 	done := func() {}
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
@@ -1335,15 +1347,19 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 			run.log.Warn("the agent runs without usage collection", "error", err.Error())
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
-			if telemetry := adapter.TelemetryEnv(sink.Endpoint()); len(telemetry) > 0 {
+			telemetry = adapter.TelemetryEnv(sink.Endpoint())
+			if len(telemetry) > 0 {
 				run.keepMeta(func(m *runMeta) { m.SkillsCollected = true })
-				env = loginEnv(adapter, agentEnv(r.o.Workspace.BaseEnv(), allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, telemetry...))
 			}
 		}
 	}
+	env := loginEnv(adapter, agentEnv(base, allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, telemetry...))
 	var cmd *boundary.Command
 	var err error
 	if box != nil {
+		if f.AgentType == gen.Codex {
+			env = withCodexHome(env, home)
+		}
 		// The program of the command, where the adapter names another one.
 		program := *box
 		program.addAgent(ctx, r.o.Workspace.BaseEnv(), command.Path)
@@ -1355,14 +1371,15 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		cmd, err = box.command(ctx, prep.Worktree, env, command.Path, command.Args...)
 	} else {
 		if f.AgentType == gen.Codex {
-			local, cleanup, err := r.privateCodexHome(env)
+			var finish finishHome
+			home, finish, err = r.openCodexHome(home, false)
 			if err != nil {
 				done()
 				return nil, nil, err
 			}
-			env = local
+			env = withCodexHome(env, home)
 			end := done
-			done = func() { cleanup(); end() }
+			done = func() { _ = finish(true); end() }
 		}
 		cmd, err = boundary.None{}.Command(ctx, boundary.Box{Dir: prep.Worktree, Env: env}, command.Path, command.Args...)
 	}
@@ -1371,7 +1388,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		return nil, nil, fmt.Errorf("build the box of the agent: %w", err)
 	}
 	if credential != nil && f.AgentType == gen.Codex {
-		*credential = commandCredential(env, box)
+		*credential = commandCredential(env, home, box)
 	}
 	return cmd, done, nil
 }

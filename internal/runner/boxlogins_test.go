@@ -363,11 +363,11 @@ func TestDirectCodexHomes(t *testing.T) {
 	var all logins
 	open := func(create bool) (string, finishHome) {
 		t.Helper()
-		local, done, err := all.privateHome(t.TempDir(), []string{"CODEX_HOME=" + dir}, create, slog.New(slog.DiscardHandler))
+		local, done, err := all.privateHome(t.TempDir(), dir, create, slog.New(slog.DiscardHandler))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return lookupEnv(local)("CODEX_HOME"), done
+		return local, done
 	}
 	put := func(path, data string) {
 		t.Helper()
@@ -450,7 +450,7 @@ func TestCodexRejectionUsesTheCommandCopy(t *testing.T) {
 	put(`{"OPENAI_API_KEY":"fresh"}`)
 	fresh := credentialID(env)
 	var gate loginGate
-	gate.reject("", commandCredential(env, &runBox{logins: b}).id, fresh)
+	gate.reject("", commandCredential(env, "", &runBox{logins: b}).id, fresh)
 	if old == fresh || gate.snapshot("").id != old {
 		t.Fatal("rejected the host instead of the private copy")
 	}
@@ -464,22 +464,22 @@ func TestCodexLaunchCredential(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	env := []string{"CODEX_HOME=" + dir}
-	if commandCredential(env, nil).incomplete {
+	if commandCredential(env, dir, nil).incomplete {
 		t.Fatal("a missing file prevented a non-file login")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(`{"auth_mode":"chatgpt"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !commandCredential(env, nil).incomplete {
+	if !commandCredential(env, dir, nil).incomplete {
 		t.Fatal("accepted a tokenless file")
 	}
-	if key := commandCredential(append(env, "CODEX_API_KEY=synthetic"), nil); key.incomplete || key.id == ([32]byte{}) {
+	if key := commandCredential(append(env, "CODEX_API_KEY=synthetic"), dir, nil); key.incomplete || key.id == ([32]byte{}) {
 		t.Fatal("ignored the environment key")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(`cli_auth_credentials_store = "keyring"`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if commandCredential(env, nil).incomplete {
+	if commandCredential(env, dir, nil).incomplete {
 		t.Fatal("a stale file prevented an explicit keyring login")
 	}
 }

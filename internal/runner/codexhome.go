@@ -26,22 +26,38 @@ func (r *Runner) privateCodexHome(env []string) ([]string, func(), error) {
 type finishHome func(success bool) error
 
 func (r *Runner) prepareCodexHome(env []string, create bool) ([]string, finishHome, error) {
-	parent := filepath.Join(r.o.Workspace.Root(), signInHomes)
-	if err := os.MkdirAll(parent, 0o700); err != nil {
+	home, finish, err := r.openCodexHome(agent.CodexHome(env), create)
+	if err != nil {
 		return nil, nil, err
 	}
-	return r.logins.privateHome(parent, env, create, r.log)
+	return withCodexHome(env, home), finish, nil
+}
+
+func withCodexHome(env []string, home string) []string {
+	env = without(env, []string{"CODEX_HOME"})
+	if home == "" {
+		return env
+	}
+	return append(env, "CODEX_HOME="+home)
+}
+
+func (r *Runner) openCodexHome(dir string, create bool) (string, finishHome, error) {
+	parent := filepath.Join(r.o.Workspace.Root(), signInHomes)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return "", nil, err
+	}
+	return r.logins.privateHome(parent, dir, create, r.log)
 }
 
 // SignInCodex runs the standalone runner sign-in command with a private login.
 // The command may run alongside the service, so only auth.lock is shared.
 func SignInCodex(cmd *exec.Cmd) error {
 	var l logins
-	local, done, err := l.privateHome("", cmd.Env, true, slog.New(slog.DiscardHandler))
+	local, done, err := l.privateHome("", agent.CodexHome(cmd.Env), true, slog.New(slog.DiscardHandler))
 	if err != nil {
 		return err
 	}
-	cmd.Env = local
+	cmd.Env = withCodexHome(cmd.Env, local)
 	err = cmd.Run()
 	if installErr := done(err == nil); installErr != nil {
 		return installErr
@@ -49,30 +65,29 @@ func SignInCodex(cmd *exec.Cmd) error {
 	return err
 }
 
-func (l *logins) privateHome(parent string, env []string, create bool, log *slog.Logger) ([]string, finishHome, error) {
-	dir := agent.CodexHome(env)
+func (l *logins) privateHome(parent, dir string, create bool, log *slog.Logger) (string, finishHome, error) {
 	if !filepath.IsAbs(dir) {
-		return nil, nil, errors.New("the Codex login directory must be absolute")
+		return "", nil, errors.New("the Codex login directory must be absolute")
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, nil, err
+		return "", nil, err
 	}
 	if agent.CodexKeyring(dir) {
-		return env, func(bool) error { return nil }, nil
+		return dir, func(bool) error { return nil }, nil
 	}
 	// The first run must create its transcript in the same place resume reads.
 	if err := os.MkdirAll(filepath.Join(dir, "sessions"), 0o700); err != nil {
-		return nil, nil, err
+		return "", nil, err
 	}
 	home, err := os.MkdirTemp(parent, "codex-")
 	if err != nil {
-		return nil, nil, err
+		return "", nil, err
 	}
 	cleanup := func() { _ = os.RemoveAll(home) }
 	entries, err := os.ReadDir(dir)
 	if err != nil && !os.IsNotExist(err) {
 		cleanup()
-		return nil, nil, err
+		return "", nil, err
 	}
 	for _, entry := range entries {
 		name := entry.Name()
@@ -81,15 +96,15 @@ func (l *logins) privateHome(parent string, env []string, create bool, log *slog
 		}
 		if err := os.Symlink(filepath.Join(dir, name), filepath.Join(home, name)); err != nil {
 			cleanup()
-			return nil, nil, err
+			return "", nil, err
 		}
 	}
 	b, err := l.add(home, []loginFile{{host: filepath.Join(dir, "auth.json"), name: "auth.json", codex: true, create: create}}, log)
 	if err != nil {
 		cleanup()
-		return nil, nil, err
+		return "", nil, err
 	}
-	return append(without(env, []string{"CODEX_HOME"}), "CODEX_HOME="+home), func(success bool) error {
+	return home, func(success bool) error {
 		defer cleanup()
 		if !create {
 			l.remove(b)

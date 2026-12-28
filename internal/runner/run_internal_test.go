@@ -258,3 +258,65 @@ func TestOnlyARunnerWithoutABoxWarnsOfLongTemporaryFolders(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexHomeIgnoresRunEnvironment(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"default", "custom", "named"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			w, err := workspace.New(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			home, added := t.TempDir(), t.TempDir()
+			base := []string{"HOME=" + home}
+			dir := filepath.Join(home, ".codex")
+			var adapter agent.Codex
+			if kind != "default" {
+				dir = t.TempDir()
+				base = append(base, "CODEX_HOME="+dir)
+			}
+			if kind == "named" {
+				dir = t.TempDir()
+				adapter.Dir = dir
+			}
+			w.Environ = func() []string { return base }
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "auth.json"), []byte(`{"auth_mode":"chatgpt"}`), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			r := &Runner{o: Options{Workspace: w}, log: slog.New(slog.DiscardHandler)}
+			prep := workspace.Prepared{Worktree: home, EnvFileVar: "CODEX_HOME", EnvFile: added}
+			start := &wire.Start{AgentType: "codex", RunID: uuid.New(), ReadToken: "synthetic"}
+			box := &runBox{sandbox: boundary.None{}, realHome: home, taskHome: t.TempDir()}
+			command := agent.Command{Path: "codex"}
+			boxed, closeBox, err := r.agentCommand(t.Context(), newTestRun(t, 10), start, adapter, prep, box, command, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer closeBox()
+			if agent.CodexHome(boxed.Env) != dir {
+				t.Fatal("run environment redirected the boxed command")
+			}
+
+			var cred launchCredential
+			cmd, done, err := r.agentCommand(t.Context(), newTestRun(t, 10), start, adapter, prep, nil, command, &cred)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer done()
+			local := agent.CodexHome(cmd.Env)
+			if !cred.incomplete || local == added || local == dir {
+				t.Fatal("command did not check a private copy of the runner login")
+			}
+			if _, err := os.Stat(filepath.Join(local, "auth.json")); err != nil {
+				t.Fatal(err)
+			}
+			if entries, err := os.ReadDir(added); err != nil || len(entries) != 0 {
+				t.Fatal("run environment redirected login preparation")
+			}
+		})
+	}
+}

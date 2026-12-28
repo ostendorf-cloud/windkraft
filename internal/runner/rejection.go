@@ -52,9 +52,11 @@ type launchCredential struct {
 	incomplete bool
 }
 
-func credentialID(env []string) [sha256.Size]byte { return commandCredential(env, nil).id }
+func credentialID(env []string) [sha256.Size]byte {
+	return commandCredential(env, agent.CodexHome(env), nil).id
+}
 
-func commandCredential(env []string, box *runBox) launchCredential {
+func commandCredential(env []string, dir string, box *runBox) launchCredential {
 	if key := strings.TrimSpace(lookupEnv(env)("CODEX_API_KEY")); key != "" {
 		return launchCredential{id: sha256.Sum256([]byte(key))}
 	}
@@ -73,7 +75,7 @@ func commandCredential(env []string, box *runBox) launchCredential {
 		defer func() { _ = root.Close() }()
 		return fileCredential(boundedLogin(root, file.name))
 	}
-	if dir := agent.CodexHome(env); dir != "" && !agent.CodexKeyring(dir) {
+	if dir != "" && !agent.CodexKeyring(dir) {
 		return fileCredential(hostLogin(filepath.Join(dir, "auth.json")))
 	}
 	return launchCredential{}
