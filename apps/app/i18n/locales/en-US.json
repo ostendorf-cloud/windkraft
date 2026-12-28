@@ -801,7 +801,7 @@
       },
       "hints": {
         "full": "Can read and change everything available to personal tokens.",
-        "read": "Can read recordings and conversations, but cannot make changes or see runner sign-in codes.",
+        "read": "Can read everything a full access token can read, including recordings and the orchestrator conversation. Cannot make changes or see runner sign-in links or codes.",
         "create_tasks": "Can list projects and file tasks with basic fields. A new task can start an agent run."
       }
     },

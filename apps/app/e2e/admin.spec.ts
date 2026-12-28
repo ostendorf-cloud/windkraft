@@ -703,7 +703,9 @@ test.describe('API tokens', () => {
     const access = dialog.getByLabel('Access')
     await expect(access).toHaveValue('full')
     await access.selectOption('read')
-    await expect(dialog).toContainText('Can read recordings and conversations')
+    await expect(dialog).toContainText(
+      'Can read everything a full access token can read, including recordings and the orchestrator conversation',
+    )
     await dialog.getByLabel('Name').fill('claude')
     await expect(dialog.getByLabel('Expires')).toHaveValue('90')
     await dialog.getByLabel('Expires').selectOption('30')

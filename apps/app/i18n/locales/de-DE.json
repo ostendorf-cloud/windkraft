@@ -797,12 +797,12 @@
       "kinds": {
         "full": "Voller Zugriff",
         "read": "Nur lesen",
-        "create_tasks": "Aufgaben erstellen"
+        "create_tasks": "Aufgaben anlegen"
       },
       "hints": {
         "full": "Darf alles lesen und ändern, was mit einem persönlichen Token möglich ist.",
-        "read": "Darf auch Aufzeichnungen und Gespräche lesen. Änderungen und Anmeldecodes für Runner sind gesperrt.",
-        "create_tasks": "Darf Projekte auflisten und Aufgaben mit wenigen Angaben erstellen. Eine neue Aufgabe kann einen Agentenlauf starten."
+        "read": "Darf alles lesen, was ein Token mit vollem Zugriff lesen darf, auch Aufzeichnungen und die Unterhaltung mit dem Orchestrator. Darf nichts ändern und sieht keine Links oder Codes zur Anmeldung eines Runners.",
+        "create_tasks": "Darf Projekte auflisten und Aufgaben mit wenigen Angaben anlegen. Eine neue Aufgabe kann einen Agentenlauf starten."
       }
     },
     "budgets": {

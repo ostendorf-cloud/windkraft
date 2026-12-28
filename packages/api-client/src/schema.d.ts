@@ -1314,12 +1314,12 @@ export interface paths {
         put?: never;
         /**
          * Create a task
-         * @description A `create_tasks` token may set only project_id, title, description, priority and state (`new` or `backlog`).
-         *     Creates a task in state `new`. The scheduler starts it at
+         * @description Creates a task in state `new`. The scheduler starts it at
          *     `entry_step_key`, or at the first step of its workflow when none is
          *     given. The workflow is the one `workflow_id` names, else the one of the
          *     project. Set `state` to `backlog` to park it. `activate` makes such a
          *     task `new`.
+         *     A `create_tasks` token may set only project_id, title, description, priority and state (`new` or `backlog`).
          */
         post: operations["createTask"];
         delete?: never;

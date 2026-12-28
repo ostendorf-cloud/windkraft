@@ -155,22 +155,35 @@ func TestPersonalRoutesFollowTheContract(t *testing.T) {
 
 func TestTokenAccess(t *testing.T) {
 	t.Parallel()
+	const (
+		allowed    = ""
+		readOnly   = "This token is read only"
+		createOnly = "This token may only list projects and create tasks"
+		forbidden  = "This token may not use this route"
+	)
 	for _, tc := range []struct {
 		method, pattern string
-		read, create    bool
+		read, create    string
 	}{
-		{"GET", "GET /v1/me/token", true, true},
-		{"HEAD", "GET /v1/projects", true, true},
-		{"GET", "GET /v1/tasks", true, false},
-		{"POST", "POST /v1/tasks", false, true},
-		{"POST", "POST /v1/push/subscriptions", false, false},
-		{"DELETE", "DELETE /v1/push/subscriptions/{push_subscription_id}", false, false},
-		{"GET", "GET /v1/runners/{runner_id}/sign-ins/{sign_in_id}", false, false},
-		{"GET", "", false, false},
+		{"GET", "GET /v1/me/token", allowed, allowed},
+		{"HEAD", "GET /v1/projects", allowed, allowed},
+		{"GET", "GET /v1/tasks", allowed, createOnly},
+		{"POST", "POST /v1/tasks", readOnly, allowed},
+		{"POST", "POST /v1/push/subscriptions", readOnly, createOnly},
+		{"DELETE", "DELETE /v1/push/subscriptions/{push_subscription_id}", readOnly, createOnly},
+		{"GET", "GET /v1/runners/{runner_id}/sign-ins/{sign_in_id}", forbidden, createOnly},
+		{"GET", "", forbidden, createOnly},
 	} {
-		for access, want := range map[gen.ApiTokenAccess]bool{"full": true, "read": tc.read, "create_tasks": tc.create, "": false, "unknown": false} {
-			if (tokenAccess(access, tc.method, tc.pattern) == nil) != want {
-				t.Errorf("%q %s %s: want allowed %t", access, tc.method, tc.pattern, want)
+		for access, want := range map[gen.ApiTokenAccess]string{
+			"full": allowed, "read": tc.read, "create_tasks": tc.create, "": forbidden, "unknown": forbidden,
+		} {
+			got := tokenAccess(access, tc.method, tc.pattern)
+			if want == allowed {
+				if got != nil {
+					t.Errorf("%q %s %s: unexpected refusal: %v", access, tc.method, tc.pattern, got)
+				}
+			} else if got == nil || got.Code != gen.Forbidden || got.Title != want {
+				t.Errorf("%q %s %s: got %v, want forbidden with title %q", access, tc.method, tc.pattern, got, want)
 			}
 		}
 	}

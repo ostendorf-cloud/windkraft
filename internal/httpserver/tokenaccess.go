@@ -13,6 +13,9 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
+// Keep this list independent so that granting a route to runs or the
+// orchestrator cannot grant it to read-only tokens. Unlisted routes,
+// including future ones, stay closed.
 var tokenReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/projects/{project_id}/concept":              true,
 	"GET " + apiBasePath + "/decisions":                                  true,
@@ -85,6 +88,7 @@ var tokenReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/orchestrator/rules":                         true,
 }
 
+// Tokens for creating tasks cannot use any unlisted route, including new ones.
 var tokenCreateTasksRoutes = map[string]bool{
 	"GET " + apiBasePath + "/me/token": true,
 	"GET " + apiBasePath + "/projects": true,
@@ -115,6 +119,7 @@ func tokenAccess(access gen.ApiTokenAccess, method, pattern string) *problem.Err
 	return ErrForbidden
 }
 
+// Compare with a copy of only the allowed fields so new fields are refused by default.
 func tokenFields(next gen.StrictHandlerFunc, _ string) gen.StrictHandlerFunc {
 	return func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		if req, ok := request.(gen.CreateTaskRequestObject); ok && auth.APITokenAccess(ctx) == gen.AccessCreateTasks {
