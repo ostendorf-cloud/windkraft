@@ -107,19 +107,7 @@ func TestRealClaudeAccountSharesThePluginsOfTheHost(t *testing.T) {
 	if err := exec.CommandContext(t.Context(), path, "--version").Run(); err != nil { //nolint:gosec // the program of the test
 		t.Skipf("claude does not run: %v", err)
 	}
-	market := t.TempDir()
-	for name, content := range map[string]string{
-		".claude-plugin/marketplace.json":   `{"name":"local","owner":{"name":"test"},"plugins":[{"name":"shared","source":"./shared"}]}`,
-		"shared/.claude-plugin/plugin.json": `{"name":"shared","version":"1.0.0"}`,
-	} {
-		file := filepath.Join(market, name)
-		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	market := localPlugin(t)
 	home := t.TempDir()
 	run(t, hostEnv(home), path, "plugin", "marketplace", "add", market)
 	run(t, hostEnv(home), path, "plugin", "install", "shared@local")
@@ -154,5 +142,40 @@ func TestRealClaudeFirstStartOfAnAccount(t *testing.T) {
 	t.Logf("dialogs seen: %v, end: %s", dialogs, end)
 	if slices.Contains(dialogs, "theme") || slices.Contains(dialogs, "workspace trust") || (end != "blocked: not logged in" && end != "working") {
 		t.Fatalf("dialogs %v, end %q; the last screen:\n%s", dialogs, end, screen)
+	}
+}
+
+func localPlugin(t *testing.T) string {
+	t.Helper()
+	market := t.TempDir()
+	for name, content := range map[string]string{
+		".claude-plugin/marketplace.json":   `{"name":"local","owner":{"name":"test"},"plugins":[{"name":"shared","source":"./shared"}]}`,
+		"shared/.claude-plugin/plugin.json": `{"name":"shared","version":"1.0.0"}`,
+	} {
+		file := filepath.Join(market, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return market
+}
+
+func TestRealCodexAccountSharesThePluginsOfTheHost(t *testing.T) {
+	path := realProgram(t, "codex")
+	home := t.TempDir()
+	env := hostEnv(home)
+	run(t, env, path, "plugin", "marketplace", "add", localPlugin(t))
+	run(t, env, path, "plugin", "add", "shared@local")
+	dir, warnings, err := accounts.Prepare(home, gen.Codex, "work-2", t.TempDir())
+	if err != nil || len(warnings) > 0 {
+		t.Fatal(err, warnings)
+	}
+	out := run(t, agent.Codex{Dir: dir}.LoginEnv(env), path, "plugin", "list", "--json", "--disable", "remote_plugin")
+	if !strings.Contains(out, "shared@local") || !strings.Contains(out, "1.0.0") {
+		t.Fatalf("inventory %s", out)
 	}
 }

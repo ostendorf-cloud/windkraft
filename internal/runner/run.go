@@ -1163,16 +1163,24 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		run.log.Warn("the plugins of the repository cannot be read", "error", err)
 		enabled = nil
 	}
-	newExec := r.o.PluginExec
-	if newExec == nil {
-		newExec = func(dir string) checks.Exec {
-			return checks.WithEnvironment(dir, time.Minute, loginEnv(adapter, r.o.Workspace.BaseEnv()))
-		}
-	}
-	exec := newExec(prep.Worktree)
-	if box != nil && r.o.PluginExec == nil {
+	var exec checks.Exec
+	switch {
+	case r.o.PluginExec != nil:
+		exec = r.o.PluginExec(prep.Worktree)
+	case box != nil:
 		// The program reads what the repository says, so it runs in the box.
 		exec = box.exec(loginEnv(adapter, r.o.Workspace.BaseEnv()), prep.Worktree, time.Minute)
+	default:
+		env := r.signInEnv(adapter)
+		if adapter.Type() == gen.Codex {
+			var finish func()
+			env, finish, err = r.privateCodexHome(env)
+			if err != nil {
+				return nil, fmt.Errorf("prepare the Codex login for plugin inventory: %w", err)
+			}
+			defer finish()
+		}
+		exec = checks.WithEnvironment(prep.Worktree, time.Minute, env)
 	}
 	loaded, err := plugins.Inventory(ctx, exec, string(adapter.Type()), lister.PluginBinary(), prep.Worktree)
 	if err != nil {
