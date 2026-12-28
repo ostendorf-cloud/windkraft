@@ -106,13 +106,16 @@ func main() {
 		}
 	}
 	scripted, noCommit := "", false
+	usage := "Claude usage limit reached. Your limit will reset at 3pm (UTC)."
 	if dir := os.Getenv("FAKE_AGENT_DIR"); dir != "" {
 		e := nextEntry(dir, brief)
 		mode, scripted, noCommit = e.Mode, e.Result, e.NoCommit
 		if e.Mode == "" {
 			mode = "ok"
 		}
-		if e.Output != "" {
+		if e.Output != "" && mode == "usage" {
+			usage = e.Output
+		} else if e.Output != "" {
 			fmt.Println(e.Output)
 		}
 	}
@@ -381,11 +384,11 @@ func main() {
 		endTurn()
 		time.Sleep(time.Hour)
 	case "usage":
-		fmt.Println("Claude usage limit reached. Your limit will reset at 3pm (UTC).")
+		fmt.Println(usage)
 		time.Sleep(time.Hour)
 	case "usage_chatty":
 		// The limit line is old news: the agent keeps printing and never goes quiet.
-		fmt.Println("Claude usage limit reached. Your limit will reset at 3pm (UTC).")
+		fmt.Println(usage)
 		for {
 			fmt.Println("still working")
 			time.Sleep(50 * time.Millisecond)

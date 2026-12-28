@@ -205,7 +205,7 @@ func TestLimitPauseNeedsANewAcceptedObservation(t *testing.T) {
 			VALUES ('acc','claude','five_hour',$1,$2)`, e.clock.Now(), e.clock.Now().Add(12*time.Hour))
 	}
 	pause()
-	e.clock.Advance(7 * time.Hour)
+	e.clock.Advance(time.Second)
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
 	send := func(l wire.Limit, want int) {
@@ -217,8 +217,14 @@ func TestLimitPauseNeedsANewAcceptedObservation(t *testing.T) {
 			t.Fatalf("after %+v got %d pauses, want %d: %v", l, n, want, err)
 		}
 	}
+	send(wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: ptr(hit.Add(-time.Minute))}, 1)
+	send(wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: &hit}, 1)
+	e.clock.Advance(7 * time.Hour)
+	// The seven-hour jump also expires the runner heartbeat timeout.
+	c, _ = e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
 	now := e.clock.Now()
-	for _, at := range []*time.Time{ptr(hit.Add(-time.Minute)), &hit, ptr(hit.Add(time.Minute)), nil, ptr(now.Add(time.Hour))} {
+	for _, at := range []*time.Time{ptr(hit.Add(time.Minute)), nil, ptr(now.Add(time.Hour))} {
 		send(wire.Limit{Window: "five_hour", LeftPercent: ptr(80), ObservedAt: at}, 1)
 	}
 	send(wire.Limit{Window: "week", LeftPercent: ptr(80), ObservedAt: &now}, 1)

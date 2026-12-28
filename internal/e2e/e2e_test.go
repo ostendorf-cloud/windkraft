@@ -694,13 +694,13 @@ func TestAServerRestartInTheMiddleOfARunIsRecoveredFromTheDatabase(t *testing.T)
 }
 
 func TestFreshQuotaEndsOnlyTheCurrentLimitPause(t *testing.T) {
-	// The fake agent reports 3pm UTC. Use one clock for the finish and the heartbeat.
-	w := newWorldWithClock(t, 1, gen.Claude, &clock{t: time.Now().UTC().Truncate(24 * time.Hour).Add(12 * time.Hour)})
+	// The runner checks for quiet output on a real ticker. Keep both clock
+	// advances behind it and use whole seconds for the database round trip.
+	start := time.Now().UTC().Truncate(time.Second).Add(-2 * time.Second)
+	w := newWorldWithClock(t, 1, gen.Claude, &clock{t: start})
 	ctx := t.Context()
-	reset := agent.DetectUsageLimit([]byte("Claude usage limit reached. Your limit will reset at 3pm (UTC)."), w.clock.Now()).Until
-	if reset == nil {
-		t.Fatal("missing fake reset")
-	}
+	reset := start.Add(3 * time.Hour)
+	limit := agentEntry{Mode: "usage", Output: fmt.Sprintf("Claude usage limit reached|%d", reset.Unix())}
 	// Another runner can read the same account without read access.
 	reader := post[gen.RunnerWithToken](w, "/runners", map[string]any{
 		"name": "reader", "enabled": true, "read_access": false,
@@ -739,15 +739,15 @@ func TestFreshQuotaEndsOnlyTheCurrentLimitPause(t *testing.T) {
 		})
 	}
 	left, at := 100, w.clock.Now()
-	sample := wire.Limit{Window: "five_hour", LeftPercent: &left, ObservedAt: &at, ResetsAt: reset}
+	sample := wire.Limit{Window: "five_hour", LeftPercent: &left, ObservedAt: &at, ResetsAt: &reset}
 	beat(98, sample)
-	w.script(agentEntry{Mode: "usage"}, agentEntry{Mode: "usage"}, ok(questionsResult))
+	w.script(limit, limit, ok(questionsResult))
 	task := w.newTask("Early reset")
 	paused := func() bool {
 		s := get[gen.Scheduler](w, "/scheduler")
 		for _, a := range get[gen.ProviderAccountList](w, "/provider-accounts").Items {
 			if a.Name == "personal" {
-				return len(s.LimitPauses) == 1 && a.PausedUntil != nil && a.PausedUntil.Equal(*reset)
+				return len(s.LimitPauses) == 1 && a.PausedUntil != nil && a.PausedUntil.Equal(reset)
 			}
 		}
 		return false
@@ -774,7 +774,7 @@ func TestFreshQuotaEndsOnlyTheCurrentLimitPause(t *testing.T) {
 		})
 	}
 	waitReason("limit_pause")
-	if !paused() || w.starts() != 2 || !w.clock.Now().Before(*reset) {
+	if !paused() || w.starts() != 2 || !w.clock.Now().Before(reset) {
 		t.Fatal("replay did not preserve the second pause")
 	}
 	// A genuine recovery still has to clear the reserve.
