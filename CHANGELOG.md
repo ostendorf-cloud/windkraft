@@ -1,5 +1,21 @@
 # Changelog
 
+## [v0.15.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.14.0...v0.15.0) (2026-12-28)
+
+### Features
+
+- **runner:** show whether a runner runs on WSL, Kubernetes or Linux ([#540](https://github.com/ostendorf-cloud/windkraft/pull/540))
+
+### Bug Fixes
+
+- **runner:** preserve Codex logins during concurrent runs ([#546](https://github.com/ostendorf-cloud/windkraft/pull/546))
+- **app:** rewrite German activity, usage and orchestrator texts ([#545](https://github.com/ostendorf-cloud/windkraft/pull/545))
+- **app:** name the Take off button by its visible words ([#544](https://github.com/ostendorf-cloud/windkraft/pull/544))
+- **app:** let the keyboard read every command, code block and table ([#543](https://github.com/ostendorf-cloud/windkraft/pull/543))
+- **app:** wrap the webhook secret row on a phone ([#542](https://github.com/ostendorf-cloud/windkraft/pull/542))
+- **app:** rewrite German settings, runner, host and workflow texts ([#538](https://github.com/ostendorf-cloud/windkraft/pull/538))
+- **hosts:** update the plugins of a host every hour ([#539](https://github.com/ostendorf-cloud/windkraft/pull/539))
+
 ## [v0.14.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.13.0...v0.14.0) (2026-12-26)
 
 ### Breaking Changes
