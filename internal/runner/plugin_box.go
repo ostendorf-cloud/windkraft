@@ -63,17 +63,15 @@ func (b *runBox) removePlugins() {
 }
 
 func pluginTree(dir, target string, enabled []string, all bool) error {
-	info, err := os.Lstat(dir)
+	// The root itself may be a link, for example into a folder of dotfiles.
+	resolved, err := filepath.EvalSymlinks(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() {
-		return errors.New("plugin root must be a directory")
-	}
-	root, err := os.OpenRoot(dir)
+	root, err := os.OpenRoot(resolved)
 	if err != nil {
 		return err
 	}
@@ -88,14 +86,14 @@ func pluginTree(dir, target string, enabled []string, all bool) error {
 			return err
 		}
 		parts := strings.Split(path, "/")
-		if !includePluginFile(filepath.Base(dir), parts, enabled, all) {
+		if !includePluginFile(filepath.Base(dir), parts, d.Type(), enabled, all) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			return pluginLink(root, out, parts)
+			return pluginLink(root, out, dir, parts)
 		}
 		dest := filepath.FromSlash(path)
 		if d.IsDir() {
@@ -122,13 +120,19 @@ func pluginTree(dir, target string, enabled []string, all bool) error {
 	})
 }
 
-// Keep links within a single installed payload. Rebuild the relative path
-// so any parent steps come before any other link the program could follow.
-func pluginLink(root, out *os.Root, parts []string) error {
-	depth := 4 // cache/marketplace/plugin/version
-	if filepath.Base(root.Name()) == "config" && parts[0] == "plugins" {
-		depth = 2 // plugins/name
-	} else if parts[0] != "cache" {
+// Keep links within a single installed payload or marketplace. Rebuild the
+// relative path so any parent steps come before any other link the program
+// could follow. dir is the root as the program names it.
+func pluginLink(root, out *os.Root, dir string, parts []string) error {
+	var depth int
+	switch base := filepath.Base(dir); {
+	case base == "marketplaces":
+		depth = 1 // marketplace
+	case base == "config" && parts[0] == "plugins", base != "config" && parts[0] == "marketplaces":
+		depth = 2 // plugins/name or marketplaces/marketplace
+	case base != "config" && parts[0] == "cache":
+		depth = 4 // cache/marketplace/plugin/version
+	default:
 		return nil
 	}
 	if len(parts) <= depth {
@@ -143,6 +147,8 @@ func pluginLink(root, out *os.Root, parts []string) error {
 	parent := filepath.Join(root.Name(), filepath.Dir(name))
 	if !filepath.IsAbs(link) {
 		link = filepath.Join(parent, link)
+	} else if rel, err := filepath.Rel(dir, link); err == nil && filepath.IsLocal(rel) {
+		link = filepath.Join(root.Name(), rel)
 	}
 	rel, err := filepath.Rel(base, link)
 	if err != nil || !filepath.IsLocal(rel) {
@@ -177,7 +183,7 @@ func selectedClaude(data []byte, enabled []string) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
-func includePluginFile(root string, p, enabled []string, all bool) bool {
+func includePluginFile(root string, p []string, mode fs.FileMode, enabled []string, all bool) bool {
 	switch root {
 	case "config": // Antigravity keeps its other settings beside plugins.
 		if p[0] != "plugins" || len(p) < 2 || all {
@@ -185,14 +191,28 @@ func includePluginFile(root string, p, enabled []string, all bool) bool {
 		}
 		return slices.ContainsFunc(enabled, func(id string) bool { name, _, _ := strings.Cut(id, "@"); return name == p[1] })
 	case "marketplaces":
-		return len(p) == 1 || len(p) == 2 && (p[1] == ".claude-plugin" || p[1] == ".agents") || len(p) == 3 && p[2] == "marketplace.json"
+		return includeMarketplaceFile(p, mode)
 	default:
 		switch p[0] {
 		case "installed_plugins.json", "known_marketplaces.json", "blocklist.json":
 			return len(p) == 1
 		case "cache":
 			return len(p) < 3 || all || slices.Contains(enabled, p[2]+"@"+p[1])
+		case "marketplaces":
+			return len(p) == 1 || includeMarketplaceFile(p[1:], mode)
 		}
 		return false
 	}
+}
+
+// Claude Code loads an installed plugin only with the manifest of its
+// marketplace, and reports an error when the folder the manifest names is
+// absent. Keep the folders without their files, which may be of a plugin the
+// repository does not enable. A marketplace from a URL is a single file.
+func includeMarketplaceFile(p []string, mode fs.FileMode) bool {
+	name := p[len(p)-1]
+	if mode&(fs.ModeDir|fs.ModeSymlink) != 0 {
+		return name != ".git"
+	}
+	return name == "marketplace.json" || len(p) == 1 && filepath.Ext(name) == ".json"
 }

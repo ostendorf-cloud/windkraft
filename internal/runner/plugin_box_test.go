@@ -105,6 +105,97 @@ func TestPluginTreeFiltersConvertedPluginsAndOmitsExternalLinks(t *testing.T) {
 	}
 }
 
+// Claude Code loads no plugin without the manifest of its marketplace, and
+// reports an error when the folder of the plugin is not beside it.
+func TestPluginTreeKeepsMarketplaceManifests(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		root, prefix string
+		all          bool
+	}{{"plugins", "marketplaces", false}, {"plugins", "marketplaces", true}, {"marketplaces", "", false}} {
+		dir := filepath.Join(t.TempDir(), tc.root)
+		market := filepath.Join(dir, tc.prefix, "m")
+		for _, name := range []string{".claude-plugin/marketplace.json", "one/skills/SKILL.md", ".git/config"} {
+			file := filepath.Join(market, name)
+			if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, target := range map[string]string{"linked": "one", "outside": t.TempDir()} {
+			if err := os.Symlink(target, filepath.Join(market, name)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, tc.prefix, "url.json"), []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out := t.TempDir()
+		if err := pluginTree(dir, out, []string{"one@m"}, tc.all); err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]bool{
+			"url.json": true, "m/.claude-plugin/marketplace.json": true, "m/one/skills": true, "m/linked/skills": true,
+			"m/one/skills/SKILL.md": false, "m/.git": false, "m/outside": false,
+		} {
+			if _, err := os.Stat(filepath.Join(out, tc.prefix, name)); (err == nil) != want {
+				t.Errorf("%s, all %t: %s: %v, want present %t", tc.root, tc.all, name, err, want)
+			}
+		}
+	}
+}
+
+func TestLinkedPluginRoot(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		adapter     agent.Adapter
+		root, skill string
+	}{
+		{agent.Claude{}, ".claude/plugins", "cache/m/one/1"},
+		{agent.Codex{}, ".codex/plugins", "cache/m/one/1"},
+		{agent.Antigravity{}, ".gemini/config", "plugins/one"},
+	} {
+		t.Run(string(tc.adapter.Type()), func(t *testing.T) {
+			t.Parallel()
+			home, work, dotfiles := t.TempDir(), t.TempDir(), t.TempDir()
+			dir := filepath.Join(home, tc.root)
+			payload := filepath.Join(dotfiles, tc.skill)
+			for _, d := range []string{filepath.Dir(dir), payload, filepath.Join(work, ".claude")} {
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for name, content := range map[string]string{
+				filepath.Join(work, ".claude", "settings.json"): `{"enabledPlugins":{"one@m":true}}`,
+				filepath.Join(payload, "AGENTS.md"):             "rules",
+			} {
+				if err := os.WriteFile(name, []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// An absolute link names the root as the program does, not its target.
+			if err := os.Symlink(filepath.Join(dir, tc.skill, "AGENTS.md"), filepath.Join(payload, "CLAUDE.md")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(dotfiles, dir); err != nil {
+				t.Fatal(err)
+			}
+			b := runBox{realHome: home}
+			t.Cleanup(b.removePlugins)
+			if err := b.pluginFiles(tc.adapter, func(string) string { return "" }, work, true); err != nil {
+				t.Fatal(err)
+			}
+			m := b.box.Mounts[0]
+			data, err := os.ReadFile(filepath.Join(m.Source, tc.skill, "CLAUDE.md"))
+			if err != nil || string(data) != "rules" || m.Target != dir || m.Writable {
+				t.Fatalf("plugin %q, mount %+v: %v", data, m, err)
+			}
+		})
+	}
+}
+
 func TestClaudePluginTreeFiltersInstallRecords(t *testing.T) {
 	t.Parallel()
 	data, err := selectedClaude([]byte(`{"version":2,"plugins":{"one@m":[{"version":"1"}],"other@m":[{"version":"2"}]}}`), []string{"one@m"})
