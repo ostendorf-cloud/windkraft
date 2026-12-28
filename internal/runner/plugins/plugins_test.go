@@ -239,3 +239,22 @@ func TestLoadedReadsTheInstallPathOfTheSession(t *testing.T) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
+
+func TestNativeInventory(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ program, data, id string }{
+		{"codex", `{"installed":[{"pluginId":"a@m","enabled":true,"installed":true,"version":"local"},{"pluginId":"b@m","installed":true,"enabled":false}]}`, "a@m"},
+		{"antigravity", `[{"name":"a","enabled":true,"version":"local","source":"claude-code"},{"name":"b","enabled":false}]`, "a"},
+	} {
+		t.Run(tc.program, func(t *testing.T) {
+			t.Parallel()
+			got, err := plugins.Parse(tc.program, tc.data, "")
+			if err != nil || len(got) != 1 || got[0].ID != tc.id || got[0].Version != "local" || !got[0].Matches("a@m") {
+				t.Fatalf("%v %v", got, err)
+			}
+			if _, err := plugins.Parse(tc.program, "null", ""); err == nil {
+				t.Fatal("accepted null inventory")
+			}
+		})
+	}
+}

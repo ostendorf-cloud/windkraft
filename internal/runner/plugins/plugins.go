@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package plugins compares the Claude Code plugins a repository enables with
+// Package plugins compares the plugins a repository enables with
 // the plugins that are installed on the host of the runner.
 package plugins
 
@@ -22,7 +22,7 @@ import (
 
 // Plugin is a plugin that is installed and enabled on the host.
 type Plugin struct {
-	// ID is name@marketplace.
+	// ID is name@marketplace, or the bare name reported by Antigravity.
 	ID      string
 	Version string
 	// Skills are the names of the directories under skills/ of the plugin.
@@ -113,6 +113,11 @@ type listEntry struct {
 // that are not built in, as a session in the folder dir loads them: one per id.
 // With an empty dir only installs for the whole host count.
 func Loaded(ctx context.Context, run checks.Exec, binary, dir string) ([]Plugin, error) {
+	return Inventory(ctx, run, "claude", binary, dir)
+}
+
+// Inventory lists active plugins using the program's native format.
+func Inventory(ctx context.Context, run checks.Exec, program, binary, dir string) ([]Plugin, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	out, err := run(ctx, binary, "plugin", "list", "--json")
@@ -122,9 +127,69 @@ func Loaded(ctx context.Context, run checks.Exec, binary, dir string) ([]Plugin,
 	if out.ExitCode != 0 {
 		return nil, fmt.Errorf("list plugins: %s exited with code %d: %s", binary, out.ExitCode, firstLine(out.Stderr))
 	}
+	return Parse(program, out.Stdout, dir)
+}
+
+// Parse decodes a successful plugin list. Only Claude has project installs.
+func Parse(program, data, dir string) ([]Plugin, error) {
+	switch program {
+	case "codex":
+		var list struct {
+			Installed []struct {
+				ID        string `json:"pluginId"`
+				Enabled   bool
+				Installed bool
+				Version   string
+			}
+		}
+		if err := json.Unmarshal([]byte(data), &list); err != nil || list.Installed == nil {
+			return nil, errors.New("invalid Codex plugin inventory")
+		}
+		var loaded []Plugin
+		for _, entry := range list.Installed {
+			if entry.ID == "" {
+				return nil, errors.New("missing Codex plugin ID")
+			}
+			if entry.Installed && entry.Enabled && !strings.HasSuffix(entry.ID, "@builtin") {
+				loaded = append(loaded, Plugin{ID: entry.ID, Version: entry.Version})
+			}
+		}
+		return loaded, nil
+	case "antigravity":
+		var entries []struct {
+			Name    string
+			Enabled bool
+			Version string
+			Skills  []string
+			Source  string
+		}
+		if err := json.Unmarshal([]byte(data), &entries); err != nil || entries == nil {
+			return nil, errors.New("invalid Antigravity plugin inventory")
+		}
+		var loaded []Plugin
+		for _, entry := range entries {
+			if entry.Name == "" {
+				return nil, errors.New("missing Antigravity plugin name")
+			}
+			if entry.Enabled && entry.Source != "builtin" {
+				loaded = append(loaded, Plugin{ID: entry.Name, Version: entry.Version, Skills: entry.Skills})
+			}
+		}
+		return loaded, nil
+	case "claude":
+		return claudePlugins(data, dir)
+	default:
+		return nil, fmt.Errorf("unknown plugin program %q", program)
+	}
+}
+
+func claudePlugins(data, dir string) ([]Plugin, error) {
 	var entries []listEntry
-	if err := json.Unmarshal([]byte(out.Stdout), &entries); err != nil {
+	if err := json.Unmarshal([]byte(data), &entries); err != nil {
 		return nil, fmt.Errorf("parse the plugin list: %w", err)
+	}
+	if entries == nil {
+		return nil, errors.New("missing Claude plugin list")
 	}
 	session := resolve(dir)
 	var installed map[string]string // only read when an entry has no installPath
@@ -228,7 +293,7 @@ func skills(dir string) []string {
 func Missing(enabled []string, loaded []Plugin) []string {
 	var missing []string
 	for _, id := range enabled {
-		if !slices.ContainsFunc(loaded, func(p Plugin) bool { return p.ID == id }) {
+		if !slices.ContainsFunc(loaded, func(p Plugin) bool { return p.Matches(id) }) {
 			missing = append(missing, id)
 		}
 	}
@@ -252,7 +317,7 @@ func Line(loaded []Plugin) string {
 func Enabling(enabled []string, loaded []Plugin) []Plugin {
 	var out []Plugin
 	for _, p := range loaded {
-		if slices.Contains(enabled, p.ID) {
+		if slices.ContainsFunc(enabled, p.Matches) {
 			out = append(out, p)
 		}
 	}
@@ -265,4 +330,10 @@ func firstLine(s string) string {
 		s = s[:i]
 	}
 	return s
+}
+
+// Matches compares the full ID unless the program only reports a name.
+func (p Plugin) Matches(id string) bool {
+	name, _, _ := strings.Cut(id, "@")
+	return p.ID == id || p.ID == name
 }

@@ -398,8 +398,9 @@ func agentsOf(adapters []agent.Adapter) []host.Agent {
 	var out []host.Agent
 	for _, ad := range adapters {
 		a := host.Agent{Type: string(ad.Type()), Program: ad.Program()}
-		if p, ok := ad.(interface{ PluginBinary() string }); ok {
-			a.PluginProgram = p.PluginBinary()
+		switch a.Type {
+		case "claude", "codex", "antigravity":
+			a.PluginProgram = ad.Program()
 		}
 		out = append(out, a)
 	}
