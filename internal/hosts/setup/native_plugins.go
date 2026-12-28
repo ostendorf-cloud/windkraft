@@ -55,7 +55,7 @@ func (st *state) nativeList(ctx context.Context, a download) ([]plugins.Plugin, 
 	if res.ExitCode != 0 {
 		return nil, fmt.Errorf("%s cannot list plugins (exit %d)", a.name, res.ExitCode)
 	}
-	return plugins.Parse(a.name, res.Stdout, "")
+	return plugins.ParseInstalled(a.name, res.Stdout)
 }
 
 func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
@@ -88,14 +88,14 @@ func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
 				notes = append(notes, a.name+" lacks "+p.Plugin)
 				continue
 			}
+			if loaded[i].Disabled {
+				return false, "", fmt.Errorf("%s plugin %s is disabled. Enable it as the runner user", a.name, p.Plugin)
+			}
 			notes = append(notes, a.name+" "+loaded[i].Label())
 			if st.sync.fromList && !slices.Contains(st.sync.installed, p.Plugin) && !slices.Contains(st.sync.personal, p.Plugin) {
 				st.sync.personal = append(st.sync.personal, p.Plugin)
 			}
 			if st.nativeApplied {
-				continue
-			}
-			if st.sync.fromList && st.sync.login.Version != nil && *st.sync.login.Version == st.sync.login.Login.Version {
 				continue
 			}
 			current, err := st.nativeCurrent(ctx, a, p, loaded[i])
@@ -171,9 +171,15 @@ func (st *state) nativeApply(ctx context.Context, a download) error {
 			return fmt.Errorf("remove %s: %w", id, err)
 		}
 	}
+	// Each Codex marketplace has one HEAD. Snapshot every replacement
+	// before the first install advances it for the other cached plugins.
+	var pending []gen.HostSetupPlugin
 	for _, p := range st.wantedPlugins() {
 		i := slices.IndexFunc(loaded, func(v plugins.Plugin) bool { return v.Matches(p.Plugin) })
 		if i >= 0 {
+			if loaded[i].Disabled {
+				return fmt.Errorf("plugin %s is disabled", p.Plugin)
+			}
 			current, err := st.nativeCurrent(ctx, a, p, loaded[i])
 			if err != nil {
 				return err
@@ -182,6 +188,10 @@ func (st *state) nativeApply(ctx context.Context, a download) error {
 				continue
 			}
 		}
+		pending = append(pending, p)
+	}
+	for _, p := range pending {
+		i := slices.IndexFunc(loaded, func(v plugins.Plugin) bool { return v.Matches(p.Plugin) })
 		if st.sync.fromList && i < 0 && !slices.Contains(st.sync.personal, p.Plugin) && !slices.Contains(st.sync.installed, p.Plugin) {
 			st.sync.installed = append(st.sync.installed, p.Plugin)
 			if err := st.s.opt.Registrar.SetLoginPlugins(ctx, st.hostID, st.sync.installed); err != nil {
@@ -321,7 +331,7 @@ func (st *state) installNative(ctx context.Context, a download, p gen.HostSetupP
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(loaded, func(v plugins.Plugin) bool { return v.Matches(p.Plugin) && v.Version == version }) {
+		if !slices.ContainsFunc(loaded, func(v plugins.Plugin) bool { return !v.Disabled && v.Matches(p.Plugin) && v.Version == version }) {
 			return fmt.Errorf("installed name or version differs from the manifest (expected %q)", version)
 		}
 		return nil

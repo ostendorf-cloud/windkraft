@@ -20,11 +20,12 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 )
 
-// Plugin is a plugin that is installed and enabled on the host.
+// Plugin is a plugin that is installed on the host.
 type Plugin struct {
 	// ID is name@marketplace, or the bare name reported by Antigravity.
-	ID      string
-	Version string
+	ID       string
+	Disabled bool
+	Version  string
 	// Skills are the names of the directories under skills/ of the plugin.
 	Skills []string
 }
@@ -148,6 +149,15 @@ func Inventory(ctx context.Context, run checks.Exec, program, binary, dir string
 
 // Parse decodes a successful plugin list. Only Claude has project installs.
 func Parse(program, data, dir string) ([]Plugin, error) {
+	if program == "claude" {
+		return claudePlugins(data, dir)
+	}
+	installed, err := ParseInstalled(program, data)
+	return slices.DeleteFunc(installed, func(p Plugin) bool { return p.Disabled }), err
+}
+
+// ParseInstalled includes disabled native installations for host setup.
+func ParseInstalled(program, data string) ([]Plugin, error) {
 	switch program {
 	case "codex":
 		var list struct {
@@ -166,8 +176,8 @@ func Parse(program, data, dir string) ([]Plugin, error) {
 			if !strings.Contains(entry.ID, "@") || entry.Enabled == nil || entry.Installed == nil {
 				return nil, errors.New("incomplete Codex plugin entry")
 			}
-			if *entry.Installed && *entry.Enabled && !strings.HasSuffix(entry.ID, "@builtin") {
-				loaded = append(loaded, Plugin{ID: entry.ID, Version: entry.Version})
+			if *entry.Installed && !strings.HasSuffix(entry.ID, "@builtin") {
+				loaded = append(loaded, Plugin{ID: entry.ID, Disabled: !*entry.Enabled, Version: entry.Version})
 			}
 		}
 		return loaded, nil
@@ -187,13 +197,11 @@ func Parse(program, data, dir string) ([]Plugin, error) {
 			if entry.Name == "" || entry.Enabled == nil {
 				return nil, errors.New("incomplete Antigravity plugin entry")
 			}
-			if *entry.Enabled && entry.Source != "builtin" {
-				loaded = append(loaded, Plugin{ID: entry.Name, Version: entry.Version, Skills: entry.Skills})
+			if entry.Source != "builtin" {
+				loaded = append(loaded, Plugin{ID: entry.Name, Disabled: !*entry.Enabled, Version: entry.Version, Skills: entry.Skills})
 			}
 		}
 		return loaded, nil
-	case "claude":
-		return claudePlugins(data, dir)
 	default:
 		return nil, fmt.Errorf("unknown plugin program %q", program)
 	}

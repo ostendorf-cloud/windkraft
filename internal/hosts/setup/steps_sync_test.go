@@ -733,6 +733,7 @@ func TestNativePluginSync(t *testing.T) {
 			if got := r.changedBy(func() { r.mustLogin() }); len(got) != 0 {
 				t.Errorf("second sync changed %v", got)
 			}
+			r.fake.NativeDisabled = true
 			r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = nil })
 			r.mustLogin()
 			if r.fake.CodexPlugin || r.fake.AgyPlugin || len(r.reg.loginPlugins) != 0 {
@@ -774,5 +775,63 @@ func TestNativeSetupRefusesAnUnverifiedPin(t *testing.T) {
 	steps, ok := r.run(body)
 	if ok || r.fake.AgyPlugin || !strings.Contains(failedStep(steps).Message, "cannot verify acme/skills") {
 		t.Fatalf("pin mismatch: %+v", failedStep(steps))
+	}
+}
+
+func TestCodexRepinsEveryCachedPlugin(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	r.store = fullStore(t)
+	r.store.Plugins = listOf("one@skills", "two@skills")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	r.mustSetUp(body)
+	r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = pinned("v2", "one@skills", "two@skills") })
+	r.mustLogin()
+	if want := strings.Repeat("c", 40); r.fake.CodexRevision != want || r.fake.SecondRevision != want {
+		t.Fatalf("cached revisions %q and %q", r.fake.CodexRevision, r.fake.SecondRevision)
+	}
+}
+
+func TestNativeSyncRestoresStoredSource(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	r.store = fullStore(t)
+	r.store.Plugins = listOf("one@skills")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
+	override := pinned("v2", "one@skills")
+	body.Plugins = &override
+	r.mustSetUp(body)
+	if want := strings.Repeat("c", 40); r.fake.CodexRevision != want || r.fake.AgyRevision != want {
+		t.Fatal("override missing")
+	}
+	r.mustLogin()
+	if want := strings.Repeat("a", 40); r.fake.CodexRevision != want || r.fake.AgyRevision != want {
+		t.Fatal("override remains")
+	}
+	if got := r.changedBy(func() { r.mustLogin() }); len(got) != 0 {
+		t.Errorf("unchanged sync changed %v", got)
+	}
+}
+
+func TestNativeDisabledPersonalPlugin(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"codex", "antigravity"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "0.7.1")
+			r.store = fullStore(t)
+			r.store.Plugins = listOf("one@skills")
+			body := baseBody()
+			body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(name == "codex"), Antigravity: new(name == "antigravity")}
+			r.fake.NativeDisabled = true
+			r.fake.CodexPlugin = name == "codex"
+			r.fake.AgyPlugin = name == "antigravity"
+			steps, ok := r.run(body)
+			if ok || !strings.Contains(failedStep(steps).Message, "disabled") || len(r.reg.loginPlugins) != 0 || r.fake.CodexRevision != "" || r.fake.AgyRevision != "" {
+				t.Fatalf("personal plugin: %+v, owned %v", failedStep(steps), r.reg.loginPlugins)
+			}
+		})
 	}
 }
