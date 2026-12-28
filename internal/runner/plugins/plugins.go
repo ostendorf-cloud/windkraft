@@ -134,6 +134,7 @@ func Inventory(ctx context.Context, run checks.Exec, program, binary, dir string
 	args := []string{"plugin", "list", "--json"}
 	if program == "codex" {
 		args = append(args, CodexConfig()...)
+		args = append(args, "--disable", "remote_plugin")
 	}
 	out, err := run(ctx, binary, args...)
 	if err != nil {

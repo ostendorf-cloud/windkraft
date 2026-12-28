@@ -334,7 +334,7 @@ func TestCodexMissingRequiredPluginKeepsInventory(t *testing.T) {
 		o.RequireEnabledPlugins = true
 		o.PluginExec = func(string) checks.Exec {
 			return func(_ context.Context, _ string, args ...string) (checks.Output, error) {
-				if !strings.HasPrefix(strings.Join(args, " "), "plugin list --json -c features.omit_skill_descriptions=false") {
+				if !strings.HasPrefix(strings.Join(args, " "), "plugin list --json -c features.omit_skill_descriptions=false") || !strings.HasSuffix(strings.Join(args, " "), " --disable remote_plugin") {
 					return checks.Output{}, errors.New("unexpected inventory command")
 				}
 				return checks.Output{Stdout: `{"installed":[{"pluginId":"skills@market","version":"abc","installed":true,"enabled":true}]}`}, nil
