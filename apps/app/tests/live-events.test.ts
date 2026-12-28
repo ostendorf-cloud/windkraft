@@ -84,6 +84,11 @@ describe('queryKeysForEvent', () => {
     expect(queryKeysForEvent('task')).toContain('scheduler')
   })
 
+  it('refreshes an early quota reset in settings, providers and run blockers', () => {
+    expect(queryKeysForEvent('scheduler')).toContain('scheduler')
+    expect(queryKeysForEvent('runner')).toEqual(expect.arrayContaining(['provider-accounts', 'run-blockers']))
+  })
+
   it('names the query roots of every event', () => {
     // `resync` means everything and names no family.
     for (const name of eventNames.filter((item) => item !== 'resync')) {

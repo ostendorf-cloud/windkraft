@@ -410,6 +410,29 @@ test.describe('what blocks runs', () => {
     }
   })
 
+  test('an account without a limit pause agrees with the scheduler', async ({ page }) => {
+    const account = unique('available')
+    const created: { runner?: Runner; account?: string } = {}
+    await page.goto('/en-US/settings?tab=work')
+    try {
+      await block(page, account, created)
+      const scheduler = await call(page, 'GET', '/scheduler')
+      expect(scheduler.status).toBe(200)
+      expect(scheduler.body.limit_pauses).not.toContainEqual(expect.objectContaining({ account }))
+      await expect(page.getByText('No account is paused at the moment.')).toBeVisible()
+      const accounts = await call(page, 'GET', '/provider-accounts')
+      expect(accounts.body.items).toContainEqual(
+        expect.objectContaining({ name: account, paused_until: null }),
+      )
+      await page.goto('/en-US/providers')
+      const row = page.getByTestId(`provider-account-${account}`)
+      await expect(row).toBeVisible()
+      await expect(row).not.toContainText('Paused until')
+    } finally {
+      await remove(page, created)
+    }
+  })
+
   test('a change made before the event stream opens is shown', async ({ page }) => {
     const account = unique('unbilled')
     const created: { runner?: Runner; account?: string } = {}
