@@ -6,9 +6,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// RunnerEnv gives a test runner its own home even when the caller uses
+// a custom Codex directory or authenticates with an API key.
+func RunnerEnv(home string) []string {
+	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return name == "HOME" || name == "CODEX_HOME" || name == "CODEX_API_KEY"
+	})
+	return append(env, "HOME="+home)
+}
 
 // ClearEnvironment unsets every variable that would tie a test to what runs
 // around it. A Git hook sets GIT_* variables such as GIT_DIR, with which git

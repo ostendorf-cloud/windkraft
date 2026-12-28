@@ -795,6 +795,10 @@ func TestAnswersLeftToTheAgent(t *testing.T) {
 
 // A host with one Codex account and nothing chosen: the steps take that account.
 func TestAStepWithoutAChoiceRunsOnTheOnlyCodexAccount(t *testing.T) {
+	caller := t.TempDir()
+	t.Setenv("HOME", caller)
+	t.Setenv("CODEX_HOME", "")
+	t.Setenv("CODEX_API_KEY", "")
 	w := newWorldOf(t, 1, gen.Codex)
 	w.script(ok(questionsResult))
 	task := w.newTask("Add cursor pagination")
@@ -802,6 +806,9 @@ func TestAStepWithoutAChoiceRunsOnTheOnlyCodexAccount(t *testing.T) {
 	sessions := w.sessions(task.Id)
 	if len(sessions) != 1 || sessions[0].AgentType != gen.Codex || sessions[0].Account != "personal" || sessions[0].Model != "" {
 		t.Fatalf("sessions = %+v, want one on codex and the account personal with the default model", sessions)
+	}
+	if _, err := os.Stat(filepath.Join(caller, ".codex")); !os.IsNotExist(err) {
+		t.Errorf("expected no Codex home in the caller's directory, stat error = %v", err)
 	}
 }
 
@@ -959,9 +966,10 @@ func TestBriefAsksToLookForSimilarTasksBeforeFiling(t *testing.T) {
 func TestCodexRejectedLoginWaits(t *testing.T) {
 	w := newWorldOf(t, 1, gen.Codex)
 	w.stopRunner()
-	dir := t.TempDir()
-	t.Setenv("CODEX_HOME", dir)
-	t.Setenv("CODEX_API_KEY", "")
+	dir := filepath.Join(w.runnerHome, ".codex")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	program := filepath.Join(t.TempDir(), "codex")
 	script := "#!/bin/sh\n[ \"$1\" = exec ] || exit 0\nif mkdir \"$CODEX_HOME/sessions/first\" 2>/dev/null; then echo 'ordinary failure' >&2; exit 1; fi\nif grep -q repaired \"$CODEX_HOME/auth.json\"; then\n echo '" + questionsResult + "' > \"$WINDKRAFT_RESULT_FILE\"\n exit 0\nfi\necho 'Error: Not logged in. Run `codex login` or set CODEX_API_KEY.' >&2\nexit 1\n"
 	if err := os.WriteFile(program, []byte(script), 0o700); err != nil { //nolint:gosec // executable test program

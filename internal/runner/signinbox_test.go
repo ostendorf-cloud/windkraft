@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -116,7 +117,12 @@ func TestWithoutABoxTheSignInStateIsTheOneOfTheHost(t *testing.T) {
 }
 
 func TestALoginTheStatusCommandRenewsReachesTheHost(t *testing.T) {
-	t.Parallel()
+	caller := t.TempDir()
+	t.Setenv("CODEX_HOME", caller)
+	t.Setenv("CODEX_API_KEY", "synthetic")
+	login := filepath.Join(caller, "auth.json")
+	const original = `{"OPENAI_API_KEY":"caller"}`
+	putFile(t, login, original)
 	g, home := codexRig(t, statusProgram(t, "auth.json", `echo '{"OPENAI_API_KEY":"renewed"}' > "$dir/new" && mv "$dir/new" "$dir/auth.json"`))
 	putFile(t, filepath.Join(home, ".codex/auth.json"), `{"OPENAI_API_KEY":"old"}`)
 	if got := states(t, g); got[""] != agent.StateSignedIn {
@@ -126,6 +132,14 @@ func TestALoginTheStatusCommandRenewsReachesTheHost(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(home, ".codex/auth.json")) //nolint:gosec // a file of the test
 	if err != nil || string(data) != "{\"OPENAI_API_KEY\":\"renewed\"}\n" {
 		t.Error("missing host renewal")
+	}
+	if data, err := os.ReadFile(login); err != nil || string(data) != original { //nolint:gosec // a file of the test
+		t.Error("status check changed the caller's login")
+	}
+	for _, entry := range g.ws.BaseEnv() {
+		if strings.HasPrefix(entry, "CODEX_HOME=") || strings.HasPrefix(entry, "CODEX_API_KEY=") {
+			t.Error("workspace inherited a Codex override")
+		}
 	}
 	noHomes(t, g)
 }

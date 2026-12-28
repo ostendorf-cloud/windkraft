@@ -165,12 +165,13 @@ type world struct {
 	// publicURL is the public address of the server. A test with hosts sets one and restarts.
 	publicURL string
 
-	agentDir string
-	ghDir    string
-	bare     string
-	workDir  string
-	fakeBin  string
-	program  gen.AgentType
+	agentDir   string
+	ghDir      string
+	bare       string
+	workDir    string
+	runnerHome string
+	fakeBin    string
+	program    gen.AgentType
 
 	project gen.Project
 	runner  gen.Runner
@@ -224,6 +225,7 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 	t.Setenv("FAKE_AGENT_DIR", w.agentDir)
 	w.fakeBin = testutil.BuildTool(t, "fakeagent")
 	w.workDir = t.TempDir()
+	w.runnerHome = t.TempDir()
 	t.Setenv("FAKE_AGENT_ROOT", w.workDir)
 	w.dataDir = t.TempDir()
 
@@ -426,8 +428,9 @@ func (w *world) startWithAdapter(token string, a agent.Adapter) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	ws.Environ = func() []string { return testutil.RunnerEnv(w.runnerHome) }
 	r, err := runner.New(runner.Options{
-		Home:       w.t.TempDir(),
+		Home:       w.runnerHome,
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
 		Boundary: boundary.None{},
 		// The disk of the host never decides about a test.

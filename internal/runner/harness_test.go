@@ -488,11 +488,9 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// os.Environ is read on every call, so a test that stays serial can still
-	// set variables after the rig exists.
-	ws.Environ = func() []string { return append(append(os.Environ(), env...), "FAKE_AGENT_ROOT="+ws.Root()) }
 	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote, env: env}
 	o := runner.Options{
+		Home:       t.TempDir(),
 		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
 		Boundary: boundary.None{},
 		// The disk of the host never decides about a test.
@@ -509,6 +507,11 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	o.GitHubToken = func(context.Context) (string, error) { return ghLogin, nil }
 	for _, opt := range opts {
 		opt(&o)
+	}
+	// Read the environment on each call so serial tests can still set variables.
+	home := o.Home
+	ws.Environ = func() []string {
+		return append(append(testutil.RunnerEnv(home), env...), "FAKE_AGENT_ROOT="+ws.Root())
 	}
 	g.options = o
 	r, err := runner.New(o)

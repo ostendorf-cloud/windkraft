@@ -140,7 +140,7 @@ func boxedRig(t *testing.T, opts ...rigOption) (*rig, string) {
 	put(".windkraft/claude.env", "CLAUDE_CODE_OAUTH_TOKEN=x\n")
 	put(".codex/auth.json", `{"token":"other-provider"}`)
 	environ := g.ws.Environ
-	g.ws.Environ = func() []string { return append(environ(), "HOME="+home, "SSH_AUTH_SOCK=") }
+	g.ws.Environ = func() []string { return append(environ(), "SSH_AUTH_SOCK=") }
 	return g, home
 }
 
