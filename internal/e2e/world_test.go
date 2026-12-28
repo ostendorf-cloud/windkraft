@@ -126,10 +126,11 @@ func (a fakeAdapter) Type() gen.AgentType {
 	}
 	return a.agentType
 }
-func (a fakeAdapter) Program() string { return a.bin }
-func (fakeAdapter) Probe() error      { return nil }
-func (fakeAdapter) Resumable() bool   { return true }
-func (fakeAdapter) EnvVars() []string { return agent.Claude{}.EnvVars() }
+func (a fakeAdapter) PluginBinary() string { return string(a.Type()) }
+func (a fakeAdapter) Program() string      { return a.bin }
+func (fakeAdapter) Probe() error           { return nil }
+func (fakeAdapter) Resumable() bool        { return true }
+func (fakeAdapter) EnvVars() []string      { return agent.Claude{}.EnvVars() }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	return agent.Command{Path: a.bin, Args: []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume), "--login=" + a.login}}, nil
 }
@@ -454,8 +455,19 @@ func (w *world) startWithAdapter(token string, a agent.Adapter) {
 		// The disk of the host never decides about a test.
 		DiskSpace: func(string) (uint64, uint64, error) { return 1 << 40, 1 << 40, nil },
 		Adapters:  []agent.Adapter{a},
-		AgentEnv:  []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT"},
-		Policy:    wire.Policy{Repositories: w.repositories},
+		PluginExec: func(string) checks.Exec {
+			return func(_ context.Context, binary string, args ...string) (checks.Output, error) {
+				if binary != string(w.program) || !strings.HasPrefix(strings.Join(args, " "), "plugin list --json") {
+					return checks.Output{}, fmt.Errorf("unexpected plugin command %s %v", binary, args)
+				}
+				if w.program == gen.Codex {
+					return checks.Output{Stdout: `{"installed":[{"pluginId":"conventions@example","enabled":true,"installed":true,"version":"1.2.3"}]}`}, nil
+				}
+				return checks.Output{Stdout: "[]"}, nil
+			}
+		},
+		AgentEnv: []string{"FAKE_AGENT_DIR", "FAKE_AGENT_ROOT"},
+		Policy:   wire.Policy{Repositories: w.repositories},
 		// The login of gh of the host never enters a test.
 		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
 		Checker: &checks.Checker{

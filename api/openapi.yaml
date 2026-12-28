@@ -8757,7 +8757,7 @@ components:
       description: One plugin a session loads. Built-in plugins are left out.
       required: [id, version]
       properties:
-        id: { type: string, maxLength: 200, description: "`name@marketplace`.", example: skills@example-market }
+        id: { type: string, maxLength: 200, description: "`name@marketplace`, or the name alone for Antigravity.", example: skills@example-market }
         version: { type: string, maxLength: 100, description: "The version, or empty when the plugin has none.", example: 1.4.0 }
     RunContext:
       type: object

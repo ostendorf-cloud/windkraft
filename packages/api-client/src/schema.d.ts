@@ -6771,7 +6771,7 @@ export interface components {
         /** @description One plugin a session loads. Built-in plugins are left out. */
         RunPlugin: {
             /**
-             * @description `name@marketplace`.
+             * @description `name@marketplace`, or the name alone for Antigravity.
              * @example skills@example-market
              */
             id: string;

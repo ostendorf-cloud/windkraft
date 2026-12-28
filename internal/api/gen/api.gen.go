@@ -7283,7 +7283,7 @@ type RunLoad struct {
 
 // RunPlugin One plugin a session loads. Built-in plugins are left out.
 type RunPlugin struct {
-	// Id `name@marketplace`.
+	// Id `name@marketplace`, or the name alone for Antigravity.
 	//
 	// Example: skills@example-market
 	Id string `json:"id"`

@@ -127,6 +127,8 @@ test.describe('hosts', () => {
     const card = page.getByTestId('runner-login')
     await card.getByRole('button', { name: 'Change' }).click()
     const dialog = page.getByRole('dialog', { name: 'Change the GitHub login' })
+    await expect(dialog).toContainText('Plugins for Claude Code, Codex and Antigravity')
+    await dialog.getByLabel('Plugins').fill('acme/skills conventions@example v1.2.3')
     await dialog.getByLabel('Git name').fill('Build Bot')
     await dialog.getByLabel('GitHub token').fill('token-of-the-test')
     await dialog.getByLabel('Signing key').selectOption('generate')
@@ -134,6 +136,7 @@ test.describe('hosts', () => {
     await expect(dialog).toBeHidden()
 
     await page.reload()
+    await expect(card).toContainText('conventions@example')
     await expect(card.getByTestId('login-signing_key')).toContainText(/ssh-ed25519 \S+ windkraft/)
     await expect(card.getByTestId('login-gh_token')).toContainText('Stored. It is never shown again.')
     await expect(page.locator('body')).not.toContainText('token-of-the-test')
