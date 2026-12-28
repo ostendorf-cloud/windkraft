@@ -172,7 +172,7 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 		}
 	}()
 
-	if err := b.pluginFiles(adapter, getenv, prep.Worktree); err != nil {
+	if err := b.pluginFiles(adapter, getenv, prep.Worktree, f.InitiativeID == uuid.Nil); err != nil {
 		return nil, err
 	}
 	hg, err := readHostGit(ctx, base)

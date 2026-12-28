@@ -3,12 +3,17 @@
 package runner
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 func TestAccountPluginMounts(t *testing.T) {
@@ -35,7 +40,7 @@ func TestAccountPluginMounts(t *testing.T) {
 		}
 		b := runBox{realHome: home}
 		t.Cleanup(b.removePlugins)
-		if err := b.pluginFiles(agent.Codex{Dir: filepath.Join(home, "account")}, func(string) string { return "" }, work); err != nil {
+		if err := b.pluginFiles(agent.Codex{Dir: filepath.Join(home, "account")}, func(string) string { return "" }, work, true); err != nil {
 			t.Fatal(err)
 		}
 		if len(b.box.Mounts) != 4 {
@@ -67,7 +72,7 @@ func TestAccountPluginMounts(t *testing.T) {
 	}
 }
 
-func TestPluginTreeFiltersConvertedPluginsAndRefusesLinks(t *testing.T) {
+func TestPluginTreeFiltersConvertedPluginsAndOmitsExternalLinks(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "config")
 	for _, name := range []string{"one", "two"} {
@@ -86,8 +91,17 @@ func TestPluginTreeFiltersConvertedPluginsAndRefusesLinks(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "plugins", "one", "alias")); err != nil {
 		t.Fatal(err)
 	}
-	if err := pluginTree(dir, t.TempDir(), []string{"one@market"}, false); err == nil || !strings.Contains(err.Error(), "link in plugin tree") {
-		t.Fatalf("alias: %v", err)
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "skills")); err != nil {
+		t.Fatal(err)
+	}
+	out = t.TempDir()
+	if err := pluginTree(dir, out, []string{"one@market"}, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"skills", "plugins/one/alias"} {
+		if _, err := os.Lstat(filepath.Join(out, name)); !os.IsNotExist(err) {
+			t.Fatalf("external link %s: %v", name, err)
+		}
 	}
 }
 
@@ -97,4 +111,57 @@ func TestClaudePluginTreeFiltersInstallRecords(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), `"one@m"`) || strings.Contains(string(data), "other@m") {
 		t.Fatalf("records %s %v", data, err)
 	}
+}
+
+func TestScratchBoxKeepsHostPlugins(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws.Environ = func() []string { return []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")} }
+	r, err := New(Options{Workspace: ws, Boundary: boxedHost{}, GitHubToken: func(context.Context) (string, error) { return "", nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := &wire.Start{InitiativeID: uuid.New(), RunID: uuid.New()}
+	prep, err := ws.PrepareScratch(start.InitiativeID, start.RunID, "brief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".claude", "plugins")
+	payload := filepath.Join("cache", "skills", "one", "1")
+	src := filepath.Join(dir, payload)
+	if err := os.MkdirAll(src, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "AGENTS.md"), []byte("rules"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{"CLAUDE.md": "AGENTS.md", "outside": "../other"} {
+		if err := os.Symlink(target, filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := newRun(start.RunID, uuid.Nil, uuid.New(), 0, 1<<20, r.log)
+	b, err := r.newRunBox(t.Context(), u, start, agent.Claude{}, prep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.closeBox(u, b) })
+	for _, m := range b.box.Mounts {
+		if m.Target != dir {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(m.Source, payload, "CLAUDE.md"))
+		if err != nil || string(data) != "rules" || m.Writable {
+			t.Fatalf("scratch plugin %q, writable %t: %v", data, m.Writable, err)
+		}
+		if _, err := os.Lstat(filepath.Join(m.Source, payload, "outside")); !os.IsNotExist(err) {
+			t.Fatalf("external alias: %v", err)
+		}
+		return
+	}
+	t.Fatal("missing host plugins")
 }

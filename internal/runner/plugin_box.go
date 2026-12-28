@@ -19,7 +19,7 @@ import (
 
 // A fresh read-only tree covers any cache left in the task home. Never place
 // its source under the writable home, even for an account that shares plugins.
-func (b *runBox) pluginFiles(adapter agent.Adapter, getenv func(string) string, worktree string) error {
+func (b *runBox) pluginFiles(adapter agent.Adapter, getenv func(string) string, worktree string, hasRepository bool) error {
 	boxed, ok := adapter.(agent.Boxed)
 	if !ok {
 		return nil
@@ -28,10 +28,12 @@ func (b *runBox) pluginFiles(adapter agent.Adapter, getenv func(string) string, 
 	if len(files.Plugins) == 0 {
 		return nil
 	}
-	enabled, err := plugins.Enabled(worktree)
-	if err != nil {
-		enabled = nil
-	} // checkPlugins reports unreadable settings.
+	var enabled []string
+	if hasRepository {
+		// checkPlugins reports unreadable settings.
+		enabled, _ = plugins.Enabled(worktree)
+	}
+	var err error
 	b.pluginDir, err = os.MkdirTemp("", "windkraft-plugins-*")
 	if err != nil {
 		return err
@@ -46,7 +48,7 @@ func (b *runBox) pluginFiles(adapter agent.Adapter, getenv func(string) string, 
 			source = files.SharedPlugins[i]
 			b.box.Mounts = append(b.box.Mounts, boundary.Mount{Source: target, Target: source})
 		}
-		if err := pluginTree(source, target, enabled, worktree == ""); err != nil {
+		if err := pluginTree(source, target, enabled, !hasRepository); err != nil {
 			return fmt.Errorf("prepare plugins in %s: %w", dir, err)
 		}
 		b.box.Mounts = append(b.box.Mounts, boundary.Mount{Source: target, Target: dir})
@@ -93,7 +95,7 @@ func pluginTree(dir, target string, enabled []string, all bool) error {
 			return nil
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("link in plugin tree: %s", path)
+			return pluginLink(root, out, parts)
 		}
 		dest := filepath.FromSlash(path)
 		if d.IsDir() {
@@ -118,6 +120,39 @@ func pluginTree(dir, target string, enabled []string, all bool) error {
 		}
 		return out.WriteFile(dest, data, 0o600|st.Mode()&0o100)
 	})
+}
+
+// Keep links within a single installed payload. Rebuild the relative path
+// so any parent steps come before any other link the program could follow.
+func pluginLink(root, out *os.Root, parts []string) error {
+	depth := 4 // cache/marketplace/plugin/version
+	if filepath.Base(root.Name()) == "config" && parts[0] == "plugins" {
+		depth = 2 // plugins/name
+	} else if parts[0] != "cache" {
+		return nil
+	}
+	if len(parts) <= depth {
+		return nil
+	}
+	name := filepath.Join(parts...)
+	link, err := root.Readlink(name)
+	if err != nil {
+		return err
+	}
+	base := filepath.Join(root.Name(), filepath.Join(parts[:depth]...))
+	parent := filepath.Join(root.Name(), filepath.Dir(name))
+	if !filepath.IsAbs(link) {
+		link = filepath.Join(parent, link)
+	}
+	rel, err := filepath.Rel(base, link)
+	if err != nil || !filepath.IsLocal(rel) {
+		return nil
+	}
+	target, err := filepath.Rel(parent, link)
+	if err != nil {
+		return err
+	}
+	return out.Symlink(target, name)
 }
 
 func selectedClaude(data []byte, enabled []string) ([]byte, error) {
