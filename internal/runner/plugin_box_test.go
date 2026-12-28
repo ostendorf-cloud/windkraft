@@ -154,11 +154,16 @@ func TestScratchBoxKeepsHostPlugins(t *testing.T) {
 		if m.Target != dir {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(m.Source, payload, "CLAUDE.md"))
+		tree, err := os.OpenRoot(m.Source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tree.Close() })
+		data, err := tree.ReadFile(filepath.Join(payload, "CLAUDE.md"))
 		if err != nil || string(data) != "rules" || m.Writable {
 			t.Fatalf("scratch plugin %q, writable %t: %v", data, m.Writable, err)
 		}
-		if _, err := os.Lstat(filepath.Join(m.Source, payload, "outside")); !os.IsNotExist(err) {
+		if _, err := tree.Lstat(filepath.Join(payload, "outside")); !os.IsNotExist(err) {
 			t.Fatalf("external alias: %v", err)
 		}
 		return
