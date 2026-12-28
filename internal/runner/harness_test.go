@@ -46,12 +46,12 @@ type fakeAdapter struct {
 	fresh bool
 }
 
-func (fakeAdapter) Type() gen.AgentType  { return gen.Claude }
-func (a fakeAdapter) Program() string    { return a.bin }
-func (fakeAdapter) Probe() error         { return nil }
-func (a fakeAdapter) Resumable() bool    { return !a.fresh }
-func (fakeAdapter) PluginBinary() string { return "claude" }
-func (fakeAdapter) EnvVars() []string    { return agent.Claude{}.EnvVars() }
+func (fakeAdapter) Type() gen.AgentType    { return gen.Claude }
+func (a fakeAdapter) Program() string      { return a.bin }
+func (fakeAdapter) Probe() error           { return nil }
+func (a fakeAdapter) Resumable() bool      { return !a.fresh }
+func (a fakeAdapter) PluginBinary() string { return a.bin }
+func (fakeAdapter) EnvVars() []string      { return agent.Claude{}.EnvVars() }
 func (a fakeAdapter) Command(spec agent.Spec) (agent.Command, error) {
 	args := []string{"--model", spec.Model, "--session", spec.SessionID, fmt.Sprintf("--resume=%v", spec.Resume)}
 	for _, dir := range spec.AddDirs {

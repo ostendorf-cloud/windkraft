@@ -52,11 +52,15 @@ func OSExec(dir string) Exec { return OSExecTimeout(dir, callTimeout) }
 
 // OSExecTimeout is OSExec with its own limit for a single call.
 func OSExecTimeout(dir string, limit time.Duration) Exec {
-	return WithEnvironment(dir, limit, os.Environ())
+	return withEnvironment(dir, limit, os.Environ)
 }
 
 // WithEnvironment runs a check with the selected account's environment.
 func WithEnvironment(dir string, limit time.Duration, env []string) Exec {
+	return withEnvironment(dir, limit, func() []string { return env })
+}
+
+func withEnvironment(dir string, limit time.Duration, env func() []string) Exec {
 	return func(ctx context.Context, name string, args ...string) (Output, error) {
 		path, err := exec.LookPath(name)
 		if err != nil {
@@ -67,7 +71,7 @@ func WithEnvironment(dir string, limit time.Duration, env []string) Exec {
 		cmd := exec.CommandContext(callCtx, path, args...) //nolint:gosec // fixed program names, argument list, URLs validated by ParsePullRequest
 		cmd.Dir = dir
 		cmd.WaitDelay = 5 * time.Second
-		cmd.Env = config.ChildEnv(env, "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GH_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+		cmd.Env = config.ChildEnv(env(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GH_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
 		if name == "mise" {
 			cmd.Env = append(cmd.Env, PlaywrightBrowserEnv)
 		}
