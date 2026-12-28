@@ -11,8 +11,7 @@
   },
   "preferences": {
     "languageCurrent": "Language: {name}",
-    "theme": "Theme",
-    "themeCurrent": "Theme: {name}"
+    "theme": "Theme"
   },
   "theme": {
     "system": "System",

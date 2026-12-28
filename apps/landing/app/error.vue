@@ -11,20 +11,15 @@ useHead({ htmlAttrs: { lang: locale }, title: () => t('error.title') })
 </script>
 
 <template>
-  <div class="min-h-dvh">
-    <SkipLink />
-    <SiteHeader />
-    <main id="main" tabindex="-1" class="outline-none">
-      <section class="mx-auto max-w-xl px-4 py-24 text-center sm:px-6">
-        <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('error.title') }}</h1>
-        <p class="mt-4 text-lg text-muted-foreground">{{ t('error.text') }}</p>
-        <div class="mt-8">
-          <UiButton as-child>
-            <NuxtLink :to="localePath('/')">{{ t('error.home') }}</NuxtLink>
-          </UiButton>
-        </div>
-      </section>
-    </main>
-    <SiteFooter />
-  </div>
+  <NuxtLayout name="default">
+    <section class="mx-auto max-w-xl px-4 py-24 text-center sm:px-6">
+      <h1 class="text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('error.title') }}</h1>
+      <p class="mt-4 text-lg text-muted-foreground">{{ t('error.text') }}</p>
+      <div class="mt-8">
+        <UiButton as-child>
+          <NuxtLink :to="localePath('/')">{{ t('error.home') }}</NuxtLink>
+        </UiButton>
+      </div>
+    </section>
+  </NuxtLayout>
 </template>

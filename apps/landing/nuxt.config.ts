@@ -10,7 +10,7 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   telemetry: false,
 
-  // The shared UI library, the same version as the web app.
+  // The landing page uses the shared site header from the UI layer.
   extends: ['@ostendorf-cloud/ui'],
 
   modules: ['@nuxt/eslint', '@nuxtjs/i18n'],
