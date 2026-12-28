@@ -1149,8 +1149,8 @@ func (r *Runner) refuse(run *run, problems []string, f failure) {
 type pluginLister interface{ PluginBinary() string }
 
 // checkPlugins lists the plugins the session loads and compares them with the
-// plugins the repository enables: it logs both and adds one line to the brief
-// when a plugin of the repository is loaded. A missing plugin is a warning, or
+// plugins the repository enables: it logs both and names loaded and missing
+// plugins in the brief. A missing plugin is a warning, or
 // an error when the runner requires enabled plugins. It returns every loaded
 // plugin: nil when they are unknown, an empty list when there are none.
 func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapter, prep workspace.Prepared, box *runBox) ([]wire.RunPlugin, error) {
@@ -1195,10 +1195,8 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 	for _, id := range missing {
 		run.log.Warn("enabled plugin is not loaded", "plugin", id)
 	}
-	if len(missing) > 0 && r.o.RequireEnabledPlugins {
-		return all, fmt.Errorf("enabled plugin %s is not loaded on this runner", missing[0])
-	}
-	if line := plugins.Line(own); line != "" {
+	line := pluginSummary(own, missing)
+	if line != "" {
 		f, err := os.OpenFile(prep.BriefFile, os.O_APPEND|os.O_WRONLY, 0o600) //nolint:gosec // the brief file of the run
 		if err == nil {
 			_, err = f.WriteString("\n# Skills\n\n" + line + "\n")
@@ -1208,7 +1206,43 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 			run.log.Warn("the plugin line cannot be added to the brief", "error", err)
 		}
 	}
+	if len(missing) > 0 && r.o.RequireEnabledPlugins {
+		return all, fmt.Errorf("enabled plugin %s is not loaded on this runner", missing[0])
+	}
 	return all, nil
+}
+
+// Keep repository text in the brief within the same limits as the run report.
+func pluginSummary(own []plugins.Plugin, missing []string) string {
+	var loaded []plugins.Plugin
+	for _, p := range own {
+		if len(loaded) == wire.MaxRunPlugins {
+			break
+		}
+		if (wire.RunPlugin{ID: p.ID, Version: p.Version}).Valid() {
+			loaded = append(loaded, p)
+		}
+	}
+	lines := []string{}
+	if line := plugins.Line(loaded); line != "" {
+		lines = append(lines, line)
+	}
+	var ids []string
+	for _, id := range missing {
+		if len(loaded)+len(ids) == wire.MaxRunPlugins {
+			break
+		}
+		if (wire.RunPlugin{ID: id}).Valid() {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) > 0 {
+		lines = append(lines, "Missing plugins: "+strings.Join(ids, ", ")+".")
+	}
+	if len(loaded)+len(ids) < len(own)+len(missing) {
+		lines = append(lines, "Some plugin entries exceeded the report limits.")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // reportedPlugins are the loaded plugins as the server is told them. An entry

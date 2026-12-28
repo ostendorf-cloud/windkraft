@@ -102,7 +102,7 @@ func TestMissingPluginWarnsAndTheAgentStarts(t *testing.T) {
 		t.Fatalf("no warning in the log:\n%s", logs.String())
 	}
 	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
-	if err != nil || string(brief) != g.expectedBrief() {
+	if err != nil || string(brief) != g.expectedBrief()+"\n# Skills\n\nMissing plugins: skills@market.\n" {
 		t.Fatalf("brief %q %v", brief, err)
 	}
 }
@@ -298,13 +298,29 @@ func TestBriefSizeCountsTheSectionSkills(t *testing.T) {
 	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
 }
 
-func TestMissingRequiredPluginStillSaysWhatWasLoaded(t *testing.T) {
+func TestMissingRequiredPluginReportsEmptyInventory(t *testing.T) {
 	t.Parallel()
 	g, _, _ := pluginRig(t, `[]`, true)
 	enablePlugin(t, g)
 	_, fin := runOne(t, g, "mode=ok\n")
-	if fin.Error == nil {
+	if fin.Error == nil || !strings.Contains(*fin.Error, skillsID) {
 		t.Fatalf("frame %+v", fin)
 	}
-	wantContext(t, fin, len(g.expectedBrief()), []wire.RunPlugin{})
+	wantContext(t, fin, len(g.expectedBrief()+"\n# Skills\n\nMissing plugins: skills@market.\n"), []wire.RunPlugin{})
+}
+
+func TestMissingRequiredPluginStillSaysWhatWasLoaded(t *testing.T) {
+	t.Parallel()
+	g, _, _ := pluginRig(t, `[{"id":"skills@market","version":"abc","enabled":true}]`, true)
+	commitSettings(t, g, `{"enabledPlugins":{"skills@market":true,"other@market":true,"off@market":false}}`)
+	start, fin := runOne(t, g, "mode=ok\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "other@market") {
+		t.Fatalf("frame %+v", fin)
+	}
+	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
+	if err != nil || !strings.Contains(string(brief), "skills@market@abc") ||
+		!strings.Contains(string(brief), "Missing plugins: other@market.") || strings.Contains(string(brief), "off@market") {
+		t.Fatalf("brief %q %v", brief, err)
+	}
+	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
 }
