@@ -115,7 +115,7 @@
       "text": "Das Helm-Chart windkraft-runner installiert einen Runner als Pod. Die Box, in der ein Agent unter Linux läuft, gibt es dort nicht."
     },
     "accountsTitle": "Mehrere Konten auf einem Runner",
-    "accountsText": "Auf einem Runner kannst du mehrere Konten von Claude Code und Codex nutzen, jedes mit eigener Anmeldung, eigenen Slots und eigenen Limits. Sobald windkraft ein Nutzungslimit erkennt, pausiert es das Konto bis zum Zurücksetzen. Für jeden Schritt kannst du außerdem bis zu drei Alternativen mit einem anderen Programm, Konto oder Modell angeben, falls die erste Wahl nicht verfügbar ist.",
+    "accountsText": "Auf einem Runner kannst du mehrere Konten von Claude Code und Codex nutzen, jedes mit eigener Anmeldung, eigenen Slots und eigenen Limits. Sobald windkraft ein Nutzungslimit erkennt, pausiert es das Konto. Die Pause kann früher enden, wenn ein Runner für denselben Zeitraum wieder freies Kontingent meldet. Für jeden Schritt kannst du außerdem bis zu drei Alternativen mit einem anderen Programm, Konto oder Modell angeben, falls die erste Wahl nicht verfügbar ist.",
     "programsTitle": "Vier Agentenprogramme und was davon geprüft ist",
     "claude": "Das Standardprogramm. Anmeldung, Fortsetzen einer Sitzung und Verbrauch sind geprüft. Ob die Pause bei einem echten Nutzungslimit greift, ist noch nicht geprüft.",
     "codex": "Unter Linux ist ein einzelner Lauf mit Build und Tests geprüft. Nicht geprüft sind eine ganze Aufgabe bis zur Abnahme und die Pause beim Nutzungslimit.",
