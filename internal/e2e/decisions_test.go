@@ -39,7 +39,7 @@ func TestARunIndexesTheDecisionRecords(t *testing.T) {
 	testutil.Git(t, seed, "-c", "user.name=t", "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "records")
 	testutil.Git(t, seed, "push", "--quiet", "origin", "HEAD:main")
 
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

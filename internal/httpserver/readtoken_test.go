@@ -109,6 +109,7 @@ func TestReadTokenRefusesWritesAndClosedRoutes(t *testing.T) {
 		{http.MethodDelete, "/v1/projects/" + id},
 		{http.MethodPost, "/v1/runners/" + id + "/rotate-token"},
 		{http.MethodGet, "/v1/me"},
+		{http.MethodGet, "/v1/me/token"},
 		{http.MethodGet, "/v1/runner-login"},
 		{http.MethodPatch, "/v1/runner-login"},
 		{http.MethodDelete, "/v1/runner-login"},

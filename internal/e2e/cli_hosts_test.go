@@ -21,7 +21,7 @@ import (
 func TestATokenChecksAHost(t *testing.T) {
 	w := newWorld(t, 1)
 	w.serveHosts("0.7.1")
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

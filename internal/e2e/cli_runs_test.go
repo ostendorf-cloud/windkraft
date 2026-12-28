@@ -36,7 +36,7 @@ func TestATokenReadsAndStopsARun(t *testing.T) {
 		return run != uuid.Nil
 	})
 
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

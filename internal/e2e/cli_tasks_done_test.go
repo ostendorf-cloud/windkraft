@@ -27,7 +27,7 @@ func TestATokenAcknowledgesAFinishedTask(t *testing.T) {
 	w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve"})
 	w.waitState(task.Id, "done")
 
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

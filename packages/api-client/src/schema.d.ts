@@ -108,6 +108,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check the access of the current personal API token
+         * @description Every kind of personal token may read its access. A session has no token
+         *     and gets 404 `not_found`. Run and orchestrator tokens get 403 `forbidden`.
+         *     Older servers return 404 for every token and give all tokens full access.
+         *     A client requiring limited access must accept only a 200 response with
+         *     the exact kind it expects.
+         */
+        get: operations["getCurrentAPIToken"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/me/tokens": {
         parameters: {
             query?: never;
@@ -118,7 +142,7 @@ export interface paths {
         /**
          * List the API tokens of the signed-in user
          * @description Returns the personal API tokens of the user, newest first. A token is
-         *     never part of the answer, only its name, its times and its ID. Only a
+         *     never part of the answer, only its name, access, times and its ID. Only a
          *     session may call it: a call with a token is answered with
          *     `session_required`.
          */
@@ -126,7 +150,7 @@ export interface paths {
         put?: never;
         /**
          * Create an API token
-         * @description Creates a personal API token. The token has the rights of the user. It
+         * @description Creates a personal API token. Choose its access once at creation. It
          *     is shown this one time, the server stores only a hash. `expires_in_days`
          *     is `30`, `90` or `365`, or `null` for a token that does not expire.
          *     A user holds at most 50 tokens: the 51st is answered with
@@ -1290,7 +1314,8 @@ export interface paths {
         put?: never;
         /**
          * Create a task
-         * @description Creates a task in state `new`. The scheduler starts it at
+         * @description A `create_tasks` token may set only project_id, title, description, priority and state (`new` or `backlog`).
+         *     Creates a task in state `new`. The scheduler starts it at
          *     `entry_step_key`, or at the first step of its workflow when none is
          *     given. The workflow is the one `workflow_id` names, else the one of the
          *     project. Set `state` to `backlog` to park it. `activate` makes such a
@@ -2917,7 +2942,8 @@ export interface paths {
         put?: never;
         /**
          * Start the task of a waiting item
-         * @description Creates a task in state `new` in the project of the source. The task has
+         * @description A `create_tasks` token may set only project_id, title, description, priority and state (`new` or `backlog`).
+         *     Creates a task in state `new` in the project of the source. The task has
          *     `created_by` `user` with the person. Only a session may call it: a call
          *     with a token is answered with `session_required`. An item that is not
          *     waiting is answered with `invalid_state`. The item of another person is
@@ -4292,8 +4318,19 @@ export interface components {
             /** Format: uri */
             avatar_url: string;
         };
+        /**
+         * @description `full` allows all personal token operations. `read` allows reads except
+         *     runner sign-in codes. `create_tasks` lists projects and files basic tasks.
+         *     All three can read their own access.
+         * @enum {string}
+         */
+        ApiTokenAccess: "full" | "read" | "create_tasks";
+        CurrentApiToken: {
+            access: components["schemas"]["ApiTokenAccess"];
+        };
         /** @description A personal API token without the token itself. */
         ApiToken: {
+            access: components["schemas"]["ApiTokenAccess"];
             /** Format: uuid */
             id: string;
             /** @example claude */
@@ -4312,6 +4349,8 @@ export interface components {
             created_at: string;
         };
         ApiTokenCreate: {
+            /** @default full */
+            access: components["schemas"]["ApiTokenAccess"];
             /** @example claude */
             name: string;
             /**
@@ -9750,6 +9789,27 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCurrentAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The access of the personal token used for this request. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentApiToken"];
                 };
             };
             default: components["responses"]["Problem"];

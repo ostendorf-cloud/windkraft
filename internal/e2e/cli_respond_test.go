@@ -83,7 +83,7 @@ func TestTheCommandAnswersWithNoneOfTheOptions(t *testing.T) {
 func (w *world) command() func(args ...string) (string, error) {
 	w.t.Helper()
 	t := w.t
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

@@ -211,6 +211,57 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 		t.Fatalf("the person reads the task = %d: %s", status, data)
 	}
 
+	limited := func(access string) *windkraftcli.Client {
+		status, data := send(http.MethodPost, "/me/tokens", map[string]any{"name": access, "access": access, "expires_in_days": 30})
+		var minted gen.ApiTokenCreated
+		if status != http.StatusCreated || json.Unmarshal(data, &minted) != nil {
+			t.Fatalf("create %s: %d", access, status)
+		}
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"/v1/me/token", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+minted.Token)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var current gen.CurrentApiToken
+		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&current) != nil || string(current.Access) != access {
+			t.Fatalf("current token: %d %v", resp.StatusCode, current)
+		}
+		return windkraftcli.NewClient(windkraftcli.Config{Server: srv.URL, Token: windkraftcli.Secret(minted.Token)}, "e2e")
+	}
+	writer, reader := limited("create_tasks"), limited("read")
+	shop, err := writer.FindProject(t.Context(), "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := gen.TaskCreate{ProjectId: shop.Id, Title: "Filed with limited access"}
+	filed, err := writer.CreateTask(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forbidden := func(err error) {
+		t.Helper()
+		var p *windkraftcli.ProblemError
+		if !errors.As(err, &p) || p.Code != gen.Forbidden || p.Status != http.StatusForbidden {
+			t.Fatalf("want forbidden, got %v", err)
+		}
+	}
+	_, err = writer.ListTasks(t.Context(), windkraftcli.TaskFilter{}, 10)
+	forbidden(err)
+	_, err = reader.CreateTask(t.Context(), input)
+	forbidden(err)
+	input.WorkflowId = &defaultID
+	_, err = writer.CreateTask(t.Context(), input)
+	forbidden(err)
+	listed, err := reader.ListTasks(t.Context(), windkraftcli.TaskFilter{}, 10)
+	if err != nil || len(listed) != 2 || (listed[0].Id != filed.Id && listed[1].Id != filed.Id) {
+		t.Fatalf("expected the original and the filed task, got %d: %v", len(listed), err)
+	}
+
 	// A revoked token answers 401.
 	if status, data := send(http.MethodDelete, "/me/tokens/"+created.ApiToken.Id.String(), nil); status != http.StatusNoContent {
 		t.Fatalf("revoke = %d: %s", status, data)

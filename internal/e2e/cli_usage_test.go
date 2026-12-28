@@ -25,7 +25,7 @@ func TestATokenReadsUsageBudgetsAndScheduler(t *testing.T) {
 	task := w.newTask("Count my usage")
 	w.waitAt(task.Id, "plan_approval", "waiting_for_person")
 
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestASessionOutsideWindkraftReportsItsUsage(t *testing.T) {
 		t.Fatalf("SendUsage: %v", err)
 	}
 
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

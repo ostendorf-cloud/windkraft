@@ -34,7 +34,7 @@ func TestAReturnCarriesItsReasonIntoRoundsAndStatistics(t *testing.T) {
 		t.Errorf("the reason is asked of the wrong step:\n%s\n%s", w.brief(3), w.brief(4))
 	}
 
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

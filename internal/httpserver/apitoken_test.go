@@ -120,7 +120,7 @@ func TestAPITokens(t *testing.T) {
 		if !token.Shape(created.Token, token.PersonalPrefix) {
 			t.Fatalf("token %q has the wrong form", created.Token)
 		}
-		if created.ApiToken.Name != "claude" || created.ApiToken.LastUsedAt != nil {
+		if created.ApiToken.Access != gen.AccessFull || created.ApiToken.Name != "claude" || created.ApiToken.LastUsedAt != nil {
 			t.Errorf("row = %+v", created.ApiToken)
 		}
 		wantExpiry := e.clock.Now().AddDate(0, 0, 30)
@@ -342,7 +342,7 @@ func TestAPITokens(t *testing.T) {
 		results := make(chan error, 80)
 		for range 80 {
 			go func() {
-				_, _, err := e.svc.CreateAPIToken(t.Context(), user, "x", nil)
+				_, _, err := e.svc.CreateAPIToken(t.Context(), user, "x", nil, "full")
 				results <- err
 			}()
 		}
@@ -401,11 +401,11 @@ func TestAuthenticateToken(t *testing.T) {
 			t.Fatal(err)
 		}
 		month := 30
-		short, _, err := e.svc.CreateAPIToken(ctx, user, "short", &month)
+		short, _, err := e.svc.CreateAPIToken(ctx, user, "short", &month, "full")
 		if err != nil {
 			t.Fatalf("CreateAPIToken: %v", err)
 		}
-		forever, row, err := e.svc.CreateAPIToken(ctx, user, "forever", nil)
+		forever, row, err := e.svc.CreateAPIToken(ctx, user, "forever", nil, "full")
 		if err != nil {
 			t.Fatalf("CreateAPIToken: %v", err)
 		}
@@ -421,7 +421,7 @@ func TestAuthenticateToken(t *testing.T) {
 			t.Error("a new token was used")
 		}
 		got, id, err := e.svc.AuthenticateToken(ctx, forever)
-		if err != nil || got.Login != "octocat" || id != row.ID {
+		if err != nil || got.Login != "octocat" || id.ID != row.ID {
 			t.Fatalf("AuthenticateToken = %+v, %v, %v", got, id, err)
 		}
 		first := lastUsed()
@@ -493,7 +493,7 @@ func TestAuthenticateToken(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tok, _, err := e.svc.CreateAPIToken(t.Context(), user, "x", nil)
+		tok, _, err := e.svc.CreateAPIToken(t.Context(), user, "x", nil, "full")
 		if err != nil {
 			t.Fatalf("CreateAPIToken: %v", err)
 		}
@@ -524,4 +524,53 @@ func TestAuthenticateToken(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestLimitedPersonalTokens(t *testing.T) {
+	t.Parallel()
+	e, cookie := newTokenEnv(t, openPool(t))
+	const current = "/v1/me/token"
+	create := func(access string) *reply {
+		return e.call(cookie, "", "POST", "/v1/me/tokens", map[string]any{"name": "test", "access": access, "expires_in_days": 30})
+	}
+	decodeReply[gen.Problem](t, create("unknown"), 400)
+	decodeReply[gen.Problem](t, e.call(cookie, "", "GET", current, nil), 404)
+	decodeReply[gen.Problem](t, e.call(nil, "invalid", "GET", current, nil), 401)
+	for _, access := range []string{"full", "read", "create_tasks"} {
+		created := decodeReply[gen.ApiTokenCreated](t, create(access), 201)
+		list := decodeReply[gen.ApiTokenList](t, e.call(cookie, "", "GET", "/v1/me/tokens", nil), 200)
+		if string(created.ApiToken.Access) != access || len(list.Items) != 1 || list.Items[0].Access != created.ApiToken.Access {
+			t.Fatal("wrong access")
+		}
+		call := func(method, path string) *reply { return e.call(nil, created.Token, method, path, nil) }
+		got := decodeReply[map[string]string](t, call("GET", current), 200)
+		if len(got) != 1 || got["access"] != access {
+			t.Error("wrong current token response")
+		}
+		forbidden := func(method, path string) {
+			if p := decodeReply[gen.Problem](t, call(method, path), 403); p.Code != gen.Forbidden {
+				t.Errorf("%s: %v", path, p.Code)
+			}
+		}
+		switch access {
+		case "read":
+			decodeReply[gen.User](t, call("GET", "/v1/me"), 200)
+			forbidden("POST", "/v1/tasks")
+			forbidden("GET", "/v1/me/tokens")
+		case "create_tasks":
+			forbidden("GET", "/v1/tasks")
+			forbidden("GET", "/v1/me")
+			if r := call("GET", "/v1/projects"); r.StatusCode != 501 {
+				t.Errorf("projects: want stub, got %d", r.StatusCode)
+			}
+		}
+		if r := e.call(cookie, "", "DELETE", "/v1/me/tokens/"+created.ApiToken.Id.String(), nil); r.StatusCode != 204 {
+			t.Fatal(r.StatusCode)
+		}
+		decodeReply[gen.Problem](t, call("GET", current), 401)
+	}
+	expired := decodeReply[gen.ApiTokenCreated](t, create("read"), 201)
+	e.clock.Advance(31 * 24 * time.Hour)
+	decodeReply[gen.Problem](t, e.call(nil, expired.Token, "GET", current, nil), 401)
+	decodeReply[gen.Problem](t, e.call(nil, expired.Token, "POST", "/v1/tasks", nil), 401)
 }

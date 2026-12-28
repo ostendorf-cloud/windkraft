@@ -44,11 +44,11 @@ func (f fakeTokens) CheckToken(ctx context.Context, value string) error {
 	return err
 }
 
-func (f fakeTokens) AuthenticateToken(_ context.Context, value string) (auth.User, uuid.UUID, error) {
+func (f fakeTokens) AuthenticateToken(_ context.Context, value string) (auth.User, auth.APIToken, error) {
 	if value != personalToken {
-		return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
+		return auth.User{}, auth.APIToken{}, auth.ErrUnauthenticated
 	}
-	return f.user, uuid.New(), nil
+	return f.user, auth.APIToken{ID: uuid.New(), Access: "full"}, nil
 }
 
 func (fakeTokens) AuthenticateRunRead(r *http.Request) (uuid.UUID, bool, error) {

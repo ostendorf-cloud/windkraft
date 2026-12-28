@@ -67,7 +67,7 @@ type SessionAuthenticator interface {
 type TokenAuthenticator interface {
 	// AuthenticateToken returns auth.ErrUnauthenticated for a token that is not
 	// valid. It returns the ID of the token as well.
-	AuthenticateToken(ctx context.Context, token string) (auth.User, uuid.UUID, error)
+	AuthenticateToken(ctx context.Context, token string) (auth.User, auth.APIToken, error)
 	// CheckToken is AuthenticateToken for a connection that is open already: it
 	// does not count as use of the token.
 	CheckToken(ctx context.Context, token string) error
@@ -198,8 +198,7 @@ func protected(pattern, path string) bool {
 // sessionMiddleware requires a session or a bearer token for every route under
 // /v1 except the list above and the runner connection, and puts the user into
 // the context. A request with an Authorization header is checked as a token
-// alone and never falls back to the cookie: a personal API token has the rights
-// of its owner, and the read token of an agent run has no user and reads the
+// alone and never falls back to the cookie: a personal API token is limited by its access, and the read token of an agent run has no user and reads the
 // listed routes only. The runner connection is checked by runner instead.
 func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator, reporters UsageReporterAuthenticator, runner RunnerAuthenticator, runRead RunReadAuthenticator, orch Orchestrator, route func(*http.Request) string) Middleware {
 	return func(next http.Handler) http.Handler {
@@ -259,7 +258,7 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 					serveRunRead(w, r, next, runRead, pattern)
 					return
 				}
-				user, tokenID, err := authenticateBearer(r.Context(), tokens, header)
+				user, personal, err := authenticateBearer(r.Context(), tokens, header)
 				switch {
 				case errors.Is(err, auth.ErrUnauthenticated):
 					WriteProblem(w, r, ErrUnauthenticated)
@@ -268,7 +267,11 @@ func sessionMiddleware(sessions SessionAuthenticator, tokens TokenAuthenticator,
 					WriteProblem(w, r, ErrInternal.WithCause(err))
 					return
 				}
-				ctx := auth.WithAPIToken(auth.WithUser(r.Context(), user), tokenID)
+				if denied := tokenAccess(personal.Access, r.Method, pattern); denied != nil {
+					WriteProblem(w, r, denied)
+					return
+				}
+				ctx := auth.WithAPIToken(auth.WithUser(r.Context(), user), personal)
 				_, value, _ := strings.Cut(header, " ")
 				ctx = withSignInCheck(ctx, func(ctx context.Context) error { return tokens.CheckToken(ctx, value) })
 				next.ServeHTTP(w, r.WithContext(ctx))
@@ -357,10 +360,10 @@ func serveRunRead(w http.ResponseWriter, r *http.Request, next http.Handler, run
 // authenticateBearer checks the Authorization header of a request as a
 // personal API token. Every other form of the header, a token of a runner
 // included, is refused.
-func authenticateBearer(ctx context.Context, tokens TokenAuthenticator, header string) (auth.User, uuid.UUID, error) {
+func authenticateBearer(ctx context.Context, tokens TokenAuthenticator, header string) (auth.User, auth.APIToken, error) {
 	scheme, value, ok := strings.Cut(header, " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") || !auth.IsAPIToken(value) || tokens == nil {
-		return auth.User{}, uuid.Nil, auth.ErrUnauthenticated
+		return auth.User{}, auth.APIToken{}, auth.ErrUnauthenticated
 	}
 	return tokens.AuthenticateToken(ctx, value)
 }

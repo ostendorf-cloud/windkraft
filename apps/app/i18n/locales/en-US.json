@@ -760,7 +760,7 @@
     },
     "tokens": {
       "title": "API tokens",
-      "text": "A token lets a script or a Claude session use windkraft with your rights, for example to file tasks with the command line tool. Some actions need you in the web app, for example approving a concept.",
+      "text": "Choose what a tool can do with each token. Only you can approve a concept in the web app.",
       "empty": "You have no API tokens. Create one to let a tool sign in as you.",
       "new": "New token",
       "name": "Name",
@@ -778,7 +778,7 @@
       "list": "Your API tokens",
       "create": {
         "title": "New API token",
-        "description": "The token has your rights. You see it once, right after you create it.",
+        "description": "Choose access and expiry. You see the token only once, right after you create it.",
         "submit": "Create token",
         "tokenTitle": "Your new API token",
         "tokenHint": "This is your API token. Keep it in a file that only you can read.",
@@ -791,6 +791,18 @@
         "30": "In 30 days",
         "90": "In 90 days",
         "365": "In 365 days"
+      },
+      "access": "Access",
+      "accessLine": "Access: {kind}",
+      "kinds": {
+        "full": "Full access",
+        "read": "Read only",
+        "create_tasks": "Create tasks"
+      },
+      "hints": {
+        "full": "Can read and change everything available to personal tokens.",
+        "read": "Can read recordings and conversations, but cannot make changes or see runner sign-in codes.",
+        "create_tasks": "Can list projects and file tasks with basic fields. A new task can start an agent run."
       }
     },
     "budgets": {

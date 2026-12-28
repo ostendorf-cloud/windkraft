@@ -41,7 +41,7 @@ func runText(t *testing.T, raw json.RawMessage) string {
 // reads them back, clears the run, and sets and clears default_run without touching the other settings.
 func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 	w := newWorld(t, 1)
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
@@ -148,7 +148,7 @@ func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 // a changed text, compares it and deletes it.
 func TestATokenChangesAWorkflow(t *testing.T) {
 	w := newWorld(t, 1)
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

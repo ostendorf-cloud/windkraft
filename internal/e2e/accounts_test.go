@@ -66,7 +66,7 @@ func TestTwoAccountsOnOneRunnerRunOneTaskEach(t *testing.T) {
 // A rename of the account of a running task goes through: the run ends and counts under the new name.
 func TestRenamingTheAccountOfARunningTask(t *testing.T) {
 	w := newWorld(t, 1)
-	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil)
+	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}

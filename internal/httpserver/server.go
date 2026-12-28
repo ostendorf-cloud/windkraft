@@ -164,7 +164,7 @@ func New(opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /readyz", readyz(opts.Database, opts.Lifecycle))
 
 	// The strict handler maps every error of an operation to a Problem.
-	si := gen.NewStrictHandlerWithOptions(opts.API, []gen.StrictMiddlewareFunc{orchestratorWrites(opts.Orchestrator), withRequest}, gen.StrictHTTPServerOptions{
+	si := gen.NewStrictHandlerWithOptions(opts.API, []gen.StrictMiddlewareFunc{orchestratorWrites(opts.Orchestrator), tokenFields, withRequest}, gen.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestError,
 		ResponseErrorHandlerFunc: WriteProblem,
 	})

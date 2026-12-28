@@ -12,7 +12,7 @@ import (
 )
 
 func apiTokenToAPI(t auth.APIToken) gen.ApiToken {
-	return gen.ApiToken{Id: t.ID, Name: t.Name, ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, CreatedAt: t.CreatedAt}
+	return gen.ApiToken{Access: t.Access, Id: t.ID, Name: t.Name, ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, CreatedAt: t.CreatedAt}
 }
 
 // ListAPITokens lists the API tokens of the signed-in user.
@@ -49,8 +49,14 @@ func (s Server) CreateAPIToken(ctx context.Context, req gen.CreateAPITokenReques
 		v := int(*d)
 		days = &v
 	}
-	tok, row, err := s.Auth.CreateAPIToken(ctx, u, req.Body.Name, days)
+	access := gen.AccessFull
+	if req.Body.Access != nil {
+		access = *req.Body.Access
+	}
+	tok, row, err := s.Auth.CreateAPIToken(ctx, u, req.Body.Name, days, access)
 	switch {
+	case errors.Is(err, auth.ErrTokenAccess):
+		return nil, problem.Invalid(problem.Field("access", gen.InvalidFormat))
 	case errors.Is(err, auth.ErrTokenLimit):
 		return nil, ErrTokenLimit
 	case errors.Is(err, auth.ErrTokenName):
@@ -79,4 +85,15 @@ func (s Server) DeleteAPIToken(ctx context.Context, req gen.DeleteAPITokenReques
 		return nil, ErrInternal.WithCause(err)
 	}
 	return gen.DeleteAPIToken204Response{}, nil
+}
+
+// GetCurrentAPIToken returns only the access of the authenticated token.
+func (s Server) GetCurrentAPIToken(ctx context.Context, _ gen.GetCurrentAPITokenRequestObject) (gen.GetCurrentAPITokenResponseObject, error) {
+	if s.Auth == nil {
+		return nil, ErrNotImplemented
+	}
+	if _, ok := auth.APITokenFrom(ctx); !ok {
+		return nil, &problem.Error{Code: gen.NotFound, Title: "This request has no API token"}
+	}
+	return gen.GetCurrentAPIToken200JSONResponse{Access: auth.APITokenAccess(ctx)}, nil
 }
