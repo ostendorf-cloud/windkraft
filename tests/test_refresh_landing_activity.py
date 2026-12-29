@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+# Import after updating sys.path so unittest can find the standalone script.
 import refresh_landing_activity as activity  # noqa: E402
 
 
