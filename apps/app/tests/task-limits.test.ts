@@ -40,6 +40,12 @@ describe('limits of the form', () => {
     expect(limitsBody({ cost: '', runs: '100001', minutes: '' }).errors.runs).toBe('limits.problem.runs')
   })
 
+  it('distinguishes inherited, disabled and reached token limits', () => {
+    const form = limitDrafts({ runs: null, cost_usd: null, run_seconds: null, tokens: 0 })
+    expect(limitsBody(form).body.tokens).toBe(0)
+    expect(limitsBody({ ...form, tokens: '' }).body.tokens).toBeNull()
+    expect(limitsBody({ ...form, tokens: '-1' }).errors.tokens).toBeTruthy()
+  })
   it('says when a limit is reached', () => {
     const base = {
       cost_usd: null,
@@ -49,6 +55,8 @@ describe('limits of the form', () => {
       used_runs: 3,
       used_run_seconds: 100,
     }
+    expect(limitReached({ ...base, tokens: 7, used_tokens: 7 })).toBe(true)
+    expect(limitReached({ ...base, tokens: 0, used_tokens: 7 })).toBe(false)
     expect(limitReached(base)).toBe(false)
     expect(limitReached({ ...base, runs: 3 })).toBe(true)
     expect(limitReached({ ...base, runs: 4 })).toBe(false)

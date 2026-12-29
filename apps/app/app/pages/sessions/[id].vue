@@ -142,6 +142,7 @@ async function stop(item: Schemas['Run']) {
                 </template>
               </template>
               <template #details>
+                <RunTokenStatus :run="item" :provider="session.agent_type" />
                 <RunContext :run="item" />
               </template>
               <template #badges>

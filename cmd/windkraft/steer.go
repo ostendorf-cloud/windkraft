@@ -788,6 +788,7 @@ func (a *app) tasksStartAnyway() *cobra.Command {
 }
 
 func (a *app) tasksUpdate() *cobra.Command {
+	var tokens string
 	var title, description, descriptionFile, priority string
 	var blockedBy, unblock []string
 	cmd := &cobra.Command{
@@ -806,7 +807,7 @@ func (a *app) tasksUpdate() *cobra.Command {
 			setTitle, setDescription := fl.Changed("title"), fl.Changed("description") || fl.Changed("description-file")
 			setPriority := fl.Changed("priority")
 			setDependencies := len(blockedBy) > 0 || len(unblock) > 0
-			if !setTitle && !setDescription && !setPriority && !setDependencies {
+			if !setTitle && !setDescription && !setPriority && !setDependencies && tokens == "" {
 				return usagef("give --priority, --title, --description, --description-file, --blocked-by or --remove-blocked-by")
 			}
 			if (setTitle || setDescription) && len(args) > 1 {
@@ -852,6 +853,13 @@ func (a *app) tasksUpdate() *cobra.Command {
 			}
 			return a.changeAll(cmd.Context(), args, "Updated", func(c *cli.Client, ctx context.Context, id uuid.UUID, task gen.Task) (gen.Task, error) {
 				body := in
+				if tokens != "" {
+					l, err := cli.TaskTokens(task.Limits, tokens)
+					if err != nil {
+						return gen.Task{}, err
+					}
+					body.Limits = l
+				}
 				if setDependencies {
 					if ref := cli.NotLinked(task.BlockedBy, unblock); ref != "" {
 						return gen.Task{}, fmt.Errorf("task #%d does not wait for %s", task.Number, oneLine(ref))
@@ -865,6 +873,7 @@ func (a *app) tasksUpdate() *cobra.Command {
 	}
 	f := cmd.Flags()
 	f.StringVar(&priority, "priority", "", "urgent, high, normal or low")
+	f.StringVar(&tokens, "tokens", "", "weighted tokens per task (number, off or reset)")
 	f.StringArrayVar(&blockedBy, "blocked-by", nil, "add a task to wait for, by ID or number (repeatable)")
 	f.StringArrayVar(&unblock, "remove-blocked-by", nil, "stop waiting for a task, by ID or number (repeatable)")
 	f.StringVar(&title, "title", "", "the new title (one task only)")

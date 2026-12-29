@@ -259,6 +259,20 @@ func (a *app) printRun(s gen.Session, r gen.Run, runner string) {
 	row("brief", briefSize(r.BriefBytes))
 	row("plugins", oneLine(pluginNames(r.Plugins)))
 	row("skills used", oneLine(skillNames(r.Skills)))
+	if r.TokenCheck != nil {
+		row("token check", string(*r.TokenCheck))
+	}
+	if r.WeightedTokens != nil {
+		row("weighted tokens", fmt.Sprint(*r.WeightedTokens))
+	}
+	switch {
+	case r.StoppedByTokenLimit != nil && *r.StoppedByTokenLimit:
+		row("token limit", "stopped")
+	case r.StopReached != nil && *r.StopReached:
+		row("token limit", "reached at completion")
+	case r.WarningReached != nil && *r.WarningReached:
+		row("token limit", "warning")
+	}
 	if u := r.Usage; u != nil {
 		estimated := ""
 		if u.EstimatedRequests > 0 {

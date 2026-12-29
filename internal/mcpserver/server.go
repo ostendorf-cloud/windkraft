@@ -463,6 +463,7 @@ type (
 		runChoiceIn
 	}
 	taskUpdateIn struct {
+		Tokens string `json:"tokens,omitempty" jsonschema:"weighted task tokens as an integer string or off or reset"`
 		why
 		Ref         string  `json:"ref" jsonschema:"the ID or the number of the task"`
 		Title       *string `json:"title,omitempty"`
@@ -523,6 +524,8 @@ func (s *Server) addTools() {
 	add(s, "workflow_set_run", "Choose what runs an agent step: provider, and optionally account, model and thinking level. The fallbacks stay. It works on built-in workflows too. It reads the workflow and writes it back: a change made at the same moment answers conflict.", writes, s.workflowSetRun)
 	add(s, "workflow_set_fallbacks", "Replace the fallbacks of an agent step, at most 3, in the order they are tried. An empty list removes them. The run choice stays.", writes, s.workflowSetFallbacks)
 	add(s, "workflow_clear_run", "Remove the run choice of an agent step, so it takes default_run. The fallbacks stay.", destructive, s.workflowClearRun)
+	add(s, "workflow_set_limits", "Set step limits as integer strings, off or reset to inherit.", writes, s.workflowSetLimits)
+	add(s, "default_limits_set", "Set instance limits as integer strings, off or reset to inherit.", writes, s.defaultLimitsSet)
 	add(s, "workflow_set_timeout", "Set the time limit of an agent step. It works on built-in workflows too and reaches a running task at its next run.", writes, s.workflowSetTimeout)
 	add(s, "workflow_copy", "Copy a workflow, so that it can be changed. The copy of a built-in workflow records it and can be compared with it.", writes, s.workflowCopy)
 	add(s, "workflow_replace", "Save the name, rules and all steps of a workflow of your own. A changed text is a new revision: tasks that already ran keep theirs. Read the workflow with workflow_show first and send its version.", writes, s.workflowReplace)
@@ -1277,7 +1280,7 @@ func (s *Server) taskStartAnyway(ctx context.Context, in actionIn) (any, error) 
 func (s *Server) taskUpdate(ctx context.Context, in taskUpdateIn) (any, error) {
 	var body gen.TaskUpdate
 	links := len(in.AddBlockedBy) > 0 || len(in.RemoveBlockedBy) > 0
-	if in.Title == nil && in.Description == nil && in.Priority == nil && !links {
+	if in.Title == nil && in.Description == nil && in.Priority == nil && !links && in.Tokens == "" {
 		return nil, errors.New("give title, description, priority, add_blocked_by or remove_blocked_by")
 	}
 	if in.Title != nil {
@@ -1299,6 +1302,16 @@ func (s *Server) taskUpdate(ctx context.Context, in taskUpdateIn) (any, error) {
 			return nil, err
 		}
 		body.Priority = &p
+	}
+	if in.Tokens != "" {
+		task, err := s.c.FindTask(ctx, in.Ref)
+		if err != nil {
+			return nil, err
+		}
+		body.Limits, err = cli.TaskTokens(task.Limits, in.Tokens)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if links {
 		task, err := s.c.FindTask(ctx, in.Ref)
@@ -1901,12 +1914,6 @@ func (s *Server) workflowDelete(ctx context.Context, in workflowRefIn) (any, err
 	return map[string]any{"deleted": w.Id, "name": w.Name}, nil
 }
 
-// defaultRuns is the answer of the tools of default_run.
-type defaultRuns struct {
-	DefaultRun  *gen.RunChoice  `json:"default_run"`
-	OpinionRuns []gen.RunChoice `json:"opinion_runs"`
-}
-
 func defaultRunsOf(st gen.Settings) (any, error) {
 	def, err := cli.RunOf(st.DefaultRun)
 	if err != nil {
@@ -1916,7 +1923,7 @@ func defaultRunsOf(st gen.Settings) (any, error) {
 	if st.OpinionRuns != nil {
 		opinions = *st.OpinionRuns
 	}
-	return defaultRuns{def, opinions}, nil
+	return map[string]any{"default_run": def, "opinion_runs": opinions, "command_output_chars": st.CommandOutputChars, "run_warning_tokens": st.RunWarningTokens, "run_stop_tokens": st.RunStopTokens, "task_limits": st.TaskLimits}, nil
 }
 
 func (s *Server) defaultRunShow(ctx context.Context, _ noInput) (any, error) {
@@ -1967,4 +1974,25 @@ func (s *Server) orchestratorLog(ctx context.Context, in orchestratorLogIn) (any
 		return nil, err
 	}
 	return append([]gen.OrchestratorLogEntry{}, items...), nil
+}
+
+type stepLimitsIn struct {
+	workflowStepIn
+	cli.TokenChange
+}
+type defaultLimitsIn struct {
+	why
+	cli.TokenChange
+}
+
+func (s *Server) workflowSetLimits(ctx context.Context, in stepLimitsIn) (any, error) {
+	return s.c.SetStepLimits(ctx, in.Workflow, in.Step, in.TokenChange)
+}
+
+func (s *Server) defaultLimitsSet(ctx context.Context, in defaultLimitsIn) (any, error) {
+	st, err := s.c.SetDefaultLimits(ctx, in.TokenChange)
+	if err != nil {
+		return nil, err
+	}
+	return defaultRunsOf(st)
 }

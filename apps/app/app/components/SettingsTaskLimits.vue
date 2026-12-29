@@ -8,6 +8,7 @@ const mutations = useAdminMutations()
 const settings = useSettingsQuery()
 const status = useViewState(settings, () => (settings.data.value ? 1 : 0))
 
+const controls = ref<TokenFields>({})
 const drafts = ref<LimitDrafts>(emptyLimitDrafts())
 const errors = ref<Partial<Record<LimitField, string>>>({})
 const failure = ref<string | null>(null)
@@ -19,6 +20,7 @@ watch(
   () => settings.data.value,
   (value) => {
     if (!value || touched.value) return
+    controls.value = tokenFields(value)
     drafts.value = limitDrafts(value.task_limits)
   },
   { immediate: true },
@@ -32,7 +34,8 @@ async function save() {
   if (Object.keys(result.errors).length > 0) return
   busy.value = true
   try {
-    const saved = await mutations.replaceSettings.mutateAsync({ task_limits: result.body })
+    const saved = await mutations.replaceSettings.mutateAsync({ ...controls.value, task_limits: result.body })
+    controls.value = tokenFields(saved)
     drafts.value = limitDrafts(saved.task_limits)
     touched.value = false
     notify.success(t('settings.limits.done'))
@@ -51,6 +54,7 @@ async function save() {
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
+        <TokenFieldsForm v-model="controls" @update:model-value="touched = true" />
         <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="touched = true" />
         <div>
           <UiButton type="submit" :disabled="busy">{{ t('settings.limits.save') }}</UiButton>

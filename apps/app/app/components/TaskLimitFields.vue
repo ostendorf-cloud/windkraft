@@ -17,6 +17,15 @@ function set(field: LimitField, value: string) {
 
 <template>
   <div class="flex flex-wrap items-start gap-3">
+    <div class="w-48 max-w-full">
+      <TextField
+        :model-value="model.tokens ?? ''"
+        :label="t('limits.tokens')"
+        :hint="t('limits.taskHint')"
+        :error="errors.tokens"
+        @update:model-value="set('tokens', $event)"
+      />
+    </div>
     <div class="w-40">
       <TextField
         :model-value="model.cost"

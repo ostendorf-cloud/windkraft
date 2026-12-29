@@ -408,3 +408,16 @@ func TestWorkflowsSetTimeout(t *testing.T) {
 		t.Errorf("PUT = %+v", a)
 	}
 }
+
+func TestWorkflowsSetLimits(t *testing.T) {
+	t.Parallel()
+	w, srv := workflowsServer(t)
+	r := run(t, envFor(srv), "", "workflows", "set-limits", "Default", "implement", "--task-limit-tokens", "off", "--run-stop-tokens", "reset")
+	if r.code != 0 {
+		t.Fatal(r.errOut)
+	}
+	a := lastPut(t, w).Steps[0].Agent
+	if a.TaskLimitTokens == nil || *a.TaskLimitTokens != 0 || a.RunStopTokens != nil || a.Run == nil || len(*a.Fallbacks) != 2 {
+		t.Fatalf("step %+v", a)
+	}
+}

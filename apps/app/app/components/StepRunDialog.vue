@@ -16,6 +16,7 @@ const accounts = computed(() => providers.data.value?.items ?? [])
 
 const step = computed(() => props.workflow.steps.find((item) => item.key === props.stepKey))
 const values = ref<StepRunValues>(stepRunValues(step.value?.agent))
+const controls = ref(tokenFields(step.value?.agent))
 const timeout = ref(String(step.value?.agent?.timeout_seconds ?? ''))
 const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
@@ -24,6 +25,7 @@ const busy = ref(false)
 watch(open, (isOpen) => {
   if (!isOpen) return
   values.value = stepRunValues(step.value?.agent)
+  controls.value = tokenFields(step.value?.agent)
   timeout.value = String(step.value?.agent?.timeout_seconds ?? '')
   errors.value = {}
   failure.value = null
@@ -33,7 +35,7 @@ watch(open, (isOpen) => {
 function changed(agent: Schemas['AgentStep']): Schemas['AgentStep'] {
   const untouched = JSON.stringify(values.value) === JSON.stringify(stepRunValues(agent))
   const next = untouched ? agent : applyStepRun(agent, values.value)
-  return applyTimeLimit(next, timeout.value)
+  return { ...applyTimeLimit(next, timeout.value), ...controls.value }
 }
 
 async function submit() {
@@ -86,6 +88,7 @@ async function submit() {
     :failure="failure"
     @submit="submit"
   >
+    <TokenFieldsForm v-model="controls" step />
     <StepRunFields v-model="values" :errors="errors" />
     <TextField
       v-model="timeout"

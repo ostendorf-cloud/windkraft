@@ -169,6 +169,9 @@ for (const { locale, heading, activityHeading, activityLabels, sections, estimat
         await expect(runners.getByText(program, { exact: true })).toBeVisible()
       }
       await expect(page.locator('section[aria-labelledby="usage"]')).toContainText(estimate)
+      await expect(page.locator('section[aria-labelledby="usage"]')).toContainText(
+        locale === 'de-DE' ? 'wartet sie vor dem nächsten Lauf' : 'waits before the next run',
+      )
     })
 
     test('links the runners and the usage to the documentation in its language', async ({ page }) => {

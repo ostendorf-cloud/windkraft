@@ -822,7 +822,7 @@
     },
     "limits": {
       "title": "Task limits",
-      "text": "The limits of every task. A task that reaches one stops before its next run and waits in the inbox. The cost is an estimate and counts only agents that report usage. Leave a field empty for no limit. A task can set its own limits.",
+      "text": "Choose when a task waits before its next run. Defaults are 9,000,000 weighted tokens per task and 30,000 characters per output. Leave cost, duration and run count blank for no limit.",
       "save": "Save limits",
       "done": "Limits saved"
     },
@@ -1974,8 +1974,29 @@
     "problem": {
       "cost": "Enter an amount above zero.",
       "runs": "Enter a whole number above zero.",
-      "minutes": "Enter a time above zero."
-    }
+      "minutes": "Enter a time above zero.",
+      "tokens": "Enter a whole number of zero or more."
+    },
+    "tokens": "Weighted tokens per task",
+    "command": "Characters per command output",
+    "commandHint": "4,000 to 128,000 characters. Some programs use an approximation.",
+    "warn": "Warn at weighted tokens",
+    "stop": "Stop at weighted tokens",
+    "weight": "Fresh input counts once, cache writes 1.25 times, cache reads 0.05 times and output five times.",
+    "taskHint": "Leave blank to inherit. Enter 0 to disable the limit.",
+    "inherit": "Leave fields blank to inherit defaults. Enter 0 to disable a control. Set the warning below the stop.",
+    "total": "{used} of {allowed} weighted tokens",
+    "used": "{used} weighted tokens used",
+    "crossed": "Warned at {used} weighted tokens",
+    "thresholds": "Warning at {warn}, stop at {stop}",
+    "off": "off",
+    "stopped": "The token limit stopped the run. Check the work and limits before retrying.",
+    "completed": "The run reached its stop threshold by completion. Valid results still count.",
+    "warning": "The run reached its token warning.",
+    "unavailable": "Usage is unavailable for this run.",
+    "live": "Claude Code reports during the run. Usage can overshoot between updates.",
+    "late": "Windkraft checks tokens after completion.",
+    "codex": "The token limit never stops a running Codex run. Windkraft checks usage after completion."
   },
   "provider": {
     "family": {

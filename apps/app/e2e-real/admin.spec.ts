@@ -752,6 +752,17 @@ test.describe('settings', () => {
     expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   })
 
+  test('a step warning must be below its stop', async ({ page }) => {
+    await page.goto('/en-US/settings?tab=work')
+    await page.getByLabel('Warn at weighted tokens').fill('300000')
+    await page.getByLabel('Stop at weighted tokens').fill('300000')
+    const result = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/settings'),
+    )
+    await page.getByRole('button', { name: 'Save limits' }).click()
+    expect((await result).ok()).toBe(false)
+    await expect(page.getByLabel('Warn at weighted tokens')).toHaveValue('300000')
+  })
   test('the project for suggestions is kept by the server', async ({ page }) => {
     const name = unique('ideas')
     await createProject(page, name)

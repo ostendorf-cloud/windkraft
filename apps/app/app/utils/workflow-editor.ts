@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { tokenFields, type TokenFields } from './token-fields'
 import type { Schemas } from '@windkraft/api-client'
 import { applyStepRun, stepRunValues, validateStepRun, type StepRunValues } from './run-choice'
 import { specialTargets } from './workflow-flow'
@@ -38,6 +39,7 @@ export interface StepNumbers {
 }
 
 export interface EditorAgent {
+  controls?: TokenFields
   instruction: string
   resultSchema: ResultSchema
   independent: boolean
@@ -105,6 +107,7 @@ export function fromWorkflow(workflow: Schemas['Workflow']): EditorState {
       if (step.agent) {
         item.agent = {
           instruction: step.agent.instruction,
+          controls: tokenFields(step.agent),
           resultSchema: step.agent.result_schema ?? 'work',
           independent: step.agent.independent ?? false,
           readOtherRepositories: step.agent.read_other_repositories ?? false,
@@ -288,6 +291,7 @@ function numberOrOmit(value: string): number | undefined {
 function agentBody(agent: EditorAgent, timeout: number | undefined): Schemas['AgentStep'] {
   const stored = agent.stored
   const body = {
+    ...agent.controls,
     instruction: agent.instruction,
     result_schema: agent.resultSchema,
     read_other_repositories: agent.readOtherRepositories,

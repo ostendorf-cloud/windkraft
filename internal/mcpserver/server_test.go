@@ -47,7 +47,7 @@ var wantTools = []string{
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
 	"hosts_list", "host_show", "host_operation_show", "runner_login_show",
 	"workflows_list", "workflow_show", "workflow_set_run", "workflow_set_fallbacks", "workflow_clear_run",
-	"workflow_set_timeout", "workflow_copy", "workflow_replace", "workflow_compare", "workflow_delete",
+	"workflow_set_timeout", "workflow_set_limits", "default_limits_set", "workflow_copy", "workflow_replace", "workflow_compare", "workflow_delete",
 	"default_run_show", "default_run_set", "default_run_clear", "opinion_runs_set",
 	"usage_reviews_list", "usage_review_show", "usage_review_run", "usage_review_create_task", "usage_review_settings_set",
 	"orchestrator_show", "orchestrator_log",
@@ -1299,6 +1299,12 @@ func TestWorkflowChangeTools(t *testing.T) {
 	base := "/v1/workflows/" + workflowID.String()
 	step := map[string]any{"key": "review", "name": "Review", "type": "agent", "agent": map[string]any{"instruction": "Mine."}, "outcomes": []any{}}
 
+	if res := callTool(t, cs, "workflow_set_limits", map[string]any{"workflow": "Default", "step": "review", "task_limit_tokens": "off"}); res.IsError {
+		t.Fatal(text(res))
+	}
+	if a := putOf(t, f).Steps[0].Agent; a.TaskLimitTokens == nil || *a.TaskLimitTokens != 0 {
+		t.Errorf("step %+v", a)
+	}
 	if res := callTool(t, cs, "workflow_set_timeout", map[string]any{"workflow": "Default", "step": "review", "duration": "45m"}); res.IsError {
 		t.Fatal(text(res))
 	}

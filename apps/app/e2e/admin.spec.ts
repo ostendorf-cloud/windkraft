@@ -1557,6 +1557,7 @@ test.describe('settings', () => {
 
   test('the default limits of a task are saved and kept after a reload', async ({ page }) => {
     await page.goto('/en-US/settings?tab=work')
+    await page.getByLabel('Weighted tokens per task').fill('8000000')
     await page.getByLabel('Runs').fill('12')
     await page.getByLabel('Run time (minutes)').fill('90')
     await page.getByLabel('Cost (USD)').fill('0')
@@ -1567,6 +1568,7 @@ test.describe('settings', () => {
     expect(sent).toEqual(['task_limits'])
     await expect(page.getByText('Limits saved')).toBeVisible()
     await page.reload()
+    await expect(page.getByLabel('Weighted tokens per task')).toHaveValue('8000000')
     await expect(page.getByLabel('Runs')).toHaveValue('12')
     await expect(page.getByLabel('Run time (minutes)')).toHaveValue('90')
     await expect(page.getByLabel('Cost (USD)')).toHaveValue('5.5')
