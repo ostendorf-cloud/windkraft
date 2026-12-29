@@ -25,6 +25,8 @@ const (
 	leftoverPoll = 100 * time.Millisecond
 	// leftoverRounds is how often the processes that are left get SIGKILL.
 	leftoverRounds = 5
+	doubtPoll      = 5 * time.Millisecond
+	doubtWait      = 250 * time.Millisecond
 )
 
 // leftover is one process that carries the marker of a run.
@@ -50,8 +52,8 @@ type ended struct {
 
 // endLeftovers ends every process that carries the marker of one of the runs, also those that
 // left the process group of the agent: SIGTERM, then SIGKILL after the grace period. It keeps
-// the shared services, skips the runner itself and every process whose environment it cannot
-// read. Each ended process goes into the log with its name, PID and age. With more than one run
+// the shared services, skips the runner itself and every process whose environment stays
+// unreadable. Each ended process goes into the log with its name, PID and age. With more than one run
 // the lines carry the ID of the run. Callers never touch /proc: a control group can be added
 // behind this function.
 func (r *Runner) endLeftovers(log *slog.Logger, runIDs ...uuid.UUID) {
@@ -63,7 +65,7 @@ func (r *Runner) endLeftovers(log *slog.Logger, runIDs ...uuid.UUID) {
 		ids[i] = id.String()
 	}
 	boot := bootTime()
-	e := &leftoverEnd{log: log, ids: ids, boot: boot, self: os.Getpid(), kept: map[leftoverKey]bool{}, signaled: map[leftoverKey]*ended{}}
+	e := &leftoverEnd{log: log, ids: ids, boot: boot, self: os.Getpid(), kept: map[leftoverKey]bool{}, unreadable: map[leftoverKey]bool{}, signaled: map[leftoverKey]*ended{}}
 
 	found := e.scan()
 	if len(found) == 0 {
@@ -105,17 +107,67 @@ type leftoverEnd struct {
 	boot time.Time
 	self int
 	// kept holds the shared services already noted, signaled the processes already signaled.
-	kept     map[leftoverKey]bool
-	signaled map[leftoverKey]*ended
-	order    []leftoverKey
+	kept       map[leftoverKey]bool
+	signaled   map[leftoverKey]*ended
+	order      []leftoverKey
+	unreadable map[leftoverKey]bool
 }
 
-// scan returns the live processes that carry a marker of the call and are no shared service.
-// A shared service is noted once. A zombie counts as gone.
+// A negative scan can land during exec, when /proc cannot show the run marker.
 func (e *leftoverEnd) scan() []leftover {
-	var out []leftover
-	for _, p := range markedProcesses(e.ids, e.self) {
+	deadline := time.Now().Add(doubtWait)
+	for {
+		found, doubtful := e.look()
+		if len(found) > 0 || len(doubtful) == 0 {
+			return found
+		}
+		if time.Now().After(deadline) {
+			for _, key := range doubtful {
+				e.unreadable[key] = true
+			}
+			return nil
+		}
+		time.Sleep(doubtPoll)
+	}
+}
+
+// look goes through /proc once. It returns the live processes that carry a marker of the call or
+// were signaled before, and those whose environment is in doubt. A shared service is noted once
+// and is in neither list. A zombie counts as gone.
+func (e *leftoverEnd) look() (out []leftover, doubtful []leftoverKey) {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, nil
+	}
+	buffer := make([]byte, 4096)
+	for _, ent := range entries {
+		pid, err := strconv.Atoi(ent.Name())
+		if err != nil || pid == e.self {
+			continue
+		}
+		dir := filepath.Join("/proc", ent.Name())
+		p, ok := readStat(dir)
+		if !ok || p.state == 'Z' {
+			continue
+		}
+		p.pid = pid
 		key := leftoverKey{p.pid, p.start}
+		if en, ok := e.signaled[key]; ok {
+			p.runID = en.runID
+		} else {
+			buf, n := readEnviron(dir, buffer)
+			buffer = buf
+			environ := buffer[:n]
+			id, marked := markerMatch(environ, e.ids)
+			if !marked {
+				inDoubt := n == 0 || environ[n-1] != 0
+				if inDoubt && !e.unreadable[key] && !isSharedService(p.comm) && ownProcess(dir) {
+					doubtful = append(doubtful, key)
+				}
+				continue
+			}
+			p.runID = id
+		}
 		if isSharedService(p.comm) {
 			if !e.kept[key] {
 				e.kept[key] = true
@@ -125,7 +177,43 @@ func (e *leftoverEnd) scan() []leftover {
 		}
 		out = append(out, p.leftover)
 	}
-	return out
+	return out, doubtful
+}
+
+// readEnviron returns the environment of a process. It takes it with one read: between two reads
+// the process can replace its program, and the part read so far would look like all of it.
+func readEnviron(dir string, buf []byte) ([]byte, int) {
+	for {
+		f, err := os.Open(filepath.Join(dir, "environ")) //nolint:gosec // /proc of a process id
+		if err != nil {
+			return buf, 0
+		}
+		n, err := f.Read(buf)
+		_ = f.Close()
+		if err != nil {
+			return buf, 0
+		}
+		if n < len(buf) {
+			return buf, n
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+}
+
+// ownProcess tells whether a process runs as the user of the runner. The owner of the files in
+// /proc does not tell it: they belong to root while a process is unreadable.
+func ownProcess(dir string) bool {
+	data, err := os.ReadFile(filepath.Join(dir, "status")) //nolint:gosec // /proc of a process id
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(data)) {
+		if v, ok := strings.CutPrefix(line, "Uid:"); ok {
+			fields := strings.Fields(v)
+			return len(fields) > 0 && fields[0] == strconv.Itoa(os.Getuid())
+		}
+	}
+	return false
 }
 
 // markedProcesses returns the live processes but self that carry the marker of one of the runs.

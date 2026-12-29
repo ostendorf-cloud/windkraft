@@ -175,15 +175,24 @@ func TestLeftoverThatIgnoresSIGTERMEndsWithSIGKILL(t *testing.T) {
 
 func TestLeftoverEndsAfterAStopAndATimeout(t *testing.T) {
 	tests := []struct {
-		name string
-		end  func(g *rig, start wire.Start)
-		opts []startOption
-		want func(t *testing.T, f wire.Finished)
+		name  string
+		mode  string
+		start func(t *testing.T, g *rig, dir string) (uuid.UUID, int)
+		want  func(t *testing.T, f wire.Finished)
 	}{
 		{
-			name: "stop",
-			end: func(g *rig, start wire.Start) {
+			name: "stop", mode: "detach_hang",
+			start: func(t *testing.T, g *rig, dir string) (uuid.UUID, int) {
+				t.Helper()
+				start := newStart("mode=ok\n")
+				g.srv.send(start)
+				g.srv.waitFor("the leftover", func() bool {
+					_, err := os.Stat(filepath.Join(dir, "leftover.pid"))
+					return err == nil && g.srv.started[start.RunID] == 1
+				})
+				pid := leftoverPID(t, dir)
 				g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: start.RunID})
+				return start.RunID, pid
 			},
 			want: func(t *testing.T, f wire.Finished) {
 				if !f.Stopped {
@@ -192,8 +201,15 @@ func TestLeftoverEndsAfterAStopAndATimeout(t *testing.T) {
 			},
 		},
 		{
-			name: "timeout", end: func(*rig, wire.Start) {},
-			opts: []startOption{func(s *wire.Start) { s.TimeoutSecs = 1 }},
+			name: "timeout", mode: "hang",
+			start: func(t *testing.T, g *rig, _ string) (uuid.UUID, int) {
+				t.Helper()
+				start := newStart("mode=ok\n", func(s *wire.Start) { s.TimeoutSecs = 1 })
+				// The deadline tests cleanup, independently of how soon the agent is scheduled.
+				pid := startLinger(t, start.RunID, false)
+				g.srv.send(start)
+				return start.RunID, pid
+			},
 			want: func(t *testing.T, f wire.Finished) {
 				if !f.TimedOut {
 					t.Errorf("finished = %+v", f)
@@ -203,17 +219,10 @@ func TestLeftoverEndsAfterAStopAndATimeout(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			g, logs, dir := leftoverRig(t, "detach_hang")
+			g, logs, dir := leftoverRig(t, tt.mode)
 			g.start()
-			start := newStart("mode=ok\n", tt.opts...)
-			g.srv.send(start)
-			g.srv.waitFor("the leftover", func() bool {
-				_, err := os.Stat(filepath.Join(dir, "leftover.pid"))
-				return err == nil && g.srv.started[start.RunID] == 1
-			})
-			pid := leftoverPID(t, dir)
-			tt.end(g, start)
-			tt.want(t, g.srv.waitFinished(start.RunID, 1))
+			runID, pid := tt.start(t, g, dir)
+			tt.want(t, g.srv.waitFinished(runID, 1))
 			if alive(pid) {
 				t.Errorf("the process %d the run left behind still lives", pid)
 			}
