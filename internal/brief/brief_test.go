@@ -1013,3 +1013,33 @@ func TestProjectOverlapGuidance(t *testing.T) {
 		}
 	}
 }
+
+func TestSharedProjectLookup(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.API = true
+	in.Comments = nil
+	in.Description += strings.Repeat("x", 29600-len(build(t, in)))
+	if n := len(build(t, in)); n != 29600 {
+		t.Fatalf("protected bytes = %d", n)
+	}
+	in.OtherTasks = []brief.TaskLine{{Number: 1, Title: "Open"}}
+	in.RecentlyMerged = []brief.TaskLine{{Number: 2, Title: "Completed", At: at}}
+	got, err := brief.Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Text) > brief.ServerBytes {
+		t.Errorf("brief uses %d bytes", len(got.Text))
+	}
+	for _, want := range []string{"--state active,needs_attention", "--state done", "Check overlap before edits.", "Done does not imply a merge.", "raise --limit", "windkraft tasks show ID", "/v1/tasks/ID"} {
+		if strings.Count(got.Text, want) != 1 {
+			t.Errorf("expected %q once", want)
+		}
+	}
+	for _, over := range got.Overruns {
+		if over.Section == "total" {
+			t.Error(over)
+		}
+	}
+}

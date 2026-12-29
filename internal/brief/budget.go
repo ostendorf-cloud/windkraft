@@ -69,7 +69,10 @@ func Render(in Input) (Rendered, error) {
 		left -= groups[i].reserved
 	}
 	if left < 0 && v.API {
-		left += shareCommentsLookup(groups, v.commentsLookup())
+		left += shareLookup(groups, v.commentsLookup())
+		if left < 0 {
+			left += shareLookup(groups, projectDetails)
+		}
 	}
 	for _, g := range groups {
 		s := g.render(min(g.limit, g.reserved+max(0, left)))
@@ -89,22 +92,22 @@ type group struct {
 	incomplete              bool
 }
 
-// Both sections can need the same command. Keep it visible even if the
+// Both sections can need the same lookup instructions. Keep them visible even if the
 // space saved lets the first section show all its rows.
-func shareCommentsLookup(groups []group, command string) int {
+func shareLookup(groups []group, suffix string) int {
 	var first *group
 	for i := range groups {
 		g := &groups[i]
-		if !strings.HasSuffix(g.notice, command) || g.reserved != len(g.minimum()) {
+		if !strings.HasSuffix(g.notice, suffix) || g.reserved != len(g.minimum()) {
 			continue
 		}
 		if first == nil {
 			first = g
 			continue
 		}
-		first.guidance = first.notice + "\n"
+		first.guidance += first.notice + "\n"
 		first.notice = ""
-		g.notice = strings.TrimSuffix(g.notice, command) + "See " + first.title + "."
+		g.notice = strings.TrimSpace(strings.TrimSuffix(g.notice, suffix)) + " See " + first.title + "."
 		saved := g.reserved - len(g.minimum())
 		g.reserved -= saved
 		return saved
@@ -166,6 +169,8 @@ func (v view) commentsLookup() string {
 	return lookup(v.API, "tasks show "+id+" --comments", "tasks/"+id+"/comments?limit=200")
 }
 
+const projectDetails = " Lists use ID order, not state change time. For older tasks raise --limit or page with curl. For branch and PR use `windkraft tasks show ID --output json` or `curl -fsS -H \"Authorization: Bearer $WINDKRAFT_TOKEN\" \"$WINDKRAFT_SERVER_URL/v1/tasks/ID\"` with each matching ID."
+
 func (v view) contextGroups() []group {
 	var groups []group
 	project := uuid.Nil.String()
@@ -203,7 +208,7 @@ func (v view) contextGroups() []group {
 		}
 		g.notice += lookup(v.API, "tasks list --project "+project+" --state "+state+" --limit 200 --output json", "tasks?project_id="+project+"&state="+state+"&limit=200")
 		if v.API {
-			g.notice += " Lists use ID order, not state change time. For older tasks raise --limit or page with curl. For branch and PR use `windkraft tasks show ID --output json` or `curl -fsS -H \"Authorization: Bearer $WINDKRAFT_TOKEN\" \"$WINDKRAFT_SERVER_URL/v1/tasks/ID\"` with each matching ID."
+			g.notice += projectDetails
 		}
 		for _, t := range tasks {
 			line := fmt.Sprintf("- Task %d: %s", t.Number, t.Title)
