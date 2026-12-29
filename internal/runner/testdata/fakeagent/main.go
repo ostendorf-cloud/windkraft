@@ -794,6 +794,15 @@ func nextEntry(dir string, brief []byte) entry {
 	if err := os.WriteFile(tmp, brief, 0o600); err == nil {
 		_ = os.Rename(tmp, filepath.Join(dir, fmt.Sprintf("brief-%d.txt", n)))
 	}
+	if e.Mode == "numbered_gate" {
+		for {
+			if _, err := os.Stat(filepath.Join(dir, fmt.Sprintf("gate-%d", n))); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		e.Mode = "ok"
+	}
 	return e
 }
 
