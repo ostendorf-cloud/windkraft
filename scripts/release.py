@@ -314,6 +314,8 @@ def build_command(
         "--label",
         f"org.opencontainers.image.created={created}",
     ]
+    if name == "landing":
+        command += ["--build-arg", f"ACTIVITY_OWNER={owner}"]
     if publish:
         command += ["--metadata-file", metadata_file, "--sbom", f"generator={SBOM_SCANNER}"]
         command += ["--push"]

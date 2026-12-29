@@ -300,6 +300,7 @@ class BuildCommandTest(unittest.TestCase):
         )
         joined = " ".join(command)
         self.assertIn("--file build/landing/Containerfile", joined)
+        self.assertIn("--build-arg ACTIVITY_OWNER=Owner", joined)
         self.assertIn("--tag ghcr.io/owner/windkraft-landing:1.0.0", joined)
 
     def test_without_latest_the_version_is_the_only_tag(self) -> None:

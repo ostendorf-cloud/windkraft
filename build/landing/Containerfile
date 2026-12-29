@@ -26,6 +26,10 @@ ENV WINDKRAFT_LANDING_URL=https://__ss_origin__.invalid/__ss_base__ \
     WINDKRAFT_DOCS_SITEMAP=https://__ss_docs_sitemap__.invalid \
     WINDKRAFT_LANDING_BASE=/__ss_base__ \
     NUXT_APP_BASE_URL=/__ss_base__/
+# Refresh the activity snapshot for each release build. Local image builds have no owner.
+ARG VERSION=dev
+ARG ACTIVITY_OWNER
+RUN node apps/landing/scripts/refresh-activity.ts "$ACTIVITY_OWNER"
 # The result is in apps/landing/.output/public.
 RUN pnpm --filter @windkraft/landing exec nuxt generate
 

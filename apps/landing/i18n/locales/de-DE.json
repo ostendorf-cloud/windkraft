@@ -44,6 +44,11 @@
     "pictureAlt": "Der Posteingang der Windkraft-Web-App. Geöffnet ist ein Konzept für den CSV-Export von Bestellungen, mit Ziel, Akzeptanzkriterien und den Buttons zum Freigeben und Ablehnen.",
     "factApproval": "Freigabe pro Konzept"
   },
+  "activity": {
+    "title": "Was Windkraft gemergt hat",
+    "merged": "Gemergte Pull Requests aus windkraft/*-Branches in öffentlichen Repositories",
+    "repositories": "Öffentliche Repositories mit diesen Merges"
+  },
   "flow": {
     "eyebrow": "Ablauf",
     "title": "Was du entscheidest und was die Agenten übernehmen",

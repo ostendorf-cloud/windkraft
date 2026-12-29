@@ -24,3 +24,6 @@
 **/.data
 **/.nitro
 **/node_modules
+
+# The landing image refreshes its own activity snapshot.
+apps/landing/.tmp
