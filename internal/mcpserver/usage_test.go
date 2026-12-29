@@ -207,3 +207,26 @@ func TestUsageExternalTool(t *testing.T) {
 		t.Error("unknown sessions: no error")
 	}
 }
+
+func TestUsageSummaryTool(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/usage":
+			_, _ = io.WriteString(w, `{"from":"2026-12-01","to":"2026-12-01"}`)
+		case "/v1/usage/summary":
+			if r.URL.Query().Get("step") != "review" || r.URL.Query().Get("to") != "2026-12-02T00:00:00Z" {
+				t.Error("wrong summary selection")
+			}
+			_, _ = io.WriteString(w, `{"merges":{"current":{"average":350}},"tasks":{"current":{"average":0}}}`)
+		default:
+			t.Error("unexpected request")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	result := callTool(t, connectTo(t, srv.URL), "usage", map[string]any{"step": "review"})
+	got := result.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(got, `"average":350`) || !strings.Contains(got, `"average":0`) {
+		t.Errorf("summary %s", got)
+	}
+}

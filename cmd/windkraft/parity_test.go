@@ -73,6 +73,7 @@ var commands = map[string]string{
 	"getScheduler":              "scheduler",
 	"getUsage":                  "usage",
 	"getUsageSeries":            "usage series",
+	"getUsageSummary":           "usage",
 	"getTaskUsage":              "tasks usage " + apitest.ID,
 	"listBudgets":               "usage",
 	"getInstance":               "status",

@@ -112,7 +112,8 @@ const costs = computed(() => [
         class="block underline"
         :to="{ path: localePath('/sessions/' + l.session_id), query: { run: l.run_id } }"
       >
-        {{ t(`attribution.codes.${l.group}`) }} · {{ number(l.bytes) }} {{ t('attribution.unit') }} · {{ l.run_id }}
+        {{ t(`attribution.codes.${l.group}`) }} · {{ number(l.bytes) }} {{ t('attribution.unit') }} ·
+        {{ l.run_id }}
       </NuxtLink>
       <p v-for="i in summary.inventory" :key="JSON.stringify(i)" class="mt-1">
         {{ t(`attribution.codes.${i.kind}`) }} · {{ t(`attribution.codes.${i.status}`) }} ·

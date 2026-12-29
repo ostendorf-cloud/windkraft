@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { accessibilityFindings, expect, expectFormFits, signIn, test } from './fixtures'
-import { mockSummary } from './mock-api'
+import { mockSummary } from './mock-summary'
 import { reviewId } from './mock-reviews'
 
 // The settings page asks for a webhook, and a person without one gets 404.

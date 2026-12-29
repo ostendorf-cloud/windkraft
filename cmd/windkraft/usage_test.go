@@ -326,3 +326,27 @@ func TestUsageCacheNotes(t *testing.T) {
 		}
 	}
 }
+
+func TestUsageSummaryOutput(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/usage":
+			_, _ = io.WriteString(w, `{"from":"2026-12-01","to":"2026-12-01"}`)
+		case "/v1/usage/summary":
+			if r.URL.Query().Get("provider") != "team/claude" {
+				t.Error("wrong provider")
+			}
+			_, _ = io.WriteString(w, `{"merges":{"current":{"average":350}},"tasks":{"current":{"average":0}}}`)
+		case "/v1/budgets":
+			_, _ = io.WriteString(w, "[]")
+		default:
+			t.Error("unexpected request")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	res := run(t, envFor(srv), "", "usage", "--provider", "team/claude")
+	if res.code != 0 || !strings.HasPrefix(res.out, "Through each completed task: 0 tokens") || !strings.Contains(res.out, "Through each merged pull request: 350 tokens") {
+		t.Errorf("summary %s %s", res.out, res.errOut)
+	}
+}
