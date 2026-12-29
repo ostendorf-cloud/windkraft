@@ -166,6 +166,8 @@ func (a *app) readToken(ctx context.Context) (token string, err error) {
 		}
 		return string(data), nil
 	}
+	stop := catchPromptSIGPIPE()
+	defer stop()
 	defer func() {
 		if restoreErr := restore(); restoreErr != nil {
 			token = ""

@@ -7,6 +7,7 @@ package main
 import (
 	"errors"
 	"os"
+	"os/signal"
 	"runtime"
 
 	"golang.org/x/sys/unix"
@@ -32,4 +33,11 @@ func hideInput(f *os.File) (func() error, error) {
 		return nil, err
 	}
 	return func() error { return unix.IoctlSetTermios(fd, setTermios, state) }, nil
+}
+
+// A write to stderr must return EPIPE so the caller can restore the terminal.
+func catchPromptSIGPIPE() func() {
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, unix.SIGPIPE)
+	return func() { signal.Stop(ch) }
 }

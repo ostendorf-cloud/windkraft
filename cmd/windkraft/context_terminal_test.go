@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -227,3 +228,48 @@ func TestTokenPromptFailure(t *testing.T) {
 type failedPromptWriter struct{}
 
 func (failedPromptWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestTokenPromptClosedPipe(t *testing.T) {
+	t.Parallel()
+	if os.Getenv("TEST_CLOSED_PIPE") == "1" {
+		a := app{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr, lookup: os.LookupEnv}
+		root := a.command()
+		root.SilenceUsage, root.SilenceErrors = true, true
+		root.SetArgs([]string{"context", "create", "prod", "--server", "https://api.example.com"})
+		if err := root.ExecuteContext(t.Context()); !errors.Is(err, unix.EPIPE) {
+			t.Fatal("expected a broken pipe writing the prompt")
+		}
+		return
+	}
+
+	master, slave, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = master.Close(); _ = slave.Close() })
+	initial := terminalMode(t, slave)
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = writer.Close() })
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	env, dir := configHome(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/proc/self/exe", "-test.run=^TestTokenPromptClosedPipe$")
+	cmd.Env = []string{"TEST_CLOSED_PIPE=1", "XDG_CONFIG_HOME=" + env["XDG_CONFIG_HOME"]}
+	cmd.Stdin, cmd.Stderr = slave, writer
+	if err := cmd.Run(); err != nil {
+		t.Errorf("prompt subprocess: %v", err)
+	}
+	if terminalMode(t, slave) != initial {
+		t.Error("terminal mode was not restored")
+	}
+	if exists(t, filepath.Join(dir, "tokens", "prod")) {
+		t.Error("unexpected token file")
+	}
+}

@@ -30,3 +30,6 @@ func hideInput(f *os.File) (func() error, error) {
 	}
 	return func() error { return windows.SetConsoleMode(handle, state) }, nil
 }
+
+// Windows reports failed pipe writes without a signal.
+func catchPromptSIGPIPE() func() { return func() {} }
