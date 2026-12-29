@@ -1570,9 +1570,6 @@ func failStart(run *run, why string) {
 
 // watchStartup answers the known start-up dialogs once each and ends the run
 // when a dialog stays after its answer or an unknown prompt waits for input.
-// When the window ends without a working session, a pending prompt ends the run.
-// With no pending prompt, the runner logs a warning and the run continues. A session counts
-// as started when the readings show it working for the settle time without a break.
 // It reads the last rows of the screen and never sleeps: the keys of an answer
 // go out from their own goroutine. It returns true when the run must end.
 func (r *Runner) watchStartup(run *run, terminal agent.Terminal, sw *startupWatch, send func([]agent.KeyStep), now time.Time) bool {

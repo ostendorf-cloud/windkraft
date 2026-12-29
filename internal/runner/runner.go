@@ -131,8 +131,7 @@ type Options struct {
 	// ResumeProbe is the time within which a resumed run that ends without a result counts as a failed resume. Default 5 s.
 	ResumeProbe time.Duration
 	// StartupWindow is how long after the start the runner waits for a working session and answers the
-	// known dialogs. If the window ends without a working session, a pending prompt fails the run.
-	// With no pending prompt, the runner logs a warning and the run continues. Default 60 s.
+	// known dialogs. Default 60 s.
 	StartupWindow time.Duration
 	// StartupSettle is how long an unknown prompt may wait before the run ends. Default 3 s.
 	StartupSettle time.Duration
