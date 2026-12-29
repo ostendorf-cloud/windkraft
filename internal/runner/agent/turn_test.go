@@ -132,14 +132,11 @@ func TestCodexCommandOutput(t *testing.T) {
 			t.Errorf("pair %d: %+v", i, end)
 		}
 	}
-	for _, raw := range []string{`{}`, `{"aggregated_output":""}`} {
-		line := `{"type":"item.completed","item":{"id":"a","type":"command_execution",` + raw[1:]
-		if raw == "{}" {
-			line = strings.TrimSuffix(line, ",}") + "}"
-		}
-		ev := agent.Codex{}.ReadEvent([]byte(line+"}"), time.Time{})
-		if ev.CommandEnded != "a" || (ev.CommandBytes == nil) != (raw == "{}") {
-			t.Errorf("output for %s", raw)
+	for _, extra := range []string{"", `,"aggregated_output":""`} {
+		line := `{"type":"item.completed","item":{"id":"a","type":"command_execution"` + extra + "}}"
+		ev := agent.Codex{}.ReadEvent([]byte(line), time.Time{})
+		if ev.CommandEnded != "a" || (ev.CommandBytes == nil) != (extra == "") || ev.CommandBytes != nil && *ev.CommandBytes != 0 {
+			t.Errorf("output for %s", extra)
 		}
 	}
 }

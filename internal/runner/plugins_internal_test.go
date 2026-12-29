@@ -29,7 +29,7 @@ func TestCommandReplayAndRepeatedReads(t *testing.T) {
 	var o observations
 	n := int64(100)
 	for _, id := range []string{"a", "a", "b"} {
-		o.take(agent.Event{CommandStarted: &agent.OpenCommand{ID: id, Line: "cat /private/go/SKILL.md"}})
+		o.take(agent.Event{CommandStarted: &agent.OpenCommand{ID: id, Line: "cat /private/skills/go/SKILL.md"}})
 		o.take(agent.Event{CommandEnded: id, CommandBytes: &n, CommandTruncated: true})
 	}
 	m := runMeta{Reading: &wire.Reading{Offered: []string{"go"}}}

@@ -42,7 +42,11 @@ func classify(line string) (string, string) {
 			return "brief", ""
 		}
 		if strings.Contains(line, "SKILL.md") {
-			return "skills", filepath.Base(filepath.Dir(strings.Trim(fields[len(fields)-1], "'\"")))
+			path := strings.Trim(fields[len(fields)-1], "'\"")
+			if filepath.Base(path) != "SKILL.md" || filepath.Base(filepath.Dir(filepath.Dir(path))) != "skills" {
+				return "skills", ""
+			}
+			return "skills", filepath.Base(filepath.Dir(path))
 		}
 		return "files", ""
 	}
@@ -50,6 +54,9 @@ func classify(line string) (string, string) {
 }
 
 func (o *observations) take(e agent.Event) {
+	if !e.Final && e.CommandStarted == nil && e.CommandEnded == "" {
+		return
+	}
 	if o.stats == nil {
 		o.stats = map[string]wire.CommandStats{}
 		o.started = map[string]string{}

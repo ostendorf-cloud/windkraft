@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -390,13 +391,13 @@ func (u *run) keepStart(briefFile string, loaded []wire.RunPlugin, start *wire.S
 	u.keepMeta(func(m *runMeta) {
 		m.BriefBytes, m.Plugins = size, loaded
 		if start.Sections != nil && size != nil && *size >= int64(len(start.Brief)) {
-			reading.Sections = start.Sections
+			reading.Sections = maps.Clone(start.Sections)
 			reading.Sections["skills"] = *size - int64(len(start.Brief))
 			if !reading.Valid(size) {
 				reading.Sections = nil
 			}
 		}
-		if reading.Valid(size) && (reading.Sections != nil || reading.Expected != nil || reading.Available != nil) {
+		if reading.Valid(size) && reading.Consistent(loaded) && (reading.Sections != nil || reading.Expected != nil || reading.Available != nil) {
 			m.Reading = &reading
 		}
 	})
@@ -936,6 +937,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		r.failPreparation(run, failure{cause: workspace.HostCause(err), repository: f.RepositoryURL}, fmt.Sprintf("prepare the workspace: %v", err))
 		return
 	}
+	run.keepStart(prep.BriefFile, nil, f, wire.Reading{})
 	if f.InitiativeID == uuid.Nil {
 		r.reportIndexes(prepCtx, run, f, prep)
 	}
@@ -1199,7 +1201,7 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		}
 		exec = checks.WithEnvironment(prep.Worktree, time.Minute, env)
 	}
-	loaded, err := plugins.InventoryIn(ctx, exec, string(adapter.Type()), lister.PluginBinary(), prep.Worktree, tree)
+	installed, err := plugins.InstalledIn(ctx, exec, string(adapter.Type()), lister.PluginBinary(), prep.Worktree, tree)
 	if err != nil {
 		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
 		if r.o.RequireEnabledPlugins && len(enabled) > 0 {
@@ -1207,19 +1209,40 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		}
 		return nil, nil
 	}
-	all := reportedPlugins(loaded)
 	available, offered := []string{}, []string{}
-	for _, p := range loaded {
+	var loaded []plugins.Plugin
+	owners := map[string]string{}
+	knownSkills := true
+	for _, p := range installed {
 		available = append(available, p.ID)
+		if p.Disabled {
+			continue
+		}
+		loaded = append(loaded, p)
+		if p.Skills == nil {
+			knownSkills = false
+		}
+		for _, skill := range p.Skills {
+			if prior, ok := owners[skill]; ok && prior != p.ID {
+				owners[skill] = ""
+			} else {
+				owners[skill] = p.ID
+			}
+		}
 		offered = append(offered, p.Skills...)
 	}
+	all := reportedPlugins(loaded)
 	if wire.ValidIdentifiers(available) {
 		reading.Available = available
 		if reading.Expected != nil {
 			reading.Missing = append([]string{}, plugins.Missing(enabled, loaded)...)
 		}
 	}
-	if wire.ValidIdentifiers(offered) {
+	slices.Sort(offered)
+	offered = slices.Compact(offered)
+	if knownSkills && reading.Available != nil && wire.ValidIdentifiers(offered) {
+		maps.DeleteFunc(owners, func(_, id string) bool { return id == "" })
+		reading.Owners = owners
 		reading.Offered = offered
 	}
 	if len(enabled) == 0 {
