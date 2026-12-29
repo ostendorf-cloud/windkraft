@@ -12,19 +12,21 @@ info:
     ## Conventions
 
     - IDs are UUIDv7. Times are RFC 3339 in UTC.
-    - A list takes `limit` and `cursor` and returns `items` and `next_cursor`.
-      `next_cursor` is `null` on the last page.
+    - A paginated list takes `limit` and `cursor` and returns `items` and `next_cursor`.
+      `next_cursor` is `null` on the last page. Unpaginated lists such as
+      `GET /me/tokens` return all items without a cursor.
     - An error is `application/problem+json` with a stable `code`.
     - A request body is at most 1 MiB.
     - The server refuses a request body with a field the contract does not name,
       also inside a nested object.
     - The server refuses a request with the NUL character in a text.
     - A client tolerates unknown fields and unknown enum values.
-    - A person signs in with GitHub and holds a session cookie. A writing
-      request and every websocket upgrade of the web app must carry an
+    - A person signs in with GitHub and holds a session cookie. A write with a session
+      cookie and every websocket upgrade of the web app must carry an
       `Origin` header the server allows, or the answer is
-      `origin_not_allowed`. The runner connection is exempt: it has no cookie
-      and needs the bearer token.
+      `origin_not_allowed`. Writes with an `Authorization` header use the token
+      alone. They and signed webhooks need no `Origin`. The runner connection
+      uses a bearer token and needs no `Origin` either.
     - The web app and the API may have different hosts, for example
       `app.example.com` and `api.example.com`. Both must end in the same
       registrable domain, because the session cookie is `SameSite=Lax`. The
@@ -52,9 +54,17 @@ info:
     | `done` | none |
 
     `Task.actions` lists the actions valid now. An action in another state is
-    answered with `invalid_state`. Items that wait with the orchestrator also allow `pass_on`.
+    answered with `invalid_state`. The table shows the basic actions. These
+    additional actions depend on what the task is waiting for:
 
-    Every task starts by itself. A task a person created never enters a step
+    - A task in the backlog, in `needs_attention` or waiting for a person
+      allows `hold`, or `end_hold` if it is already on hold.
+    - An item waiting with the orchestrator also allows `pass_on`.
+    - A dependency blocking an active task at a queue step or a canceled
+      dependency causing `needs_attention` allows `start_anyway`.
+
+    Tasks in `new` start automatically. Tasks in `backlog` wait for activation.
+    A task a person created never enters a step
     with `skip_for_user_tasks`, whatever leads there: it goes on to the step
     after it, and past the last step it is `done`. Such a step counts no visit
     and creates no `pending_request` for it. Every other task enters the step.
@@ -443,6 +453,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: The token name, access and lifetime in days.
         required: true
         content:
           application/json:
@@ -541,6 +552,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: The destination URL and whether to send notifications.
         required: true
         content:
           application/json:
@@ -615,6 +627,7 @@ paths:
       summary: Create a project
       description: Creates a project with its repository on GitHub.
       requestBody:
+        description: The repository, default branch and settings for the new project.
         required: true
         content:
           application/json:
@@ -676,6 +689,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The project fields to change.
         required: true
         content:
           application/json:
@@ -716,6 +730,7 @@ paths:
         refused with `invalid_state`. A name in use answers `validation_failed`
         with `not_unique` on `name`.
       requestBody:
+        description: The name of the new priority group.
         required: true
         content:
           application/json:
@@ -741,6 +756,7 @@ paths:
         so the numbers stay 1 to n. A position outside 1 to n answers
         `validation_failed` with `out_of_range` on `position`.
       requestBody:
+        description: The new name or position of the group.
         required: true
         content:
           application/json:
@@ -785,6 +801,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The group ID, or null to remove the project from its group.
         required: true
         content:
           application/json:
@@ -1074,6 +1091,7 @@ paths:
         finished tasks of this target. A repeat with another time is
         `invalid_state`. A time in the future is `out_of_range`.
       requestBody:
+        description: The publication time. It defaults to the current time.
         required: false
         content:
           application/json:
@@ -1143,6 +1161,7 @@ paths:
         `done`, that every account a choice names exists and fits its provider and
         that the outcomes fit the step type.
       requestBody:
+        description: The workflow name, rules and ordered steps.
         required: true
         content:
           application/json:
@@ -1164,6 +1183,7 @@ paths:
         An account that does not exist is a validation error that names the
         account.
       requestBody:
+        description: A WorkflowWrite document in YAML.
         required: true
         content:
           application/yaml:
@@ -1216,6 +1236,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The version being edited and the replacement workflow.
         required: true
         content:
           application/json:
@@ -1253,6 +1274,7 @@ paths:
         Creates a workflow of your own with the rules, steps and run settings of this one. The copy of a built-in
         workflow records it and its revision as `origin`. The copy of a copy keeps the origin.
       requestBody:
+        description: An optional name for the copy.
         required: false
         content:
           application/json:
@@ -1357,6 +1379,7 @@ paths:
       summary: Register a runner
       description: Creates a runner and returns its token. The token is shown this one time. The server stores only a hash.
       requestBody:
+        description: The runner name, capacity, hours and access settings.
         required: true
         content:
           application/json:
@@ -1407,6 +1430,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The complete runner settings, including capacity and hours.
         required: true
         content:
           application/json:
@@ -1508,6 +1532,7 @@ paths:
         of this account runs, and `422` when the agent type has no sign-in from the app, the runner does not
         have the agent program or the account or does not report sign-in state.
       requestBody:
+        description: The agent program and account to sign in.
         required: true
         content:
           application/json:
@@ -1597,6 +1622,7 @@ paths:
         Adds a host. It has only a name: `createHostCommand` then gives the command to run on the machine. The
         answer is `409` with the code `conflict` while the server has no `WINDKRAFT_HOSTS_SECRET`.
       requestBody:
+        description: The name to display for the new host.
         required: true
         content:
           application/json:
@@ -1629,6 +1655,7 @@ paths:
       summary: Rename a host
       description: Changes the name of the host.
       requestBody:
+        description: The new display name of the host.
         required: true
         content:
           application/json:
@@ -1727,6 +1754,7 @@ paths:
 
         The answer is `409` while the service of the machine is not connected.
       requestBody:
+        description: The operation and, for setup, the installation settings.
         required: true
         content:
           application/json:
@@ -1784,6 +1812,7 @@ paths:
         every host it wrote a login to, with the operation `logins`. A host that is busy or cannot be reached
         stays `outdated`. A cleared field is removed from the hosts.
       requestBody:
+        description: The GitHub login settings to store or a request to clear them.
         required: true
         content:
           application/json:
@@ -1887,6 +1916,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The project, title and initial task settings.
         required: true
         content:
           application/json:
@@ -1951,6 +1981,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The task IDs and the target release to assign.
         required: true
         content:
           application/json:
@@ -2002,6 +2033,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The task fields to change.
         required: true
         content:
           application/json:
@@ -2141,6 +2173,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The pending request ID, the chosen outcome and any answers.
         required: true
         content:
           application/json:
@@ -2265,6 +2298,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The reason for the hold and any task it depends on.
         required: true
         content:
           application/json:
@@ -2328,6 +2362,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The notification level for this task.
         required: true
         content:
           application/json:
@@ -2419,6 +2454,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The key of the destination step in the workflow.
         required: true
         content:
           application/json:
@@ -2454,6 +2490,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The runner ID, or null to let the scheduler choose.
         required: true
         content:
           application/json:
@@ -2485,6 +2522,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The reason for canceling the task.
         required: false
         content:
           application/json:
@@ -2569,6 +2607,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The text of the comment.
         required: true
         content:
           application/json:
@@ -2675,6 +2714,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: The resolution of the secret alert.
         required: true
         content:
           application/json:
@@ -3275,6 +3315,7 @@ paths:
         Writes the settings. A field the body does not have keeps its current value, so a client sends only what it
         changes. Every project named must exist and must not be archived.
       requestBody:
+        description: The replacement settings for this installation.
         required: true
         content:
           application/json:
@@ -3312,6 +3353,7 @@ paths:
       summary: Pause or resume the scheduler
       description: A paused scheduler starts no new run and no new check. Running ones finish.
       requestBody:
+        description: Whether to pause the scheduler.
         required: true
         content:
           application/json:
@@ -3436,6 +3478,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: The name of the computer and the account it reports for.
         required: true
         content:
           application/json:
@@ -3481,6 +3524,7 @@ paths:
       security:
         - usage_reporter: []
       requestBody:
+        description: The usage records from sessions outside Windkraft.
         required: true
         content:
           application/json:
@@ -3557,6 +3601,7 @@ paths:
         `conflict`. The review starts when an account may take its run and costs tokens. A range without an
         ended run finishes without an agent run.
       requestBody:
+        description: The start and end of the period to review.
         required: true
         content:
           application/json:
@@ -3602,6 +3647,7 @@ paths:
         review. A finding that has a task is answered with `conflict`. Nothing else makes a task of a
         proposal.
       requestBody:
+        description: The project and task settings for the review finding.
         required: true
         content:
           application/json:
@@ -3704,6 +3750,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The complete list of account budgets. Omitted accounts lose their budgets.
         required: true
         content:
           application/json:
@@ -3751,6 +3798,7 @@ paths:
         is Claude Code, `openai` is Codex, `google` is Antigravity and `other` is OpenCode. Put the account on
         runners with `PUT /provider-accounts/{name}/runners/{runner_id}`.
       requestBody:
+        description: The provider family, account name and billing settings.
         required: true
         content:
           application/json:
@@ -3780,6 +3828,7 @@ paths:
         that earlier runs, sessions, budgets or runners still use with `name_in_history`. A conflict says that
         the account was in use at the same moment and nothing changed: try again.
       requestBody:
+        description: The account fields to change.
         required: true
         content:
           application/json:
@@ -3875,6 +3924,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: The browser subscription endpoint, keys and locale.
         required: true
         content:
           application/json:
@@ -3946,6 +3996,7 @@ paths:
         have a source for already is `not_unique`. Another person may have one
         too.
       requestBody:
+        description: The source, destination project and rules for starting tasks.
         required: true
         content:
           application/json:
@@ -3985,6 +4036,7 @@ paths:
         access, as for adding it. The source of another person is answered with
         `not_found`.
       requestBody:
+        description: The source settings to change.
         required: true
         content:
           application/json:
@@ -4086,6 +4138,7 @@ paths:
         1 MiB and 429 when a client sends too many. The server mounts it by hand.
       security: []
       requestBody:
+        description: The original GitHub delivery bytes covered by the signature.
         required: true
         content:
           application/json:
@@ -4105,6 +4158,7 @@ paths:
         of the GitHub hook. The server mounts it by hand.
       security: []
       requestBody:
+        description: The original Linear delivery bytes covered by the signature.
         required: true
         content:
           application/json:
@@ -4272,6 +4326,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: The orchestrator settings to change, including its authority.
         required: true
         content:
           application/json:
@@ -4373,6 +4428,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: A comment explaining the decision.
         content:
           application/json:
             schema: { $ref: "#/components/schemas/OrchestratorDecline" }
@@ -4398,6 +4454,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: The comment and confirmation for taking back the action.
         content:
           application/json:
             schema: { $ref: "#/components/schemas/OrchestratorTakeBackRequest" }
@@ -4455,6 +4512,7 @@ paths:
         turn. With `external` it wakes the session outside, which takes it with `takeOrchestratorTurn`. With `off` it is answered with
         `conflict`.
       requestBody:
+        description: The message and, for a correction, the ID of the earlier message.
         required: true
         content:
           application/json:
@@ -4504,6 +4562,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: The selected option or a written answer.
         required: true
         content:
           application/json:
@@ -4552,6 +4611,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
+        description: The wait ID, omitted for the first question.
         required: true
         content:
           application/json:
@@ -4605,6 +4665,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
+        description: The message, questions and cards for the conversation.
         required: true
         content:
           application/json:
@@ -4637,6 +4698,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
+        description: The notes and lists of open and closed items.
         required: true
         content:
           application/json:
@@ -4667,6 +4729,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
+        description: The requested time and a note for the orchestrator.
         required: true
         content:
           application/json:
@@ -4723,6 +4786,7 @@ paths:
       parameters:
         - { $ref: "#/components/parameters/OrchestratorReason" }
       requestBody:
+        description: The reason for closing the question.
         required: true
         content:
           application/json:
@@ -4782,6 +4846,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The rule text, its project scope and whether it is enabled.
         required: true
         content:
           application/json:
@@ -4807,6 +4872,7 @@ paths:
       security:
         - session: []
       requestBody:
+        description: The list of rules to import.
         required: true
         content:
           application/json:
@@ -4842,6 +4908,7 @@ paths:
         - { $ref: "#/components/parameters/OrchestratorReason" }
         - { $ref: "#/components/parameters/OrchestratorAnsweredMessage" }
       requestBody:
+        description: The changes to the text, scope or status of the rule.
         required: true
         content:
           application/json:
