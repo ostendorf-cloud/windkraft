@@ -194,7 +194,7 @@ exit 1`,
 	}
 	read := func(name string) string {
 		t.Helper()
-		data, err := os.ReadFile(filepath.Join(dir, name))
+		data, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // Fixed names in the temporary clone.
 		if err != nil {
 			t.Fatal(err)
 		}

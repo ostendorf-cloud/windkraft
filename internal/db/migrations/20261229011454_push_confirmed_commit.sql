@@ -1,3 +1,5 @@
+-- SPDX-License-Identifier: Elastic-2.0
+
 -- +goose Up
 ALTER TABLE tasks ADD COLUMN push_confirmed_commit text;
 ALTER TABLE tasks ADD CONSTRAINT tasks_push_confirmed_commit_check
