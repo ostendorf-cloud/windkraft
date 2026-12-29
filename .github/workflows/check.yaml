@@ -454,7 +454,7 @@ jobs:
             ~/.cache/golangci-lint
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
-  # The Go tests run in three parts side by side. The job go-test below is their result.
+  # The Go tests run in four parts side by side. The job go-test below is their result.
   go-test-packages:
     needs: affected
     if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test')) }}
@@ -476,9 +476,6 @@ jobs:
           key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.sum') }}
           restore-keys: go-test-${{ runner.os }}-${{ runner.arch }}-
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-      # The tests of the runner build the box of an agent for real and fail in CI without it.
-      - name: Install bubblewrap
-        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends bubblewrap
       - run: task check:go-test-packages
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' && steps.go-cache.outputs.cache-hit != 'true'
@@ -487,6 +484,29 @@ jobs:
             ~/.cache/go-build
             ~/go/pkg/mod
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
+
+  go-test-runner:
+    needs: affected
+    if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The cache of go-test-packages, which alone writes it, see CONTRIBUTING.md.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.sum') }}
+          restore-keys: go-test-${{ runner.os }}-${{ runner.arch }}-
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      # The tests of the runner build the box of an agent for real and fail in CI without it.
+      - name: Install bubblewrap
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends bubblewrap
+      - run: task check:go-test-runner
 
   go-test-resources-1:
     needs: affected
@@ -531,7 +551,7 @@ jobs:
   # The required check of the Go tests. It runs whenever they have to run, also after a part failed
   # or was skipped: a skipped job counts as passed.
   go-test:
-    needs: [affected, go-test-packages, go-test-resources-1, go-test-resources-2]
+    needs: [affected, go-test-packages, go-test-runner, go-test-resources-1, go-test-resources-2]
     if: ${{ always() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'go-test')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

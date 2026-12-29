@@ -14,7 +14,7 @@ JOBS = {
     "runner-cross": "runner-cross-",
 }
 # These jobs only read the cache of go-test-packages.
-READERS = ("go-test-resources-1", "go-test-resources-2")
+READERS = ("go-test-runner", "go-test-resources-1", "go-test-resources-2")
 GO_TESTS = ("go-test", "go-test-packages", *READERS, "go-e2e")
 
 

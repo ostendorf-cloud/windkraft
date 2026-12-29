@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import type { Request } from '@playwright/test'
 import { instanceLabel } from '../e2e/own-server.ts'
 import { createProject, createTask, expect, expectUser, signedOut, signIn, test, unique } from './fixtures'
 
@@ -85,8 +86,40 @@ test.describe('with a session', () => {
     await expect(detail.getByText(comment)).toBeVisible()
 
     // The answers come from the server, not from the cache of the app.
-    await page.reload()
-    await expect(detail.getByRole('heading', { name: title })).toBeVisible()
+    const requests = new Map<Request, string>()
+    const apiOrigin = new URL(process.env.E2E_API_URL!).origin
+    const note = (request: Request, state: string) => {
+      if (new URL(request.url()).origin === apiOrigin) requests.set(request, state)
+    }
+    const pending = (request: Request) => note(request, 'pending')
+    const failed = (request: Request) => note(request, request.failure()?.errorText ?? 'failed')
+    page.on('request', pending)
+    page.on('requestfailed', failed)
+    try {
+      await page.reload()
+      await expect(detail.getByRole('heading', { name: title })).toBeVisible()
+    } catch (error) {
+      const shown = (await detail.count()) > 0
+      const busy = shown && (await detail.locator('[aria-busy="true"]').count()) > 0
+      const panel = shown ? await detail.ariaSnapshot({ timeout: 1000 }).catch(String) : 'missing'
+      const network = Array.from(requests, ([request, state]) => {
+        const status = state === 'pending' ? (request.existingResponse()?.status() ?? state) : state
+        return `${request.method()} ${new URL(request.url()).pathname}: ${status}`
+      })
+      throw new Error(
+        [
+          `${error}`,
+          `Page: ${await page.title()} (${new URL(page.url()).pathname})`,
+          `Task details (busy: ${busy}): ${panel}`,
+          'API requests during reload:',
+          ...network,
+        ].join('\n'),
+        { cause: error },
+      )
+    } finally {
+      page.off('request', pending)
+      page.off('requestfailed', failed)
+    }
     await expect(detail.locator('#task-priority')).toHaveValue('urgent')
     await expect(detail.getByText(comment)).toBeVisible()
 
