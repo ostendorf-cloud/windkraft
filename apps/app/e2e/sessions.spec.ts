@@ -375,6 +375,8 @@ test.describe('the terminal, harder cases', () => {
   test('draws a wide character in a box of two columns', async ({ page }) => {
     await page.goto(`/en-US/sessions/${doneSession}`)
     const region = terminal(page, 1)
+    // The recording scrolls the terminal to its end when it arrives.
+    await expect(region).toContainText('finished')
     await region.press('Home')
     const wide = region.getByText('漢', { exact: true })
     await expect(wide).toBeVisible()

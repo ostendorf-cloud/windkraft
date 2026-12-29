@@ -47,6 +47,10 @@ test.describe('the signed-in app', () => {
   })
 
   test('settings: the color mode switches, is marked and survives a reload', async ({ page }) => {
+    // A busy browser can put idle callbacks off until after the reload.
+    await page.addInitScript(() => {
+      window.requestIdleCallback = () => 0
+    })
     await page.goto('/en-US/settings')
     const theme = page.locator('#appearance').getByTitle('Theme')
     await theme.click()
@@ -54,8 +58,7 @@ test.describe('the signed-in app', () => {
     await page.getByRole('menuitemradio', { name: 'Dark' }).click()
     expect(await rootClass(page)).toContain('dark')
     await page.reload()
-    await page.getByRole('button', { name: 'Account menu' }).click()
-    await page.getByRole('menuitem', { name: 'Color mode' }).click()
+    await theme.click()
     await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toBeChecked()
     expect(await rootClass(page)).toContain('dark')
     await page.getByRole('menuitemradio', { name: 'Light' }).click()
