@@ -140,7 +140,8 @@
     "holdUpsText": "Auf der Seite Aktivität siehst du, ob eine Aufgabe auf einen Runner, ein Limit, eine andere Aufgabe oder dich wartet. Dort steht auch, wann mehr Slots helfen würden und wann ein Host schon ausgelastet ist.",
     "holdUpsAlt": "Die Ansicht Engpässe auf der Seite Aktivität mit den Zahlen von heute, kurzen Erklärungen zu den Wartezeiten und einem Diagramm der offenen Aufgaben nach Zustand.",
     "reviewText": "Bei einer Verbrauchsprüfung liest ein Agent diese Zahlen und nennt höchstens fünf Verschwendungen, jede mit einem Vorschlag. Du startest sie selbst oder schaltest die wöchentliche Prüfung ein.",
-    "link": "Mehr zu Verbrauch und Budgets"
+    "link": "Mehr zu Verbrauch und Budgets",
+    "attribution": "Sieh die Tokens pro abgeschlossener Aufgabe und gemergtem Pull Request einschließlich Wiederholungen. Erkenne große Befehlsausgaben und fehlende Plugins."
   },
   "features": {
     "eyebrow": "Funktionen",

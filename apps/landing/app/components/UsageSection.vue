@@ -28,6 +28,7 @@ const parts = [
     <div class="mx-auto mt-8 max-w-3xl">
       <h3 class="font-semibold">{{ t('usage.costTitle') }}</h3>
       <p class="mt-2 text-muted-foreground">{{ t('usage.costText') }}</p>
+      <p class="mt-2 text-muted-foreground">{{ t('usage.attribution') }}</p>
     </div>
     <div class="mx-auto mt-14 grid max-w-6xl gap-10 lg:grid-cols-2 lg:gap-6">
       <div v-for="part in parts" :key="part.view" class="flex min-w-0 flex-col gap-4">

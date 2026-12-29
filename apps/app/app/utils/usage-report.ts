@@ -481,3 +481,12 @@ export function cacheShareBuckets(range: UsageRange, entries: UsageEntry[]): (nu
   }
   return bucketStarts(range).map((at) => shares.get(at) ?? null)
 }
+
+/** Daily reports include the last day. The attribution query ends just after it. */
+export function summaryWindow(range: UsageRange) {
+  if (range.kind === 'series') return { from: range.from, to: range.to }
+  return {
+    from: new Date(range.from).toISOString(),
+    to: new Date(Date.parse(range.to) + 86400000).toISOString(),
+  }
+}

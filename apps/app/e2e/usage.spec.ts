@@ -568,3 +568,14 @@ test('without a reported session the card says how to set a computer up', async 
   await setUp.click()
   await expect(page).toHaveURL(/\/en-US\/settings/)
 })
+
+test('completion costs retain the step and link to a run', async ({ page }) => {
+  await page.goto('/en-US/usage?step=review')
+  const panel = page.getByTestId('usage-attribution')
+  await expect(panel).toContainText('350')
+  await page.reload()
+  await page.getByText('Filter completion costs', { exact: false }).click()
+  await expect(page.getByLabel('Step key')).toHaveValue('review')
+  await panel.locator('summary').press('Enter')
+  await expect(panel.getByRole('link')).toHaveAttribute('href', /sessions\/.*\?run=/)
+})

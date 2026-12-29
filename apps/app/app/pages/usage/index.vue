@@ -64,6 +64,31 @@ const filters = computed<UsageFilters>(() => ({
   sessions: sessions.value === 'all' ? null : (sessions.value as UsageSessions),
 }))
 
+function summaryFilter(key: string) {
+  const param = useQueryParam(key)
+  return computed({
+    get: () => param.value ?? '',
+    set: (value: string) => {
+      param.value = value || null
+    },
+  })
+}
+const step = summaryFilter('step')
+const provider = summaryFilter('provider')
+const workflow = summaryFilter('workflow')
+const attribution = useAttributionQuery(() =>
+  range.value && sessions.value !== 'external'
+    ? {
+        ...summaryWindow(range.value),
+        project: projectParam.value || undefined,
+        account: accountParam.value || undefined,
+        step: step.value || undefined,
+        provider: provider.value || undefined,
+        workflow: workflow.value || undefined,
+      }
+    : null,
+)
+
 const total = useUsageSection(range, filters, '')
 const models = useUsageSection(range, filters, 'model')
 const agentTypes = useUsageSection(range, filters, 'agent_type')
@@ -199,6 +224,22 @@ function retry() {
     </UiAlert>
 
     <template v-else>
+      <template v-if="sessions !== 'external'">
+        <details>
+          <summary class="cursor-pointer text-sm">{{ t('attribution.filters') }}</summary>
+          <div class="grid gap-3 md:grid-cols-3">
+            <TextField v-model="step" :label="t('attribution.step')" />
+            <TextField v-model="provider" :label="t('attribution.provider')" />
+            <TextField v-model="workflow" :label="t('attribution.workflow')" />
+          </div>
+        </details>
+        <UsageAttribution v-if="attribution.data.value" :summary="attribution.data.value" />
+        <div v-else-if="attribution.error.value" role="alert">
+          {{ t('attribution.unavailable') }}
+          <UiButton variant="outline" @click="attribution.refetch()">{{ t('attribution.retry') }}</UiButton>
+        </div>
+        <UiSkeleton v-else class="h-28 w-full" />
+      </template>
       <p v-if="empty" class="text-sm text-muted-foreground" role="status">{{ t('usage.empty.range') }}</p>
 
       <div class="grid gap-4 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

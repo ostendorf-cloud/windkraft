@@ -1275,3 +1275,26 @@ export function useConceptQuery(projectId: MaybeRefOrGetter<string | null>) {
       ),
   })
 }
+
+export function useAttributionQuery(
+  selection: () => {
+    from: string
+    to: string
+    project?: string
+    account?: string
+    step?: string
+    provider?: string
+    workflow?: string
+  } | null,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery<Schemas['UsageSummary']>({
+    key: () => ['usage', 'summary', selection()],
+    enabled: () => !!selection(),
+    query: async ({ signal }) => {
+      const query = selection()
+      if (!query) throw new Error('Missing range')
+      return body(await $api.GET('/usage/summary', { params: { query }, signal }))
+    },
+  })
+}
