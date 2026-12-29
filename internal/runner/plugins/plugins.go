@@ -136,6 +136,18 @@ func CodexConfig() []string {
 
 // Inventory lists active plugins using the program's native format.
 func Inventory(ctx context.Context, run checks.Exec, program, binary, dir string) ([]Plugin, error) {
+	return InventoryIn(ctx, run, program, binary, dir, ClaudeTree{})
+}
+
+// ClaudeTree maps the plugin directories visible to Claude to their filtered
+// copy. The zero value reads installations on the host.
+type ClaudeTree struct {
+	Roots []string
+	Copy  string
+}
+
+// InventoryIn checks installations against the files of this session.
+func InventoryIn(ctx context.Context, run checks.Exec, program, binary, dir string, tree ClaudeTree) ([]Plugin, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	args := []string{"plugin", "list", "--json"}
@@ -150,13 +162,16 @@ func Inventory(ctx context.Context, run checks.Exec, program, binary, dir string
 	if out.ExitCode != 0 {
 		return nil, fmt.Errorf("list plugins: %s exited with code %d: %s", binary, out.ExitCode, firstLine(out.Stderr))
 	}
+	if program == "claude" {
+		return tree.claudePlugins(out.Stdout, dir)
+	}
 	return Parse(program, out.Stdout, dir)
 }
 
 // Parse decodes a successful plugin list. Only Claude has project installs.
 func Parse(program, data, dir string) ([]Plugin, error) {
 	if program == "claude" {
-		return claudePlugins(data, dir)
+		return ClaudeTree{}.claudePlugins(data, dir)
 	}
 	installed, err := ParseInstalled(program, data)
 	return slices.DeleteFunc(installed, func(p Plugin) bool { return p.Disabled }), err
@@ -213,7 +228,7 @@ func ParseInstalled(program, data string) ([]Plugin, error) {
 	}
 }
 
-func claudePlugins(data, dir string) ([]Plugin, error) {
+func (tree ClaudeTree) claudePlugins(data, dir string) ([]Plugin, error) {
 	var entries []listEntry
 	if err := json.Unmarshal([]byte(data), &entries); err != nil {
 		return nil, fmt.Errorf("parse the plugin list: %w", err)
@@ -239,13 +254,50 @@ func claudePlugins(data, dir string) ([]Plugin, error) {
 		path := e.InstallPath
 		if path == "" {
 			if installed == nil {
-				installed = installPaths(session)
+				installed = installPaths(session, tree.Copy)
 			}
 			path = installed[e.ID]
+		}
+		if tree.Copy != "" {
+			path = tree.payload(path)
+			if path == "" {
+				continue
+			}
+		}
+		if path != "" && !validClaudePayload(path) {
+			continue
 		}
 		loaded = append(loaded, Plugin{ID: e.ID, Version: e.Version, Skills: skills(path)})
 	}
 	return loaded, nil
+}
+
+func (tree ClaudeTree) payload(path string) string {
+	for _, root := range tree.Roots {
+		if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) {
+			return filepath.Join(tree.Copy, rel)
+		}
+	}
+	return ""
+}
+
+// A missing cache or malformed manifest can leave an enabled entry with no
+// errors. Claude also supports plugins defined entirely by the marketplace.
+func validClaudePayload(path string) bool {
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	name := filepath.Join(".claude-plugin", "plugin.json")
+	if _, err := root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	data, err := root.ReadFile(name)
+	var manifest struct {
+		Name string `json:"name"`
+	}
+	return err == nil && json.Unmarshal(data, &manifest) == nil && strings.TrimSpace(manifest.Name) != ""
 }
 
 // applies reports whether a session in the folder session, as resolve returns
@@ -273,13 +325,16 @@ func resolve(dir string) string {
 // plugins maps an id to a list of installs, each with an installPath and, for
 // one folder only, a projectPath). It returns the path a session in the folder
 // session loads.
-func installPaths(session string) map[string]string {
+func installPaths(session, dir string) map[string]string {
 	paths := map[string]string{}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return paths
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return paths
+		}
+		dir = filepath.Join(home, ".claude", "plugins")
 	}
-	data, err := os.ReadFile(filepath.Join(home, ".claude", "plugins", "installed_plugins.json")) //nolint:gosec // a fixed path in the home directory
+	data, err := os.ReadFile(filepath.Join(dir, "installed_plugins.json")) //nolint:gosec // a fixed path in the home directory
 	if err != nil {
 		return paths
 	}

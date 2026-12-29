@@ -23,6 +23,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/signing"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
@@ -73,8 +74,9 @@ type runBox struct {
 	// agents is how the box starts an agent program, by the name the host uses.
 	agents map[string][]string
 	// cacheDir holds the caches of the repository, empty without them.
-	cacheDir  string
-	pluginDir string
+	cacheDir   string
+	pluginDir  string
+	claudeTree plugins.ClaudeTree
 	// runnerFrom and runnerAt differ when the runner lies elsewhere in the box.
 	runnerFrom, runnerAt string
 	// extState are the directories of the agent outside the home that the home

@@ -1164,11 +1164,13 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		enabled = nil
 	}
 	var exec checks.Exec
+	var tree plugins.ClaudeTree
 	switch {
 	case r.o.PluginExec != nil:
 		exec = r.o.PluginExec(prep.Worktree)
 	case box != nil:
 		// The program reads what the repository says, so it runs in the box.
+		tree = box.claudeTree
 		exec = box.exec(loginEnv(adapter, r.o.Workspace.BaseEnv()), prep.Worktree, time.Minute)
 	default:
 		env := r.signInEnv(adapter)
@@ -1182,7 +1184,7 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		}
 		exec = checks.WithEnvironment(prep.Worktree, time.Minute, env)
 	}
-	loaded, err := plugins.Inventory(ctx, exec, string(adapter.Type()), lister.PluginBinary(), prep.Worktree)
+	loaded, err := plugins.InventoryIn(ctx, exec, string(adapter.Type()), lister.PluginBinary(), prep.Worktree, tree)
 	if err != nil {
 		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
 		if r.o.RequireEnabledPlugins && len(enabled) > 0 {

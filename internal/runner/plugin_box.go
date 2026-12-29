@@ -48,6 +48,9 @@ func (b *runBox) pluginFiles(adapter agent.Adapter, getenv func(string) string, 
 			source = files.SharedPlugins[i]
 			b.box.Mounts = append(b.box.Mounts, boundary.Mount{Source: target, Target: source})
 		}
+		if adapter.Type() == "claude" {
+			b.claudeTree = plugins.ClaudeTree{Roots: []string{source, dir}, Copy: target}
+		}
 		if err := pluginTree(source, target, enabled, !hasRepository); err != nil {
 			return fmt.Errorf("prepare plugins in %s: %w", dir, err)
 		}

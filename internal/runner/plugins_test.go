@@ -352,3 +352,38 @@ func TestCodexMissingRequiredPluginKeepsInventory(t *testing.T) {
 	}
 	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
 }
+
+func TestClaudeBrokenPayloadKeepsOtherPlugins(t *testing.T) {
+	t.Parallel()
+	for _, strict := range []bool{false, true} {
+		t.Run(map[bool]string{true: "strict", false: "warning"}[strict], func(t *testing.T) {
+			t.Parallel()
+			broken := t.TempDir()
+			if err := os.Mkdir(filepath.Join(broken, ".claude-plugin"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(broken, ".claude-plugin", "plugin.json"), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal([]map[string]any{
+				{"id": "broken@m", "enabled": true, "installPath": broken},
+				{"id": "gone@m", "enabled": true, "installPath": filepath.Join(t.TempDir(), "gone")},
+				{"id": skillsID, "version": "abc", "enabled": true, "installPath": t.TempDir()},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			g, logs, _ := pluginRig(t, string(data), strict)
+			commitSettings(t, g, `{"enabledPlugins":{"skills@market":true,"broken@m":true,"gone@m":true}}`)
+			start, fin := runOne(t, g, "mode=ok\n")
+			if strict && (fin.Error == nil || !strings.Contains(*fin.Error, "broken@m")) || !strict && (fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0) {
+				t.Fatalf("frame %+v", fin)
+			}
+			brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
+			if err != nil || !strings.Contains(string(brief), "Missing plugins: broken@m, gone@m.") || !strings.Contains(logs.String(), "enabled plugin is not loaded") {
+				t.Fatalf("brief %q: %v", brief, err)
+			}
+			wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
+		})
+	}
+}

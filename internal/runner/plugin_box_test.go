@@ -4,6 +4,7 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -241,6 +244,25 @@ func TestScratchBoxKeepsHostPlugins(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { r.closeBox(u, b) })
+	// Only the host changes after the snapshot. Inventory must still see
+	// the intact copy and ignore a newly installed version on the host.
+	if err := os.Rename(src, filepath.Join(dir, "late")); err != nil {
+		t.Fatal(err)
+	}
+	list, err := json.Marshal([]map[string]any{
+		{"id": "one@skills", "enabled": true, "installPath": src},
+		{"id": "late@skills", "enabled": true, "installPath": filepath.Join(dir, "late")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(context.Context, string, ...string) (checks.Output, error) {
+		return checks.Output{Stdout: string(list)}, nil
+	}
+	loaded, err := plugins.InventoryIn(t.Context(), exec, "claude", "claude", "", b.claudeTree)
+	if err != nil || len(loaded) != 1 || loaded[0].ID != "one@skills" {
+		t.Fatalf("boxed plugins %v: %v", loaded, err)
+	}
 	for _, m := range b.box.Mounts {
 		if m.Target != dir {
 			continue
