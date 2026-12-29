@@ -699,10 +699,7 @@
     }
   },
   "settings": {
-    "account": "Konto",
     "tabs": {
-      "label": "Bereiche der Einstellungen",
-      "general": "Allgemein",
       "work": "Arbeit",
       "orchestrator": "Orchestrator",
       "usage": "Verbrauch",
@@ -753,10 +750,6 @@
           "hint": "Der Agent schlägt einen neuen oder besseren Skill vor, etwa weil er selbst herausfinden musste, wie man die Tests einrichtet. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
         }
       }
-    },
-    "appearance": {
-      "title": "Sprache und Darstellung",
-      "text": "Wähle Sprache und Darstellung der App. Dieser Browser speichert beides. Du kannst die Einstellungen auch im Kontomenü in der Seitenleiste ändern."
     },
     "tokens": {
       "title": "API-Tokens",
@@ -835,7 +828,6 @@
     "notifications": {
       "orchestrator": "Mich auch über Einträge beim Orchestrator und über Runner benachrichtigen, die nicht bereit oder nicht verbunden sind",
       "orchestratorText": "Für Einträge beim Orchestrator bekommst du nur eine Nachricht über den Webhook. Ist ein Runner nicht bereit oder nicht verbunden, benachrichtigt dich windkraft per Push.",
-      "title": "Benachrichtigungen",
       "text": "Wähle, wie du erfährst, dass eine Aufgabe auf dich wartet oder erledigt ist. Im Posteingang siehst du die Aufgabe in jedem Fall.",
       "webhook": {
         "title": "Webhook",

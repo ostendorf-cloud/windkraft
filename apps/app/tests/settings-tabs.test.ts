@@ -1,34 +1,27 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { describe, expect, it } from 'vitest'
-import { settingsCard, settingsCards, settingsTab, settingsTabs } from '../app/utils/settings-tabs.ts'
+import { expect, it } from 'vitest'
+import { settingsGroup, settingsInventory } from '../app/utils/settings-tabs.ts'
+import { settingsLink } from '@ostendorf-cloud/ui/app/settings/index.ts'
 
-describe('the tabs of the settings', () => {
-  it.each(Object.entries(settingsCards))('open the tab of #%s', (card, tab) => {
-    expect(settingsCard(`#${card}`)).toBe(card)
-    expect(settingsTab(null, `#${card}`)).toBe(tab)
-  })
+it('keeps the published group and card addresses in order', () => {
+  expect(Object.entries(settingsInventory)).toEqual([
+    ['general', ['account', 'appearance', 'notifications']],
+    ['work', ['scheduler', 'task-limits', 'suggestions', 'global-decisions', 'opinions']],
+    ['orchestrator', ['orchestrator', 'orchestrator-authority']],
+    ['usage', ['budgets', 'usage-review', 'usage-reporters']],
+    ['connections', ['runner-login', 'sources', 'api-tokens']],
+  ])
+})
 
-  it('have a card each', () => {
-    expect(new Set(Object.values(settingsCards))).toEqual(new Set(settingsTabs))
-  })
-
-  it('let the anchor win over the parameter', () => {
-    expect(settingsTab('work', '#budgets')).toBe('usage')
-  })
-
-  it('take the parameter without a card', () => {
-    expect(settingsTab('usage', '')).toBe('usage')
-    expect(settingsTab('usage', '#nope')).toBe('usage')
-  })
-
-  it.each([
-    [null, ''],
-    ['nope', ''],
-    [null, '#nope'],
-    ['constructor', '#constructor'],
-  ])('show General for the parameter %s and the hash "%s"', (tab, hash) => {
-    expect(settingsTab(tab, hash)).toBe('general')
-    expect(settingsCard(hash)).toBeNull()
-  })
+it.each(['/en-US/settings', '/de-DE/settings'])('links each card to its group at %s', (path) => {
+  for (const [tab, cards] of Object.entries(settingsInventory)) {
+    for (const card of cards) {
+      expect(settingsLink({ path, query: {} }, settingsGroup(card), card)).toEqual({
+        path,
+        query: { tab },
+        hash: `#${card}`,
+      })
+    }
+  }
 })

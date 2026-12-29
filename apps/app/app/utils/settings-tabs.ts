@@ -1,38 +1,15 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-export const settingsTabs = ['general', 'work', 'orchestrator', 'usage', 'connections'] as const
-export type SettingsTab = (typeof settingsTabs)[number]
+export const settingsInventory = {
+  general: ['account', 'appearance', 'notifications'],
+  work: ['scheduler', 'task-limits', 'suggestions', 'global-decisions', 'opinions'],
+  orchestrator: ['orchestrator', 'orchestrator-authority'],
+  usage: ['budgets', 'usage-review', 'usage-reporters'],
+  connections: ['runner-login', 'sources', 'api-tokens'],
+} as const
+export type SettingsTab = keyof typeof settingsInventory
+export type SettingsCard = (typeof settingsInventory)[keyof typeof settingsInventory][number]
 
-/** The tab of each anchor on the page. */
-export const settingsCards = {
-  account: 'general',
-  appearance: 'general',
-  notifications: 'general',
-  scheduler: 'work',
-  'task-limits': 'work',
-  suggestions: 'work',
-  'global-decisions': 'work',
-  opinions: 'work',
-  orchestrator: 'orchestrator',
-  'orchestrator-authority': 'orchestrator',
-  budgets: 'usage',
-  'usage-review': 'usage',
-  'usage-reporters': 'usage',
-  'runner-login': 'connections',
-  sources: 'connections',
-  'api-tokens': 'connections',
-} as const satisfies Record<string, SettingsTab>
-export type SettingsCard = keyof typeof settingsCards
-
-/** The card that `#name` names, or `null`. */
-export function settingsCard(hash: string): SettingsCard | null {
-  const name = hash.slice(1)
-  return Object.hasOwn(settingsCards, name) ? (name as SettingsCard) : null
-}
-
-/** The open tab: the one of the card in the hash, else the parameter `tab`, else General. */
-export function settingsTab(tab: string | null, hash: string): SettingsTab {
-  const card = settingsCard(hash)
-  if (card) return settingsCards[card]
-  return settingsTabs.find((value) => value === tab) ?? 'general'
+export function settingsGroup(card: SettingsCard) {
+  return Object.entries(settingsInventory).find(([, cards]) => cards.some((id) => id === card))![0]
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { settingsInventory } from '../app/utils/settings-tabs.ts'
 import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 
@@ -30,7 +31,7 @@ const tabs: TabCase[] = [
   {
     value: 'orchestrator',
     names: { 'en-US': 'Orchestrator', 'de-DE': 'Orchestrator' },
-    cards: ['Orchestrator'],
+    cards: ['Orchestrator', 'Authority'],
   },
   {
     value: 'usage',
@@ -44,14 +45,16 @@ const tabs: TabCase[] = [
   },
 ]
 
-const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
-const cardHeadings = (page: Page) => page.getByRole('tabpanel').getByRole('heading', { level: 2 })
+const navigation = (page: Page) =>
+  page.getByRole('navigation', { name: /Settings groups|Bereiche der Einstellungen/ })
+const tab = (page: Page, name: string) => navigation(page).getByRole('link', { name, exact: true })
+const cardHeadings = (page: Page) => page.getByRole('main').getByRole('heading', { level: 2 })
 const heading = (page: Page, name: string) => page.getByRole('heading', { name, level: 2, exact: true })
 
 /** Waits until the cards of the open tab have their data: axe skips a disabled button. */
 async function loaded(page: Page) {
-  await expect(page.getByRole('tabpanel').getByRole('heading', { level: 2 }).first()).toBeVisible()
-  await expect(page.getByRole('tabpanel').locator('[data-slot="skeleton"]')).toHaveCount(0)
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toBeVisible()
+  await expect(page.getByRole('main').locator('[data-slot="skeleton"]')).toHaveCount(0)
 }
 
 /**
@@ -81,10 +84,23 @@ async function hold(context: BrowserContext, path: string) {
 
 const top = async (page: Page, id: string) => (await page.locator(`#${id}`).boundingBox())!.y
 
+for (const [group, ids] of Object.entries(settingsInventory)) {
+  test(`legacy addresses open the ${group} group`, async ({ page }) => {
+    const name = tabs.find((entry) => entry.value === group)!.names['en-US']
+    await page.goto(`/en-US/settings?tab=${group}`)
+    await expect(tab(page, name)).toHaveAttribute('aria-current', 'page')
+    for (const id of ids) {
+      await page.goto(`/en-US/settings#${id}`)
+      await expect(tab(page, name)).toHaveAttribute('aria-current', 'page')
+      await expect(page.locator(`#${id}`)).toBeInViewport()
+    }
+  })
+}
+
 test('each tab shows exactly its cards', async ({ page }) => {
   await page.goto('/en-US/settings')
-  await expect(page.getByRole('tab')).toHaveText(tabs.map((t) => t.names['en-US']))
-  await expect(page.getByRole('tablist', { name: 'Settings sections' })).toBeVisible()
+  await expect(navigation(page).getByRole('link')).toHaveText(tabs.map((t) => t.names['en-US']))
+  await expect(navigation(page)).toBeVisible()
   for (const { names, cards } of tabs) {
     await tab(page, names['en-US']).click()
     await expect(cardHeadings(page)).toHaveText(cards)
@@ -93,41 +109,41 @@ test('each tab shows exactly its cards', async ({ page }) => {
 
 test('the tab is in the address', async ({ page }) => {
   await page.goto('/en-US/settings')
-  await expect(tab(page, 'General')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'General')).toHaveAttribute('aria-current', 'page')
 
   await tab(page, 'Usage').click()
   await expect(page).toHaveURL(/\/settings\?tab=usage$/)
   await page.reload()
-  await expect(tab(page, 'Usage')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Usage')).toHaveAttribute('aria-current', 'page')
 
   await page.getByRole('navigation').getByRole('link', { name: 'Projects' }).click()
   await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL(/\/settings\?tab=usage$/)
-  await expect(tab(page, 'Usage')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Usage')).toHaveAttribute('aria-current', 'page')
 
   await tab(page, 'General').click()
-  await expect(page).toHaveURL(/\/en-US\/settings$/)
+  await expect(page).toHaveURL(/\/en-US\/settings\?tab=general$/)
 
   await page.goto('/en-US/settings?tab=nope')
-  await expect(tab(page, 'General')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'General')).toHaveAttribute('aria-current', 'page')
 
   await page.goto('/en-US/settings#budgets')
-  await expect(tab(page, 'Usage')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Usage')).toHaveAttribute('aria-current', 'page')
   await tab(page, 'Work').click()
   await expect(page).toHaveURL(/\/settings\?tab=work$/)
-  await expect(tab(page, 'Work')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Work')).toHaveAttribute('aria-current', 'page')
 })
 
 test('a link to a card opens its tab and shows it', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 })
   await page.goto('/en-US/settings#api-tokens')
-  await expect(tab(page, 'Connections')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Connections')).toHaveAttribute('aria-current', 'page')
   await expect(heading(page, 'API tokens')).toBeInViewport()
 
   // Only the hash changes on the open page.
   await page.evaluate(() => (location.hash = '#opinions'))
-  await expect(tab(page, 'Work')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Work')).toHaveAttribute('aria-current', 'page')
   await expect(heading(page, 'Models for opinions')).toBeInViewport()
 })
 
@@ -139,7 +155,7 @@ for (const [anchor, path, name, title] of [
     await page.setViewportSize({ width: 1280, height: 400 })
     const release = await hold(context, path)
     await page.goto(`/en-US/settings#${anchor}`)
-    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
+    await expect(tab(page, name)).toHaveAttribute('aria-current', 'page')
     await release()
     await loaded(page)
     const titleHeading = page.getByRole('heading', { name: title, exact: true })
@@ -194,20 +210,25 @@ test('the tabs work with the keyboard', async ({ page }) => {
   await page.goto('/en-US/settings')
   await loaded(page)
   await tab(page, 'General').focus()
-  for (const [key, name] of [
-    ['ArrowRight', 'Work'],
-    ['End', 'Connections'],
-    ['ArrowLeft', 'Usage'],
-    ['Home', 'General'],
-  ] as const) {
-    await page.keyboard.press(key)
-    await expect(tab(page, name)).toBeFocused()
-    await expect(tab(page, name)).toHaveAttribute('aria-selected', 'true')
-  }
   await page.keyboard.press('Tab')
-  const panel = page.getByRole('tabpanel')
-  await expect(panel).toBeFocused()
-  await expect(panel).not.toHaveCSS('box-shadow', 'none')
+  await expect(tab(page, 'Work')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(tab(page, 'Work')).toHaveAttribute('aria-current', 'page')
+})
+
+test('Authority wins over the query and its permalink works in a fresh page', async ({ page, context }) => {
+  await page.goto('/en-US/settings?tab=work#orchestrator-authority')
+  await expect(tab(page, 'Orchestrator')).toHaveAttribute('aria-current', 'page')
+  const link = page.getByRole('link', { name: 'Link to Authority' })
+  const href = await link.getAttribute('href')
+  expect(href).toBe('/en-US/settings?tab=orchestrator#orchestrator-authority')
+  const fresh = await context.newPage()
+  await fresh.goto(href!)
+  await expect(heading(fresh, 'Authority')).toBeInViewport()
+  await fresh.close()
+  await page.goto('/de-DE/settings#api-tokens')
+  await expect(tab(page, 'Verbindungen')).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('#api-tokens')).toBeInViewport()
 })
 
 test('the language switch keeps the tab', async ({ page }) => {
@@ -216,7 +237,7 @@ test('the language switch keeps the tab', async ({ page }) => {
   await page.getByRole('menuitem', { name: 'Language' }).click()
   await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
   await expect(page).toHaveURL(/\/de-DE\/settings\?tab=connections$/)
-  await expect(tab(page, 'Verbindungen')).toHaveAttribute('aria-selected', 'true')
+  await expect(tab(page, 'Verbindungen')).toHaveAttribute('aria-current', 'page')
 })
 
 for (const locale of ['en-US', 'de-DE'] as const) {
@@ -225,12 +246,13 @@ for (const locale of ['en-US', 'de-DE'] as const) {
     await page.goto(`/${locale}/settings`)
     for (const { value, names } of tabs) {
       const trigger = tab(page, names[locale])
+      await trigger.scrollIntoViewIfNeeded()
       const box = (await trigger.boundingBox())!
       expect(box.x).toBeGreaterThanOrEqual(0)
       expect(box.x + box.width).toBeLessThanOrEqual(360)
       expect(box.height).toBeGreaterThanOrEqual(44)
       await trigger.click()
-      await expect(trigger).toHaveAttribute('aria-selected', 'true')
+      await expect(trigger).toHaveAttribute('aria-current', 'page')
       await loaded(page)
       const sideways = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -257,6 +279,6 @@ test('the empty list of incoming leads to the sources', async ({ page }) => {
   await page.goto('/en-US/incoming')
   await expect(page.locator('main').getByRole('link', { name: 'Go to the sources' })).toHaveAttribute(
     'href',
-    '/en-US/settings#sources',
+    '/en-US/settings?tab=connections#sources',
   )
 })

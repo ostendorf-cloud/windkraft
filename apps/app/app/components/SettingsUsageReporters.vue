@@ -50,7 +50,7 @@ async function revoke() {
 
 <template>
   <UiCard data-testid="settings-usage-reporters">
-    <UiCardHeader>
+    <UiCardHeader class="pr-16">
       <h2 class="leading-none font-semibold">{{ t('settings.reporters.title') }}</h2>
       <UiCardDescription>{{ t('settings.reporters.text') }}</UiCardDescription>
     </UiCardHeader>

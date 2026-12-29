@@ -63,7 +63,7 @@ async function save() {
 
 <template>
   <UiCard data-testid="settings-usage-review">
-    <UiCardHeader>
+    <UiCardHeader class="pr-16">
       <h2 class="leading-none font-semibold">{{ t('settings.usageReview.title') }}</h2>
       <UiCardDescription>{{ t('settings.usageReview.text') }}</UiCardDescription>
     </UiCardHeader>

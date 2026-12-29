@@ -77,7 +77,7 @@ async function copy(text: string) {
 
 <template>
   <UiCard data-testid="runner-login">
-    <UiCardHeader>
+    <UiCardHeader class="pr-16">
       <h2 class="leading-none font-semibold">{{ t('settings.runnerLogin.title') }}</h2>
       <UiCardDescription>{{ t('settings.runnerLogin.text') }}</UiCardDescription>
     </UiCardHeader>

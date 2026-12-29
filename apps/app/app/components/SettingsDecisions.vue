@@ -64,7 +64,7 @@ async function save() {
 
 <template>
   <UiCard>
-    <UiCardHeader>
+    <UiCardHeader class="pr-16">
       <h2 class="leading-none font-semibold">{{ t('settings.decisions.title') }}</h2>
       <UiCardDescription>{{ t('settings.decisions.text') }}</UiCardDescription>
     </UiCardHeader>

@@ -564,7 +564,7 @@ test('without a reported session the card says how to set a computer up', async 
   const card = page.getByTestId('usage-external')
   await expect(card).toContainText('No session was reported in this range.')
   const setUp = card.getByRole('link', { name: 'Set up a computer' })
-  await expect(setUp).toHaveAttribute('href', '/en-US/settings#usage-reporters')
+  await expect(setUp).toHaveAttribute('href', '/en-US/settings?tab=usage#usage-reporters')
   await setUp.click()
   await expect(page).toHaveURL(/\/en-US\/settings/)
 })

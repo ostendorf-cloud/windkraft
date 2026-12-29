@@ -3,7 +3,19 @@
 import { useMutation, useQuery } from '@pinia/colada'
 import type { Schemas } from '@windkraft/api-client'
 
-const { t } = useI18n()
+import { settingsLabels } from '#ui/settings'
+
+const { t, locale } = useI18n()
+const push = usePush()
+onMounted(() => push.refresh())
+const labels = computed(() => {
+  const base = settingsLabels[locale.value]
+  const state = push.state.value
+  if (state === 'install' || state === 'unconfigured') {
+    return { ...base, unsupported: t(`push.hint.${state}`) }
+  }
+  return base
+})
 const { $api } = useNuxtApp()
 const notify = useNotify()
 const preferences = useQuery({
@@ -44,12 +56,18 @@ async function store(change: Partial<Schemas['NotificationPreferences']>, messag
 </script>
 
 <template>
-  <UiCard>
-    <UiCardHeader>
-      <h2 class="leading-none font-semibold">{{ t('settings.notifications.title') }}</h2>
-      <UiCardDescription>{{ t('settings.notifications.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent class="flex flex-col gap-6">
+  <CustomSettingsNotifications
+    :labels="labels"
+    :available="['on', 'off', 'denied'].includes(push.state.value)"
+    :permission="push.state.value === 'denied' ? 'denied' : push.state.value === 'on' ? 'granted' : 'default'"
+    :pending="push.busy.value"
+    :model-value="push.state.value === 'on'"
+    :error="push.failed.value ? t('push.hint.failed') : undefined"
+    :success="t('push.hint.device')"
+    @update:model-value="$event ? push.enable() : push.disable()"
+  >
+    <p class="text-sm text-muted-foreground">{{ t('settings.notifications.text') }}</p>
+    <div class="flex flex-col gap-6">
       <ViewState
         v-if="status !== 'content' || preferences.error.value || withOrchestrator"
         :status="status"
@@ -73,7 +91,6 @@ async function store(change: Partial<Schemas['NotificationPreferences']>, messag
           </UiFieldContent>
         </UiField>
       </ViewState>
-      <PushDeviceSetting />
       <template v-if="current">
         <p class="text-sm text-muted-foreground">{{ t('settings.notifications.held') }}</p>
         <QuietHoursSetting
@@ -93,6 +110,6 @@ async function store(change: Partial<Schemas['NotificationPreferences']>, messag
         />
       </template>
       <WebhookSetting />
-    </UiCardContent>
-  </UiCard>
+    </div>
+  </CustomSettingsNotifications>
 </template>

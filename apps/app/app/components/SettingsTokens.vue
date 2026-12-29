@@ -56,7 +56,7 @@ async function revoke() {
 
 <template>
   <UiCard>
-    <UiCardHeader>
+    <UiCardHeader class="pr-16">
       <h2 class="leading-none font-semibold">{{ t('settings.tokens.title') }}</h2>
       <UiCardDescription>{{ t('settings.tokens.text') }}</UiCardDescription>
     </UiCardHeader>

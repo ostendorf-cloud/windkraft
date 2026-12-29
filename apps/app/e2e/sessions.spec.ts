@@ -819,6 +819,32 @@ test.describe('web push', () => {
     expect(await subscriptions(request)).toHaveLength(1)
   })
 
+  test('the settings switch subscribes and unsubscribes this browser', async ({ page, request }) => {
+    await fakePush(page)
+    await page.goto('/en-US/settings#notifications')
+    const toggle = page.getByRole('switch', { name: 'Notify me in this browser' })
+    await expect(toggle).not.toBeChecked()
+    expect(await asked(page)).toBe(0)
+    await toggle.click()
+    await expect(toggle).toBeChecked()
+    expect(await asked(page)).toBe(1)
+    expect(await subscriptions(request)).toHaveLength(1)
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    expect(await subscriptions(request)).toHaveLength(0)
+  })
+
+  test('settings explain when the app needs to be installed', async ({ page }) => {
+    await page.addInitScript(() => {
+      Reflect.deleteProperty(window, 'PushManager')
+      Object.defineProperty(navigator, 'standalone', { value: false })
+    })
+    await page.goto('/en-US/settings#notifications')
+    await expect(page.getByRole('switch', { name: 'Notify me in this browser' })).toBeDisabled()
+    await expect(page.getByText(/On an iPhone or iPad/)).toBeVisible()
+    await expect(page.getByText(/This browser cannot receive/)).toHaveCount(0)
+  })
+
   test('without a key from the API the setting says that push is not configured', async ({
     page,
     request,
@@ -830,6 +856,9 @@ test.describe('web push', () => {
     const item = page.getByRole('menuitemcheckbox', { name: 'Notify me on this device' })
     await expect(item).toBeDisabled()
     await expect(page.getByText('This server does not send push notifications.')).toBeVisible()
+    await page.goto('/en-US/settings#notifications')
+    await expect(page.getByRole('switch', { name: 'Notify me in this browser' })).toBeDisabled()
+    await expect(page.getByText(/This server does not send push notifications/)).toBeVisible()
     expect(await asked(page)).toBe(0)
   })
 })

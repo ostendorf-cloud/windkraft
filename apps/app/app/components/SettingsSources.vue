@@ -89,7 +89,7 @@ async function remove() {
 
 <template>
   <UiCard>
-    <UiCardHeader>
+    <UiCardHeader class="pr-16">
       <h2 class="leading-none font-semibold">{{ t('source.title') }}</h2>
       <UiCardDescription>{{ t('source.text') }}</UiCardDescription>
     </UiCardHeader>
