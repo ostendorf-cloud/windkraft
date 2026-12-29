@@ -88,7 +88,7 @@ async function submit() {
     :failure="failure"
     @submit="submit"
   >
-    <TokenFieldsForm v-model="controls" step />
+    <TokenFieldsForm v-model="controls" :step-key="stepKey" />
     <StepRunFields v-model="values" :errors="errors" />
     <TextField
       v-model="timeout"

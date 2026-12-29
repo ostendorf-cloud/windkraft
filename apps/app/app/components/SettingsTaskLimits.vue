@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // The default limits of every task. A task that reaches one stops before its next run and waits for a
-// person. A task can set its own limits. All fields empty means no limit.
+// person. A task can set its own limits. Empty token fields inherit the shipped defaults.
 const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()

@@ -179,7 +179,8 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		hash := rulesHash(rules, instructionOf(step))
 		number := int32(version.Number)             //nolint:gosec // The number of a stored revision fits.
 		chars := int32(resolved.CommandOutputChars) //nolint:gosec // Validated at most 128000.
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{CommandOutputChars: &chars, RunWarningTokens: &resolved.RunWarningTokens, RunStopTokens: &resolved.RunStopTokens, TaskLimitTokens: &resolved.TaskLimitTokens,
+		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{
+			CommandOutputChars: &chars, RunWarningTokens: &resolved.RunWarningTokens, RunStopTokens: &resolved.RunStopTokens, TaskLimitTokens: &resolved.TaskLimitTokens,
 			SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family,
 			WorkflowID: &version.WorkflowID, WorkflowRevision: &number, Release: s.release, RulesHash: hash,
 		})
@@ -257,7 +258,8 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 			obs := s.observer
 			tx.After(func(context.Context) { obs.RunStarted(choice.agentType, wait) })
 		}
-		start = RunStart{CommandOutputChars: resolved.CommandOutputChars, RunWarningTokens: resolved.RunWarningTokens, RunStopTokens: resolved.RunStopTokens, TaskLimitTokens: resolved.TaskLimitTokens,
+		start = RunStart{
+			CommandOutputChars: resolved.CommandOutputChars, RunWarningTokens: resolved.RunWarningTokens, RunStopTokens: resolved.RunStopTokens, TaskLimitTokens: resolved.TaskLimitTokens,
 			RunID: runID, Lease: change.Task.Lease, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, PendingPushCommit: deref(row.PushConfirmedCommit), StepKey: step.Key,
 			Resume: resume, Push: step.Agent.Push == nil || *step.Agent.Push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, Sections: sections, TimeoutSeconds: timeout,

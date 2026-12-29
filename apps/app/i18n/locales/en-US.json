@@ -1965,7 +1965,7 @@
   },
   "limits": {
     "title": "Limits",
-    "taskText": "The task stops before its next run when it reaches one limit. An empty field uses the default of the settings.",
+    "taskText": "The task waits before its next run when it reaches a limit. Leave tokens blank to use the next step’s allowance or the installation default.",
     "cost": "Cost (USD)",
     "runs": "Runs",
     "minutes": "Run time (minutes)",
@@ -1985,7 +1985,7 @@
     "weight": "Fresh input counts once, cache writes 1.25 times, cache reads 0.05 times and output five times.",
     "taskHint": "Leave blank to inherit. Enter 0 to disable the limit.",
     "inherit": "Leave fields blank to inherit defaults. Enter 0 to disable a control. Set the warning below the stop.",
-    "total": "{used} of {allowed} weighted tokens",
+    "total": "Weighted tokens used: {used} of {allowed}",
     "used": "{used} weighted tokens used",
     "crossed": "Warned at {used} weighted tokens",
     "thresholds": "Warning at {warn}, stop at {stop}",

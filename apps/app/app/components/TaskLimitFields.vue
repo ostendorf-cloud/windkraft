@@ -1,7 +1,5 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-// The three limits of a task: estimated cost, runs and run time. An empty field is "no value": in the
-// settings no limit, at a task the default of the settings. The hints say which.
 defineProps<{
   errors: Partial<Record<LimitField, string>>
   hints?: Partial<Record<LimitField, string>>

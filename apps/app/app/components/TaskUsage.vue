@@ -25,7 +25,7 @@ const status = computed<ViewStatus>(() =>
 )
 
 const limitLines = computed(() => {
-  const limits = props.limits
+  const limits = props.limits ?? usage.data.value?.limits_effective
   if (!limits) return []
   const lines: { key: string; text: string; reached: boolean }[] = []
   if (limits.used_tokens != null && limits.tokens != null)

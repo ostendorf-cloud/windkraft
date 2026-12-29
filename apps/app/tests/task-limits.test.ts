@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { inheritedTokenFields } from '../app/utils/token-fields'
 import { describe, expect, it } from 'vitest'
 import { emptyLimitDrafts, limitDrafts, limitReached, limitsBody } from '../app/utils/task-limits'
 
@@ -63,5 +64,17 @@ describe('limits of the form', () => {
     expect(limitReached({ ...base, cost_usd: 5 })).toBe(true)
     expect(limitReached({ ...base, run_seconds: 101 })).toBe(false)
     expect(limitReached({ ...base, run_seconds: 100 })).toBe(true)
+  })
+})
+
+describe('inherited step limits', () => {
+  it('keeps zero and fills missing values from the step', () => {
+    expect(inheritedTokenFields('review', { run_warning_tokens: 0, task_limits: { tokens: 0 } })).toEqual({
+      command_output_chars: 30000,
+      run_warning_tokens: 0,
+      run_stop_tokens: 1000000,
+      task_limit_tokens: 0,
+    })
+    expect(inheritedTokenFields('custom').run_stop_tokens).toBe(2900000)
   })
 })
