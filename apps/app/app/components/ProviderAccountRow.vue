@@ -224,21 +224,23 @@ const badgeKey: Record<SignInBadge, string> = {
       </ul>
     </div>
 
-    <div class="flex flex-wrap items-end gap-2">
-      <div v-if="free.length" class="flex min-w-0 items-end gap-2">
-        <UiField class="min-w-0">
-          <UiFieldLabel :for="`put-${account.name}`">{{ t('providers.account.putOn') }}</UiFieldLabel>
-          <UiNativeSelect :id="`put-${account.name}`" v-model="chosen" class="w-full min-w-40">
-            <UiNativeSelectOption value="">{{ t('providers.account.chooseRunner') }}</UiNativeSelectOption>
-            <UiNativeSelectOption v-for="runner in free" :key="runner.id" :value="runner.id">{{
-              runner.name
-            }}</UiNativeSelectOption>
-          </UiNativeSelect>
-        </UiField>
-        <UiButton variant="outline" :disabled="chosen === '' || busy" @click="attach(chosen)">{{
-          t('providers.account.put')
-        }}</UiButton>
-      </div>
+    <div v-if="free.length" class="flex min-w-0 flex-col items-start gap-2 sm:flex-row sm:items-end">
+      <UiField class="max-w-full min-w-0 [&>[data-slot=native-select-wrapper]]:max-w-full">
+        <UiFieldLabel :for="`put-${account.name}`">{{ t('providers.account.putOn') }}</UiFieldLabel>
+        <UiNativeSelect :id="`put-${account.name}`" v-model="chosen">
+          <UiNativeSelectOption value="">{{ t('providers.account.chooseRunner') }}</UiNativeSelectOption>
+          <UiNativeSelectOption v-for="runner in free" :key="runner.id" :value="runner.id">{{
+            runner.name
+          }}</UiNativeSelectOption>
+        </UiNativeSelect>
+      </UiField>
+      <UiButton
+        variant="outline"
+        class="shrink-0"
+        :disabled="chosen === '' || busy"
+        @click="attach(chosen)"
+        >{{ t('providers.account.put') }}</UiButton
+      >
     </div>
 
     <ConfirmDialog

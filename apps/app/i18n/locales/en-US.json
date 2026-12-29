@@ -1993,7 +1993,7 @@
       "billing_unknown": "billing is unknown",
       "api_without_budget": "an API account needs a budget",
       "limit_pause": "paused after a usage limit",
-      "budget_spent": "monthly budget spent",
+      "budget_spent": "budget spent",
       "below_reserve": "quota at or below the reserve"
     }
   },
