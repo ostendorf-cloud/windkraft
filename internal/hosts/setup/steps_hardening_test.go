@@ -132,7 +132,7 @@ func TestHardeningTurnsOffOnlyWhatCannotLockAnyoneOut(t *testing.T) {
 			prepare: func(t *testing.T, r *rig) { r.fake.Keys[adminKeys] = "cert-authority " + publicKeyLine(t) },
 		},
 		{
-			name: "the keys of an account cannot be read", want: "windkraft cannot tell who else can log in",
+			name: "the keys of an account cannot be read", want: "Windkraft cannot tell who else can log in",
 			prepare: func(_ *testing.T, r *rig) {
 				r.fake.KeyReads[adminKeys] = hoststest.Answer{Code: 1, Err: "cat: Input/output error"}
 			},
@@ -266,7 +266,7 @@ func TestTheSSHStepSaysWhatEachAccountGave(t *testing.T) {
 			r.fake.SudoLists["admin"] = hoststest.Answer{Code: 1, Err: "sudo: unable to resolve"}
 		})
 		check(t, message,
-			[]string{"windkraft cannot tell who else can log in", "admin (1 key, 1 counts, sudo not known, exit 1: sudo: unable to resolve)"},
+			[]string{"Windkraft cannot tell who else can log in", "admin (1 key, 1 counts, sudo not known, exit 1: sudo: unable to resolve)"},
 			[]string{"found no SSH key"})
 	})
 	t.Run("a file that others can write", func(t *testing.T) {

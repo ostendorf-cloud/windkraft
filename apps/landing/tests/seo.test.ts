@@ -30,6 +30,7 @@ describe('buildHead', () => {
     expect(head.meta).toContainEqual({ name: 'description', content: 'Beschreibung' })
     expect(head.meta).toContainEqual({ property: 'og:locale', content: 'de_DE' })
     expect(head.meta).toContainEqual({ property: 'og:locale:alternate', content: 'en_US' })
+    expect(head.meta).toContainEqual({ property: 'og:site_name', content: 'Windkraft' })
     expect(head.meta).toContainEqual({ property: 'og:url', content: 'https://windkraft.dev/de-DE' })
   })
 
@@ -58,12 +59,13 @@ describe('structured data', () => {
     const [site, software] = data['@graph']
     expect(site).toMatchObject({
       '@type': 'WebSite',
+      name: 'Windkraft',
       url: 'https://windkraft.dev/de-DE',
       inLanguage: 'de-DE',
     })
     expect(software).toMatchObject({
       '@type': 'SoftwareApplication',
-      name: 'windkraft',
+      name: 'Windkraft',
       description: 'Beschreibung',
       url: 'https://windkraft.dev/de-DE',
       image: image.url,

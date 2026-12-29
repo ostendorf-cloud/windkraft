@@ -61,7 +61,7 @@ func (st *state) guardStep(requireAll bool) ops.Step {
 
 func (st *state) guard(ctx context.Context, requireAll bool) (bool, string, error) {
 	refuse := func(format string, a ...any) (bool, string, error) {
-		return false, "This host does not look like one that this windkraft set up, so nothing was changed: " + fmt.Sprintf(format, a...), nil
+		return false, "This host does not look like one that this Windkraft set up, so nothing was changed: " + fmt.Sprintf(format, a...), nil
 	}
 	exists, fact, _, err := st.userFact(ctx)
 	if err != nil {
@@ -113,7 +113,7 @@ func (st *state) guard(ctx context.Context, requireAll bool) (bool, string, erro
 	} else if requireAll {
 		return refuse("%s is missing.", currentLink)
 	}
-	return true, "The host is one that this windkraft set up: the user, the server in the configuration, the token and the release link match.", nil
+	return true, "The host is one that this Windkraft set up: the user, the server in the configuration, the token and the release link match.", nil
 }
 
 // intoOpt reports whether a link target lies inside the folder of the runner.
@@ -271,14 +271,14 @@ func (st *state) unitsCheck(ctx context.Context) (bool, string, error) {
 		return false, "", err
 	}
 	if len(states) > 0 {
-		return false, "Unit files of windkraft are still on the host.", nil
+		return false, "Unit files of Windkraft are still on the host.", nil
 	}
 	res, err := st.h.sudo(ctx, "systemctl is-active "+strings.Join(removedUnits, " ")+" 2>&1; true", nil)
 	if err != nil {
 		return false, "", err
 	}
 	if slicesContains(strings.Fields(res.Stdout), "active") {
-		return false, "A unit of windkraft is still active.", nil
+		return false, "A unit of Windkraft is still active.", nil
 	}
 	return true, "The units windkraft-runner, windkraft-plugins-update and windkraft-mise-prune are stopped and their files are gone (already done).", nil
 }
@@ -494,6 +494,6 @@ func (st *state) packagesStayCheck(context.Context) (bool, string, error) {
 	if st.target.WSL {
 		fmt.Fprintf(&b, "- clock, if systemd-timesyncd is masked: %s\n", clockUndo)
 	}
-	b.WriteString("The service of windkraft and the host record stay: set the host up again, or delete it in the list of hosts and run `sudo /opt/windkraft-host/current/windkraft-runner host-service uninstall` on the machine.")
+	b.WriteString("The service of Windkraft and the host record stay: set the host up again, or delete it in the list of hosts and run `sudo /opt/windkraft-host/current/windkraft-runner host-service uninstall` on the machine.")
 	return true, b.String(), nil
 }

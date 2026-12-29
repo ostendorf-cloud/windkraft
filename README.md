@@ -3,7 +3,7 @@
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/wordmark-dark.svg">
-    <img src=".github/assets/wordmark.svg" alt="windkraft" height="48">
+    <img src=".github/assets/wordmark.svg" alt="Windkraft" height="48">
   </picture>
 </h1>
 
@@ -20,19 +20,19 @@
 
 ---
 
-## ✨ Why windkraft
+## ✨ Why Windkraft
 
 You state an idea in the chat. The orchestrator, off until you switch it on, makes a concept task of it. An agent reads your code, `AGENTS.md` and decision records and asks its questions in one round. After you approve the concept, the orchestrator creates the build tasks and approves their plans within limits you set, and each change is reviewed, checked for security and merged when CI passed.
 
 - You approve once per concept. A plan with a decision about scope, cost, a public interface or something that cannot be undone still comes to you.
-- Agents use the Claude Code and Codex subscriptions logged in on your runner host. windkraft stores no agent login.
-- The usage page shows input, output and cache tokens by model, project and account, and what is left of the five hour and weekly limits a program reports. The cost is an estimate at list price. windkraft estimates it for Codex and Antigravity, which report none.
+- Agents use the Claude Code and Codex subscriptions logged in on your runner host. Windkraft stores no agent login.
+- The usage page shows input, output and cache tokens by model, project and account, and what is left of the five hour and weekly limits a program reports. The cost is an estimate at list price. Windkraft estimates it for Codex and Antigravity, which report none.
 - Review and security review are agent runs of their own. With the setting Independent review, which is off by default and needs a second provider, they run on another model family than the one that wrote the change.
 - The rules of the steps come with the release. Your conventions stay in your repository, for example in `AGENTS.md`, or in plugins of the agent program.
 
 Release, deployment and a check of the live function are planned. Today the flow ends at the merged pull request.
 
-windkraft is source available under the Elastic License 2.0 and self-hosted.
+Windkraft is source available under the Elastic License 2.0 and self-hosted.
 
 ### Next to other tools
 
@@ -42,7 +42,7 @@ When you want a hosted service and nothing to run, the Copilot cloud agent or Cl
 
 - A Kubernetes cluster, version 1.30 or newer, and Helm 3.14 or newer, for the server and the web app.
 - PostgreSQL 18 or newer, reachable from the cluster.
-- A GitHub OAuth App for the sign-in. windkraft has no passwords.
+- A GitHub OAuth App for the sign-in. Windkraft has no passwords.
 - A host or a Kubernetes pod for each runner. A host runs Linux or macOS, with `git`, the GitHub CLI `gh` and the CLI of Claude Code, the default, or Codex, each logged in as the user who runs the runner. See [Agent programs](https://docs.windkraft.dev/reference/agent-programs).
 
 The agent runs without permission prompts, on Linux in a box away from the logins of the runner, on macOS with the rights of the runner user. Read the [security model](https://docs.windkraft.dev/concepts/security-model) before you give a runner access to real repositories.

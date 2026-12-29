@@ -136,15 +136,15 @@ check_machine() {
 }
 
 describe() {
-	say "This adds the machine to windkraft at $SERVER. The script will:"
+	say "This adds the machine to Windkraft at $SERVER. The script will:"
 	say "  - install the runner program $VERSION, whose signature it checks, in /opt/windkraft-host"
 	say "  - start the service windkraft-host, which runs as root and connects to the server"
-	say "The service does a fixed set of operations that you start in windkraft: check, set up, update,"
+	say "The service does a fixed set of operations that you start in Windkraft: check, set up, update,"
 	say "remove the runner and send the login. It runs no other command. It updates itself to the"
 	say "release of the server, and only to a signed one."
 	if is_wsl; then
 		say ""
-		say "This is WSL. Use a distribution that serves only windkraft: the script turns off the Windows"
+		say "This is WSL. Use a distribution that serves only Windkraft: the script turns off the Windows"
 		say "drives and the start of Windows programs for this whole distribution in /etc/wsl.conf, and"
 		say "turns systemd on."
 	else
@@ -268,7 +268,7 @@ main() {
 	done
 	arch='' cosign_url='' cosign_sha=''
 	check_machine
-	[ -n "$token" ] || [ -s "$ROOT/etc/windkraft-host/token" ] || need "the token of the command: copy the whole command from windkraft"
+	[ -n "$token" ] || [ -s "$ROOT/etc/windkraft-host/token" ] || need "the token of the command: copy the whole command from Windkraft"
 	[ -z "$missing" ] || die "This machine cannot be added yet. Nothing was changed and the token was not used. Missing:
 $missing"
 	describe
@@ -279,7 +279,7 @@ $missing"
 	install_program
 	# The token goes over standard input, so it is in no list of processes.
 	printf '%s\n' "$token" | "$ROOT/opt/windkraft-host/current/windkraft-runner" host-service enroll --server "$SERVER"
-	say "The machine is added. windkraft shows the host as connected."
+	say "The machine is added. Windkraft shows the host as connected."
 	if is_wsl; then
 		after_wsl
 	fi

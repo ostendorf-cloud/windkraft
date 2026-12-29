@@ -97,7 +97,7 @@ func (in Install) Enroll(ctx context.Context, server, commandToken string) error
 	}
 	if !keep {
 		if !token.Shape(commandToken, token.EnrollPrefix) {
-			return errors.New("the token of the command is missing or has another form: copy the whole command from windkraft")
+			return errors.New("the token of the command is missing or has another form: copy the whole command from Windkraft")
 		}
 		lasting, err := exchange(ctx, server, commandToken)
 		if err != nil {
@@ -202,7 +202,7 @@ func exchange(ctx context.Context, server, commandToken string) (string, error) 
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return "", errors.New("the command is used or ended: make a new one in windkraft")
+		return "", errors.New("the command is used or ended: make a new one in Windkraft")
 	}
 	if resp.StatusCode != http.StatusCreated {
 		return "", fmt.Errorf("the server answered with the status %d", resp.StatusCode)

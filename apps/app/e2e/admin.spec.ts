@@ -1537,21 +1537,21 @@ test.describe('settings', () => {
 
   test('has no setting for a skills repository', async ({ page }) => {
     await page.goto('/en-US/settings?tab=work')
-    await expect(page.getByLabel('Ideas about windkraft itself')).toBeVisible()
+    await expect(page.getByLabel('Ideas about Windkraft itself')).toBeVisible()
     await expect(page.getByLabel('Repository address')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: 'Skills repository' })).toHaveCount(0)
   })
 
   test('the project for suggestions is chosen', async ({ page }) => {
     await page.goto('/en-US/settings?tab=work')
-    await page.getByLabel('Ideas about windkraft itself').selectOption({ label: 'shop-api' })
+    await page.getByLabel('Ideas about Windkraft itself').selectOption({ label: 'shop-api' })
     const sent = await sentSettings(page, () =>
       page.getByRole('button', { name: 'Save', exact: true }).click(),
     )
     expect(sent).toEqual(['suggestion_projects'])
     await expect(page.getByText('Settings saved')).toBeVisible()
     await page.reload()
-    await expect(page.getByLabel('Ideas about windkraft itself')).toHaveValue(/0192f0a0/)
+    await expect(page.getByLabel('Ideas about Windkraft itself')).toHaveValue(/0192f0a0/)
     await expect(page.getByLabel('Ideas about skills')).toHaveValue('')
   })
 
@@ -2041,7 +2041,7 @@ test.describe('the stored GitHub login', () => {
 
     await card.getByRole('button', { name: 'Clear GitHub token' }).click()
     const clear = page.getByRole('alertdialog', { name: 'Clear GitHub token?' })
-    await expect(clear).toContainText('No host has a login from windkraft yet.')
+    await expect(clear).toContainText('No host has a login from Windkraft yet.')
     await clear.getByRole('button', { name: 'Clear' }).click()
     await expect(card.getByTestId('login-gh_token')).toContainText('Not stored')
 

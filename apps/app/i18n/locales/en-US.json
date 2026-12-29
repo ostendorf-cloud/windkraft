@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "windkraft"
+    "name": "Windkraft"
   },
   "nav": {
     "label": "Main navigation",
@@ -45,7 +45,7 @@
   },
   "login": {
     "title": "Sign in",
-    "text": "Sign in with your GitHub account to use windkraft.",
+    "text": "Sign in with your GitHub account to use Windkraft.",
     "button": "Sign in with GitHub"
   },
   "legal": {
@@ -84,11 +84,11 @@
     },
     "settings": {
       "title": "The app cannot start",
-      "text": "The file config.json is missing or not valid. Ask the person who runs windkraft to check it."
+      "text": "The file config.json is missing or not valid. Ask the person who runs Windkraft to check it."
     },
     "page": {
       "title": "This page cannot be shown",
-      "text": "Try again. If the problem stays, contact the person who runs windkraft."
+      "text": "Try again. If the problem stays, contact the person who runs Windkraft."
     },
     "toInbox": "Go to the inbox",
     "unreachable": {
@@ -102,7 +102,7 @@
       "too_short": "The text is too short.",
       "out_of_range": "The value is out of range.",
       "not_unique": "This value is already in use.",
-      "not_readable": "windkraft could not confirm that you can read this.",
+      "not_readable": "Windkraft could not confirm that you can read this.",
       "unknown_step": "The step does not exist.",
       "unknown_runner": "The runner does not exist.",
       "unknown_workflow": "The workflow does not exist.",
@@ -425,7 +425,7 @@
     },
     "mergeHeld": "Merge held since {time}: the default branch is red.",
     "mergeHeldProject": "Show the project",
-    "createdBySystem": "Created by windkraft",
+    "createdBySystem": "Created by Windkraft",
     "keptOnRunner": "{runner} did not start the last run and gives its agents no read access. The task does not move by itself to a runner with read access. You can move it to another runner.",
     "runnerPaused": {
       "text": "Waits for a runner that is paused or outside its hours. It continues when the runner is resumed or its hours begin.",
@@ -486,10 +486,10 @@
         "pattern": "Possible {name} on {runner}"
       },
       "text": {
-        "github_login": "Revoke the token on GitHub and sign in again on the runner. If windkraft stores the login for the hosts, replace it there too.",
+        "github_login": "Revoke the token on GitHub and sign in again on the runner. If Windkraft stores the login for the hosts, replace it there too.",
         "runner_token": "Make a new token for the runner and set it on its host.",
         "variable": "Make a new value where the login comes from and set it for the runner service.",
-        "pattern": "windkraft does not know this login. Replace it if it is real."
+        "pattern": "Windkraft does not know this login. Replace it if it is real."
       }
     },
     "proposes": "The orchestrator proposes something",
@@ -599,7 +599,7 @@
     },
     "empty": {
       "title": "No workflows found",
-      "text": "A workflow lists the steps a task goes through, for example plan, build and review. A workflow comes with windkraft, is a copy of one, or comes from a YAML file that an administrator imports with the command line tool. Then choose it in a project."
+      "text": "A workflow lists the steps a task goes through, for example plan, build and review. A workflow comes with Windkraft, is a copy of one, or comes from a YAML file that an administrator imports with the command line tool. Then choose it in a project."
     },
     "checkAction": {
       "wait_for_ci": "Wait for CI",
@@ -738,8 +738,8 @@
       "unknownProject": "A project that is not known",
       "target": {
         "tool": {
-          "label": "Ideas about windkraft itself",
-          "hint": "Choose the project that gets a new task when an agent has an idea for windkraft itself, for example a missing button or a text that is hard to understand. With no project, the idea stays a comment on the task."
+          "label": "Ideas about Windkraft itself",
+          "hint": "Choose the project that gets a new task when an agent has an idea for Windkraft itself, for example a missing button or a text that is hard to understand. With no project, the idea stays a comment on the task."
         },
         "prompt": {
           "label": "Ideas about prompts",
@@ -828,10 +828,10 @@
     "notifications": {
       "orchestrator": "Also notify me about what is with the orchestrator, and runners that are not ready or not connected",
       "orchestratorText": "What is with the orchestrator goes to your webhook only, without a push. Runners that are not ready or not connected send a push too.",
-      "text": "Choose where windkraft tells you that a task waits for you or is done. Every task also appears in the inbox, whatever you choose here.",
+      "text": "Choose where Windkraft tells you that a task waits for you or is done. Every task also appears in the inbox, whatever you choose here.",
       "webhook": {
         "title": "Webhook",
-        "text": "windkraft posts a signed JSON message to this address when a task needs a person or is done. The address must start with https:// and be reachable from the internet.",
+        "text": "Windkraft posts a signed JSON message to this address when a task needs a person or is done. The address must start with https:// and be reachable from the internet.",
         "url": "Address",
         "urlHint": "Leave the switch off to keep the address without sending to it.",
         "enabled": "Send notifications to this address",
@@ -840,22 +840,22 @@
         "latest": "Latest delivery:",
         "none": "none yet.",
         "delivered": "delivered on {time}.",
-        "pending": "failed with {error} on {time}. windkraft tries again.",
-        "failed": "failed with {error} on {time}. windkraft does not try again.",
+        "pending": "failed with {error} on {time}. Windkraft tries again.",
+        "failed": "failed with {error} on {time}. Windkraft does not try again.",
         "unknown": "an unknown error",
         "create": "Save address",
         "save": "Save changes",
         "rotate": "Make a new secret",
         "delete": "Delete webhook",
         "deleteTitle": "Delete the webhook?",
-        "deleteLost": "windkraft stops sending to this address. Messages that wait for it are dropped.",
+        "deleteLost": "Windkraft stops sending to this address. Messages that wait for it are dropped.",
         "saved": "Webhook saved",
         "deleted": "Webhook deleted",
         "problem": {
           "required": "Enter an address.",
           "https": "Start the address with https://.",
           "long": "Use at most 2000 characters.",
-          "refused": "windkraft cannot send to this address. Use a public https:// address."
+          "refused": "Windkraft cannot send to this address. Use a public https:// address."
         },
         "copy": "Copy secret",
         "copied": "Secret copied",
@@ -887,7 +887,7 @@
     },
     "runnerLogin": {
       "title": "GitHub login of the runner hosts",
-      "text": "windkraft stores one GitHub login, encrypted, and writes it to the hosts it sets up. A runner you installed by hand keeps the logins of its machine.",
+      "text": "Windkraft stores one GitHub login, encrypted, and writes it to the hosts it sets up. A runner you installed by hand keeps the logins of its machine.",
       "tokenAdvice": "Use a token that is limited to the repositories the runners need. It reaches every host, and an agent on a host can read it.",
       "field": {
         "git_name": "Git name",
@@ -907,12 +907,12 @@
       "cleared": "Cleared",
       "clearTitle": "Clear {field}?",
       "clearText": "These hosts lose it, and runs there fail until a new one is stored: {hosts}.",
-      "clearNoHosts": "No host has a login from windkraft yet.",
+      "clearNoHosts": "No host has a login from Windkraft yet.",
       "delete": "Delete login",
       "deleteTitle": "Delete the stored login?",
       "deleted": "Login deleted",
       "deleteText": "These hosts keep their copy, and only revoking the token at GitHub ends its access: {hosts}.",
-      "deleteNoHosts": "No host has a login from windkraft, so nothing stays on a host.",
+      "deleteNoHosts": "No host has a login from Windkraft, so nothing stays on a host.",
       "hostsUnknown": {
         "loading": "The hosts are still being read. Wait before you confirm.",
         "failed": "The hosts could not be read, so it is unknown which hosts this reaches. Close this dialog and open it again."
@@ -952,7 +952,7 @@
     },
     "usageReview": {
       "title": "Usage review",
-      "text": "Choose whether windkraft reviews its usage every week, and which model does it. Each review is one agent run and costs tokens.",
+      "text": "Choose whether Windkraft reviews its usage every week, and which model does it. Each review is one agent run and costs tokens.",
       "weekly": "Review the usage every Monday at 06:00 UTC",
       "own": "Choose the provider, account and model",
       "ownHint": "Without a choice, a review runs on the default of the installation, else on any account.",
@@ -961,7 +961,7 @@
     },
     "reporters": {
       "title": "Computers that report usage",
-      "text": "Add a computer to count the tokens of its Claude Code sessions outside windkraft. It sends the model, the token counts and hashed request and session IDs, never a prompt, a path or a project name. It counts in no budget.",
+      "text": "Add a computer to count the tokens of its Claude Code sessions outside Windkraft. It sends the model, the token counts and hashed request and session IDs, never a prompt, a path or a project name. It counts in no budget.",
       "empty": "No computer reports usage. Add one and run the command it shows there.",
       "list": "Your computers that report usage",
       "new": "Add computer",
@@ -1096,7 +1096,7 @@
     }
   },
   "workflow": {
-    "builtInHint": "This workflow comes with windkraft and changes with every release, so it is read only. You can change what runs an agent step and how long it may run. To change anything else, customize it: that makes a copy of your own.",
+    "builtInHint": "This workflow comes with Windkraft and changes with every release, so it is read only. You can change what runs an agent step and how long it may run. To change anything else, customize it: that makes a copy of your own.",
     "ownHint": "This workflow is your own. A change applies to tasks that have not started. A task that has started keeps the revision it started with.",
     "agent": {
       "resultSchema": "Result",
@@ -1284,7 +1284,7 @@
       "slotsHint": "How many runs of this agent the runner works on at the same time.",
       "slotsFor": "Slots for {type}",
       "readAccess": "Read access for agents",
-      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of windkraft.",
+      "readAccessHint": "Runs on this runner can read tasks, comments, projects and workflows of Windkraft.",
       "slotsForAccount": "Slots for {type}, account {account}"
     },
     "rotate": {
@@ -1405,7 +1405,7 @@
     "create": {
       "button": "Add host",
       "title": "Add host",
-      "description": "Name the machine. You then get one command to run on it, and the machine connects to windkraft by itself. This also works behind a router.",
+      "description": "Name the machine. You then get one command to run on it, and the machine connects to Windkraft by itself. This also works behind a router.",
       "submit": "Add host"
     },
     "edit": {
@@ -1486,7 +1486,7 @@
       "old-caches": "Remove the old build cache",
       "sign-in": "Sign in to the agents",
       "smoke-run": "Try each agent program",
-      "guard": "Check that windkraft set this host up",
+      "guard": "Check that Windkraft set this host up",
       "installed": "Read what is installed",
       "drain": "Wait for the runs to end",
       "restart": "Restart the runner",
@@ -1521,7 +1521,7 @@
     "setup": {
       "button": "Set up",
       "title": "Set up {name} as a runner",
-      "description": "windkraft hardens the host and installs the runner, the agent programs and the services. This takes a few minutes. Run it again at any time: what is done stays.",
+      "description": "Windkraft hardens the host and installs the runner, the agent programs and the services. This takes a few minutes. Run it again at any time: what is done stays.",
       "submit": "Start setup",
       "started": "Setup started",
       "agentsTitle": "Agent programs",
@@ -1548,7 +1548,7 @@
     "removeRunner": {
       "button": "Remove runner",
       "title": "Remove the runner from {name}?",
-      "text": "This stops the runner on {name} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is deleted and its token stops working. Its sessions and usage keep its name. windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages, apt repositories and the hardening stay. This cannot be undone.",
+      "text": "This stops the runner on {name} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is deleted and its token stops working. Its sessions and usage keep its name. Windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages, apt repositories and the hardening stay. This cannot be undone.",
       "confirm": "Remove runner"
     },
     "login": {
@@ -1647,7 +1647,7 @@
       "noModels": "unknown",
       "estimate": "The cost is an estimate of the agent at list price, not an invoice. An account with a subscription pays no such amount. An agent that was ended may not have reported its last requests.",
       "incompleteDetail": "Only {costed} of {requests} requests have a cost, so the sum is too low.",
-      "estimateByWindkraft": "windkraft estimated the cost from list prices, because the agent reported none. Long requests can cost more than the estimate. An account with a subscription pays no such amount.",
+      "estimateByWindkraft": "Windkraft estimated the cost from list prices, because the agent reported none. Long requests can cost more than the estimate. An account with a subscription pays no such amount.",
       "share": "{share} from the cache",
       "shareDetail": "Share of the input from the cache: {share}."
     },
@@ -1699,10 +1699,10 @@
     "hint": {
       "device": "Shows a notification on this device when something waits for you.",
       "unsupported": "This browser cannot show push notifications.",
-      "unconfigured": "This server does not send push notifications. Whoever runs windkraft has to set them up.",
+      "unconfigured": "This server does not send push notifications. Whoever runs Windkraft has to set them up.",
       "denied": "Notifications are blocked for this site in the settings of the browser.",
       "failed": "The setting could not be changed. Try again.",
-      "install": "On an iPhone or iPad, add windkraft to the Home Screen and open it from there to get notifications."
+      "install": "On an iPhone or iPad, add Windkraft to the Home Screen and open it from there to get notifications."
     },
     "reason": {
       "human_step": "Task {number} waits for your answer",
@@ -1715,7 +1715,7 @@
       "secret_github_login": "Secret caught: replace the GitHub login of {runner}",
       "secret_runner_token": "Secret caught: replace the runner token of {runner}",
       "secret_variable": "Secret caught: replace {name} on {runner}",
-      "secret_pattern": "Secret caught on {runner}: {name}, from a login windkraft does not know",
+      "secret_pattern": "Secret caught on {runner}: {name}, from a login Windkraft does not know",
       "grouped": "{count} new notifications",
       "default_branch_red": "Default branch is red: task {number} repairs it",
       "proposal": "The orchestrator proposes an action",
@@ -1739,7 +1739,7 @@
     }
   },
   "usage": {
-    "text": "What the runs used, together with external sessions, by agent program, model, step, project, account and task. External sessions are Claude Code sessions outside windkraft, and they are included. The numbers are the runs that ended and the requests made in the range (UTC). The filters narrow every section.",
+    "text": "What the runs used, together with external sessions, by agent program, model, step, project, account and task. External sessions are Claude Code sessions outside Windkraft, and they are included. The numbers are the runs that ended and the requests made in the range (UTC). The filters narrow every section.",
     "rangeLabel": "Range",
     "range": {
       "24h": "24 hours",
@@ -1796,7 +1796,7 @@
       "line": "{tokens} tokens · {cost}",
       "note": "Estimate at API list price. A subscription is not billed per token.",
       "uncosted": "{count} requests without a price are not in this sum.",
-      "estimated": "windkraft estimated the cost of {count} of {requests} requests from list prices. Long requests can cost more than the estimate.",
+      "estimated": "Windkraft estimated the cost of {count} of {requests} requests from list prices. Long requests can cost more than the estimate.",
       "fromCache": "From the cache",
       "fromCacheText": "Cache read / (input + cache read + cache write).",
       "cacheRead": "{tokens} tokens read from the cache",
@@ -1889,8 +1889,8 @@
     "noAccount": "No account",
     "noProject": "No project",
     "reviewsLink": "Usage reviews",
-    "estimated": "estimated by windkraft",
-    "estimateNote": "windkraft estimates a cost that the program does not report.",
+    "estimated": "estimated by Windkraft",
+    "estimateNote": "Windkraft estimates a cost that the program does not report.",
     "costKinds": {
       "title": "Cost by kind of token",
       "text": "The estimated cost split by kind of token at list prices.",
@@ -1947,7 +1947,7 @@
     },
     "external": {
       "title": "External sessions",
-      "text": "Claude Code sessions outside windkraft, by computer, account and model, over whole UTC days. The cost is an estimate at list price.",
+      "text": "Claude Code sessions outside Windkraft, by computer, account and model, over whole UTC days. The cost is an estimate at list price.",
       "caption": "Usage of external sessions",
       "noProject": "External sessions have no project. Choose all projects to see them.",
       "empty": "No session was reported in this range. Add your computer in the settings to have its Claude Code sessions counted.",
@@ -2108,7 +2108,7 @@
       "antigravity": "Antigravity"
     },
     "title": "Sign in to {agent} on {runner}",
-    "description": "The runner starts the sign-in of {agent} on its computer. You enter a one-time code at the vendor. No password or token passes through windkraft.",
+    "description": "The runner starts the sign-in of {agent} on its computer. You enter a one-time code at the vendor. No password or token passes through Windkraft.",
     "starting": "Waiting for {agent} to print the link and the code.",
     "step": {
       "open": "Open this link in your browser and sign in:",
@@ -2135,7 +2135,7 @@
     "help": {
       "title": "Sign in to {agent} on {runner}",
       "description": "Run this command on the computer of the runner, as the user that runs the runner. Then choose Check again.",
-      "why": "{agent} asks you to paste a code back into the program. windkraft relays no code, so this sign-in happens on the computer itself.",
+      "why": "{agent} asks you to paste a code back into the program. Windkraft relays no code, so this sign-in happens on the computer itself.",
       "titleAccount": "Sign in the account {account} of {agent} on {runner}"
     },
     "titleAccount": "Sign in the account {account} of {agent} on {runner}"
@@ -2814,7 +2814,7 @@
   },
   "source": {
     "title": "Sources",
-    "text": "Where new issues come from: a GitHub repository or a Linear team. Only you see your sources and their issues, and windkraft switches a source off when you can no longer read it. An issue becomes an item under Incoming. A rule starts a task by itself or lets the item wait for you. Without a triage approval in the workflow, a task that a rule starts waits in the backlog. windkraft writes one status comment on the issue and edits it as the task moves.",
+    "text": "Where new issues come from: a GitHub repository or a Linear team. Only you see your sources and their issues, and Windkraft switches a source off when you can no longer read it. An issue becomes an item under Incoming. A rule starts a task by itself or lets the item wait for you. Without a triage approval in the workflow, a task that a rule starts waits in the backlog. Windkraft writes one status comment on the issue and edits it as the task moves.",
     "empty": "No source yet. Add a repository or a team to get its issues.",
     "noKinds": "No source kind is set up on this server. An operator sets the credentials of the GitHub App or of Linear first.",
     "list": "Sources",
@@ -3259,7 +3259,7 @@
     "session": "Open session",
     "fullText": "Full opinion",
     "askedByOrchestrator": "asked by the orchestrator on {time}",
-    "startedByWindkraft": "Started by windkraft for this concept on {time}"
+    "startedByWindkraft": "Started by Windkraft for this concept on {time}"
   },
   "chat": {
     "title": "Chat",
@@ -3298,11 +3298,11 @@
     },
     "state": {
       "off": "The orchestrator is off. Old messages stay readable.",
-      "sessionWorking": "A session outside of windkraft works on what is new.",
-      "sessionWorkingSince": "A session outside of windkraft has worked on what is new since {time}.",
-      "sessionWaiting": "A session outside of windkraft waits for events.",
-      "sessionNone": "No session outside of windkraft waits yet.",
-      "sessionNoneSince": "No session outside of windkraft has waited since {time}.",
+      "sessionWorking": "A session outside of Windkraft works on what is new.",
+      "sessionWorkingSince": "A session outside of Windkraft has worked on what is new since {time}.",
+      "sessionWaiting": "A session outside of Windkraft waits for events.",
+      "sessionNone": "No session outside of Windkraft waits yet.",
+      "sessionNoneSince": "No session outside of Windkraft has waited since {time}.",
       "startSession": "Start one with",
       "sessionGuide": "How to set it up",
       "limit": "The daily cost limit is reached. No turn starts until {time}.",
@@ -3417,7 +3417,7 @@
       "no_front_matter": "The file does not start with front matter.",
       "unknown_status": "The status is missing or unknown.",
       "too_large": "The file is larger than 64 KiB.",
-      "over_limit": "The file did not fit: windkraft reads at most 300 records and a limited amount of text from a repository."
+      "over_limit": "The file did not fit: Windkraft reads at most 300 records and a limited amount of text from a repository."
     },
     "filter": {
       "scope": "Scope",
@@ -3434,7 +3434,7 @@
       },
       "noIndex": {
         "title": "Not read yet",
-        "text": "windkraft has not read this repository yet. The next run in this project reads decisions/ and CONCEPT.md from the default branch.",
+        "text": "Windkraft has not read this repository yet. The next run in this project reads decisions/ and CONCEPT.md from the default branch.",
         "action": "Open the tasks"
       },
       "noRecords": {
@@ -3584,7 +3584,7 @@
     },
     "create": {
       "title": "Create task",
-      "text": "windkraft writes the description: the waste with its numbers, the cause and the proposal. The task starts like one from \"New task\".",
+      "text": "Windkraft writes the description: the waste with its numbers, the cause and the proposal. The task starts like one from \"New task\".",
       "titleLabel": "Title",
       "proposal": "Proposal",
       "project": "Project",

@@ -54,7 +54,7 @@ func StatusOf(t sqlcgen.Task) string {
 // never the content of the task. taskURL may be empty.
 func StatusText(status, taskURL string, pullRequestURL *string) string {
 	var b strings.Builder
-	b.WriteString("**windkraft**: ")
+	b.WriteString("**Windkraft**: ")
 	switch status {
 	case StatusWaiting:
 		b.WriteString("waiting for a person.")

@@ -262,7 +262,7 @@ func (a *app) printRun(s gen.Session, r gen.Run, runner string) {
 	if u := r.Usage; u != nil {
 		estimated := ""
 		if u.EstimatedRequests > 0 {
-			estimated = ", estimated by windkraft"
+			estimated = ", estimated by Windkraft"
 		}
 		cached := ""
 		if u.CacheShare != nil {

@@ -277,7 +277,7 @@ func TestUpdateAndRemoveNeedASucceededSetup(t *testing.T) {
 	for _, kind := range []string{"update", "remove"} {
 		// A host that no setup of this server succeeded on, with no runner.
 		p := expectProblem(t, e.startOperation(hostID, kind), http.StatusConflict, gen.Conflict)
-		if !strings.Contains(deref(p.Detail), "was not set up from windkraft") {
+		if !strings.Contains(deref(p.Detail), "was not set up from Windkraft") {
 			t.Errorf("%s: %+v", kind, p)
 		}
 		// A runner_id alone is not enough: Ansible or a person may have set the host up.

@@ -43,13 +43,16 @@ const texts = Object.fromEntries(Object.entries(pages).map(([lang, file]) => [la
 test('the comparison is a comparison page with its table inside the block', () => {
   for (const [lang, text] of Object.entries(texts)) {
     assert.match(text, /^type: comparison$/m, lang)
-    assert.match(text, /^::comparison\{highlight="windkraft"\}$/m, lang)
+    assert.match(text, /^::comparison\{highlight="Windkraft"\}$/m, lang)
     assert.match(text, /^::$/m, lang)
   }
 })
 
-test('every row has a mark for windkraft and for the four other tools', () => {
+test('every row has a mark for Windkraft and for the four other tools', () => {
   for (const [lang, text] of Object.entries(texts)) {
+    const headers = [...text.matchAll(/^(\|.*\|)\n\|[-| ]+\|$/gm)]
+    assert.ok(headers.length > 0, lang)
+    for (const [, header] of headers) assert.match(header!, /\|\s*Windkraft\s*\|/, lang)
     const rows = marks(text)
     assert.ok(rows.length >= 10, lang)
     for (const row of rows) assert.equal(row.length, 5, `${lang}: ${row.join(' ')}`)

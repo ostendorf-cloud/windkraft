@@ -27,7 +27,7 @@ const askedBy = computed(() => {
   const time = format.dateTime(at)
   if (orchestrator) return t('opinions.askedByOrchestrator', { time })
   if (approval) return t('opinions.startedByWindkraft', { time })
-  return t('opinions.askedBy', { user: user?.github_login ?? 'windkraft', time })
+  return t('opinions.askedBy', { user: user?.github_login ?? t('app.name'), time })
 })
 function cost(value: number | null): string {
   return value === null ? t('opinions.costUnknown') : t('usage.approx', { cost: format.cost(value) })

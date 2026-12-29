@@ -441,7 +441,7 @@ func (s *Setup) LoginSteps(_ ops.Target, hostID uuid.UUID, login ops.HostLogin) 
 
 func (st *state) loginGuard(ctx context.Context) (bool, string, error) {
 	refuse := func(format string, a ...any) (bool, string, error) {
-		return false, "This host does not look like one that this windkraft set up, so nothing was changed: " + fmt.Sprintf(format, a...), nil
+		return false, "This host does not look like one that this Windkraft set up, so nothing was changed: " + fmt.Sprintf(format, a...), nil
 	}
 	exists, fact, _, err := st.userFact(ctx)
 	switch {

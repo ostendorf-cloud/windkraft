@@ -372,7 +372,7 @@ func (h *Handlers) GetHostOperation(ctx context.Context, req gen.GetHostOperatio
 }
 
 // msgNotSetUpHere refuses an update or a remove on a host this server did not set up.
-const msgNotSetUpHere = "This host was not set up from windkraft, so windkraft does not update or remove anything on it."
+const msgNotSetUpHere = "This host was not set up from Windkraft, so Windkraft does not update or remove anything on it."
 
 // StartHostOperation starts a check, a setup, an update, a login or a remove in the background.
 func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOperationRequestObject) (gen.StartHostOperationResponseObject, error) {
@@ -438,7 +438,7 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		body = &copied
 	case gen.HostOperationKindLogins:
 		if row.LoginState == string(gen.HostLoginStateNone) {
-			return none, problem.Conflict("windkraft has written no login to this host: set it up first")
+			return none, problem.Conflict("Windkraft has written no login to this host: set it up first")
 		}
 	case gen.HostOperationKindCheck, gen.HostOperationKindUpdate, gen.HostOperationKindRemove:
 	}

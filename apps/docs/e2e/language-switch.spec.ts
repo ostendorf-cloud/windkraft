@@ -26,7 +26,7 @@ async function checkNavigation(page: Page, german: boolean) {
     .getByRole('navigation', { name: german ? 'Seitennavigation' : 'Page navigation' })
     .locator('a')
   await expect(links).toHaveCount(2)
-  await expect(links.first()).toContainText(german ? 'Was ist windkraft' : 'What is windkraft')
+  await expect(links.first()).toContainText(german ? 'Was ist Windkraft' : 'What is Windkraft')
   await expect(links.first()).toHaveAttribute('href', prefix + '/getting-started/what-is-windkraft')
   await expect(links.last()).toContainText(
     german ? 'Erster Lauf auf deinem Rechner' : 'First run on your machine',
@@ -49,7 +49,7 @@ for (const path of ['/en-US', '/en-US/']) {
   test(`${path} opens the English home page`, async ({ page }) => {
     await page.goto(path)
     await expect(page).toHaveURL('/getting-started/what-is-windkraft')
-    await expect(page.locator('h1')).toHaveText('What is windkraft')
+    await expect(page.locator('h1')).toHaveText('What is Windkraft')
   })
 }
 

@@ -1,6 +1,6 @@
 # windkraft-runner
 
-A windkraft runner inside a Kubernetes cluster, one pod that connects out to the server.
+A Windkraft runner inside a Kubernetes cluster, one pod that connects out to the server.
 
 **Homepage:** <https://github.com/ostendorf-cloud/windkraft>
 

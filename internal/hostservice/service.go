@@ -35,7 +35,7 @@ import (
 
 // ErrDeleted says that the server withdrew the token of the service: the host was deleted or
 // added again. The service stops.
-var ErrDeleted = errors.New("the host was deleted in windkraft, or added again")
+var ErrDeleted = errors.New("the host was deleted in Windkraft, or added again")
 
 // ErrUpdated says that the service installed a new version and must start again.
 var ErrUpdated = errors.New("the service was updated")

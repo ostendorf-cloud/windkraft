@@ -229,8 +229,18 @@ describe('the service worker', () => {
   it('shows the title of the payload when the texts are missing or the payload has no task', () => {
     expect(worker.buildNotification(payload, {}).title).toBe('Fix the login')
     expect(worker.buildNotification({ title: 'Something' }, texts).title).toBe('Something')
-    expect(worker.buildNotification(null as never, texts).title).toBe('windkraft')
     expect(worker.fallbackNotification({ ...payload }).options.data.url).toBe('/de-DE/tasks/t1')
+  })
+
+  it('uses the app name for the manifest and the fallback notification', () => {
+    const manifest = JSON.parse(readFileSync(new URL('../public/manifest.json', import.meta.url), 'utf8'))
+    for (const locale of ['en-US', 'de-DE']) {
+      const file = new URL('../i18n/locales/' + locale + '.json', import.meta.url)
+      const { app } = JSON.parse(readFileSync(file, 'utf8'))
+      expect(app.name).toBe('Windkraft')
+      expect(manifest).toMatchObject({ name: app.name, short_name: app.name })
+      expect(worker.buildNotification(null as never, texts).title).toBe(app.name)
+    }
   })
 
   it('finds the window of a task in any language and no other window', () => {

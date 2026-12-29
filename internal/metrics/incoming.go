@@ -22,7 +22,7 @@ func NewIncoming() *Incoming {
 	return &Incoming{
 		deliveries: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "windkraft_incoming_deliveries_total",
-			Help: "Issues that reached windkraft, by kind and result: ok, ignored, unauthorized or error. Per process.",
+			Help: "Issues that reached Windkraft, by kind and result: ok, ignored, unauthorized or error. Per process.",
 		}, []string{"kind", "result"}),
 		reports: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "windkraft_incoming_reports_total",

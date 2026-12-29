@@ -27,8 +27,8 @@ func (a *app) usageCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "usage",
 		Short: "Show tokens, estimated cost and budgets",
-		Long: "Sums the runs that ended in a range of UTC days and the requests of the sessions outside windkraft of those days, which --sessions narrows, the last 30 without --from and --to: one row per day, or with --by one row per group over the whole range, the most tokens first. " +
-			"The cost is an estimate at list price. windkraft estimates it when the agent reports none. It is incomplete when requests have no cost.\n" +
+		Long: "Sums the runs that ended in a range of UTC days and the requests of the sessions outside Windkraft of those days, which --sessions narrows, the last 30 without --from and --to: one row per day, or with --by one row per group over the whole range, the most tokens first. " +
+			"The cost is an estimate at list price. Windkraft estimates it when the agent reports none. It is incomplete when requests have no cost.\n" +
 			"CACHED is the share of the input that came from the cache: cache read / (input + cache read + cache write). Below the table are that share with the one of the period of the same length before, what the cache saved (an estimate, negative when writing to it cost more), the cost by kind of token, tokens and cost per run and per merged pull request, and the cost of failed or repeated runs. With --by the period before, the averages and the failed or repeated runs are left out, because they are of the whole range only.\n" +
 			"Below it are the budgets of the accounts with what they spent. They are always those of today and this month for all accounts: the range and the filters do not apply to them.\n" +
 			"-o json prints {\"usage\": …, \"budgets\": […]} as the API answers both, with the rows by day also with --by.",
@@ -65,9 +65,9 @@ func (a *app) usageSeriesCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "series",
 		Short: "Show tokens and estimated cost over time",
-		Long: "Sums the runs that ended in a range of time and the requests of the sessions outside windkraft, which --sessions narrows, in buckets, one row per bucket, or with --by one row per bucket and group. Without --to the range ends at the next full hour, without --from it starts 24 hours before --to. --to is exclusive.\n" +
+		Long: "Sums the runs that ended in a range of time and the requests of the sessions outside Windkraft, which --sessions narrows, in buckets, one row per bucket, or with --by one row per bucket and group. Without --to the range ends at the next full hour, without --from it starts 24 hours before --to. --to is exclusive.\n" +
 			"Times are UTC. The buckets start at --from. A bucket without a run has no row, unless a pull request was merged in it. The range is from a minute to 31 days, with at most 1000 buckets.\n" +
-			"The cost is an estimate at list price. windkraft estimates it when the agent reports none. It is incomplete when requests have no cost. -o json prints what the API returns.",
+			"The cost is an estimate at list price. Windkraft estimates it when the agent reports none. It is incomplete when requests have no cost. -o json prints what the API returns.",
 		Example: "  windkraft usage series\n  windkraft usage series --by model\n  windkraft usage series --from 2026-12-01T00:00:00Z --to 2026-12-08T00:00:00Z --bucket 1d -o json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -272,7 +272,7 @@ func (a *app) costNotes(t gen.UsageSums) {
 		_, _ = fmt.Fprintf(a.stdout, "The cost is incomplete: %d of %d requests have no cost.\n", t.Requests-t.CostedRequests, t.Requests)
 	}
 	if t.EstimatedRequests > 0 {
-		_, _ = fmt.Fprintf(a.stdout, "windkraft estimated the cost of %d of %d requests, because the agent reported none.\n", t.EstimatedRequests, t.Requests)
+		_, _ = fmt.Fprintf(a.stdout, "Windkraft estimated the cost of %d of %d requests, because the agent reported none.\n", t.EstimatedRequests, t.Requests)
 	}
 }
 

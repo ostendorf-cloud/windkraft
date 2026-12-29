@@ -314,8 +314,7 @@
     "apps/landing/**",
     "apps/app/e2e/**",
     "apps/app/scripts/**",
-    "docs/**",
-    "CONTRIBUTING.md"
+    "docs/**"
   ],
   "landing-typecheck": [
     "package.json",

@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+import { productName } from '../../shared/product'
+
 const { t, locale, locales, setLocale } = useI18n()
 const localePath = useLocalePath()
 const links = useSiteLinks()
@@ -31,7 +33,7 @@ function chooseLanguage(code: string) {
       @update:model-value="chooseLanguage"
     >
       <template #logo>
-        <span class="flex items-center gap-2"><RotorMark />{{ t('app.name') }}</span>
+        <span class="flex items-center gap-2"><RotorMark />{{ productName }}</span>
       </template>
       <template #controls>
         <UiButton

@@ -34,7 +34,7 @@ test.describe('without a session', () => {
     const badge = page.getByTestId('instance-badge')
     await expect(badge).toHaveText('stage')
     await expect(badge).toHaveCSS('background-color', 'rgb(249, 115, 22)')
-    await expect(page).toHaveTitle('stage · Sign in - windkraft')
+    await expect(page).toHaveTitle('stage · Sign in - Windkraft')
     expect(await accessibilityFindings(page)).toEqual([])
   })
 
@@ -45,7 +45,7 @@ test.describe('without a session', () => {
     expect((await answer).status()).toBe(401)
     await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible()
     await expect(page).toHaveURL(/\/en-US\/login\?return_to=(%2F|\/)en-US(%2F|\/)tasks$/)
-    await expect(page).toHaveTitle('Sign in - windkraft')
+    await expect(page).toHaveTitle('Sign in - Windkraft')
     await expect(page.getByTestId('instance-badge')).toHaveCount(0)
   })
 })
@@ -58,7 +58,7 @@ test.describe('with a session', () => {
     await page.goto('/en-US/inbox')
     const sidebar = page.getByRole('complementary', { name: 'Sidebar' })
     await expect(sidebar.getByTestId('instance-badge')).toHaveText('dev')
-    await expect(page).toHaveTitle('dev · Inbox - windkraft')
+    await expect(page).toHaveTitle('dev · Inbox - Windkraft')
   })
 
   for (const colorScheme of ['light', 'dark'] as const) {
@@ -82,7 +82,7 @@ test.describe('with a session', () => {
     await answer
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.getByTestId('instance-badge')).toHaveCount(0)
-    await expect(page).toHaveTitle('Inbox - windkraft')
+    await expect(page).toHaveTitle('Inbox - Windkraft')
   })
 })
 

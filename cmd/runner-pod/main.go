@@ -40,7 +40,7 @@ func execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	log := slog.New(slog.NewJSONHandler(stdout, nil))
 	root := &cobra.Command{
 		Use:           "runner-pod",
-		Short:         "Prepares the image and the pod of a windkraft runner in Kubernetes",
+		Short:         "Prepares the image and the pod of a Windkraft runner in Kubernetes",
 		Version:       version + " (" + revision + ")",
 		SilenceUsage:  true,
 		SilenceErrors: true,

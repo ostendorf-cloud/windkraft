@@ -90,8 +90,8 @@ type app struct {
 func (a *app) command() *cobra.Command {
 	root := &cobra.Command{
 		Use:     "runner",
-		Short:   "The windkraft runner",
-		Long:    "The windkraft runner connects to the windkraft server and runs agent sessions and checks on this host.\nWithout a command it runs. The token comes from " + config.Prefix + "TOKEN or the file named in " + config.Prefix + "TOKEN_FILE, never from the command line.",
+		Short:   "The Windkraft runner",
+		Long:    "The Windkraft runner connects to the Windkraft server and runs agent sessions and checks on this host.\nWithout a command it runs. The token comes from " + config.Prefix + "TOKEN or the file named in " + config.Prefix + "TOKEN_FILE, never from the command line.",
 		Version: version + " (" + revision + ")",
 		Args:    cobra.NoArgs,
 		RunE:    a.run,

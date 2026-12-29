@@ -208,11 +208,11 @@ func askedBy(r gen.OpinionRound) string {
 	case r.ByOrchestrator:
 		return "the orchestrator"
 	case r.ForApproval:
-		return "windkraft for the approval"
+		return "Windkraft for the approval"
 	case r.RequestedBy != nil:
 		return oneLine(r.RequestedBy.GithubLogin)
 	}
-	return "windkraft"
+	return "Windkraft"
 }
 
 // printOpinionRound writes a round. Everything a model wrote is stripped of control

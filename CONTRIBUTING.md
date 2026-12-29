@@ -116,7 +116,7 @@ In CI, `go-test-packages`, `go-e2e`, `go-lint` and `runner-cross` each restore t
 
 ## Upgrade notes
 
-A change that needs an action from the person who runs windkraft brings a note in [`upgrade-notes/`](upgrade-notes/README.md), also when it is not breaking. The note says what to do, where, and what happens otherwise. It is one new file per change.
+A change that needs an action from the person who runs Windkraft brings a note in [`upgrade-notes/`](upgrade-notes/README.md), also when it is not breaking. The note says what to do, where, and what happens otherwise. It is one new file per change.
 
 A breaking change must add a note. Breaking is what release-me reads as breaking: `!` before the colon of the subject, a line that starts with `BREAKING CHANGE:` or `BREAKING-CHANGE:`, or a line with `!` in a `release-me` block. When nobody has to do anything, the note has one line, `**Do:** Nothing. <why>`.
 

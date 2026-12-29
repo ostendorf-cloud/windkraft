@@ -10,7 +10,6 @@ const names = {
   helm: 'install.helm',
   runner: 'install.runner',
   brew: 'install.brew',
-  local: 'install.local',
 } as const
 const selected = computed({ get: () => way.value, set: (value: string) => chooseWay(value) })
 const id = useId()

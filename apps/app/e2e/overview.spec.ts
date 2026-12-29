@@ -289,8 +289,8 @@ test('the overview shows the runs of a host and the usage of each account', asyn
   await expect(page.getByTestId('provider-tile')).toContainText(titles)
   await expect(page.getByTestId('overview-usage-card')).toContainText(titles)
   const tiles = page.getByTestId('provider-tile')
-  await expect(tiles.filter({ hasText: 'Codex: team' })).toContainText('estimated by windkraft')
-  await expect(tiles.filter({ hasText: 'Claude Code: personal' })).not.toContainText('estimated by windkraft')
+  await expect(tiles.filter({ hasText: 'Codex: team' })).toContainText('estimated by Windkraft')
+  await expect(tiles.filter({ hasText: 'Claude Code: personal' })).not.toContainText('estimated by Windkraft')
 })
 
 test('a runner shows the account of each program and says which has none', async ({ page }) => {
@@ -438,7 +438,7 @@ test('on a phone needs you comes first and the page does not scroll sideways', a
   )
   expect(overflow).toBeLessThanOrEqual(0)
   await expect(page.getByTestId('provider-tile').filter({ hasText: 'Codex: team' })).toContainText(
-    'estimated by windkraft',
+    'estimated by Windkraft',
   )
 })
 

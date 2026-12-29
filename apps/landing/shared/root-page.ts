@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { productName } from './product'
 import { defaultLocale, pageUrl, type Settings } from './settings'
 
 // The page at the root address. Every page of the site lives under a locale, so the root only
@@ -31,7 +32,7 @@ export function rootPage(settings: Settings): string {
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>windkraft</title>
+    <title>${productName}</title>
     <meta name="robots" content="noindex, follow">
     <link rel="icon" type="image/svg+xml" href="${settings.basePath}/favicon.svg">
     <link rel="stylesheet" href="${settings.basePath}/root.css">
@@ -40,7 +41,7 @@ ${alternates}
   </head>
   <body>
     <main>
-      <h1>windkraft</h1>
+      <h1>${productName}</h1>
       <ul>
 ${links}
       </ul>

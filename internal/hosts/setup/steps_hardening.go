@@ -355,7 +355,7 @@ func (st *state) firewallCheck(ctx context.Context) (bool, string, error) {
 		return false, "", err
 	}
 	if sums[firewallPath] != sum(firewallRules(ports)) || sums[firewallUnitPath] != sum([]byte(firewallUnit)) || !enabled || res.ExitCode != 0 {
-		return false, "The firewall of windkraft is not set up.", nil
+		return false, "The firewall of Windkraft is not set up.", nil
 	}
 	ssh := "SSH on port " + portList(ports) + ", "
 	if len(ports) == 0 {
@@ -721,7 +721,7 @@ func (st *state) planSSH(ctx context.Context) (sshPlan, map[string][]string, err
 	}
 	switch {
 	case keys.unknown != "":
-		return sshPlan{open: "windkraft cannot tell who else can log in (" + keys.unknown + ")"}, settings, nil
+		return sshPlan{open: "Windkraft cannot tell who else can log in (" + keys.unknown + ")"}, settings, nil
 	case keys.root || keys.sudoer:
 		// What the owner closed for root stays closed.
 		root := "prohibit-password"
@@ -731,9 +731,9 @@ func (st *state) planSSH(ctx context.Context) (sshPlan, map[string][]string, err
 		return sshPlan{passwordsOff: true, root: root}, settings, nil
 	}
 	// A failure matters only here: a key that was found is a way in whatever else failed.
-	open, windkraftKey := "windkraft found no SSH key that gives you a way in", keys.windkraft
+	open, windkraftKey := "Windkraft found no SSH key that gives you a way in", keys.windkraft
 	if slices.ContainsFunc(keys.accounts, account.failed) {
-		open, windkraftKey = "windkraft cannot tell who else can log in, because reading the keys or asking sudo failed", false
+		open, windkraftKey = "Windkraft cannot tell who else can log in, because reading the keys or asking sudo failed", false
 	}
 	return sshPlan{open: open, windkraftKey: windkraftKey, accounts: keys.accounts}, settings, nil
 }
@@ -808,12 +808,12 @@ func openSSH(plan sshPlan, settings map[string][]string) string {
 		root = "prohibit-password"
 	}
 	if plan.matchFile != "" {
-		return fmt.Sprintf("Password login and root login stay as they are: %s has a Match block, which can change the settings of sshd for one user or address, so windkraft cannot tell what applies. Outside of such a block, password login is %s and PermitRootLogin is %s. To let windkraft close them, remove every Match block, then run Set up again.",
+		return fmt.Sprintf("Password login and root login stay as they are: %s has a Match block, which can change the settings of sshd for one user or address, so Windkraft cannot tell what applies. Outside of such a block, password login is %s and PermitRootLogin is %s. To let Windkraft close them, remove every Match block, then run Set up again.",
 			plan.matchFile, on("passwordauthentication"), root)
 	}
 	own := ""
 	if plan.windkraftKey {
-		own = " A key with the comment " + seal.KeyComment + " does not count, because it may be left from an earlier release of windkraft that held its private key. If a person uses that key, change its comment in authorized_keys and run Set up again."
+		own = " A key with the comment " + seal.KeyComment + " does not count, because it may be left from an earlier release of Windkraft that held its private key. If a person uses that key, change its comment in authorized_keys and run Set up again."
 	}
 	return fmt.Sprintf("Password login and root login stay as they are: %s.%s Password login is %s and PermitRootLogin is %s.%s To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.",
 		plan.open, lookedAt(plan.accounts), on("passwordauthentication"), root, own)

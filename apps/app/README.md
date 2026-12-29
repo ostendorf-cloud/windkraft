@@ -1,6 +1,6 @@
-# windkraft web app
+# Windkraft web app
 
-A Nuxt 4 single-page app (`ssr: false`). It talks to the windkraft API and holds no server code.
+A Nuxt 4 single-page app (`ssr: false`). It talks to the Windkraft API and holds no server code.
 
 ## Quick start
 

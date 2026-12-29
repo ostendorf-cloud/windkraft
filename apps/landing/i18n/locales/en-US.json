@@ -1,9 +1,6 @@
 {
-  "app": {
-    "name": "windkraft"
-  },
   "meta": {
-    "title": "windkraft: from an idea to merged pull requests",
+    "title": "Windkraft: from an idea to merged pull requests",
     "description": "State an idea and approve one concept. Coding agents on your own machines plan, build, review and merge it, with your Claude and Codex subscriptions. Source available, self-hosted."
   },
   "a11y": {
@@ -20,7 +17,7 @@
   },
   "nav": {
     "label": "Main",
-    "home": "windkraft, to the top of the page",
+    "home": "Windkraft, to the top of the page",
     "docs": "Documentation",
     "repository": "Source repository on GitHub"
   },
@@ -29,23 +26,22 @@
     "done": "Copied"
   },
   "install": {
-    "label": "Way to run windkraft",
+    "label": "Way to run Windkraft",
     "helm": "Helm chart",
     "runner": "Runner binary",
-    "brew": "Runner with Homebrew",
-    "local": "One machine"
+    "brew": "Runner with Homebrew"
   },
   "hero": {
     "badge": "Early development, source available",
     "title": "State an idea. Approve one concept. Get merged pull requests.",
-    "lead": "windkraft asks what only you can decide and writes a concept with acceptance criteria. After your approval, coding agents plan, build, review and merge the work on your own machines, with the Claude and Codex subscriptions you already have.",
+    "lead": "Windkraft asks what only you can decide and writes a concept with acceptance criteria. After your approval, coding agents plan, build, review and merge the work on your own machines, with the Claude and Codex subscriptions you already have.",
     "start": "Get started",
     "compare": "Compare tools",
     "source": "View on GitHub",
     "factLogins": "of your agent logins stored",
     "note": "A hosted service is planned. Coming later.",
     "windowTitle": "The web app",
-    "pictureAlt": "The inbox of the windkraft web app. A concept for a CSV export of orders is open with its goal, its acceptance criteria and the buttons to approve or reject it.",
+    "pictureAlt": "The inbox of the Windkraft web app. A concept for a CSV export of orders is open with its goal, its acceptance criteria and the buttons to approve or reject it.",
     "factApproval": "approval per concept"
   },
   "flow": {
@@ -101,7 +97,7 @@
     "title": "One server, several runners and accounts",
     "intro": "A runner connects out to the server, so its machine needs no open port. Each task goes to a runner with a free slot and an account that may take it.",
     "windowTitle": "Runners",
-    "pictureAlt": "The page Runners of the windkraft web app. Three runners are connected: a Linux server, a Windows machine with WSL 2 and a pod in Kubernetes. Each lists its agent programs, accounts and slots.",
+    "pictureAlt": "The page Runners of the Windkraft web app. Three runners are connected: a Linux server, a Windows machine with WSL 2 and a pod in Kubernetes. Each lists its agent programs, accounts and slots.",
     "linux": {
       "title": "Linux",
       "text": "One command adds a machine with Debian or Ubuntu, also behind a router. You then set it up and update it in the web app."
@@ -115,7 +111,7 @@
       "text": "The Helm chart windkraft-runner installs a runner as one pod. The pod has no box around the agent."
     },
     "accountsTitle": "Several accounts on one runner",
-    "accountsText": "A runner holds several accounts of Claude Code and Codex, each with its own sign-in, slots and limits. When a usage limit is detected, windkraft pauses that account. The pause can end early when a runner reports quota left in the same window. A step can name up to three fallbacks with another program, account or model.",
+    "accountsText": "A runner holds several accounts of Claude Code and Codex, each with its own sign-in, slots and limits. When a usage limit is detected, Windkraft pauses that account. The pause can end early when a runner reports quota left in the same window. A step can name up to three fallbacks with another program, account or model.",
     "programsTitle": "Four agent programs and what is verified",
     "claude": "The default. Sign-in, resume and usage are verified. The pause at a usage limit is not checked against a real limit screen.",
     "codex": "A single run with build and tests on Linux is verified. A whole accepted task and the pause at a usage limit are not.",
@@ -127,11 +123,11 @@
   "usage": {
     "eyebrow": "Usage",
     "title": "See what your agents use and what holds them up",
-    "intro": "The page Usage adds up the tokens and the estimated cost by model, project, account and step, for the last 24 hours, up to 90 days or a range you choose. It shows the share of cached input, what the cache saves and the cost by kind of token. Claude Code sessions outside windkraft can report their tokens too, so they show up beside the runs.",
+    "intro": "The page Usage adds up the tokens and the estimated cost by model, project, account and step, for the last 24 hours, up to 90 days or a range you choose. It shows the share of cached input, what the cache saves and the cost by kind of token. Claude Code sessions outside Windkraft can report their tokens too, so they show up beside the runs.",
     "windowTitle": "Usage",
-    "pictureAlt": "The page Usage of the windkraft web app with the tokens and the estimated cost of all sessions, one row for each model and a chart of the tokens over time.",
+    "pictureAlt": "The page Usage of the Windkraft web app with the tokens and the estimated cost of all sessions, one row for each model and a chart of the tokens over time.",
     "costTitle": "The cost is an estimate",
-    "costText": "It is the API list price, not an invoice. A subscription is not billed per token. Claude Code reports the cost. For Codex and Antigravity windkraft estimates it from the tokens when the model has a known price. OpenCode reports neither tokens nor cost.",
+    "costText": "It is the API list price, not an invoice. A subscription is not billed per token. Claude Code reports the cost. For Codex and Antigravity Windkraft estimates it from the tokens when the model has a known price. OpenCode reports neither tokens nor cost.",
     "limitsTitle": "What is left of your limits",
     "limitsText": "Two charts show what is left of the five hour and the weekly limit of each account. A forecast says whether the week lasts. Claude Code, Codex and Antigravity report limits, OpenCode reports none.",
     "limitsAlt": "The limits on the page Usage: a chart of what is left of the weekly limit of four accounts, with a forecast for each.",
@@ -167,7 +163,7 @@
     },
     "incoming": {
       "title": "Issues from GitHub and Linear",
-      "text": "Once you connect a source, a new issue starts a task by your rule or waits until you start it. windkraft keeps one status comment on the issue."
+      "text": "Once you connect a source, a new issue starts a task by your rule or waits until you start it. Windkraft keeps one status comment on the issue."
     },
     "box": {
       "title": "A box around each agent on Linux",
@@ -184,7 +180,7 @@
   },
   "setup": {
     "eyebrow": "Set it up",
-    "title": "Set up windkraft",
+    "title": "Set up Windkraft",
     "intro": "These are the steps for the way you chose at the top of the page. The server needs PostgreSQL 18 or newer and a GitHub login for sign-in.",
     "variantLabel": "Layout of the hosts",
     "variantHosts": "One host per component",
@@ -198,22 +194,19 @@
     "runnerStart": "Check the host, then start the runner.",
     "brewNeeds": "Homebrew installs the runner on Linux and macOS. The host needs the same things as for the runner binary: git with an identity, a logged-in gh and a logged-in agent program, Claude Code by default. The program is called windkraft-runner.",
     "brewInstall": "Install the runner.",
-    "localNeeds": "You need mise and a container engine. The second command builds the images and starts the server with PostgreSQL.",
-    "localStart": "Start it.",
-    "localSignIn": "Then sign in at",
     "securityTitle": "The security model",
     "securityText": "On Linux an agent runs in a box without the SSH keys and the runner token of its host. It still has the network and the GitHub token. On macOS and in a Kubernetes pod there is no box, and the agent can do everything its runner user can. Use a machine of its own, and repositories with required status checks, because the default workflow merges after review and CI.",
     "securityLink": "Read the security model"
   },
   "compare": {
     "eyebrow": "Comparison",
-    "title": "windkraft next to other tools",
-    "intro": "Kandev, OpenHands, the Copilot cloud agent and Claude Code in the cloud solve parts of the same problem. The documentation compares them with windkraft in one table, with a source and the check date for every cell. It also says when another tool is the better choice.",
+    "title": "Windkraft next to other tools",
+    "intro": "Kandev, OpenHands, the Copilot cloud agent and Claude Code in the cloud solve parts of the same problem. The documentation compares them with Windkraft in one table, with a source and the check date for every cell. It also says when another tool is the better choice.",
     "link": "Read the comparison"
   },
   "cta": {
     "title": "Send it a first task",
-    "text": "Run windkraft on one machine and follow a task from a description to a pull request."
+    "text": "Run Windkraft and follow a task from a description to a pull request."
   },
   "footer": {
     "label": "Footer",

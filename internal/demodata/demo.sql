@@ -213,7 +213,7 @@ INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at
  {"key":"packages","state":"succeeded","message":"The packages are installed.","started_at":null,"ended_at":null},
  {"key":"security-updates","state":"succeeded","message":"Security updates are installed every day, without an automatic reboot (already done). A reboot is pending: restart the host when no run is active.","started_at":null,"ended_at":null},
  {"key":"firewall","state":"succeeded","message":"Incoming traffic to services of the host is dropped except SSH on port 22, ICMP, DHCP and answers to own connections. Forwarded traffic, such as published container ports, is not filtered (already done).","started_at":null,"ended_at":null},
- {"key":"ssh","state":"succeeded","message":"Password login and root login stay as they are: windkraft found no SSH key that gives you a way in. It looked at root (no key). Password login is on and PermitRootLogin is yes. To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.","started_at":null,"ended_at":null},
+ {"key":"ssh","state":"succeeded","message":"Password login and root login stay as they are: Windkraft found no SSH key that gives you a way in. It looked at root (no key). Password login is on and PermitRootLogin is yes. To close them, add your key to ~/.ssh/authorized_keys of root or of an account that can use sudo, then run Set up again.","started_at":null,"ended_at":null},
  {"key":"uv","state":"succeeded","message":"uv 0.14.0 is installed, owned by root (already done).","started_at":null,"ended_at":null},
  {"key":"mise","state":"succeeded","message":"mise v2026.12.16 is installed, owned by root (already done).","started_at":null,"ended_at":null},
  {"key":"gh","state":"succeeded","message":"gh v2.108.0 is installed, owned by root (already done).","started_at":null,"ended_at":null},
@@ -293,7 +293,7 @@ INSERT INTO tasks (id, project_id, title, description, priority, state, step_key
 -- The default branch of one project is red: its merges are held, and windkraft filed the repair
 -- task. A server without a GitHub App forgets this row when it starts.
 INSERT INTO tasks (id, project_id, title, description, priority, state, created_by, state_changed_at, created_at, updated_at) VALUES
-(pg_temp.u(346), pg_temp.u(203), 'Repair the default branch main: test is red', E'The default branch `main` is red. windkraft holds the merges of the project until it is green again.\n\nRed checks:\n\n- `test`', 'urgent', 'new', 'system', pg_temp.ago(50), pg_temp.ago(50), pg_temp.ago(50));
+(pg_temp.u(346), pg_temp.u(203), 'Repair the default branch main: test is red', E'The default branch `main` is red. Windkraft holds the merges of the project until it is green again.\n\nRed checks:\n\n- `test`', 'urgent', 'new', 'system', pg_temp.ago(50), pg_temp.ago(50), pg_temp.ago(50));
 
 INSERT INTO repair_tasks (task_id, branch_key) VALUES (pg_temp.u(346), 'example-org/ueberwachung@main');
 

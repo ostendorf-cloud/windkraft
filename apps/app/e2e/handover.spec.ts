@@ -11,7 +11,7 @@ const texts = {
     notPushed: '(not pushed yet)',
     pullRequest: 'Open the pull request',
     rules: 'revision 3 · release 0.9.0',
-    estimated: 'estimated by windkraft',
+    estimated: 'estimated by Windkraft',
   },
   'de-DE': {
     title: 'Übergabe',
@@ -21,7 +21,7 @@ const texts = {
     notPushed: '(noch nicht gepusht)',
     pullRequest: 'Pull Request öffnen',
     rules: 'Revision 3 · Release 0.9.0',
-    estimated: 'von windkraft geschätzt',
+    estimated: 'von Windkraft geschätzt',
   },
 } as const
 

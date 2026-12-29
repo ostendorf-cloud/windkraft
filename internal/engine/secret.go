@@ -142,6 +142,6 @@ func secretText(c SecretCatch, runner string) string {
 	case sourceVariable:
 		return fmt.Sprintf("The value of the variable %s of the runner %s was in %s. Replace it.", c.Name, runner, place)
 	default:
-		return fmt.Sprintf("Something that looks like a %s was in %s on the runner %s. windkraft does not know the login. Replace it if it is real.", c.Name, place, runner)
+		return fmt.Sprintf("Something that looks like a %s was in %s on the runner %s. Windkraft does not know the login. Replace it if it is real.", c.Name, place, runner)
 	}
 }

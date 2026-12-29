@@ -8,6 +8,8 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   compareLocales,
+  findOldName,
+  findDeveloperTools,
   findFixedText,
   findUndefinedKeys,
   findUnused,
@@ -18,6 +20,7 @@ import {
   type Locale,
   type Messages,
 } from '../../app/scripts/i18n-check-lib.ts'
+import { helmSecrets, installCommands, runnerToken, valuesFiles } from '../shared/install.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const sourceLocale = 'en-US'
@@ -50,12 +53,24 @@ const codeFiles = (await walk(join(root, 'app'))).filter((file) => /\.(vue|ts)$/
 const sources = await Promise.all(codeFiles.map((file) => readFile(file, 'utf8')))
 
 const findings: Finding[] = [
+  ...locales.flatMap(findOldName),
   ...compareLocales(
     source,
     locales.filter((locale) => locale !== source),
   ),
   ...findUnused(sourceKeys, findUsage(sources, sourceKeys)),
 ]
+for (const { name, messages } of locales) {
+  for (const [key, text] of Object.entries(messages)) {
+    findings.push(...findDeveloperTools(name + '.' + key, text))
+  }
+}
+for (const [way, text] of Object.entries(installCommands)) {
+  findings.push(...findDeveloperTools(way, text))
+}
+for (const snippet of [helmSecrets, runnerToken, ...Object.values(valuesFiles)]) {
+  findings.push(...findDeveloperTools(snippet.file, snippet.code))
+}
 const defined = new Set(sourceKeys)
 codeFiles.forEach((file, index) => {
   const text = sources[index] ?? ''
@@ -73,6 +88,8 @@ const titles: Record<FindingKind, string> = {
   unused: 'Unused key',
   'undefined-key': 'Key used in code but not defined',
   family: 'Value of the contract',
+  'product-name': 'Write Windkraft',
+  'developer-tool': 'Contributor instruction',
   'fixed-text': 'Fixed text in a template',
 }
 for (const finding of findings) {

@@ -111,7 +111,7 @@ func convert(ctx context.Context, q *sqlcgen.Queries, rows []sqlcgen.UsageReview
 // its numbers, the cause, the proposal and the address of the review.
 func describe(f sqlcgen.UsageReviewFinding, numbers gen.UsageReviewNumbers, url string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "A usage review of windkraft named this waste for the time from %s to %s.\n\n",
+	fmt.Fprintf(&b, "A usage review of Windkraft named this waste for the time from %s to %s.\n\n",
 		numbers.From.UTC().Format(time.DateTime+" UTC"), numbers.To.UTC().Format(time.DateTime+" UTC"))
 	fmt.Fprintf(&b, "## Waste\n\n%s\n\n", f.Title)
 	rows := engine.UsageReviewRows(numbers)

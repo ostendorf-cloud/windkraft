@@ -383,7 +383,7 @@ test.describe('orchestrator', () => {
 
     await page.goto('/en-US/chat')
     await expect(page.getByTestId('chat-state')).toContainText(
-      /No session outside of windkraft (waits yet|has waited since)/,
+      /No session outside of Windkraft (waits yet|has waited since)/,
     )
     await page.getByRole('textbox', { name: 'What should happen?' }).fill(text)
     await page.getByRole('button', { name: 'Send', exact: true }).click()
