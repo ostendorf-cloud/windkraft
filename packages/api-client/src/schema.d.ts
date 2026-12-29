@@ -8539,6 +8539,7 @@ export interface components {
         };
         /** @description The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage. */
         TaskUsage: {
+            limits_effective?: components["schemas"]["TaskLimitsEffective"];
             total: components["schemas"]["UsageSums"];
             /** @description In the order of the first run. */
             steps: components["schemas"]["StepUsage"][];

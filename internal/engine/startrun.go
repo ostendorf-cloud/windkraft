@@ -112,7 +112,8 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 			return errSkip // The step left the workflow or got another choice while the tick ran.
 		}
 		resolved := workflow.ResolveTokens(step.Key, steps[i].Agent, seen, row.LimitTokens)
-		limits, used, err := tx.EffectiveLimits(ctx, row)
+		limits := usagestore.Effective(usagestore.Overrides(row), usagestore.Defaults(seen))
+		used, err := usagestore.Consumption(ctx, q, row)
 		if err != nil {
 			return err
 		}

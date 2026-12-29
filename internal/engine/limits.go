@@ -13,16 +13,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
-// limitsOfSettings returns the default limits of a task.
-func limitsOfSettings(s sqlcgen.Setting) usagestore.Limits {
-	return usagestore.Limits{Tokens: s.TaskLimitTokens, CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds}
-}
-
-// limitsOfTask returns the limits a task overrides.
-func limitsOfTask(t sqlcgen.Task) usagestore.Limits {
-	return usagestore.Limits{Tokens: t.LimitTokens, CostMicros: t.LimitCostMicros, Runs: t.LimitRuns, RunSeconds: t.LimitRunSeconds}
-}
-
 func anyLimit(l usagestore.Limits) bool {
 	return l.Tokens != nil && *l.Tokens > 0 || l.CostMicros != nil || l.Runs != nil || l.RunSeconds != nil
 }
@@ -30,20 +20,7 @@ func anyLimit(l usagestore.Limits) bool {
 // EffectiveLimits returns the limits that apply to a task now and what it
 // used, read in the transaction of tx.
 func (t *Tx) EffectiveLimits(ctx context.Context, row sqlcgen.Task) (usagestore.Limits, usagestore.Used, error) {
-	settings, err := t.q.GetSettings(ctx)
-	if err != nil {
-		return usagestore.Limits{}, usagestore.Used{}, fmt.Errorf("read settings: %w", err)
-	}
-	sums, err := t.q.TaskLimitSums(ctx, &row.ID)
-	if err != nil {
-		return usagestore.Limits{}, usagestore.Used{}, fmt.Errorf("sum the usage of the task: %w", err)
-	}
-	limits := usagestore.Effective(limitsOfTask(row), limitsOfSettings(settings))
-	limits.Tokens, err = workflow.TaskAllowance(ctx, t.q, row, settings)
-	if err != nil {
-		return limits, usagestore.Used{}, err
-	}
-	return limits, usagestore.Used{Tokens: sums.Tokens, Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds}, nil
+	return usagestore.EffectiveLimits(ctx, t.q, row)
 }
 
 // CheckRetryLimit refuses a retry of a task that stopped at a limit while it is

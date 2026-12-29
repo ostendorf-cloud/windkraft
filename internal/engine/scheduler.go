@@ -231,7 +231,7 @@ func (s *Service) Tick(ctx context.Context) error {
 		return errors.Join(errs...)
 	}
 	t.settings = settings
-	t.limits = limitsOfSettings(settings)
+	t.limits = usagestore.Defaults(settings)
 	t.independentFamily = settings.IndependentFamily
 	if t.defaultRun, err = workflow.ChoiceFromJSON(settings.DefaultRun); err != nil {
 		return errors.Join(append(errs, err)...)

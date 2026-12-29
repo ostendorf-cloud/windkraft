@@ -9885,6 +9885,9 @@ type TaskUpdate struct {
 
 // TaskUsage The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage.
 type TaskUsage struct {
+	// LimitsEffective The limits that apply to a task now, with what the task used.
+	LimitsEffective *TaskLimitsEffective `json:"limits_effective,omitempty"`
+
 	// Plugins The plugins of the ended runs, without versions. `null` when no run has a known value.
 	Plugins *TaskRunNames `json:"plugins"`
 

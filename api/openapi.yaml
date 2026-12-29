@@ -10266,6 +10266,7 @@ components:
       description: The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage.
       required: [total, steps]
       properties:
+        limits_effective: { $ref: "#/components/schemas/TaskLimitsEffective" }
         total: { $ref: "#/components/schemas/UsageSums" }
         steps:
           type: array

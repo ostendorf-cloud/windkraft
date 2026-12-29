@@ -364,7 +364,9 @@ func toRunNames(n *RunNames) *gen.TaskRunNames {
 
 // GetTaskUsage reports the usage of one task by step.
 func (h *Handlers) GetTaskUsage(ctx context.Context, req gen.GetTaskUsageRequestObject) (gen.GetTaskUsageResponseObject, error) {
-	if _, err := sqlcgen.New(h.store.pool).GetTask(ctx, req.TaskId); db.IsNoRows(err) {
+	q := sqlcgen.New(h.store.pool)
+	row, err := q.GetTask(ctx, req.TaskId)
+	if db.IsNoRows(err) {
 		return nil, problem.ErrNotFound
 	} else if err != nil {
 		return nil, fmt.Errorf("get the task: %w", err)
@@ -373,7 +375,12 @@ func (h *Handlers) GetTaskUsage(ctx context.Context, req gen.GetTaskUsageRequest
 	if err != nil {
 		return nil, err
 	}
-	out := gen.TaskUsage{Total: ToSums(u.Total), Steps: make([]gen.StepUsage, 0, len(u.Steps))}
+	limits, used, err := EffectiveLimits(ctx, q, row)
+	if err != nil {
+		return nil, err
+	}
+	state := LimitsEffectiveToAPI(limits, used)
+	out := gen.TaskUsage{LimitsEffective: &state, Total: ToSums(u.Total), Steps: make([]gen.StepUsage, 0, len(u.Steps))}
 	for _, st := range u.Steps {
 		step := gen.StepUsage{StepKey: st.StepKey, StepName: st.StepName, LiveRuns: st.LiveRuns, Sums: ToSums(st.Sums)}
 		if st.BriefRuns > 0 {

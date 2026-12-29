@@ -16,7 +16,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
-	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // reasonOf returns the attention reason the API shows: only in needs_attention.
@@ -260,22 +259,12 @@ func load(ctx context.Context, svc *engine.Service, q *sqlcgen.Queries, id uuid.
 		}
 		out.CheckLimitedUntil = until
 	}
-	settings, err := q.GetSettings(ctx)
-	if err != nil {
-		return gen.Task{}, fmt.Errorf("read settings: %w", err)
-	}
-	sums, err := q.TaskLimitSums(ctx, &t.ID)
-	if err != nil {
-		return gen.Task{}, fmt.Errorf("sum the usage: %w", err)
-	}
-	tokens, err := workflow.TaskAllowance(ctx, q, t, settings)
+	resolved, used, err := usagestore.EffectiveLimits(ctx, q, t)
 	if err != nil {
 		return gen.Task{}, err
 	}
-	own := usagestore.Limits{Tokens: t.LimitTokens, CostMicros: t.LimitCostMicros, Runs: t.LimitRuns, RunSeconds: t.LimitRunSeconds}
-	def := usagestore.Limits{Tokens: tokens, CostMicros: settings.TaskLimitCostMicros, Runs: settings.TaskLimitRuns, RunSeconds: settings.TaskLimitRunSeconds}
-	limits := usagestore.LimitsToAPI(own)
-	effective := usagestore.LimitsEffectiveToAPI(usagestore.Effective(own, def), usagestore.Used{Tokens: sums.Tokens, Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds})
+	limits := usagestore.LimitsToAPI(usagestore.Overrides(t))
+	effective := usagestore.LimitsEffectiveToAPI(resolved, used)
 	out.Limits, out.LimitsEffective = &limits, &effective
 	if err := fillHandover(ctx, q, t, &out); err != nil {
 		return gen.Task{}, err

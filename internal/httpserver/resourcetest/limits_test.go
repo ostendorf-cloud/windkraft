@@ -311,6 +311,10 @@ func TestTokenGateAcrossProviders(t *testing.T) {
 	if len(e.hub.starts) != 0 || got.LimitsEffective == nil || *got.LimitsEffective.UsedTokens != 7 || *got.LimitsEffective.Reached != "tokens" {
 		t.Fatalf("limits %+v starts %d", got.LimitsEffective, len(e.hub.starts))
 	}
+	report := decode[gen.TaskUsage](t, e.do(http.MethodGet, path+"/usage", nil), http.StatusOK)
+	if l := report.LimitsEffective; l == nil || l.Tokens == nil || *l.Tokens != 7 || l.UsedTokens == nil || *l.UsedTokens != 7 {
+		t.Fatalf("usage disagrees with task: %+v", l)
+	}
 	var notices int
 	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM comments WHERE task_id=$1 AND code='needs_attention.limit_reached'", task.Id).Scan(&notices); err != nil || notices != 1 {
 		t.Fatalf("notices %d %v", notices, err)

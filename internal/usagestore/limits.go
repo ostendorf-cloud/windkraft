@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // Limits are the limits of a task. A nil value is no limit.
@@ -355,4 +356,38 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 		out.Groups = groupsOf(rows)
 	}
 	return out, nil
+}
+
+// Overrides returns only values set on the task itself.
+func Overrides(t sqlcgen.Task) Limits {
+	return Limits{Tokens: t.LimitTokens, CostMicros: t.LimitCostMicros, Runs: t.LimitRuns, RunSeconds: t.LimitRunSeconds}
+}
+
+// Defaults returns the installation settings before resolving the upcoming step.
+func Defaults(s sqlcgen.Setting) Limits {
+	return Limits{Tokens: s.TaskLimitTokens, CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds}
+}
+
+// Consumption sums all attempts in the transaction of the caller.
+func Consumption(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task) (Used, error) {
+	sums, err := q.TaskLimitSums(ctx, &row.ID)
+	if err != nil {
+		return Used{}, fmt.Errorf("sum the usage of the task: %w", err)
+	}
+	return Used{Tokens: sums.Tokens, Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds}, nil
+}
+
+// EffectiveLimits resolves the same task allowance for display and retry.
+func EffectiveLimits(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task) (Limits, Used, error) {
+	s, err := q.GetSettings(ctx)
+	if err != nil {
+		return Limits{}, Used{}, fmt.Errorf("read settings: %w", err)
+	}
+	limits := Effective(Overrides(row), Defaults(s))
+	limits.Tokens, err = workflow.TaskAllowance(ctx, q, row, s)
+	if err != nil {
+		return Limits{}, Used{}, err
+	}
+	used, err := Consumption(ctx, q, row)
+	return limits, used, err
 }
