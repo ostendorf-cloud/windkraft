@@ -1,73 +1,64 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-const { t } = useI18n()
-useHead({ title: () => t('nav.settings') })
+import { settingsLabels, type SettingsGroup } from '#ui/settings'
 
+const { t, locale } = useI18n()
+const labels = computed(() => settingsLabels[locale.value])
+useHead({ title: () => labels.value.title })
 const session = useSessionStore()
-const route = useRoute()
-const tabParam = useQueryParam('tab')
-const tab = computed(() => settingsTab(tabParam.value, route.hash))
-// Replacing the query also drops the anchor, which would otherwise keep its tab open.
-function choose(value: string | number) {
-  tabParam.value = value === 'general' ? null : String(value)
-}
-useRevealCard(useTemplateRef('panels'))
+const { languages, language } = useAppearance()
+const orchestratorBusy = ref(false)
+const groups = computed<SettingsGroup[]>(() =>
+  Object.entries(settingsInventory).map(([id, cards]) => ({
+    id,
+    cards,
+    label: id === 'general' ? labels.value.general : t(`settings.tabs.${id}`),
+  })),
+)
+const cardLabels = computed(() => ({
+  scheduler: t('settings.scheduler.title'),
+  'task-limits': t('settings.limits.title'),
+  suggestions: t('settings.suggestions.title'),
+  'global-decisions': t('settings.decisions.title'),
+  opinions: t('settings.opinions.title'),
+  orchestrator: t('orchestrator.name'),
+  'orchestrator-authority': t('orchestrator.settings.authority'),
+  budgets: t('settings.budgets.title'),
+  'usage-review': t('settings.usageReview.title'),
+  'usage-reporters': t('settings.reporters.title'),
+  'runner-login': t('settings.runnerLogin.title'),
+  sources: t('source.title'),
+  'api-tokens': t('settings.tokens.title'),
+}))
 </script>
 
 <template>
-  <ViewFrame :title="t('nav.settings')" width="reading">
-    <!--
-      Tabs split this page into parts that belong together. The open tab is in the address. Hidden panels
-      stay mounted, so typed input, a shown secret and an error are still there on return. A new card gets
-      its anchor here and in `settingsCards`. On a phone the tabs wrap, so all of them are visible.
-    -->
-    <UiTabs :model-value="tab" :unmount-on-hide="false" class="gap-4" @update:model-value="choose">
-      <UiTabsList :aria-label="t('settings.tabs.label')" class="h-auto w-full flex-wrap sm:w-fit">
-        <UiTabsTrigger v-for="value in settingsTabs" :key="value" :value="value" class="h-11 sm:h-7">
-          {{ t(`settings.tabs.${value}`) }}
-        </UiTabsTrigger>
-      </UiTabsList>
-      <div ref="panels">
-        <UiTabsContent
-          v-for="value in settingsTabs"
-          :key="value"
-          :value="value"
-          class="flex flex-col gap-6 rounded-xl focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 focus-visible:outline-ring"
-        >
-          <template v-if="value === 'general'">
-            <UiCard id="account" class="scroll-mt-16 md:scroll-mt-12">
-              <UiCardHeader>
-                <h2 class="leading-none font-semibold">{{ t('settings.account') }}</h2>
-                <UiCardDescription>{{ session.user?.github_login }}</UiCardDescription>
-              </UiCardHeader>
-            </UiCard>
-            <SettingsAppearance id="appearance" class="scroll-mt-16 md:scroll-mt-12" />
-            <SettingsNotifications id="notifications" class="scroll-mt-16 md:scroll-mt-12" />
-          </template>
-          <template v-else-if="value === 'work'">
-            <SettingsScheduler id="scheduler" class="scroll-mt-16 md:scroll-mt-12" />
-            <SettingsTaskLimits id="task-limits" class="scroll-mt-16 md:scroll-mt-12" />
-            <SettingsSuggestions id="suggestions" class="scroll-mt-16 md:scroll-mt-12" />
-            <SettingsDecisions id="global-decisions" class="scroll-mt-16 md:scroll-mt-12" />
-            <SettingsOpinions id="opinions" class="scroll-mt-16 md:scroll-mt-12" />
-          </template>
-          <SettingsOrchestrator
-            v-else-if="value === 'orchestrator'"
-            id="orchestrator"
-            class="scroll-mt-16 md:scroll-mt-12"
-          />
-          <template v-else-if="value === 'usage'">
-            <SettingsBudgets id="budgets" class="scroll-mt-16 md:scroll-mt-12" />
-            <SettingsUsageReview id="usage-review" class="scroll-mt-16 md:scroll-mt-12" />
-            <SettingsUsageReporters id="usage-reporters" class="scroll-mt-16 md:scroll-mt-12" />
-          </template>
-          <template v-else>
-            <SettingsRunnerLogin id="runner-login" class="scroll-mt-16 md:scroll-mt-12" />
-            <SettingsSources id="sources" class="scroll-mt-16 md:scroll-mt-12" />
-            <SettingsTokens id="api-tokens" class="scroll-mt-16 md:scroll-mt-12" />
-          </template>
-        </UiTabsContent>
-      </div>
-    </UiTabs>
-  </ViewFrame>
+  <CustomSettingsPage
+    class="pt-1 [&_h1]:outline-none"
+    data-testid="page-frame"
+    :labels="labels"
+    :groups="groups"
+    :card-labels="cardLabels"
+  >
+    <template #account
+      ><CustomSettingsAccount :labels="labels" :display-name="session.user?.github_login ?? ''"
+    /></template>
+    <template #appearance
+      ><CustomSettingsAppearance v-model:locale="language" :labels="labels" :locales="languages"
+    /></template>
+    <template #notifications><SettingsNotifications /></template>
+    <template #scheduler><SettingsScheduler /></template>
+    <template #task-limits><SettingsTaskLimits /></template>
+    <template #suggestions><SettingsSuggestions /></template>
+    <template #global-decisions><SettingsDecisions /></template>
+    <template #opinions><SettingsOpinions /></template>
+    <template #orchestrator><SettingsOrchestrator v-model:busy="orchestratorBusy" /></template>
+    <template #orchestrator-authority><SettingsAuthority v-model:busy="orchestratorBusy" /></template>
+    <template #budgets><SettingsBudgets /></template>
+    <template #usage-review><SettingsUsageReview /></template>
+    <template #usage-reporters><SettingsUsageReporters /></template>
+    <template #runner-login><SettingsRunnerLogin /></template>
+    <template #sources><SettingsSources /></template>
+    <template #api-tokens><SettingsTokens /></template>
+  </CustomSettingsPage>
 </template>

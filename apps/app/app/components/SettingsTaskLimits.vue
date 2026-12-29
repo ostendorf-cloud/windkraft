@@ -45,23 +45,17 @@ async function save() {
 </script>
 
 <template>
-  <UiCard>
-    <UiCardHeader>
-      <h2 class="leading-none font-semibold">{{ t('settings.limits.title') }}</h2>
-      <UiCardDescription>{{ t('settings.limits.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent>
-      <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-        <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
-          <UiAlert v-if="failure" variant="destructive" role="alert">
-            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-          </UiAlert>
-          <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="touched = true" />
-          <div>
-            <UiButton type="submit" :disabled="busy">{{ t('settings.limits.save') }}</UiButton>
-          </div>
-        </form>
-      </ViewState>
-    </UiCardContent>
-  </UiCard>
+  <CustomSettingsCard :title="t('settings.limits.title')" :description="t('settings.limits.text')">
+    <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
+      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+        <UiAlert v-if="failure" variant="destructive" role="alert">
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+        </UiAlert>
+        <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="touched = true" />
+        <div>
+          <UiButton type="submit" :disabled="busy">{{ t('settings.limits.save') }}</UiButton>
+        </div>
+      </form>
+    </ViewState>
+  </CustomSettingsCard>
 </template>

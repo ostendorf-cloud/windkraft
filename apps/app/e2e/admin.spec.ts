@@ -1982,7 +1982,7 @@ test.describe('hosts', () => {
     await expect(dialog.getByTestId('setup-logins-notice')).toHaveText('No login is stored.')
     await expect(dialog.getByTestId('setup-login-missing').getByRole('link')).toHaveAttribute(
       'href',
-      '/en-US/settings#runner-login',
+      '/en-US/settings?tab=connections#runner-login',
     )
     await expect(dialog.getByLabel('GitHub token')).toHaveCount(0)
     await expect(dialog.getByRole('button', { name: 'Start setup' })).toBeEnabled()

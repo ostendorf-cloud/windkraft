@@ -123,7 +123,7 @@ test.describe('hosts', () => {
   })
 
   test('the GitHub login is stored in the settings, shows no secret and is deleted', async ({ page }) => {
-    await page.goto('/en-US/settings?tab=connections')
+    await page.goto('/en-US/settings#runner-login')
     const card = page.getByTestId('runner-login')
     await card.getByRole('button', { name: 'Change' }).click()
     const dialog = page.getByRole('dialog', { name: 'Change the GitHub login' })

@@ -63,35 +63,29 @@ async function save() {
 </script>
 
 <template>
-  <UiCard>
-    <UiCardHeader>
-      <h2 class="leading-none font-semibold">{{ t('settings.decisions.title') }}</h2>
-      <UiCardDescription>{{ t('settings.decisions.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent>
-      <ViewState
-        :status="status"
-        :error="settings.error.value"
-        shape="form"
-        :count="1"
-        @retry="settings.refetch()"
-      >
-        <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
-          <UiAlert v-if="failure" variant="destructive" role="alert">
-            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-          </UiAlert>
-          <SelectField
-            v-model="choice"
-            :label="t('settings.decisions.label')"
-            :options="options"
-            :error="error"
-            @update:model-value="touched = true"
-          />
-          <div>
-            <UiButton type="submit" :disabled="busy">{{ t('settings.decisions.save') }}</UiButton>
-          </div>
-        </form>
-      </ViewState>
-    </UiCardContent>
-  </UiCard>
+  <CustomSettingsCard :title="t('settings.decisions.title')" :description="t('settings.decisions.text')">
+    <ViewState
+      :status="status"
+      :error="settings.error.value"
+      shape="form"
+      :count="1"
+      @retry="settings.refetch()"
+    >
+      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+        <UiAlert v-if="failure" variant="destructive" role="alert">
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+        </UiAlert>
+        <SelectField
+          v-model="choice"
+          :label="t('settings.decisions.label')"
+          :options="options"
+          :error="error"
+          @update:model-value="touched = true"
+        />
+        <div>
+          <UiButton type="submit" :disabled="busy">{{ t('settings.decisions.save') }}</UiButton>
+        </div>
+      </form>
+    </ViewState>
+  </CustomSettingsCard>
 </template>

@@ -83,7 +83,7 @@ test('a round is started with two models and shows as running', async ({ page })
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByRole('link', { name: 'Open settings' })).toHaveAttribute(
     'href',
-    '/en-US/settings#opinions',
+    '/en-US/settings?tab=work#opinions',
   )
   await expect(dialog.getByRole('group')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Add model' }).click()

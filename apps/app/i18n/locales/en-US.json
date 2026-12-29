@@ -699,10 +699,7 @@
     }
   },
   "settings": {
-    "account": "Account",
     "tabs": {
-      "label": "Settings sections",
-      "general": "General",
       "work": "Work",
       "orchestrator": "Orchestrator",
       "usage": "Usage",
@@ -753,10 +750,6 @@
           "hint": "Choose the project that gets a new task when an agent would like a new or better skill, for example one for a test setup it had to work out on its own. With no project, the idea stays a comment on the task."
         }
       }
-    },
-    "appearance": {
-      "title": "Appearance",
-      "text": "Choose the language and the color mode of the app. Both are remembered in this browser, and the account menu in the sidebar offers the same two choices."
     },
     "tokens": {
       "title": "API tokens",
@@ -835,7 +828,6 @@
     "notifications": {
       "orchestrator": "Also notify me about what is with the orchestrator, and runners that are not ready or not connected",
       "orchestratorText": "What is with the orchestrator goes to your webhook only, without a push. Runners that are not ready or not connected send a push too.",
-      "title": "Notifications",
       "text": "Choose where windkraft tells you that a task waits for you or is done. Every task also appears in the inbox, whatever you choose here.",
       "webhook": {
         "title": "Webhook",
@@ -2991,7 +2983,7 @@
       "slots": "Slots"
     },
     "settings": {
-      "text": "Choose who runs the orchestrator and what it may do. Every action is logged with its reason.",
+      "text": "Choose who runs the orchestrator. Every action is logged with its reason.",
       "mode": "Mode",
       "modeHint": "Choose \"Built in\" to let an agent of this installation answer the chat, or \"Outside session\" to let a session with the token work, which waits with windkraft orchestrator wait. With \"Off\" nothing runs, and a text on the start page becomes a task.",
       "saved": "Orchestrator saved",

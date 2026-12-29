@@ -244,8 +244,8 @@ test.describe('orchestrator', () => {
   })
 
   test('a person sets whether the orchestrator may ask several models', async ({ page }) => {
-    await page.goto('/en-US/settings?tab=orchestrator')
-    const opinions = page.getByLabel('Ask several models for their view')
+    await page.goto('/en-US/settings?tab=work#orchestrator-authority')
+    const opinions = page.locator('#orchestrator-authority').getByLabel('Ask several models for their view')
     await expect(opinions).toHaveValue('ask')
     await saveOrchestrator(page, () => opinions.selectOption('never'))
     await page.reload()

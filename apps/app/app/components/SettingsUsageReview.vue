@@ -62,51 +62,49 @@ async function save() {
 </script>
 
 <template>
-  <UiCard data-testid="settings-usage-review">
-    <UiCardHeader>
-      <h2 class="leading-none font-semibold">{{ t('settings.usageReview.title') }}</h2>
-      <UiCardDescription>{{ t('settings.usageReview.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent>
-      <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-        <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
-          <UiAlert v-if="failure" variant="destructive" role="alert">
-            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-          </UiAlert>
-          <div class="flex items-center gap-2">
-            <UiSwitch :id="weeklyId" :model-value="weekly" @update:model-value="setWeekly(Boolean($event))" />
-            <UiLabel :for="weeklyId">{{ t('settings.usageReview.weekly') }}</UiLabel>
-          </div>
-          <div class="flex items-center gap-2">
-            <UiSwitch
-              :id="ownId"
-              :model-value="choice !== null"
-              @update:model-value="
-                setChoice($event ? { provider: 'claude', account: '', model: '', thinking: '' } : null)
-              "
-            />
-            <UiLabel :for="ownId">{{ t('settings.usageReview.own') }}</UiLabel>
-          </div>
-          <p v-if="choice === null" class="text-sm text-muted-foreground">
-            {{ t('settings.usageReview.ownHint') }}
-          </p>
-          <RunChoiceFields
-            v-else
-            prefix="usage_review.run"
-            :model-value="choice"
-            :accounts="accounts"
-            :known-models="providers.data.value?.known_models ?? {}"
-            :thinking-levels="providers.data.value?.thinking_levels ?? {}"
-            :errors="errors"
-            @update:model-value="setChoice"
+  <CustomSettingsCard
+    data-testid="settings-usage-review"
+    :title="t('settings.usageReview.title')"
+    :description="t('settings.usageReview.text')"
+  >
+    <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
+      <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
+        <UiAlert v-if="failure" variant="destructive" role="alert">
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+        </UiAlert>
+        <div class="flex items-center gap-2">
+          <UiSwitch :id="weeklyId" :model-value="weekly" @update:model-value="setWeekly(Boolean($event))" />
+          <UiLabel :for="weeklyId">{{ t('settings.usageReview.weekly') }}</UiLabel>
+        </div>
+        <div class="flex items-center gap-2">
+          <UiSwitch
+            :id="ownId"
+            :model-value="choice !== null"
+            @update:model-value="
+              setChoice($event ? { provider: 'claude', account: '', model: '', thinking: '' } : null)
+            "
           />
-          <div>
-            <UiButton type="submit" :disabled="busy || !settings.data.value">{{
-              t('settings.usageReview.save')
-            }}</UiButton>
-          </div>
-        </form>
-      </ViewState>
-    </UiCardContent>
-  </UiCard>
+          <UiLabel :for="ownId">{{ t('settings.usageReview.own') }}</UiLabel>
+        </div>
+        <p v-if="choice === null" class="text-sm text-muted-foreground">
+          {{ t('settings.usageReview.ownHint') }}
+        </p>
+        <RunChoiceFields
+          v-else
+          prefix="usage_review.run"
+          :model-value="choice"
+          :accounts="accounts"
+          :known-models="providers.data.value?.known_models ?? {}"
+          :thinking-levels="providers.data.value?.thinking_levels ?? {}"
+          :errors="errors"
+          @update:model-value="setChoice"
+        />
+        <div>
+          <UiButton type="submit" :disabled="busy || !settings.data.value">{{
+            t('settings.usageReview.save')
+          }}</UiButton>
+        </div>
+      </form>
+    </ViewState>
+  </CustomSettingsCard>
 </template>

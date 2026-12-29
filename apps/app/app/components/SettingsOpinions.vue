@@ -50,32 +50,26 @@ async function save() {
 </script>
 
 <template>
-  <UiCard>
-    <UiCardHeader>
-      <h2 class="leading-none font-semibold">{{ t('settings.opinions.title') }}</h2>
-      <UiCardDescription>{{ t('settings.opinions.text') }}</UiCardDescription>
-      <UiCardDescription data-testid="opinions-auto">{{ t('settings.opinions.auto') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent>
-      <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-        <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
-          <UiAlert v-if="failure" variant="destructive" role="alert">
-            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-          </UiAlert>
-          <ViewState v-if="models.length === 0" status="empty" :empty-text="t('settings.opinions.none')" />
-          <OpinionModels
-            :model-value="models"
-            field="opinion_runs"
-            :errors="errors"
-            @update:model-value="change"
-          />
-          <div>
-            <UiButton type="submit" :disabled="busy || !settings.data.value">{{
-              t('settings.opinions.save')
-            }}</UiButton>
-          </div>
-        </form>
-      </ViewState>
-    </UiCardContent>
-  </UiCard>
+  <CustomSettingsCard :title="t('settings.opinions.title')" :description="t('settings.opinions.text')">
+    <UiCardDescription data-testid="opinions-auto">{{ t('settings.opinions.auto') }}</UiCardDescription>
+    <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
+      <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
+        <UiAlert v-if="failure" variant="destructive" role="alert">
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+        </UiAlert>
+        <ViewState v-if="models.length === 0" status="empty" :empty-text="t('settings.opinions.none')" />
+        <OpinionModels
+          :model-value="models"
+          field="opinion_runs"
+          :errors="errors"
+          @update:model-value="change"
+        />
+        <div>
+          <UiButton type="submit" :disabled="busy || !settings.data.value">{{
+            t('settings.opinions.save')
+          }}</UiButton>
+        </div>
+      </form>
+    </ViewState>
+  </CustomSettingsCard>
 </template>

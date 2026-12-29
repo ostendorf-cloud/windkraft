@@ -18,7 +18,7 @@ This list of German words holds for the app, the landing page and the docs.
 | chart                                                    | Diagramm (das)                     |                                                                     |
 | check (CI check on GitHub)                               | Check (der)                        | Also "Roter Check".                                                 |
 | check (workflow step, host, usage)                       | Prüfung (die)                      | "Verbrauchsprüfung", "Prüfung des Hosts".                           |
-| color mode                                               | Darstellung (die)                  | The settings card is "Sprache und Darstellung".                     |
+| color mode                                               | Darstellung (die)                  | The settings card is "Darstellung".                                 |
 | create                                                   | anlegen                            | Tokens are "erstellt", keys and secrets "erzeugt".                  |
 | disk                                                     | Festplatte (die)                   |                                                                     |
 | external session                                         | externe Sitzung                    |                                                                     |

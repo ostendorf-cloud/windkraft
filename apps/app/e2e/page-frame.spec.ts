@@ -120,7 +120,9 @@ function parts(page: Page, { action, filter, back, intro }: Parts) {
 
 async function open(page: Page, entry: Parts) {
   await page.goto(`/en-US${entry.path}`)
-  await expect(page.getByTestId('page-frame')).toHaveAttribute('aria-busy', 'false')
+  if (entry === pages.settings)
+    await expect(page.getByRole('navigation', { name: 'Settings groups' })).toBeVisible()
+  else await expect(page.getByTestId('page-frame')).toHaveAttribute('aria-busy', 'false')
   const found = parts(page, entry)
   for (const part of Object.values(found)) if (part) await expect(part).toBeVisible()
   return found

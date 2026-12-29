@@ -154,7 +154,7 @@ test('the state line says what the orchestrator does', async ({ page, request })
     state.getByRole('link', { name: 'Open the settings' }),
     page.locator('form').getByRole('link', { name: 'Open the settings' }),
   ])
-    await expect(link).toHaveAttribute('href', '/en-US/settings#orchestrator')
+    await expect(link).toHaveAttribute('href', '/en-US/settings?tab=orchestrator#orchestrator')
   await expect(page.getByRole('button', { name: 'What did you mean?' })).toHaveCount(0)
 })
 

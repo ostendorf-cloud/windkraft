@@ -22,7 +22,7 @@ test.describe('the settings', () => {
     expect(await accessibilityFindings(page)).toEqual([])
     await expect(page.getByRole('link', { name: 'Open settings' })).toHaveAttribute(
       'href',
-      '/en-US/settings#orchestrator',
+      '/en-US/settings?tab=orchestrator#orchestrator',
     )
     await page.getByRole('link', { name: 'Open settings' }).click()
 
