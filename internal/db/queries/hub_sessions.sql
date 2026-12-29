@@ -46,7 +46,7 @@ SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_co
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
        usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
        skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash,
-       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, warning_tokens_used, stopped_by_token_limit
+       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, warning_tokens_used, stopped_by_token_limit, (SELECT s.agent_type FROM sessions s WHERE s.id=runs.session_id) AS agent_type
 FROM runs
 WHERE session_id = ANY(@session_ids::uuid[])
 ORDER BY session_id, attempt;
@@ -57,9 +57,9 @@ SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_co
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
        usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
        skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash,
-       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, warning_tokens_used, stopped_by_token_limit
+       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, warning_tokens_used, stopped_by_token_limit, (SELECT s.agent_type FROM sessions s WHERE s.id=runs.session_id) AS agent_type
 FROM runs
-WHERE id = @id;
+WHERE runs.id = @id;
 
 -- The projects of sessions. A session of a task has the project of the task, so
 -- has a run of an opinion round and an old turn of a chat. A sorting has that of

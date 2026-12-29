@@ -39,9 +39,10 @@ func TestSchedulerStopsATaskAtItsLimits(t *testing.T) {
 		limits map[string]any
 		detail string
 	}{
-		"runs": {map[string]any{"runs": 1, "cost_usd": nil, "run_seconds": nil}, "The task used 1 of 1 runs."},
-		"cost": {map[string]any{"runs": nil, "cost_usd": 2, "run_seconds": nil}, "The task cost an estimated $2.50 of $2.00."},
-		"time": {map[string]any{"runs": nil, "cost_usd": nil, "run_seconds": 120}, "The task ran for 2m 30s of 2m 00s."},
+		"tokens": {map[string]any{"runs": nil, "cost_usd": nil, "run_seconds": nil, "tokens": 7}, "The task used 7 of 7 weighted tokens."},
+		"runs":   {map[string]any{"runs": 1, "cost_usd": nil, "run_seconds": nil}, "The task used 1 of 1 runs."},
+		"cost":   {map[string]any{"runs": nil, "cost_usd": 2, "run_seconds": nil}, "The task cost an estimated $2.50 of $2.00."},
+		"time":   {map[string]any{"runs": nil, "cost_usd": nil, "run_seconds": 120}, "The task ran for 2m 30s of 2m 00s."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -256,5 +257,39 @@ func TestTaskLimitsUpdate(t *testing.T) {
 		{"cost_usd": 0.0000001, "runs": nil, "run_seconds": nil},
 	} {
 		expectProblem(t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"limits": limits}), http.StatusBadRequest, gen.ValidationFailed)
+	}
+}
+
+func TestTokenStopAndLateUsage(t *testing.T) {
+	t.Parallel()
+	for _, live := range []bool{true, false} {
+		e, project, _ := reportsEnv(t)
+		settings := settingsBody(nil, nil, nil)
+		settings["run_warning_tokens"], settings["run_stop_tokens"] = 5, 10
+		decode[gen.Settings](t, e.do(http.MethodPut, "/settings", settings), http.StatusOK)
+		task, start := e.running(project.Id)
+		if start.RunStopTokens != 10 || start.CommandOutputChars != 30000 {
+			t.Fatal("missing snapshot")
+		}
+		e.exec("UPDATE runs SET usage_requests=1, usage_input_tokens=10,usage_cache_creation_tokens=0,usage_cache_read_tokens=0,usage_output_tokens=0,usage_costed_requests=0,usage_cost_micros=0 WHERE id=$1", start.RunID)
+		result := `{"outcome":"questions","comment":"Who?","questions":[{"id":"q","title":"Who","body":"Who?"}]}`
+		fin := engine.RunFinished{StoppedByTokenLimit: live, Result: &result}
+		for range 2 {
+			if err := e.run(fin, start.RunID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := e.getTask(task.Id)
+		if live {
+			if got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReasonLimitReached {
+				t.Fatalf("expected limit, got %v %v", got.State, got.AttentionDetail)
+			}
+			var stopped bool
+			if err := e.pool.QueryRow(t.Context(), "SELECT state='stopped' AND failure IS NULL AND stopped_by_token_limit FROM runs WHERE id=$1", start.RunID).Scan(&stopped); err != nil || !stopped {
+				t.Fatalf("stop %v %v", stopped, err)
+			}
+		} else if stepOf(got) != "answers" {
+			t.Fatalf("late usage lost outcome: %s %v", stepOf(got), got.AttentionDetail)
+		}
 	}
 }

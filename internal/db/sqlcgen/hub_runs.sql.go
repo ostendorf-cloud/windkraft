@@ -295,6 +295,44 @@ func (q *Queries) MarkRunFinishedReceived(ctx context.Context, arg MarkRunFinish
 	return err
 }
 
+const recordTokenStop = `-- name: RecordTokenStop :exec
+UPDATE runs SET stopped_by_token_limit=true WHERE id = $1
+`
+
+func (q *Queries) RecordTokenStop(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, recordTokenStop, id)
+	return err
+}
+
+const recordTokenWarning = `-- name: RecordTokenWarning :one
+UPDATE runs r SET warning_tokens_used = $1::bigint
+FROM sessions s JOIN tasks t ON s.task_id=t.id
+WHERE r.session_id=s.id AND r.id = $2 AND t.current_run_id=r.id
+AND t.lease = $3 AND s.runner_id = $4 AND s.agent_type='claude'
+AND r.ended_at IS NULL AND r.warning_tokens_used IS NULL
+AND r.run_warning_tokens > 0 AND $1 >= r.run_warning_tokens
+RETURNING t.id
+`
+
+type RecordTokenWarningParams struct {
+	Used     int64
+	RunID    uuid.UUID
+	Lease    int64
+	RunnerID uuid.UUID
+}
+
+func (q *Queries) RecordTokenWarning(ctx context.Context, arg RecordTokenWarningParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, recordTokenWarning,
+		arg.Used,
+		arg.RunID,
+		arg.Lease,
+		arg.RunnerID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const setCheckLimit = `-- name: SetCheckLimit :one
 UPDATE checks c
 SET limited_until = $1::timestamptz, limit_waited_seconds = GREATEST(c.limit_waited_seconds, $2::int), updated_at = now()

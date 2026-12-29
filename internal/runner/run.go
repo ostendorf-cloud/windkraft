@@ -53,6 +53,7 @@ const (
 	stopServer
 	stopShutdown
 	stopOutput
+	stopTokens
 )
 
 const (
@@ -65,6 +66,7 @@ const (
 // run is one run of an agent: its output, its state and its final frame.
 type run struct {
 	skillFiles            map[string]string
+	warning               atomic.Int64
 	pushURL               string
 	id, taskID, sessionID uuid.UUID
 	// initiativeID is set instead of taskID for a turn of an initiative.
@@ -608,7 +610,10 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	run.mu.Lock()
 	run.meta = meta // the final frame says what the run started with
 	run.mu.Unlock()
-	fin := wire.Finished{TimedOut: meta.TimedOut, Stopped: meta.Stopped}
+	fin := wire.Finished{TimedOut: meta.TimedOut, Stopped: meta.Stopped, StoppedByTokenLimit: meta.StoppedByTokenLimit, WarningTokensUsed: meta.WarningTokensUsed}
+	if meta.StoppedByTokenLimit {
+		valid = false
+	}
 	if valid {
 		redacted := run.redact(wire.PlaceResult, *result)
 		fin.Result = &redacted
@@ -638,7 +643,7 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 			}
 		}
 	}
-	if valid {
+	if valid || meta.StoppedByTokenLimit {
 		problem := "the branch of the task is unknown, it was not pushed"
 		if known {
 			if !haveMeta || meta.DefaultBranch == "" {
@@ -646,6 +651,10 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 				meta = runMeta{Push: true, DefaultBranch: base, StartHead: meta.StartHead}
 			}
 			problem = r.deliver(ctx, run, ref.TaskID, branch, meta, fin.Result, &fin)
+		}
+		if problem == "" && meta.StoppedByTokenLimit {
+			run.finish(fin)
+			return
 		}
 		if problem != "" {
 			msg += "; " + problem
@@ -1032,7 +1041,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	if prep.ReadonlyDir != "" {
 		addDirs = append(addDirs, prep.ReadonlyDir)
 	}
-	spec := agent.Spec{Model: f.Model, Thinking: f.Thinking, SessionID: uuid.NewString(), AddDirs: addDirs}
+	spec := agent.Spec{CommandOutputChars: f.CommandOutputChars, Model: f.Model, Thinking: f.Thinking, SessionID: uuid.NewString(), AddDirs: addDirs}
 	headless, isHeadless := adapter.(agent.Headless)
 	terminal, isTerminal := adapter.(agent.Terminal)
 	// A headless agent resumes with the ID it reported itself. Another agent resumes only when it takes the
@@ -1055,9 +1064,9 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	run.oomKills, run.oomKnown = r.o.OOMKills()
 	began := r.o.Now()
 	out, ps, err := r.launch(ctx, run, f, adapter, prep, box, spec, prior)
-	if err == nil && spec.Resume && !out.stood && out.tell == nil && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
+	if err == nil && spec.Resume && !out.tokenStop && !out.stood && out.tell == nil && r.resumeFailed(run, out, ps, prep, r.o.Now().Sub(began)) {
 		run.log.Warn("the resumed agent session ended at once without a result, starting a fresh session")
-		spec = agent.Spec{Model: f.Model, Thinking: f.Thinking, SessionID: uuid.NewString(), AddDirs: addDirs}
+		spec = agent.Spec{CommandOutputChars: f.CommandOutputChars, Model: f.Model, Thinking: f.Thinking, SessionID: uuid.NewString(), AddDirs: addDirs}
 		began, prior = r.o.Now(), nil
 		out, ps, err = r.launch(ctx, run, f, adapter, prep, box, spec, prior)
 	}
@@ -1433,6 +1442,20 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 			run.log.Warn("the agent runs without usage collection", "error", err.Error())
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
+			if f.AgentType == gen.Claude && f.TaskID != uuid.Nil {
+				sink.out.mu.Lock()
+				sink.out.warning, sink.out.stop = f.RunWarningTokens, f.RunStopTokens
+				sink.out.notify = func(used int64, stop bool) {
+					first := used > 0 && run.warning.CompareAndSwap(0, used)
+					if stop {
+						run.requestStop(stopTokens)
+					}
+					if first {
+						r.emit(wire.TokenWarning{Type: wire.TypeTokenWarning, RunID: f.RunID, Lease: f.Lease, Used: used}, uuid.Nil)
+					}
+				}
+				sink.out.mu.Unlock()
+			}
 			telemetry = adapter.TelemetryEnv(sink.Endpoint())
 			if len(telemetry) > 0 {
 				run.keepMeta(func(m *runMeta) { m.SkillsCollected = true })
@@ -1440,6 +1463,14 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		}
 	}
 	env := loginEnv(adapter, agentEnv(base, allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, telemetry...))
+	if f.AgentType == gen.Opencode && f.CommandOutputChars > 0 {
+		var configErr error
+		env, configErr = openCodeOutput(env, f.CommandOutputChars)
+		if configErr != nil {
+			done()
+			return nil, nil, configErr
+		}
+	}
 	env = hookEnv(env, prep.HooksDir)
 	var cmd *boundary.Command
 	var err error
@@ -1653,6 +1684,7 @@ func (r *Runner) watchStartup(run *run, terminal agent.Terminal, sw *startupWatc
 }
 
 type outcome struct {
+	tokenStop  bool
 	signedOut  bool
 	failed     bool
 	timedOut   bool
@@ -1697,6 +1729,7 @@ func (r *Runner) monitor(run *run, f *wire.Start, terminal agent.Terminal, cmd *
 			out.timedOut = true
 			run.log.Warn("run timed out, ending the agent")
 		case <-run.stopCh:
+			out.tokenStop = run.stopReason() == stopTokens
 			out.stopped = run.stopReason() == stopServer
 			out.shutdown = run.stopReason() == stopShutdown
 			out.failed = run.stopReason() == stopOutput
@@ -1801,13 +1834,16 @@ func (r *Runner) terminate(cmd *boundary.Command, exitCh <-chan struct{}) {
 
 // report reads the result, pushes the branch and stores the final frame.
 func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.ProcessState, out outcome, prep workspace.Prepared) {
-	fin := wire.Finished{SignedOut: out.signedOut, TimedOut: out.timedOut, Stopped: out.stopped}
+	fin := wire.Finished{StoppedByTokenLimit: out.tokenStop, WarningTokensUsed: run.warning.Load(), SignedOut: out.signedOut, TimedOut: out.timedOut, Stopped: out.stopped}
 	if ps != nil {
 		code := exitCode(ps)
 		fin.ExitCode = &code
 	}
 
 	result, valid, rerr := readResult(prep.ResultFile)
+	if out.tokenStop {
+		result, valid, rerr = nil, false, nil
+	}
 	if out.signedOut && !valid {
 		result = nil
 	}
@@ -1834,12 +1870,13 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		problems = append(problems, out.exitNote)
 	}
 	fin.BranchMoved = r.tipMoved(ctx, run, f.TaskID, run.startHead, f.Branch, f.DefaultBranch)
+	run.meta.StoppedByTokenLimit, run.meta.WarningTokensUsed = out.tokenStop, fin.WarningTokensUsed
 	run.meta.TimedOut, run.meta.Stopped = fin.TimedOut, fin.Stopped
 	run.meta.BranchMoved = fin.BranchMoved != nil && *fin.BranchMoved
 	if err := writeRunMeta(prep.RunDir, run.meta); err != nil {
 		run.log.Warn("keep how the run ended", "error", err)
 	}
-	if valid && f.InitiativeID == uuid.Nil {
+	if (valid || out.tokenStop) && f.InitiativeID == uuid.Nil {
 		if problem := r.deliver(ctx, run, f.TaskID, f.Branch, run.meta, result, &fin); problem != "" {
 			problems = append(problems, problem)
 			result = nil
@@ -1860,7 +1897,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 		fin.UsageLimit = true
 		fin.UsageLimitUtil = out.usageLimit.Until
 	}
-	if !valid && !out.stopped && !out.shutdown && !out.usageLimit.Hit && run.oomKnown {
+	if !valid && !out.tokenStop && !out.stopped && !out.shutdown && !out.usageLimit.Hit && run.oomKnown {
 		// With runs in parallel the runner cannot tell whose process it was.
 		if kills, ok := r.o.OOMKills(); ok && kills > run.oomKills {
 			problems = append(problems, "the kernel killed a process of this runner for lack of memory while the run was active")
@@ -2070,4 +2107,23 @@ func reportCommitSecrets(u *run, err error) {
 			u.caught(wire.PlaceCommit, []secrets.Match{f.Match})
 		}
 	}
+}
+
+func openCodeOutput(env []string, chars int) ([]string, error) {
+	const key = "OPENCODE_CONFIG_CONTENT"
+	config := map[string]json.RawMessage{}
+	if raw := lookupEnv(env)(key); raw != "" && (json.Unmarshal([]byte(raw), &config) != nil || config == nil) {
+		return nil, errors.New("invalid OpenCode configuration")
+	}
+	output := map[string]json.RawMessage{}
+	if raw := config["tool_output"]; raw != nil && (json.Unmarshal(raw, &output) != nil || output == nil) {
+		return nil, errors.New("invalid OpenCode tool output configuration")
+	}
+	output["max_bytes"] = json.RawMessage(fmt.Sprint(chars))
+	config["tool_output"], _ = json.Marshal(output)
+	data, err := json.Marshal(config)
+	if err != nil {
+		return nil, fmt.Errorf("encode OpenCode configuration: %w", err)
+	}
+	return append(slices.DeleteFunc(env, func(v string) bool { return strings.HasPrefix(v, key+"=") }), key+"="+string(data)), nil
 }

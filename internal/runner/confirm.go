@@ -36,11 +36,13 @@ const metaName = "run.json"
 // run, so a restarted runner can still push the branch of a run it finds
 // finished. It holds no brief and no token.
 type runMeta struct {
-	PushState     *pushState    `json:"push_state"`
-	Lease         int64         `json:"lease"`
-	Push          bool          `json:"push"`
-	PushRule      wire.PushRule `json:"push_rule"`
-	DefaultBranch string        `json:"default_branch"`
+	StoppedByTokenLimit bool          `json:"stopped_by_token_limit,omitempty"`
+	WarningTokensUsed   int64         `json:"warning_tokens_used,omitempty"`
+	PushState           *pushState    `json:"push_state"`
+	Lease               int64         `json:"lease"`
+	Push                bool          `json:"push"`
+	PushRule            wire.PushRule `json:"push_rule"`
+	DefaultBranch       string        `json:"default_branch"`
 	// StartHead is the commit of the branch when the run started.
 	StartHead string `json:"start_head,omitempty"`
 	// RepositoryURL is the repository a pull request of the result must be in.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
 	"regexp"
 	"slices"
 	"strings"
@@ -471,6 +472,30 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 				return end("stopped", nil, nil) // Stopped on purpose, for example by a deferral.
 			}
 			return end("stopped", nil, &failure{kind: "runner_error", detail: "The task moved on while the run was alive."})
+		}
+		if current && fin.Lease == row.Lease && !fin.Stopped && run.RunStopTokens != nil && *run.RunStopTokens > 0 && run.UsageRequests != nil {
+			used := usage.StoredWeight(run.UsageInputTokens, run.UsageCacheCreationTokens, run.UsageCacheReadTokens, run.UsageOutputTokens)
+			if used >= *run.RunStopTokens {
+				detail := fmt.Sprintf("Step %s used %d weighted tokens against a run limit of %d.", run.StepKey, used, *run.RunStopTokens)
+				if fin.StoppedByTokenLimit && run.AgentType == "claude" && forced == nil && fin.Error == nil && !fin.TimedOut {
+					if err := q.RecordTokenStop(ctx, runID); err != nil {
+						return fmt.Errorf("record token stop: %w", err)
+					}
+					if err := end("stopped", nil, nil); err != nil {
+						return err
+					}
+					if fin.Pushed != nil && *fin.Pushed {
+						detail += " The branch was pushed."
+					} else {
+						detail += " No push was confirmed."
+					}
+					detail += " Check the work and adjust the limits before retrying."
+					return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunStopped, Reason: ReasonLimitReached, Detail: detail, RunID: &runID})
+				}
+				if err := tx.SystemComment(ctx, row.ID, row.ProjectID, "run_token_limit", detail+" Usage was checked at completion."); err != nil {
+					return err
+				}
+			}
 		}
 		if fin.Stopped && !stale {
 			if err := end("stopped", nil, nil); err != nil {

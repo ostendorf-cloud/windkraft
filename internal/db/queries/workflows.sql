@@ -165,3 +165,6 @@ UPDATE workflows w
 SET run_settings = s.run_settings::jsonb, version = w.version + 1, updated_at = now()
 FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@run_settings::text[]) AS run_settings) s
 WHERE w.id = s.id;
+
+-- name: TokenOverrideSettings :many
+SELECT run_settings FROM workflows WHERE run_settings <> '{}'::jsonb;

@@ -66,7 +66,10 @@ type usageSink struct {
 // has seen and keeps the limits of the file. The receiver of an export and the
 // event stream of a headless agent write through it.
 type usageLog struct {
-	log *slog.Logger
+	totals        usage.Report
+	warning, stop int64
+	notify        func(int64, bool)
+	log           *slog.Logger
 
 	mu     sync.Mutex
 	file   *os.File
@@ -89,7 +92,15 @@ func openUsageLog(dir string, log *slog.Logger) (*usageLog, error) {
 // add appends the requests. A request after close is dropped.
 func (l *usageLog) add(events []usage.Event) {
 	l.mu.Lock()
-	defer l.mu.Unlock()
+	var warning int64
+	var stop bool
+	defer func() {
+		cb := l.notify
+		l.mu.Unlock()
+		if cb != nil && (warning > 0 || stop) {
+			cb(warning, stop)
+		}
+	}()
 	if l.closed {
 		return
 	}
@@ -104,6 +115,18 @@ func (l *usageLog) add(events []usage.Event) {
 		}
 		if l.lines >= usageLineLimit {
 			continue
+		}
+		if l.notify != nil {
+			l.totals.Add(e)
+			n := l.totals.WeightedTokens()
+			if l.warning > 0 && n >= l.warning {
+				warning = n
+				l.warning = 0
+			}
+			if l.stop > 0 && n >= l.stop {
+				stop = true
+				l.stop = 0
+			}
 		}
 		line := usageLine{Event: e, SumOnly: l.events >= usage.MaxEvents}
 		if !line.SumOnly {

@@ -382,7 +382,7 @@ func restoreCanceled(ctx context.Context, tx *engine.Tx, l sqlcgen.OrchestratorL
 		return nil, err
 	}
 	if err := q.LinkRestoredTask(ctx, sqlcgen.LinkRestoredTaskParams{
-		ID: row.ID, ParentTaskID: &old.ID, LimitCostMicros: old.LimitCostMicros, LimitRuns: old.LimitRuns, LimitRunSeconds: old.LimitRunSeconds,
+		ID: row.ID, ParentTaskID: &old.ID, LimitCostMicros: old.LimitCostMicros, LimitRuns: old.LimitRuns, LimitRunSeconds: old.LimitRunSeconds, LimitTokens: old.LimitTokens,
 	}); err != nil {
 		return nil, fmt.Errorf("link the new task: %w", err)
 	}

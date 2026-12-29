@@ -16,6 +16,7 @@ import (
 
 // Limits are the limits of a task. A nil value is no limit.
 type Limits struct {
+	Tokens *int64
 	// CostMicros is the estimated cost at list price in millionths of a US dollar.
 	CostMicros *int64
 	// Runs is the number of agent runs of the task, failed ones included.
@@ -28,6 +29,9 @@ type Limits struct {
 // one of the default.
 func Effective(task, def Limits) Limits {
 	out := def
+	if task.Tokens != nil {
+		out.Tokens = task.Tokens
+	}
 	if task.CostMicros != nil {
 		out.CostMicros = task.CostMicros
 	}
@@ -42,6 +46,7 @@ func Effective(task, def Limits) Limits {
 
 // Used is what a task used so far.
 type Used struct {
+	Tokens     int64
 	Runs       int64
 	CostMicros int64
 	RunSeconds float64
@@ -52,6 +57,7 @@ type LimitKind string
 
 // The limits of a task.
 const (
+	LimitTokens     LimitKind = "tokens"
 	LimitRuns       LimitKind = "runs"
 	LimitCost       LimitKind = "cost"
 	LimitRunSeconds LimitKind = "run_seconds"
@@ -74,7 +80,7 @@ func (s *Store) TaskLimitState(ctx context.Context, taskID uuid.UUID, limits Lim
 	if err != nil {
 		return LimitState{}, fmt.Errorf("sum the usage of the task: %w", err)
 	}
-	return CheckLimits(Used{Runs: row.Runs, CostMicros: row.CostMicros, RunSeconds: row.RunSeconds}, limits), nil
+	return CheckLimits(Used{Tokens: row.Tokens, Runs: row.Runs, CostMicros: row.CostMicros, RunSeconds: row.RunSeconds}, limits), nil
 }
 
 // CheckLimits compares what a task used with its limits.
@@ -90,6 +96,9 @@ func CheckLimits(used Used, limits Limits) LimitState {
 	case limits.RunSeconds != nil && used.RunSeconds >= float64(*limits.RunSeconds):
 		st.Reached, st.Kind = true, LimitRunSeconds
 		st.Detail = fmt.Sprintf("The task ran for %s of %s.", formatSeconds(int64(used.RunSeconds)), formatSeconds(int64(*limits.RunSeconds)))
+	case limits.Tokens != nil && *limits.Tokens > 0 && used.Tokens >= *limits.Tokens:
+		st.Reached, st.Kind = true, LimitTokens
+		st.Detail = fmt.Sprintf("The task used %d of %d weighted tokens.", used.Tokens, *limits.Tokens)
 	}
 	return st
 }

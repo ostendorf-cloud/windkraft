@@ -19,13 +19,18 @@ import (
 // and its time limit. It is stored beside the revisions, so a change of it
 // makes no revision and reaches a running task.
 type RunSetting struct {
+	CommandOutputChars *int   `json:"command_output_chars,omitempty"`
+	RunWarningTokens   *int64 `json:"run_warning_tokens,omitempty"`
+	RunStopTokens      *int64 `json:"run_stop_tokens,omitempty"`
+	TaskLimitTokens    *int64 `json:"task_limit_tokens,omitempty"`
+
 	Run            *gen.RunChoice   `json:"run,omitempty"`
 	Fallbacks      *[]gen.RunChoice `json:"fallbacks,omitempty"`
 	TimeoutSeconds *int             `json:"timeout_seconds,omitempty"`
 }
 
 func (s RunSetting) empty() bool {
-	return s.Run == nil && s.Fallbacks == nil && s.TimeoutSeconds == nil
+	return s.CommandOutputChars == nil && s.RunWarningTokens == nil && s.RunStopTokens == nil && s.TaskLimitTokens == nil && s.Run == nil && s.Fallbacks == nil && s.TimeoutSeconds == nil
 }
 
 // RunSettings are the run settings of a workflow by step key.
@@ -84,6 +89,14 @@ func splitSteps(steps []gen.Step, release map[string]int) ([]gen.Step, RunSettin
 		if s.Agent != nil {
 			a := *s.Agent
 			setting := RunSetting{Run: a.Run, Fallbacks: a.Fallbacks}
+			setting.CommandOutputChars = a.CommandOutputChars
+			a.CommandOutputChars = nil
+			setting.RunWarningTokens = a.RunWarningTokens
+			a.RunWarningTokens = nil
+			setting.RunStopTokens = a.RunStopTokens
+			a.RunStopTokens = nil
+			setting.TaskLimitTokens = a.TaskLimitTokens
+			a.TaskLimitTokens = nil
 			limit := a.TimeoutSeconds
 			a.Run, a.Fallbacks, a.TimeoutSeconds = nil, nil, nil
 			if release != nil {
@@ -117,6 +130,10 @@ func mergeSteps(text []gen.Step, settings RunSettings) []gen.Step {
 	for i, s := range text {
 		if v, ok := settings[s.Key]; ok && s.Agent != nil {
 			a := *s.Agent
+			a.CommandOutputChars = v.CommandOutputChars
+			a.RunWarningTokens = v.RunWarningTokens
+			a.RunStopTokens = v.RunStopTokens
+			a.TaskLimitTokens = v.TaskLimitTokens
 			a.Run, a.Fallbacks = v.Run, v.Fallbacks
 			if v.TimeoutSeconds != nil {
 				a.TimeoutSeconds = v.TimeoutSeconds

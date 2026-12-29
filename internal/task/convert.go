@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 
 	"github.com/google/uuid"
 
@@ -267,10 +268,14 @@ func load(ctx context.Context, svc *engine.Service, q *sqlcgen.Queries, id uuid.
 	if err != nil {
 		return gen.Task{}, fmt.Errorf("sum the usage: %w", err)
 	}
-	own := usagestore.Limits{CostMicros: t.LimitCostMicros, Runs: t.LimitRuns, RunSeconds: t.LimitRunSeconds}
-	def := usagestore.Limits{CostMicros: settings.TaskLimitCostMicros, Runs: settings.TaskLimitRuns, RunSeconds: settings.TaskLimitRunSeconds}
+	tokens, err := workflow.TaskAllowance(ctx, q, t, settings)
+	if err != nil {
+		return gen.Task{}, err
+	}
+	own := usagestore.Limits{Tokens: t.LimitTokens, CostMicros: t.LimitCostMicros, Runs: t.LimitRuns, RunSeconds: t.LimitRunSeconds}
+	def := usagestore.Limits{Tokens: tokens, CostMicros: settings.TaskLimitCostMicros, Runs: settings.TaskLimitRuns, RunSeconds: settings.TaskLimitRunSeconds}
 	limits := usagestore.LimitsToAPI(own)
-	effective := usagestore.LimitsEffectiveToAPI(usagestore.Effective(own, def), usagestore.Used{Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds})
+	effective := usagestore.LimitsEffectiveToAPI(usagestore.Effective(own, def), usagestore.Used{Tokens: sums.Tokens, Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds})
 	out.Limits, out.LimitsEffective = &limits, &effective
 	if err := fillHandover(ctx, q, t, &out); err != nil {
 		return gen.Task{}, err

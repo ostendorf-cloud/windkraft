@@ -273,7 +273,7 @@ func valuesOf(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, b gen.T
 }
 
 func ownLimits(row sqlcgen.Task) usagestore.Limits {
-	return usagestore.Limits{CostMicros: row.LimitCostMicros, Runs: row.LimitRuns, RunSeconds: row.LimitRunSeconds}
+	return usagestore.Limits{Tokens: row.LimitTokens, CostMicros: row.LimitCostMicros, Runs: row.LimitRuns, RunSeconds: row.LimitRunSeconds}
 }
 
 func finished(state string) bool { return state == engine.StateDone || state == engine.StateCanceled }
@@ -359,7 +359,24 @@ func checkRaise(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, to ge
 	def := usagestore.Limits{CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds}
 	old := usagestore.Effective(ownLimits(row), def)
 	next := usagestore.Effective(usagestore.LimitsFromAPI(to), def)
-	if !raises(compare(old.CostMicros, next.CostMicros), compare(old.Runs, next.Runs), compare(old.RunSeconds, next.RunSeconds)) {
+	old.Tokens, err = workflow.TaskAllowance(ctx, q, row, s)
+	if err != nil {
+		return err
+	}
+	if len(to.Tokens) > 0 {
+		row.LimitTokens = next.Tokens
+	}
+	next.Tokens, err = workflow.TaskAllowance(ctx, q, row, s)
+	if err != nil {
+		return err
+	}
+	if old.Tokens != nil && *old.Tokens == 0 {
+		old.Tokens = nil
+	}
+	if next.Tokens != nil && *next.Tokens == 0 {
+		next.Tokens = nil
+	}
+	if !raises(compare(old.Tokens, next.Tokens), compare(old.CostMicros, next.CostMicros), compare(old.Runs, next.Runs), compare(old.RunSeconds, next.RunSeconds)) {
 		return closed("The orchestrator only raises or removes a limit.")
 	}
 	return nil

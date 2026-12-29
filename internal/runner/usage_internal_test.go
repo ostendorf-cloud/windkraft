@@ -364,3 +364,41 @@ func TestFinishKeepsTheEventsOfASmallFrame(t *testing.T) {
 		t.Fatalf("kept frame %s (%v)", data, err)
 	}
 }
+
+func TestTokenCrossingCountsUniqueSumOnlyRequests(t *testing.T) {
+	t.Parallel()
+	l, err := openUsageLog(t.TempDir(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(l.close)
+	l.events = usage.MaxEvents
+	l.warning, l.stop = 6, 10
+	count := 0
+	l.notify = func(n int64, stop bool) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		count++
+		if n != 10 || !stop {
+			t.Errorf("warning %d stop %v", n, stop)
+		}
+	}
+	a := usage.Event{RequestID: "first", OutputTokens: 1}
+	l.add([]usage.Event{a, a})
+	if count != 0 {
+		t.Fatal("duplicate triggered a stop")
+	}
+	l.add([]usage.Event{{RequestID: "second", OutputTokens: 1}})
+	l.add([]usage.Event{{RequestID: "third", OutputTokens: 1}})
+	if count != 1 {
+		t.Errorf("got %d signals", count)
+	}
+}
+
+func TestOpenCodeOutputPreservesSettings(t *testing.T) {
+	t.Parallel()
+	env, err := openCodeOutput([]string{`OPENCODE_CONFIG_CONTENT={"theme":"dark","tool_output":{"max_lines":30}}`}, 4000)
+	if err != nil || lookupEnv(env)("OPENCODE_CONFIG_CONTENT") != `{"theme":"dark","tool_output":{"max_bytes":4000,"max_lines":30}}` {
+		t.Fatalf("%v %v", env, err)
+	}
+}

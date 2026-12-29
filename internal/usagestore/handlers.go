@@ -4,9 +4,11 @@ package usagestore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -134,6 +136,9 @@ func optMicros(v *float64) *int64 {
 // LimitsToAPI converts limits to the contract.
 func LimitsToAPI(l Limits) gen.TaskLimits {
 	out := gen.TaskLimits{CostUsd: optUSD(l.CostMicros)}
+	if l.Tokens != nil {
+		out.Tokens = json.RawMessage(strconv.FormatInt(*l.Tokens, 10))
+	}
 	if l.Runs != nil {
 		v := int(*l.Runs)
 		out.Runs = &v
@@ -148,6 +153,9 @@ func LimitsToAPI(l Limits) gen.TaskLimits {
 // LimitsFromAPI converts limits of the contract.
 func LimitsFromAPI(l gen.TaskLimits) Limits {
 	out := Limits{CostMicros: optMicros(l.CostUsd)}
+	if len(l.Tokens) > 0 {
+		_ = json.Unmarshal(l.Tokens, &out.Tokens)
+	}
 	if l.Runs != nil {
 		v := int32(*l.Runs) //nolint:gosec // The contract bounds it to 100000.
 		out.Runs = &v
@@ -164,6 +172,10 @@ func LimitsFromAPI(l gen.TaskLimits) Limits {
 // contract. The field is the prefix of the three fields.
 func ValidateLimits(prefix string, l gen.TaskLimits) []gen.FieldError {
 	var out []gen.FieldError
+	var tokens *int64
+	if len(l.Tokens) > 0 && (json.Unmarshal(l.Tokens, &tokens) != nil || tokens != nil && *tokens < 0) {
+		out = append(out, problem.Field(prefix+".tokens", gen.OutOfRange))
+	}
 	if l.CostUsd != nil && toMicros(*l.CostUsd) <= 0 {
 		out = append(out, problem.Field(prefix+".cost_usd", gen.OutOfRange))
 	}
@@ -179,7 +191,13 @@ func ValidateLimits(prefix string, l gen.TaskLimits) []gen.FieldError {
 // LimitsEffectiveToAPI converts the limits that apply with what a task used.
 func LimitsEffectiveToAPI(l Limits, used Used) gen.TaskLimitsEffective {
 	base := LimitsToAPI(l)
+	var reached *string
+	if st := CheckLimits(used, l); st.Reached {
+		k := string(st.Kind)
+		reached = &k
+	}
 	return gen.TaskLimitsEffective{
+		Tokens: l.Tokens, UsedTokens: &used.Tokens, Reached: reached,
 		CostUsd: base.CostUsd, Runs: base.Runs, RunSeconds: base.RunSeconds,
 		UsedCostUsd: usd(used.CostMicros), UsedRuns: used.Runs, UsedRunSeconds: int64(used.RunSeconds),
 	}

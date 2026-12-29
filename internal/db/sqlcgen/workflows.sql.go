@@ -647,6 +647,30 @@ func (q *Queries) SetWorkflowRevision(ctx context.Context, arg SetWorkflowRevisi
 	return err
 }
 
+const tokenOverrideSettings = `-- name: TokenOverrideSettings :many
+SELECT run_settings FROM workflows WHERE run_settings <> '{}'::jsonb
+`
+
+func (q *Queries) TokenOverrideSettings(ctx context.Context) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, tokenOverrideSettings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := [][]byte{}
+	for rows.Next() {
+		var run_settings []byte
+		if err := rows.Scan(&run_settings); err != nil {
+			return nil, err
+		}
+		items = append(items, run_settings)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateWorkflow = `-- name: UpdateWorkflow :exec
 UPDATE workflows
 SET name = $1, run_settings = $2, revision_id = COALESCE($3, revision_id),

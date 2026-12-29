@@ -54,6 +54,7 @@ const (
 	TypeWelcome           = "welcome"
 	TypeHeartbeat         = "heartbeat"
 	TypeStart             = "start"
+	TypeTokenWarning      = "token_warning"
 	TypeStarted           = "started"
 	TypeRefused           = "refused"
 	TypeReady             = "ready"
@@ -234,6 +235,11 @@ type Metrics struct {
 // initiative, exactly one: a turn of an initiative has no repository, no task
 // number and no default branch.
 type Start struct {
+	CommandOutputChars int   `json:"command_output_chars,omitempty"`
+	RunWarningTokens   int64 `json:"run_warning_tokens,omitempty"`
+	RunStopTokens      int64 `json:"run_stop_tokens,omitempty"`
+	TaskLimitTokens    int64 `json:"task_limit_tokens,omitempty"`
+
 	Type         string    `json:"type"`
 	RunID        uuid.UUID `json:"run_id"`
 	SessionID    uuid.UUID `json:"session_id"`
@@ -531,9 +537,11 @@ const MaxRefusedReason = 2000
 
 // Finished tells that a run ended.
 type Finished struct {
-	SignedOut bool      `json:"signed_out,omitempty"`
-	Type      string    `json:"type"`
-	RunID     uuid.UUID `json:"run_id"`
+	WarningTokensUsed   int64     `json:"warning_tokens_used,omitempty"`
+	StoppedByTokenLimit bool      `json:"stopped_by_token_limit,omitempty"`
+	SignedOut           bool      `json:"signed_out,omitempty"`
+	Type                string    `json:"type"`
+	RunID               uuid.UUID `json:"run_id"`
 	// Lease is the lease of the start frame. The server drops a result of a
 	// lower lease than the lease of the task.
 	Lease          int64      `json:"lease"`
@@ -1055,4 +1063,12 @@ func (c *Check) Validate() error {
 		errs = append(errs, fmt.Errorf("unknown action %q", c.Action))
 	}
 	return errors.Join(errs...)
+}
+
+// TokenWarning reports the first crossing of a run warning.
+type TokenWarning struct {
+	Type  string    `json:"type"`
+	RunID uuid.UUID `json:"run_id"`
+	Lease int64     `json:"lease"`
+	Used  int64     `json:"used"`
 }

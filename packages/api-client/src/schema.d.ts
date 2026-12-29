@@ -9543,6 +9543,16 @@ export interface components {
              */
             lease?: number;
         };
+        RunnerTokenWarning: {
+            /** @enum {string} */
+            type: "token_warning";
+            /** Format: uuid */
+            run_id: string;
+            /** Format: int64 */
+            lease: number;
+            /** Format: int64 */
+            used: number;
+        };
         RunnerFinished: {
             /** Format: int64 */
             warning_tokens_used?: number | null;

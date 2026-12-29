@@ -49,7 +49,7 @@ GROUP BY s.runner_id, s.agent_type, s.account;
 -- same place, tasks that ran before come first (not_ran is false for them).
 WITH w AS (
     SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
-           t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
+           t.limit_cost_micros, t.limit_runs, t.limit_run_seconds, t.limit_tokens,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
            (CASE WHEN t.priority_rank = 0 THEN -1 ELSE g.group_number + t.priority_rank - 2 END)::int AS place,
            COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id, p.repository_url
@@ -60,7 +60,7 @@ WITH w AS (
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
 SELECT id, number, project_id, runner_id, step_key, place, created_at, created_by, not_ran, revision_id,
-       limit_cost_micros, limit_runs, limit_run_seconds, repository_url
+       limit_cost_micros, limit_runs, limit_run_seconds, limit_tokens, repository_url
 FROM w
 WHERE (place, not_ran, created_at, id) > (@after_place::int, @after_not_ran::boolean, @after_created::timestamptz, @after_id::uuid)
 ORDER BY place, not_ran, created_at, id
@@ -178,7 +178,7 @@ VALUES (@session_id, @attempt, 'starting', @account, @family, sqlc.narg('workflo
 RETURNING id;
 
 -- name: GetRunForUpdate :one
-SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.opinion_job_id, s.orchestrator_turn_id, s.usage_review_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account
+SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.opinion_job_id, s.orchestrator_turn_id, s.usage_review_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account, r.run_stop_tokens, r.usage_requests, r.usage_input_tokens, r.usage_output_tokens, r.usage_cache_creation_tokens, r.usage_cache_read_tokens
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = @id

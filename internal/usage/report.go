@@ -124,3 +124,14 @@ func (r Report) WeightedTokens() int64 {
 	}
 	return n
 }
+
+// StoredWeight uses the same units as the runner for a row with reported usage.
+func StoredWeight(input, write, read, output *int64) int64 {
+	value := func(n *int64) int64 {
+		if n == nil {
+			return 0
+		}
+		return *n
+	}
+	return Report{InputTokens: value(input), CacheCreationTokens: value(write), CacheReadTokens: value(read), OutputTokens: value(output)}.WeightedTokens()
+}

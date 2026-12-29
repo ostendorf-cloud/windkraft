@@ -102,3 +102,15 @@ JOIN runners n ON n.id = s.runner_id
 WHERE r.read_token_hash = @hash
   AND r.state IN ('starting', 'running')
   AND n.read_access;
+
+-- name: RecordTokenWarning :one
+UPDATE runs r SET warning_tokens_used = @used::bigint
+FROM sessions s JOIN tasks t ON s.task_id=t.id
+WHERE r.session_id=s.id AND r.id = @run_id AND t.current_run_id=r.id
+AND t.lease = @lease AND s.runner_id = @runner_id AND s.agent_type='claude'
+AND r.ended_at IS NULL AND r.warning_tokens_used IS NULL
+AND r.run_warning_tokens > 0 AND @used >= r.run_warning_tokens
+RETURNING t.id;
+
+-- name: RecordTokenStop :exec
+UPDATE runs SET stopped_by_token_limit=true WHERE id = @id;

@@ -77,7 +77,11 @@ func TestFinishedWithUsageStoresTheSumsAndTheRequests(t *testing.T) {
 	frame := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, Usage: usageReport(e.clock.Now())}
 	finish(t, e, c, frame)
 
-	got := e.sessionRun(s).Usage
+	run := e.sessionRun(s)
+	if run.WeightedTokens == nil || *run.WeightedTokens != 365 {
+		t.Fatalf("weighted usage %v", run.WeightedTokens)
+	}
+	got := run.Usage
 	if got == nil {
 		t.Fatal("the run has no usage")
 	}

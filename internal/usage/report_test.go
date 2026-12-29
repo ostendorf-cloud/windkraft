@@ -93,7 +93,7 @@ func TestReportValid(t *testing.T) {
 
 func TestWeightedTokens(t *testing.T) {
 	t.Parallel()
-	const max = 1<<63 - 1
+	const maximum = 1<<63 - 1
 	for _, tc := range []struct {
 		report usage.Report
 		want   int64
@@ -101,9 +101,9 @@ func TestWeightedTokens(t *testing.T) {
 		{usage.Report{CacheReadTokens: 9}, 0},
 		{usage.Report{CacheReadTokens: 10}, 1},
 		{usage.Report{CacheReadTokens: 5, CacheCreationTokens: 1, InputTokens: 1, OutputTokens: 2}, 13},
-		{usage.Report{CacheReadTokens: max}, max / 20},
-		{usage.Report{OutputTokens: max}, max},
-		{usage.Report{CacheCreationTokens: max}, max},
+		{usage.Report{CacheReadTokens: maximum}, maximum / 20},
+		{usage.Report{OutputTokens: maximum}, maximum},
+		{usage.Report{CacheCreationTokens: maximum}, maximum},
 	} {
 		if got := tc.report.WeightedTokens(); got != tc.want {
 			t.Errorf("%+v weighted %d, want %d", tc.report, got, tc.want)

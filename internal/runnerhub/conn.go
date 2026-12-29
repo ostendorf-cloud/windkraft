@@ -617,6 +617,9 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return false
 	case *wire.Heartbeat:
 		return c.onHeartbeat(f)
+	case *wire.TokenWarning:
+		c.tokenWarning(ctx, f)
+		return true
 	case *wire.Started:
 		return c.onStarted(f)
 	case *wire.Refused:
@@ -1143,10 +1146,13 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	}
 	c.flush(ctx, f.RunID, received, h.clock.Now())
 
+	if f.WarningTokensUsed > 0 {
+		c.tokenWarning(ctx, &wire.TokenWarning{RunID: f.RunID, Lease: f.Lease, Used: f.WarningTokensUsed})
+	}
 	c.recordUsage(ctx, f)
 	c.recordContext(ctx, f)
 
-	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
+	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{StoppedByTokenLimit: f.StoppedByTokenLimit,
 		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped, Interrupted: f.Interrupted,
 		SignedOut: f.SignedOut, UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
 		Lease: f.Lease, BranchMoved: f.BranchMoved, Pushed: f.Pushed, MovedTipPushed: f.MovedTipPushed, DiffIdentity: f.DiffIdentity,
@@ -1247,4 +1253,13 @@ func (c *conn) onCheckFinished(f *wire.CheckFinished) bool {
 		return false
 	}
 	return true
+}
+
+func (c *conn) tokenWarning(ctx context.Context, f *wire.TokenWarning) {
+	id, err := c.h.q.RecordTokenWarning(ctx, sqlcgen.RecordTokenWarningParams{RunID: f.RunID, RunnerID: c.runnerID, Lease: f.Lease, Used: f.Used})
+	if err == nil {
+		c.h.publish(events.KindRun, f.RunID, &id)
+	} else if !db.IsNoRows(err) {
+		c.h.log.WarnContext(ctx, "record token warning", "error", err)
+	}
 }

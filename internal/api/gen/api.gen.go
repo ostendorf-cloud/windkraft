@@ -2951,6 +2951,21 @@ func (e RunnerStopType) Valid() bool {
 	}
 }
 
+// Defines values for RunnerTokenWarningType.
+const (
+	TokenWarning RunnerTokenWarningType = "token_warning"
+)
+
+// Valid indicates whether the value is a known member of the RunnerTokenWarningType enum.
+func (e RunnerTokenWarningType) Valid() bool {
+	switch e {
+	case TokenWarning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunnerWelcomeType.
 const (
 	Welcome RunnerWelcomeType = "welcome"
@@ -4011,7 +4026,7 @@ type AgentResultReturnReason string
 // AgentStep defines model for AgentStep.
 type AgentStep struct {
 	// CommandOutputChars Zero or 4000 through 128000 characters.
-	CommandOutputChars *int `json:"command_output_chars"`
+	CommandOutputChars *int `json:"command_output_chars,omitempty"`
 
 	// Fallbacks Choices the scheduler tries in this order when the account of `run` cannot take the run now: at its
 	// limit, below its reserve, paused, not signed in or not on a runner with a free slot. A fallback never
@@ -4042,9 +4057,9 @@ type AgentStep struct {
 	// Run What runs the step. Without it, the step takes `default_run` of the settings, and without that any
 	// signed-in account of any provider with the default model of the program.
 	Run              *RunChoice `json:"run,omitempty"`
-	RunStopTokens    *int64     `json:"run_stop_tokens"`
-	RunWarningTokens *int64     `json:"run_warning_tokens"`
-	TaskLimitTokens  *int64     `json:"task_limit_tokens"`
+	RunStopTokens    *int64     `json:"run_stop_tokens,omitempty"`
+	RunWarningTokens *int64     `json:"run_warning_tokens,omitempty"`
+	TaskLimitTokens  *int64     `json:"task_limit_tokens,omitempty"`
 	TimeoutSeconds   *int       `json:"timeout_seconds,omitempty"`
 }
 
@@ -8518,6 +8533,17 @@ type RunnerStop struct {
 
 // RunnerStopType defines model for RunnerStop.Type.
 type RunnerStopType string
+
+// RunnerTokenWarning defines model for RunnerTokenWarning.
+type RunnerTokenWarning struct {
+	Lease int64                  `json:"lease"`
+	RunId openapi_types.UUID     `json:"run_id"`
+	Type  RunnerTokenWarningType `json:"type"`
+	Used  int64                  `json:"used"`
+}
+
+// RunnerTokenWarningType defines model for RunnerTokenWarning.Type.
+type RunnerTokenWarningType string
 
 // RunnerWelcome defines model for RunnerWelcome.
 type RunnerWelcome struct {

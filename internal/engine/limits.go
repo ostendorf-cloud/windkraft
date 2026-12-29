@@ -6,6 +6,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
+
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
@@ -13,16 +16,16 @@ import (
 
 // limitsOfSettings returns the default limits of a task.
 func limitsOfSettings(s sqlcgen.Setting) usagestore.Limits {
-	return usagestore.Limits{CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds}
+	return usagestore.Limits{Tokens: s.TaskLimitTokens, CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds}
 }
 
 // limitsOfTask returns the limits a task overrides.
 func limitsOfTask(t sqlcgen.Task) usagestore.Limits {
-	return usagestore.Limits{CostMicros: t.LimitCostMicros, Runs: t.LimitRuns, RunSeconds: t.LimitRunSeconds}
+	return usagestore.Limits{Tokens: t.LimitTokens, CostMicros: t.LimitCostMicros, Runs: t.LimitRuns, RunSeconds: t.LimitRunSeconds}
 }
 
 func anyLimit(l usagestore.Limits) bool {
-	return l.CostMicros != nil || l.Runs != nil || l.RunSeconds != nil
+	return l.Tokens != nil && *l.Tokens > 0 || l.CostMicros != nil || l.Runs != nil || l.RunSeconds != nil
 }
 
 // EffectiveLimits returns the limits that apply to a task now and what it
@@ -37,7 +40,11 @@ func (t *Tx) EffectiveLimits(ctx context.Context, row sqlcgen.Task) (usagestore.
 		return usagestore.Limits{}, usagestore.Used{}, fmt.Errorf("sum the usage of the task: %w", err)
 	}
 	limits := usagestore.Effective(limitsOfTask(row), limitsOfSettings(settings))
-	return limits, usagestore.Used{Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds}, nil
+	limits.Tokens, err = workflow.TaskAllowance(ctx, t.q, row, settings)
+	if err != nil {
+		return limits, usagestore.Used{}, err
+	}
+	return limits, usagestore.Used{Tokens: sums.Tokens, Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds}, nil
 }
 
 // CheckRetryLimit refuses a retry of a task that stopped at a limit while it is
@@ -59,8 +66,10 @@ func (t *Tx) CheckRetryLimit(ctx context.Context, row sqlcgen.Task) error {
 
 // limitReached moves a waiting task that used a limit to needs attention and
 // reports whether it did.
-func (t *tick) limitReached(ctx context.Context, w sqlcgen.ListWaitingTasksRow) (bool, error) {
+func (t *tick) limitReached(ctx context.Context, w sqlcgen.ListWaitingTasksRow, step gen.Step) (bool, error) {
 	limits := usagestore.Effective(usagestore.Limits{CostMicros: w.LimitCostMicros, Runs: w.LimitRuns, RunSeconds: w.LimitRunSeconds}, t.limits)
+	resolved := workflow.ResolveTokens(step.Key, step.Agent, t.settings, w.LimitTokens)
+	limits.Tokens = &resolved.TaskLimitTokens
 	if !anyLimit(limits) {
 		return false, nil
 	}

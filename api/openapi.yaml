@@ -6457,10 +6457,10 @@ components:
       type: object
       required: [instruction]
       properties:
-        command_output_chars: { type: integer, minimum: 0, maximum: 128000, description: "Zero or 4000 through 128000 characters.", nullable: true }
-        run_warning_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
-        run_stop_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
-        task_limit_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
+        command_output_chars: { type: integer, minimum: 0, maximum: 128000, description: "Zero or 4000 through 128000 characters.", nullable: true, x-omitempty: true }
+        run_warning_tokens: { type: integer, format: int64, minimum: 0, nullable: true, x-omitempty: true }
+        run_stop_tokens: { type: integer, format: int64, minimum: 0, nullable: true, x-omitempty: true }
+        task_limit_tokens: { type: integer, format: int64, minimum: 0, nullable: true, x-omitempty: true }
         run:
           allOf:
             - { $ref: "#/components/schemas/RunChoice" }
@@ -11431,6 +11431,14 @@ components:
         type: { type: string, enum: [started] }
         run_id: { type: string, format: uuid }
         lease: { type: integer, format: int64, description: The lease of the `start` frame. }
+    RunnerTokenWarning:
+      type: object
+      required: [type, run_id, lease, used]
+      properties:
+        type: { type: string, enum: [token_warning] }
+        run_id: { type: string, format: uuid }
+        lease: { type: integer, format: int64 }
+        used: { type: integer, format: int64, minimum: 1 }
     RunnerFinished:
       type: object
       required: [type, run_id, output_size]
