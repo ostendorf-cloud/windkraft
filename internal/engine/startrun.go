@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"maps"
 	"reflect"
 	"slices"
@@ -26,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 

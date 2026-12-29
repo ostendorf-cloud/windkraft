@@ -85,6 +85,7 @@ type server struct {
 	conns    []*conn
 	received map[uuid.UUID][]byte // contiguous output per run
 	finished map[uuid.UUID][]wire.Finished
+	warnings []wire.TokenWarning
 	started  map[uuid.UUID]int
 	refused  map[uuid.UUID][]wire.Refused
 	ready    int
@@ -262,6 +263,12 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 		_ = json.Unmarshal(raw, &f)
 		s.checkLimits = f.CheckLimits
 		s.heartbeats++
+	case wire.TypeTokenWarning:
+		var f wire.TokenWarning
+		if err := json.Unmarshal(raw, &f); err != nil {
+			s.t.Errorf("bad warning: %v", err)
+		}
+		s.warnings = append(s.warnings, f)
 	case wire.TypeStarted:
 		var f wire.Started
 		_ = json.Unmarshal(raw, &f)

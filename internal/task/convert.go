@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 
 	"github.com/google/uuid"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // reasonOf returns the attention reason the API shows: only in needs_attention.

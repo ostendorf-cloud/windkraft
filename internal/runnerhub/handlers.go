@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ostendorf-cloud/windkraft/internal/usage"
 	"io"
 	"net/http"
 	"sync"
@@ -21,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 

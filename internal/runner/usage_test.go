@@ -140,3 +140,31 @@ func TestRestartReportsTheUsageOfTheRun(t *testing.T) {
 		t.Fatalf("usage %+v", u)
 	}
 }
+
+func TestTokenStopDeliversCommitWithoutResult(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		g := newRig(t, withUsage)
+		g.srv.mu.Lock()
+		g.srv.confirmAnswer = func(wire.Confirm) bool { return allow }
+		g.srv.mu.Unlock()
+		start, fin := runOne(t, g, "mode=commit_export\nexport=3\n", func(s *wire.Start) { s.RunWarningTokens = 100; s.RunStopTokens = 200; s.TimeoutSecs = 10 })
+		g.srv.mu.Lock()
+		if len(g.srv.warnings) != 1 || g.srv.warnings[0].Used != 206 || g.srv.warnings[0].RunID != start.RunID {
+			t.Errorf("warnings %+v", g.srv.warnings)
+		}
+		g.srv.mu.Unlock()
+		if !fin.StoppedByTokenLimit || fin.WarningTokensUsed != 206 || fin.Result != nil || fin.TimedOut {
+			t.Fatalf("expected live stop: %+v", fin)
+		}
+		wantUsage(t, fin)
+		if !allow {
+			if fin.Error == nil || !strings.Contains(*fin.Error, "did not confirm") || strings.Contains(remoteBranches(g), start.Branch) {
+				t.Fatal("unconfirmed push must stay blocked")
+			}
+			continue
+		}
+		if fin.Error != nil || fin.Pushed == nil || !*fin.Pushed || fin.VerifiedPush == "" || strings.TrimSpace(g.git(g.remote, "rev-parse", "refs/heads/"+start.Branch)) != fin.VerifiedPush {
+			t.Fatalf("unverified push %+v", fin)
+		}
+	}
+}
