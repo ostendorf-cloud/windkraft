@@ -369,7 +369,7 @@ func (a *app) hostsOperation() *cobra.Command {
 			"  check    reads the host and changes nothing.\n" +
 			"  setup    makes the host a runner host. It needs --setup-file. A git login or plugins the file does not name come from the stored login (`runner-login`).\n" +
 			"  update   brings the packages, the agents and the runner binary to the versions of this server. Only for a host this server set up.\n" +
-			"  logins   writes the stored GitHub login and list of plugins to the host and removes what was cleared. Only for a host windkraft wrote a login to. It restarts nothing.\n" +
+			"  logins   writes the stored GitHub login and list of plugins to the host and removes what was cleared. Only for a host Windkraft wrote a login to. It restarts nothing.\n" +
 			"  remove   deletes the runner from the host and cuts its registration off. Only for a host this server set up, and not while a run is active.\n" +
 			"A host takes an operation only while it is connected, and each operation first brings the service to the version of the server.\n" +
 			"--wait reads the operation every 2 seconds and prints each step whose state or message is new, until the operation ends. It has no time limit: Ctrl-C stops the command, and the operation keeps running on the server (read it with `hosts operation show`). The exit code is not 0 when the operation failed. After a successful setup the command prints the commands to sign in on the host: run them on the host as the user windkraft.\n" +

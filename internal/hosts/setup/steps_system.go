@@ -215,7 +215,7 @@ exit %d
 	if len(files) == 0 {
 		return "Two apt sources of one repository use different key files, so apt reads no source at all. Remove one of the entries, then run the setup again. apt says: " + says, nil
 	}
-	return fmt.Sprintf("Another apt source for a repository of windkraft uses a different key file, so apt would read no source at all: %s. Remove the entry (windkraft writes its own), then run the setup again. apt says: %s", strings.Join(files, ", "), says), nil
+	return fmt.Sprintf("Another apt source for a repository of Windkraft uses a different key file, so apt would read no source at all: %s. Remove the entry (windkraft writes its own), then run the setup again. apt says: %s", strings.Join(files, ", "), says), nil
 }
 
 // oldSources are the source files an earlier release wrote for the packages gh and mise. A key of

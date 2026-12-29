@@ -367,7 +367,7 @@ func code(s string) string { return "`" + strings.ReplaceAll(s, "`", "'") + "`" 
 func repairTask(repositoryURL, branch string, s BranchStatus) (string, string) {
 	title := cutText("Repair the default branch "+branch+": "+s.Red[0].Name+" is red", maxTitle)
 	var b strings.Builder
-	fmt.Fprintf(&b, "The default branch %s of %s is red. windkraft holds the merges of the project until it is green again.\n\n", code(branch), code(repositoryURL))
+	fmt.Fprintf(&b, "The default branch %s of %s is red. Windkraft holds the merges of the project until it is green again.\n\n", code(branch), code(repositoryURL))
 	fmt.Fprintf(&b, "Commit: %s\n\nRed checks:\n\n", code(s.HeadSHA))
 	for i, c := range s.Red {
 		if i == maxListedChecks {

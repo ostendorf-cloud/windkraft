@@ -27,8 +27,8 @@ import (
 func (a *app) hostServiceCommand() *cobra.Command {
 	root := &cobra.Command{
 		Use:   "host-service",
-		Short: "The service that manages this machine for windkraft, as root (Linux)",
-		Long:  "The command of a host in windkraft installs this service. It connects to the server and runs the fixed operations of a host: check, set up, update, remove the runner and send the login. It runs no other command.",
+		Short: "The service that manages this machine for Windkraft, as root (Linux)",
+		Long:  "The command of a host in Windkraft installs this service. It connects to the server and runs the fixed operations of a host: check, set up, update, remove the runner and send the login. It runs no other command.",
 		Args:  cobra.NoArgs,
 	}
 	install := hostservice.Install{Systemctl: systemctl}

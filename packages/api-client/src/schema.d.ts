@@ -2414,7 +2414,7 @@ export interface paths {
          *     works after the single requests expired. A run that ended without a usage report counts as a run with its
          *     run time and no tokens or cost. A run that did not end adds nothing. The model is the model the session was started with: the sums of a run cannot be split by the
          *     models that answered. The cost is an estimate at list price and may be partial, see `costed_requests`.
-         *     windkraft estimates the cost an agent does not report from the list prices of the providers, see
+         *     Windkraft estimates the cost an agent does not report from the list prices of the providers, see
          *     `estimated_requests`.
          *     `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
          *     `account`, `model`, `task`, `step`, `provider`, which is the account of the run and its agent type,
@@ -2422,7 +2422,7 @@ export interface paths {
          *     runs. A run of an old turn of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
          *     project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
          *     `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
-         *     With `sessions` the report also counts the requests of agent sessions outside windkraft, each on the
+         *     With `sessions` the report also counts the requests of agent sessions outside Windkraft, each on the
          *     day of its own time. They have no run, so they add no run and no run time. The groups `account`,
          *     `model`, `provider` and `agent_type` add them to the same key as the runs. The groups `project`, `task`
          *     and `step` give them one row with the key `@external` and an empty label. With `project` there are none,
@@ -2446,7 +2446,7 @@ export interface paths {
         };
         /**
          * List the computers that report usage
-         * @description The computers of the signed-in user that report the usage of agent sessions outside windkraft and are
+         * @description The computers of the signed-in user that report the usage of agent sessions outside Windkraft and are
          *     not revoked, newest first. Only a session may call it.
          */
         get: operations["listUsageReporters"];
@@ -2495,8 +2495,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Report the usage of sessions outside windkraft
-         * @description Stores the token counts of requests to a model that sessions outside windkraft made. It is the one
+         * Report the usage of sessions outside Windkraft
+         * @description Stores the token counts of requests to a model that sessions outside Windkraft made. It is the one
          *     route of the token of a computer that reports usage, and it takes no other credential. The name and the
          *     account come from the token. The server estimates the cost from list prices and stores a request with
          *     the same `request_hash` once, over all computers. A request that a run reported is not added. A
@@ -2520,7 +2520,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Read the usage of sessions outside windkraft
+         * Read the usage of sessions outside Windkraft
          * @description The usage of external sessions on the UTC days of the range, one row per name of the computer, account
          *     and model, most tokens first, with the totals. The range covers at most 366 days.
          */
@@ -2844,7 +2844,7 @@ export interface paths {
          *     nobody else sees it. A kind without credentials is off and cannot be
          *     added.
          *
-         *     windkraft switches a source off when its owner may no longer sign in or
+         *     Windkraft switches a source off when its owner may no longer sign in or
          *     read its repository or team. It checks this about every 10 minutes.
          */
         get: operations["listSources"];
@@ -5319,7 +5319,7 @@ export interface components {
          * @description `user`: a person, also one who accepted an incoming item. `agent`: an
          *     agent step of another task, through `new_tasks` or `suggestions`.
          *     `source`: an incoming item whose rule started it by itself.
-         *     `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+         *     `orchestrator`: the orchestrator. `system`: Windkraft itself, such as the
          *     repair task of a red default branch.
          * @enum {string}
          */
@@ -5949,7 +5949,7 @@ export interface components {
             /** Format: int64 */
             number: number;
             title: string;
-            /** @description The version windkraft assigned. */
+            /** @description The version Windkraft assigned. */
             released_in: string | null;
             /** @description The lowest version tag that contains the task, null for none. */
             tag_version: string | null;
@@ -6042,7 +6042,7 @@ export interface components {
             session_id: string | null;
             /**
              * Format: double
-             * @description The estimated cost of the opinion and the reaction. `null`: neither run has a cost, because the agent reported none and windkraft has no price or no tokens to estimate one.
+             * @description The estimated cost of the opinion and the reaction. `null`: neither run has a cost, because the agent reported none and Windkraft has no price or no tokens to estimate one.
              */
             cost_usd: number | null;
         };
@@ -6086,7 +6086,7 @@ export interface components {
             summary_runs: components["schemas"]["OpinionStrongRun"][];
             /**
              * Format: double
-             * @description The estimated cost of all runs of the round that have one, as the agent reported it or windkraft estimated it. `null`: none has.
+             * @description The estimated cost of all runs of the round that have one, as the agent reported it or Windkraft estimated it. `null`: none has.
              */
             cost_usd: number | null;
             /** @description Why the round failed. On a `done` round: why the recommendation of the summary stands. */
@@ -6314,7 +6314,7 @@ export interface components {
         /**
          * @description How long the tasks done in the range waited for an answer or an approval of a person, with all their
          *     waits, also those before the range. Time where the orchestrator had to act does not count. Absent in a
-         *     review from before windkraft counted it.
+         *     review from before Windkraft counted it.
          */
         UsageReviewPersonWait: {
             /**
@@ -6446,7 +6446,7 @@ export interface components {
             state?: "backlog" | "new";
         };
         UsageReviewSettings: {
-            /** @description Whether windkraft reviews its usage every Monday at 06:00 UTC. */
+            /** @description Whether Windkraft reviews its usage every Monday at 06:00 UTC. */
             weekly: boolean;
             /** @description What a review runs on. `null`: the default run choice of the installation, else any account. */
             run?: components["schemas"]["RunChoice"] | null;
@@ -6584,7 +6584,7 @@ export interface components {
          */
         NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red" | "orchestrator_not_reacting" | "usage_review" | "runner_disconnected";
         /**
-         * @description `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+         * @description `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login Windkraft does not know.
          * @enum {string}
          */
         SecretSource: "github_login" | "runner_token" | "variable" | "pattern";
@@ -6798,7 +6798,7 @@ export interface components {
          * @description The tokens and the estimated cost of the requests the agent made in one run. The numbers are
          *     collected on the host of the runner, from the telemetry or the output of the agent, and cover a
          *     failed, stopped or timed out run as well. Claude Code reports a cost. For a request without one,
-         *     windkraft estimates it from the list price of the model.
+         *     Windkraft estimates it from the list price of the model.
          */
         RunUsage: {
             /**
@@ -6815,7 +6815,7 @@ export interface components {
             costed_requests: number;
             /**
              * Format: int64
-             * @description The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+             * @description The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
              * @example 0
              */
             estimated_requests: number;
@@ -6862,7 +6862,7 @@ export interface components {
              */
             models: string[];
             /**
-             * @description Always `true`. The cost is an estimate at list price, by the agent or by windkraft, not an invoice. An account
+             * @description Always `true`. The cost is an estimate at list price, by the agent or by Windkraft, not an invoice. An account
              *     with a subscription pays no such amount. An agent that was ended may not have reported its last
              *     requests.
              */
@@ -7194,7 +7194,7 @@ export interface components {
          * @enum {string}
          */
         UsageSessions: "all" | "runs" | "external";
-        /** @description A computer that reports the usage of sessions outside windkraft, without its token. */
+        /** @description A computer that reports the usage of sessions outside Windkraft, without its token. */
         UsageReporter: {
             /** Format: uuid */
             id: string;
@@ -7331,7 +7331,7 @@ export interface components {
             costed_requests: number;
             /**
              * Format: int64
-             * @description The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+             * @description The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
              */
             estimated_requests: number;
             /** Format: int64 */
@@ -7853,7 +7853,7 @@ export interface components {
             cache_creation_tokens: number | null;
             /**
              * Format: double
-             * @description At list price, as the agents reported it or windkraft estimated it. Null when no run has a cost.
+             * @description At list price, as the agents reported it or Windkraft estimated it. Null when no run has a cost.
              */
             cost_usd: number | null;
         };
@@ -8928,7 +8928,7 @@ export interface components {
             project_id?: string | null;
         };
         /**
-         * @description `tool`: windkraft itself. `prompt`: the prompt of a workflow step.
+         * @description `tool`: Windkraft itself. `prompt`: the prompt of a workflow step.
          *     `skill`: a convention skill the agents load.
          * @enum {string}
          */

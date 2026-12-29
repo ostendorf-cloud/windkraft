@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: Elastic-2.0
 openapi: 3.0.3
 info:
-  title: windkraft API
+  title: Windkraft API
   version: 1.0.0
   license:
     name: Elastic License 2.0
     url: https://www.elastic.co/licensing/elastic-license
   description: |
-    The API of the windkraft server. The web app and the runner use it.
+    The API of the Windkraft server. The web app and the runner use it.
 
     ## Conventions
 
@@ -89,7 +89,7 @@ info:
 
     ## Repeated reports
 
-    An agent that finds something windkraft already knows names the existing
+    An agent that finds something Windkraft already knows names the existing
     task in `reports` of its result, with the facts that task lacks, and files
     no new one. The server never does this by title. A task takes repeats when
     its project is not archived and it is in any state but `done`, or `done`
@@ -269,7 +269,7 @@ tags:
   - name: runners
     description: The machines that run agent sessions.
   - name: hosts
-    description: Linux hosts windkraft checks and sets up as runners, through a service on each machine.
+    description: Linux hosts Windkraft checks and sets up as runners, through a service on each machine.
   - name: decisions
     description: |
       The decision records in `decisions/` and the concept in `CONCEPT.md` on the default branch of the
@@ -3357,7 +3357,7 @@ paths:
         works after the single requests expired. A run that ended without a usage report counts as a run with its
         run time and no tokens or cost. A run that did not end adds nothing. The model is the model the session was started with: the sums of a run cannot be split by the
         models that answered. The cost is an estimate at list price and may be partial, see `costed_requests`.
-        windkraft estimates the cost an agent does not report from the list prices of the providers, see
+        Windkraft estimates the cost an agent does not report from the list prices of the providers, see
         `estimated_requests`.
         `run_seconds` sums the time between start and end of the runs that started. The groups are `project`,
         `account`, `model`, `task`, `step`, `provider`, which is the account of the run and its agent type,
@@ -3365,7 +3365,7 @@ paths:
         runs. A run of an old turn of a chat, of a turn of the orchestrator or of an old sorting has no project and no task. A run without a
         project, task or account has the key and label `""` in that group. `merged_pull_requests` counts the tasks whose pull request was merged in the range: see
         `UsageReport`. A range that is empty, longer than 366 days or malformed is answered with a problem.
-        With `sessions` the report also counts the requests of agent sessions outside windkraft, each on the
+        With `sessions` the report also counts the requests of agent sessions outside Windkraft, each on the
         day of its own time. They have no run, so they add no run and no run time. The groups `account`,
         `model`, `provider` and `agent_type` add them to the same key as the runs. The groups `project`, `task`
         and `step` give them one row with the key `@external` and an empty label. With `project` there are none,
@@ -3414,7 +3414,7 @@ paths:
       operationId: listUsageReporters
       summary: List the computers that report usage
       description: |
-        The computers of the signed-in user that report the usage of agent sessions outside windkraft and are
+        The computers of the signed-in user that report the usage of agent sessions outside Windkraft and are
         not revoked, newest first. Only a session may call it.
       security:
         - session: []
@@ -3468,9 +3468,9 @@ paths:
     post:
       tags: [usage]
       operationId: reportExternalUsage
-      summary: Report the usage of sessions outside windkraft
+      summary: Report the usage of sessions outside Windkraft
       description: |
-        Stores the token counts of requests to a model that sessions outside windkraft made. It is the one
+        Stores the token counts of requests to a model that sessions outside Windkraft made. It is the one
         route of the token of a computer that reports usage, and it takes no other credential. The name and the
         account come from the token. The server estimates the cost from list prices and stores a request with
         the same `request_hash` once, over all computers. A request that a run reported is not added. A
@@ -3496,7 +3496,7 @@ paths:
     get:
       tags: [usage]
       operationId: getExternalUsage
-      summary: Read the usage of sessions outside windkraft
+      summary: Read the usage of sessions outside Windkraft
       description: |
         The usage of external sessions on the UTC days of the range, one row per name of the computer, account
         and model, most tokens first, with the totals. The range covers at most 366 days.
@@ -3917,7 +3917,7 @@ paths:
         nobody else sees it. A kind without credentials is off and cannot be
         added.
 
-        windkraft switches a source off when its owner may no longer sign in or
+        Windkraft switches a source off when its owner may no longer sign in or
         read its repository or team. It checks this about every 10 minutes.
       parameters:
         - { $ref: "#/components/parameters/Limit" }
@@ -7108,7 +7108,7 @@ components:
         `user`: a person, also one who accepted an incoming item. `agent`: an
         agent step of another task, through `new_tasks` or `suggestions`.
         `source`: an incoming item whose rule started it by itself.
-        `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+        `orchestrator`: the orchestrator. `system`: Windkraft itself, such as the
         repair task of a red default branch.
       enum: [user, agent, source, orchestrator, system]
     QuestionKind:
@@ -7946,7 +7946,7 @@ components:
         task_id: { type: string, format: uuid }
         number: { type: integer, format: int64 }
         title: { type: string }
-        released_in: { type: string, nullable: true, description: The version windkraft assigned. }
+        released_in: { type: string, nullable: true, description: The version Windkraft assigned. }
         tag_version: { type: string, nullable: true, description: "The lowest version tag that contains the task, null for none." }
     ReleaseTagSkipped:
       type: object
@@ -8056,7 +8056,7 @@ components:
           type: number
           format: double
           nullable: true
-          description: "The estimated cost of the opinion and the reaction. `null`: neither run has a cost, because the agent reported none and windkraft has no price or no tokens to estimate one."
+          description: "The estimated cost of the opinion and the reaction. `null`: neither run has a cost, because the agent reported none and Windkraft has no price or no tokens to estimate one."
     OpinionStrongRun:
       type: object
       description: The summary of a round, or the recommendation after round 2.
@@ -8110,7 +8110,7 @@ components:
           type: number
           format: double
           nullable: true
-          description: "The estimated cost of all runs of the round that have one, as the agent reported it or windkraft estimated it. `null`: none has."
+          description: "The estimated cost of all runs of the round that have one, as the agent reported it or Windkraft estimated it. `null`: none has."
         failure_detail:
           type: string
           nullable: true
@@ -8232,7 +8232,7 @@ components:
       description: |
         How long the tasks done in the range waited for an answer or an approval of a person, with all their
         waits, also those before the range. Time where the orchestrator had to act does not count. Absent in a
-        review from before windkraft counted it.
+        review from before Windkraft counted it.
       properties:
         seconds:
           type: number
@@ -8345,7 +8345,7 @@ components:
       type: object
       required: [weekly]
       properties:
-        weekly: { type: boolean, description: Whether windkraft reviews its usage every Monday at 06:00 UTC. }
+        weekly: { type: boolean, description: Whether Windkraft reviews its usage every Monday at 06:00 UTC. }
         run:
           allOf: [{ $ref: "#/components/schemas/RunChoice" }]
           nullable: true
@@ -8537,7 +8537,7 @@ components:
       description: >-
         `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner.
         `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login
-        windkraft does not know.
+        Windkraft does not know.
     NotificationSecret:
       type: object
       description: The secret a runner caught. It names the login to replace and never holds the value.
@@ -8783,12 +8783,12 @@ components:
         The tokens and the estimated cost of the requests the agent made in one run. The numbers are
         collected on the host of the runner, from the telemetry or the output of the agent, and cover a
         failed, stopped or timed out run as well. Claude Code reports a cost. For a request without one,
-        windkraft estimates it from the list price of the model.
+        Windkraft estimates it from the list price of the model.
       required: [requests, costed_requests, estimated_requests, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cache_share, cost_usd, models, approximate]
       properties:
         requests: { type: integer, format: int64, example: 12, description: "The number of requests to the model API that the runner counted." }
         costed_requests: { type: integer, format: int64, example: 12, description: "The number of those requests that carry a cost. The cost is incomplete when this is less than `requests`." }
-        estimated_requests: { type: integer, format: int64, example: 0, description: "The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`." }
+        estimated_requests: { type: integer, format: int64, example: 0, description: "The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`." }
         input_tokens: { type: integer, format: int64, example: 12345, description: "The input tokens, without the tokens read from and written to the cache." }
         output_tokens: { type: integer, format: int64, example: 3210 }
         cache_read_tokens: { type: integer, format: int64, example: 98765 }
@@ -8812,7 +8812,7 @@ components:
         approximate:
           type: boolean
           description: |
-            Always `true`. The cost is an estimate at list price, by the agent or by windkraft, not an invoice. An account
+            Always `true`. The cost is an estimate at list price, by the agent or by Windkraft, not an invoice. An account
             with a subscription pays no such amount. An agent that was ended may not have reported its last
             requests.
     Session:
@@ -9056,7 +9056,7 @@ components:
       default: all
     UsageReporter:
       type: object
-      description: A computer that reports the usage of sessions outside windkraft, without its token.
+      description: A computer that reports the usage of sessions outside Windkraft, without its token.
       required: [id, name, account, agent_type, last_report_at, created_at]
       properties:
         id: { type: string, format: uuid }
@@ -9162,7 +9162,7 @@ components:
         runs: { type: integer, format: int64, description: "The runs that ended, with or without a usage report." }
         requests: { type: integer, format: int64 }
         costed_requests: { type: integer, format: int64, description: "The requests that carry a cost. The cost is incomplete when this is less than `requests`." }
-        estimated_requests: { type: integer, format: int64, description: "The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`." }
+        estimated_requests: { type: integer, format: int64, description: "The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`." }
         input_tokens: { type: integer, format: int64 }
         output_tokens: { type: integer, format: int64 }
         cache_read_tokens: { type: integer, format: int64 }
@@ -9606,7 +9606,7 @@ components:
         output_tokens: { type: integer, format: int64, nullable: true }
         cache_read_tokens: { type: integer, format: int64, nullable: true }
         cache_creation_tokens: { type: integer, format: int64, nullable: true }
-        cost_usd: { type: number, format: double, nullable: true, description: "At list price, as the agents reported it or windkraft estimated it. Null when no run has a cost." }
+        cost_usd: { type: number, format: double, nullable: true, description: "At list price, as the agents reported it or Windkraft estimated it. Null when no run has a cost." }
     OrchestratorActivityDecisions:
       type: object
       required: [key, mode, alone, accepted, passed_on, declined, taken_back]
@@ -10661,7 +10661,7 @@ components:
     SuggestionTarget:
       type: string
       description: |
-        `tool`: windkraft itself. `prompt`: the prompt of a workflow step.
+        `tool`: Windkraft itself. `prompt`: the prompt of a workflow step.
         `skill`: a convention skill the agents load.
       enum: [tool, prompt, skill]
     Suggestion:

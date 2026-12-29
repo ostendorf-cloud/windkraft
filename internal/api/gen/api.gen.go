@@ -4207,7 +4207,7 @@ type CaughtSecret struct {
 	// Example: build-01
 	Runner string `json:"runner"`
 
-	// Source `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+	// Source `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login Windkraft does not know.
 	Source SecretSource `json:"source"`
 }
 
@@ -4506,7 +4506,7 @@ type ExternalUsageRow struct {
 	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
 	CostedRequests int64 `json:"costed_requests"`
 
-	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	// EstimatedRequests The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
 	EstimatedRequests int64     `json:"estimated_requests"`
 	InputTokens       int64     `json:"input_tokens"`
 	LastRequestAt     time.Time `json:"last_request_at"`
@@ -4557,7 +4557,7 @@ type ExternalUsageTotals struct {
 	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
 	CostedRequests int64 `json:"costed_requests"`
 
-	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	// EstimatedRequests The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
 	EstimatedRequests int64 `json:"estimated_requests"`
 	InputTokens       int64 `json:"input_tokens"`
 	OutputTokens      int64 `json:"output_tokens"`
@@ -5157,7 +5157,7 @@ type NotificationSecret struct {
 	// Example: build-01
 	Runner string `json:"runner"`
 
-	// Source `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+	// Source `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login Windkraft does not know.
 	Source SecretSource `json:"source"`
 }
 
@@ -5206,7 +5206,7 @@ type NotificationWebhookPayloadReason string
 
 // Opinion One model of a round.
 type Opinion struct {
-	// CostUsd The estimated cost of the opinion and the reaction. `null`: neither run has a cost, because the agent reported none and windkraft has no price or no tokens to estimate one.
+	// CostUsd The estimated cost of the opinion and the reaction. `null`: neither run has a cost, because the agent reported none and Windkraft has no price or no tokens to estimate one.
 	CostUsd *float64 `json:"cost_usd"`
 
 	// Detail Why the opinion is missing.
@@ -5322,7 +5322,7 @@ type OpinionRound struct {
 	// ByOrchestrator The orchestrator asked for the round.
 	ByOrchestrator bool `json:"by_orchestrator"`
 
-	// CostUsd The estimated cost of all runs of the round that have one, as the agent reported it or windkraft estimated it. `null`: none has.
+	// CostUsd The estimated cost of all runs of the round that have one, as the agent reported it or Windkraft estimated it. `null`: none has.
 	CostUsd   *float64  `json:"cost_usd"`
 	CreatedAt time.Time `json:"created_at"`
 
@@ -5554,7 +5554,7 @@ type OrchestratorActivityTurns struct {
 	CacheCreationTokens *int64 `json:"cache_creation_tokens"`
 	CacheReadTokens     *int64 `json:"cache_read_tokens"`
 
-	// CostUsd At list price, as the agents reported it or windkraft estimated it. Null when no run has a cost.
+	// CostUsd At list price, as the agents reported it or Windkraft estimated it. Null when no run has a cost.
 	CostUsd      *float64 `json:"cost_usd"`
 	InputTokens  *int64   `json:"input_tokens"`
 	OutputTokens *int64   `json:"output_tokens"`
@@ -6907,7 +6907,7 @@ type ReleaseTagCheckState string
 type ReleaseTagDifference struct {
 	Number int64 `json:"number"`
 
-	// ReleasedIn The version windkraft assigned.
+	// ReleasedIn The version Windkraft assigned.
 	ReleasedIn *string `json:"released_in"`
 
 	// TagVersion The lowest version tag that contains the task, null for none.
@@ -7322,9 +7322,9 @@ type RunStatistics struct {
 // RunUsage The tokens and the estimated cost of the requests the agent made in one run. The numbers are
 // collected on the host of the runner, from the telemetry or the output of the agent, and cover a
 // failed, stopped or timed out run as well. Claude Code reports a cost. For a request without one,
-// windkraft estimates it from the list price of the model.
+// Windkraft estimates it from the list price of the model.
 type RunUsage struct {
-	// Approximate Always `true`. The cost is an estimate at list price, by the agent or by windkraft, not an invoice. An account
+	// Approximate Always `true`. The cost is an estimate at list price, by the agent or by Windkraft, not an invoice. An account
 	// with a subscription pays no such amount. An agent that was ended may not have reported its last
 	// requests.
 	Approximate bool `json:"approximate"`
@@ -7352,7 +7352,7 @@ type RunUsage struct {
 	// Example: 12
 	CostedRequests int64 `json:"costed_requests"`
 
-	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	// EstimatedRequests The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
 	//
 	// Example: 0
 	EstimatedRequests int64 `json:"estimated_requests"`
@@ -8390,7 +8390,7 @@ type SchedulerUpdate struct {
 	Paused bool `json:"paused"`
 }
 
-// SecretSource `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login windkraft does not know.
+// SecretSource `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login Windkraft does not know.
 type SecretSource string
 
 // Session One agent session per task and step. Sessions end when the task is done, canceled or rebound.
@@ -8872,7 +8872,7 @@ type Suggestion struct {
 	// Description What to change and what was observed that speaks for it.
 	Description string `json:"description"`
 
-	// Target `tool`: windkraft itself. `prompt`: the prompt of a workflow step.
+	// Target `tool`: Windkraft itself. `prompt`: the prompt of a workflow step.
 	// `skill`: a convention skill the agents load.
 	Target SuggestionTarget `json:"target"`
 	Title  string           `json:"title"`
@@ -8885,7 +8885,7 @@ type SuggestionProjects struct {
 	Tool   *openapi_types.UUID `json:"tool"`
 }
 
-// SuggestionTarget `tool`: windkraft itself. `prompt`: the prompt of a workflow step.
+// SuggestionTarget `tool`: Windkraft itself. `prompt`: the prompt of a workflow step.
 // `skill`: a convention skill the agents load.
 type SuggestionTarget string
 
@@ -8956,7 +8956,7 @@ type Task struct {
 	// CreatedBy `user`: a person, also one who accepted an incoming item. `agent`: an
 	// agent step of another task, through `new_tasks` or `suggestions`.
 	// `source`: an incoming item whose rule started it by itself.
-	// `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+	// `orchestrator`: the orchestrator. `system`: Windkraft itself, such as the
 	// repair task of a red default branch.
 	CreatedBy TaskCreator `json:"created_by"`
 
@@ -9217,7 +9217,7 @@ type TaskCreateState string
 // TaskCreator `user`: a person, also one who accepted an incoming item. `agent`: an
 // agent step of another task, through `new_tasks` or `suggestions`.
 // `source`: an incoming item whose rule started it by itself.
-// `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+// `orchestrator`: the orchestrator. `system`: Windkraft itself, such as the
 // repair task of a red default branch.
 type TaskCreator string
 
@@ -9541,7 +9541,7 @@ type TaskSummary struct {
 	// CreatedBy `user`: a person, also one who accepted an incoming item. `agent`: an
 	// agent step of another task, through `new_tasks` or `suggestions`.
 	// `source`: an incoming item whose rule started it by itself.
-	// `orchestrator`: the orchestrator. `system`: windkraft itself, such as the
+	// `orchestrator`: the orchestrator. `system`: Windkraft itself, such as the
 	// repair task of a red default branch.
 	CreatedBy TaskCreator `json:"created_by"`
 
@@ -9745,7 +9745,7 @@ type UsageGroup struct {
 	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
 	CostedRequests int64 `json:"costed_requests"`
 
-	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	// EstimatedRequests The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
 	EstimatedRequests int64 `json:"estimated_requests"`
 
 	// Family As in a row.
@@ -9893,7 +9893,7 @@ type UsageReportRow struct {
 	// Day The UTC day the runs ended.
 	Day openapi_types.Date `json:"day"`
 
-	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	// EstimatedRequests The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
 	EstimatedRequests int64 `json:"estimated_requests"`
 
 	// Family The model family. Group `model`: the family from the model catalog of the server, `null` for a model
@@ -9931,7 +9931,7 @@ type UsageReportRow struct {
 	SplitRequests int64 `json:"split_requests"`
 }
 
-// UsageReporter A computer that reports the usage of sessions outside windkraft, without its token.
+// UsageReporter A computer that reports the usage of sessions outside Windkraft, without its token.
 type UsageReporter struct {
 	// Account Example: claude-a
 	Account string `json:"account"`
@@ -9961,7 +9961,7 @@ type UsageReporterCreate struct {
 
 // UsageReporterCreated defines model for UsageReporterCreated.
 type UsageReporterCreated struct {
-	// Reporter A computer that reports the usage of sessions outside windkraft, without its token.
+	// Reporter A computer that reports the usage of sessions outside Windkraft, without its token.
 	Reporter UsageReporter `json:"reporter"`
 
 	// Token Shown once.
@@ -10046,7 +10046,7 @@ type UsageReviewNumbers struct {
 
 	// PersonWait How long the tasks done in the range waited for an answer or an approval of a person, with all their
 	// waits, also those before the range. Time where the orchestrator had to act does not count. Absent in a
-	// review from before windkraft counted it.
+	// review from before Windkraft counted it.
 	PersonWait *UsageReviewPersonWait `json:"person_wait,omitempty"`
 
 	// Plugins The 5 plugin sets with the most tokens, then the runs with none and with unknown plugins. Absent in an older review.
@@ -10081,7 +10081,7 @@ type UsageReviewNumbers struct {
 
 // UsageReviewPersonWait How long the tasks done in the range waited for an answer or an approval of a person, with all their
 // waits, also those before the range. Time where the orchestrator had to act does not count. Absent in a
-// review from before windkraft counted it.
+// review from before Windkraft counted it.
 type UsageReviewPersonWait struct {
 	// DoneTasks Tasks done in the range.
 	DoneTasks int64 `json:"done_tasks"`
@@ -10244,7 +10244,7 @@ type UsageReviewSettings struct {
 	// Run What a review runs on. `null`: the default run choice of the installation, else any account.
 	Run *RunChoice `json:"run"`
 
-	// Weekly Whether windkraft reviews its usage every Monday at 06:00 UTC.
+	// Weekly Whether Windkraft reviews its usage every Monday at 06:00 UTC.
 	Weekly bool `json:"weekly"`
 }
 
@@ -10376,7 +10376,7 @@ type UsageSeriesPoint struct {
 	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
 	CostedRequests int64 `json:"costed_requests"`
 
-	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	// EstimatedRequests The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
 	EstimatedRequests int64 `json:"estimated_requests"`
 
 	// Family The model family. Group `model`: the family from the model catalog of the server, `null` for a model
@@ -10441,7 +10441,7 @@ type UsageSums struct {
 	// CostedRequests The requests that carry a cost. The cost is incomplete when this is less than `requests`.
 	CostedRequests int64 `json:"costed_requests"`
 
-	// EstimatedRequests The costed requests whose cost windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
+	// EstimatedRequests The costed requests whose cost Windkraft estimated from list prices, because the agent reported none. It is part of `costed_requests`.
 	EstimatedRequests int64 `json:"estimated_requests"`
 	InputTokens       int64 `json:"input_tokens"`
 	OutputTokens      int64 `json:"output_tokens"`
@@ -12514,10 +12514,10 @@ type ServerInterface interface {
 	// GetUsage Report the usage of runs and external sessions by day
 	// (GET /usage)
 	GetUsage(w http.ResponseWriter, r *http.Request, params GetUsageParams)
-	// GetExternalUsage Read the usage of sessions outside windkraft
+	// GetExternalUsage Read the usage of sessions outside Windkraft
 	// (GET /usage/external)
 	GetExternalUsage(w http.ResponseWriter, r *http.Request, params GetExternalUsageParams)
-	// ReportExternalUsage Report the usage of sessions outside windkraft
+	// ReportExternalUsage Report the usage of sessions outside Windkraft
 	// (POST /usage/external-requests)
 	ReportExternalUsage(w http.ResponseWriter, r *http.Request)
 	// ListUsageReporters List the computers that report usage
@@ -27474,10 +27474,10 @@ type StrictServerInterface interface {
 	// GetUsage Report the usage of runs and external sessions by day
 	// (GET /usage)
 	GetUsage(ctx context.Context, request GetUsageRequestObject) (GetUsageResponseObject, error)
-	// GetExternalUsage Read the usage of sessions outside windkraft
+	// GetExternalUsage Read the usage of sessions outside Windkraft
 	// (GET /usage/external)
 	GetExternalUsage(ctx context.Context, request GetExternalUsageRequestObject) (GetExternalUsageResponseObject, error)
-	// ReportExternalUsage Report the usage of sessions outside windkraft
+	// ReportExternalUsage Report the usage of sessions outside Windkraft
 	// (POST /usage/external-requests)
 	ReportExternalUsage(ctx context.Context, request ReportExternalUsageRequestObject) (ReportExternalUsageResponseObject, error)
 	// ListUsageReporters List the computers that report usage

@@ -174,7 +174,7 @@ func (st *state) registerCheck(ctx context.Context) (bool, string, error) {
 		return false, "", err
 	}
 	if !has {
-		return false, "This host has no runner in windkraft (yet, or it was deleted). The setup registers one.", nil
+		return false, "This host has no runner in Windkraft (yet, or it was deleted). The setup registers one.", nil
 	}
 	states, err := st.h.fileStates(ctx, tokenPath, configPath)
 	if err != nil {

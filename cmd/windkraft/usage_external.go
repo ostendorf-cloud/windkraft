@@ -24,8 +24,8 @@ func (a *app) usageExternalCommand() *cobra.Command {
 	var query cli.ExternalUsageQuery
 	cmd := &cobra.Command{
 		Use:   "external",
-		Short: "Show and report the usage of sessions outside windkraft",
-		Long: "Sums the requests of Claude Code sessions outside windkraft on a range of UTC days, the last 30 without --from and --to: one row per computer, account and model, the most tokens first. The cost is an estimate at list price.\n" +
+		Short: "Show and report the usage of sessions outside Windkraft",
+		Long: "Sums the requests of Claude Code sessions outside Windkraft on a range of UTC days, the last 30 without --from and --to: one row per computer, account and model, the most tokens first. The cost is an estimate at list price.\n" +
 			"enable sets this computer up to report its sessions by itself, status shows how that goes and disable ends it.",
 		Example: "  windkraft usage external\n  windkraft usage external --from 2026-12-01 --account claude-a -o json",
 		Args:    cobra.NoArgs,

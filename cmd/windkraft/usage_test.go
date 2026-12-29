@@ -83,7 +83,7 @@ func TestUsage(t *testing.T) {
 			t.Errorf("%s: %q, want %q:\n%s", first, got, want, res.out)
 		}
 	}
-	for _, want := range []string{"Merged pull requests: 3", "Merged tasks with line counts: 2, 30 lines added, 10 removed, 4000 tokens", "Tokens per changed line: 100", "estimate at list price", "3 of 10 requests have no cost", "windkraft estimated the cost of 4 of 10 requests"} {
+	for _, want := range []string{"Merged pull requests: 3", "Merged tasks with line counts: 2, 30 lines added, 10 removed, 4000 tokens", "Tokens per changed line: 100", "estimate at list price", "3 of 10 requests have no cost", "Windkraft estimated the cost of 4 of 10 requests"} {
 		if !strings.Contains(res.out, want) {
 			t.Errorf("output lacks %q:\n%s", want, res.out)
 		}
@@ -140,7 +140,7 @@ func TestUsageWithoutBudgets(t *testing.T) {
 	// One request without a price already makes the cost incomplete.
 	srv := usageAPI(t, 9, 0, `[]`)
 	res := run(t, envFor(srv), "", "usage")
-	if res.code != 0 || !strings.Contains(res.out, "No budgets.") || !strings.Contains(res.out, "1 of 10 requests") || strings.Contains(res.out, "windkraft estimated") {
+	if res.code != 0 || !strings.Contains(res.out, "No budgets.") || !strings.Contains(res.out, "1 of 10 requests") || strings.Contains(res.out, "Windkraft estimated") {
 		t.Errorf("%d %s%s", res.code, res.out, res.errOut)
 	}
 	res = run(t, envFor(srv), "", "usage", "-o", "json")
@@ -205,7 +205,7 @@ func TestUsageSeries(t *testing.T) {
 		"Merged tasks with line counts: 2, 30 lines added, 10 removed, 4000 tokens",
 		"Tokens per changed line: 100 (generated files included, work without a merge is not in it)",
 		"The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests have no cost.",
-		"windkraft estimated the cost of 4 of 10 requests, because the agent reported none.",
+		"Windkraft estimated the cost of 4 of 10 requests, because the agent reported none.",
 		"From the cache: 22.4% of the input.", "Saved by the cache: unknown, no request has a cost by kind.",
 	}
 	title := "Usage from 2026-12-01 00:00 to 2026-12-02 00:00 in buckets of 1h (UTC)"
@@ -250,7 +250,7 @@ func TestTasksUsage(t *testing.T) {
 	wantLines(t, res.out, "Usage of task #42", "STEP RUNS RUN TIME INPUT OUTPUT CACHE READ CACHE WRITE CACHED COST USD RUNNING",
 		"Plan"+n+" 0", "implement"+n+" 1", "TOTAL"+n+" 1", "",
 		"The cost is an estimate at list price.", "The cost is incomplete: 3 of 10 requests have no cost.",
-		"windkraft estimated the cost of 4 of 10 requests, because the agent reported none.")
+		"Windkraft estimated the cost of 4 of 10 requests, because the agent reported none.")
 
 	res = run(t, envFor(srv), "", "tasks", "usage", "42", "-o", "json")
 	var got struct {

@@ -57,7 +57,7 @@ func TestPrintRoundOfAnApproval(t *testing.T) {
 		Opinions: []gen.Opinion{{Number: 1, Run: gen.RunChoice{Provider: "claude"}, State: gen.OpinionRunStateCanceled}},
 	})
 	got := out.String()
-	for _, want := range []string{"by windkraft for the approval: canceled", "- provider=claude: canceled, cost unknown"} {
+	for _, want := range []string{"by Windkraft for the approval: canceled", "- provider=claude: canceled, cost unknown"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the output lacks %q:\n%s", want, got)
 		}

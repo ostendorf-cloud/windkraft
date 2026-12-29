@@ -97,7 +97,7 @@ func (in Install) Enroll(ctx context.Context, server, commandToken string) error
 	}
 	if !keep {
 		if !token.Shape(commandToken, token.EnrollPrefix) {
-			return errors.New("the token of the command is missing or has another form: copy the whole command from windkraft")
+			return errors.New("the token of the command is missing or has another form: copy the whole command from Windkraft")
 		}
 		lasting, err := exchange(ctx, server, commandToken)
 		if err != nil {

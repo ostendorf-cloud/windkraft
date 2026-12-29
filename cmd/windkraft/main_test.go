@@ -1096,7 +1096,7 @@ func TestTasksShowNamesTheHandover(t *testing.T) {
 			t.Errorf("show = %d, lacks %q:\n%s%s", r.code, want, r.out, r.errOut)
 		}
 	}
-	if strings.Contains(r.out, "estimated by windkraft") {
+	if strings.Contains(r.out, "estimated by Windkraft") {
 		t.Errorf("a reported cost is marked as estimated:\n%s", r.out)
 	}
 	edit := f.edit
@@ -1104,7 +1104,7 @@ func TestTasksShowNamesTheHandover(t *testing.T) {
 		edit(task)
 		task.Handover.Usage.EstimatedRequests = 1
 	}
-	if r = run(t, envFor(srv), "", "tasks", "show", "42"); !strings.Contains(r.out, "about $1.25, estimated by windkraft, run time") {
+	if r = run(t, envFor(srv), "", "tasks", "show", "42"); !strings.Contains(r.out, "about $1.25, estimated by Windkraft, run time") {
 		t.Errorf("show of an estimated cost = %d:\n%s%s", r.code, r.out, r.errOut)
 	}
 }
