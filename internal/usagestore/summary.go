@@ -62,7 +62,7 @@ func (r readings) group(key string, c wire.CommandStats) {
 	r.groups[key] = g
 }
 
-func (r readings) inventory(kind, status string, names []string) {
+func (r readings) inventory(kind, status string, names []string, partial bool) {
 	if names == nil {
 		return
 	}
@@ -73,7 +73,9 @@ func (r readings) inventory(kind, status string, names []string) {
 			r.names[gen.InventoryCount{Kind: kind, Status: status, Name: name}]++
 		}
 	}
-	r.names[gen.InventoryCount{Kind: kind, Status: status}]++
+	if !partial {
+		r.names[gen.InventoryCount{Kind: kind, Status: status}]++
+	}
 }
 
 func (r readings) add(a sqlcgen.SummaryRunsRow, v wire.Reading) {
@@ -95,20 +97,27 @@ func (r readings) add(a sqlcgen.SummaryRunsRow, v wire.Reading) {
 		}
 		r.group("commands_total", all)
 	}
-	r.inventory("plugin", "expected", v.Expected)
-	r.inventory("plugin", "available", v.Available)
-	r.inventory("plugin", "missing", v.Missing)
+	r.inventory("plugin", "expected", v.Expected, false)
+	r.inventory("plugin", "available", v.Available, false)
+	r.inventory("plugin", "missing", v.Missing, false)
 	var plugins []wire.RunPlugin
 	if json.Unmarshal(a.Plugins, &plugins) == nil && plugins != nil {
 		names := []string{}
 		for _, p := range plugins {
 			names = append(names, p.ID)
 		}
-		r.inventory("plugin", "loaded", names)
+		r.inventory("plugin", "loaded", names, false)
 	}
-	r.inventory("skill", "offered", v.Offered)
-	r.inventory("skill", "read", v.Read)
-	r.inventory("skill", "activated", a.Skills)
+	for _, set := range []struct {
+		status  string
+		names   []string
+		partial bool
+	}{
+		{"available", v.AvailableSkills, v.AvailablePartial}, {"expected", v.ExpectedSkills, v.ExpectedPartial}, {"missing", v.MissingSkills, false}, {"offered", v.Offered, v.OfferedPartial}, {"read", v.Read, v.OfferedPartial},
+	} {
+		r.inventory("skill", set.status, set.names, set.partial)
+	}
+	r.inventory("skill", "activated", a.Skills, false)
 	for status, names := range map[string][]string{"read": v.Read, "activated": a.Skills} {
 		if names == nil || len(v.Owners) == 0 {
 			continue
@@ -125,7 +134,7 @@ func (r readings) add(a sqlcgen.SummaryRunsRow, v wire.Reading) {
 				used = append(used, owner)
 			}
 		}
-		r.inventory("plugin", status, used)
+		r.inventory("plugin", status, used, false)
 	}
 }
 

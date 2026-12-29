@@ -155,6 +155,7 @@ type Event struct {
 	CommandEnded     string
 	CommandBytes     *int64
 	CommandTruncated bool
+	CommandSucceeded bool
 }
 
 // Headless is implemented by an adapter whose agent runs without a terminal:

@@ -103,10 +103,12 @@ type codexEvent struct {
 	Type     string `json:"type"`
 	ThreadID string `json:"thread_id"`
 	Item     *struct {
-		ID      string  `json:"id"`
-		Type    string  `json:"type"`
-		Command string  `json:"command"`
-		Output  *string `json:"aggregated_output"`
+		ID       string  `json:"id"`
+		Type     string  `json:"type"`
+		Command  string  `json:"command"`
+		Output   *string `json:"aggregated_output"`
+		ExitCode *int    `json:"exit_code"`
+		Status   string  `json:"status"`
 	} `json:"item"`
 	Usage *struct {
 		InputTokens       int64 `json:"input_tokens"`
@@ -153,7 +155,7 @@ func (Codex) ReadEvent(line []byte, now time.Time) Event {
 			return Event{}
 		}
 		if e.Type == "item.completed" {
-			event := Event{CommandEnded: e.Item.ID}
+			event := Event{CommandEnded: e.Item.ID, CommandSucceeded: e.Item.ExitCode != nil && *e.Item.ExitCode == 0 && e.Item.Status == "completed"}
 			if output := e.Item.Output; output != nil {
 				n := int64(len(*output))
 				if marker := omittedBytes.FindStringIndex(*output); marker != nil {

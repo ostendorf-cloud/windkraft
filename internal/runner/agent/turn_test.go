@@ -128,7 +128,7 @@ func TestCodexCommandOutput(t *testing.T) {
 	for i, want := range []int64{5, 15} {
 		start := agent.Codex{}.ReadEvent([]byte(lines[2*i]), time.Time{})
 		end := agent.Codex{}.ReadEvent([]byte(lines[2*i+1]), time.Time{})
-		if start.CommandStarted == nil || start.CommandStarted.ID != end.CommandEnded || end.CommandBytes == nil || *end.CommandBytes != want || end.CommandTruncated != (i == 1) {
+		if !end.CommandSucceeded || start.CommandStarted == nil || start.CommandStarted.ID != end.CommandEnded || end.CommandBytes == nil || *end.CommandBytes != want || end.CommandTruncated != (i == 1) {
 			t.Errorf("pair %d: %+v", i, end)
 		}
 	}

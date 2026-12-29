@@ -10,14 +10,20 @@ import (
 
 // Reading contains only bounded observations. Nil collections mean unknown.
 type Reading struct {
-	Owners    map[string]string       `json:"owners,omitempty"`
-	Sections  map[string]int64        `json:"sections,omitempty"`
-	Commands  map[string]CommandStats `json:"commands"`
-	Expected  []string                `json:"expected"`
-	Available []string                `json:"available"`
-	Missing   []string                `json:"missing"`
-	Offered   []string                `json:"offered"`
-	Read      []string                `json:"read"`
+	AvailableSkills  []string                `json:"available_skills"`
+	ExpectedSkills   []string                `json:"expected_skills"`
+	MissingSkills    []string                `json:"missing_skills"`
+	AvailablePartial bool                    `json:"available_partial,omitempty"`
+	ExpectedPartial  bool                    `json:"expected_partial,omitempty"`
+	OfferedPartial   bool                    `json:"offered_partial,omitempty"`
+	Owners           map[string]string       `json:"owners,omitempty"`
+	Sections         map[string]int64        `json:"sections,omitempty"`
+	Commands         map[string]CommandStats `json:"commands"`
+	Expected         []string                `json:"expected"`
+	Available        []string                `json:"available"`
+	Missing          []string                `json:"missing"`
+	Offered          []string                `json:"offered"`
+	Read             []string                `json:"read"`
 }
 
 // CommandStats counts command starts and the subset with observed output.
@@ -66,9 +72,27 @@ func (r Reading) Valid(size *int64) bool {
 			return false
 		}
 	}
-	for _, names := range [][]string{r.Expected, r.Available, r.Missing, r.Offered, r.Read} {
+	for _, names := range [][]string{r.Expected, r.Available, r.Missing, r.Offered, r.Read, r.ExpectedSkills, r.AvailableSkills, r.MissingSkills} {
 		if !ValidIdentifiers(names) {
 			return false
+		}
+	}
+	if r.ExpectedSkills != nil && r.Expected == nil || r.AvailableSkills != nil && r.Available == nil || r.OfferedPartial && len(r.Owners) > 0 {
+		return false
+	}
+	if r.MissingSkills != nil {
+		if r.ExpectedSkills == nil || r.Offered == nil || r.OfferedPartial || r.ExpectedPartial {
+			return false
+		}
+		for _, name := range r.MissingSkills {
+			if !slices.Contains(r.ExpectedSkills, name) {
+				return false
+			}
+		}
+		for _, name := range r.ExpectedSkills {
+			if slices.Contains(r.Offered, name) == slices.Contains(r.MissingSkills, name) {
+				return false
+			}
 		}
 	}
 	if r.Missing != nil && (r.Expected == nil || r.Available == nil) {

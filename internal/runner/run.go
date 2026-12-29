@@ -1209,42 +1209,8 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		}
 		return nil, nil
 	}
-	available, offered := []string{}, []string{}
-	var loaded []plugins.Plugin
-	owners := map[string]string{}
-	knownSkills := true
-	for _, p := range installed {
-		available = append(available, p.ID)
-		if p.Disabled {
-			continue
-		}
-		loaded = append(loaded, p)
-		if p.Skills == nil {
-			knownSkills = false
-		}
-		for _, skill := range p.Skills {
-			if prior, ok := owners[skill]; ok && prior != p.ID {
-				owners[skill] = ""
-			} else {
-				owners[skill] = p.ID
-			}
-		}
-		offered = append(offered, p.Skills...)
-	}
+	loaded := recordInventory(reading, installed)
 	all := reportedPlugins(loaded)
-	if wire.ValidIdentifiers(available) {
-		reading.Available = available
-		if reading.Expected != nil {
-			reading.Missing = append([]string{}, plugins.Missing(enabled, loaded)...)
-		}
-	}
-	slices.Sort(offered)
-	offered = slices.Compact(offered)
-	if knownSkills && reading.Available != nil && wire.ValidIdentifiers(offered) {
-		maps.DeleteFunc(owners, func(_, id string) bool { return id == "" })
-		reading.Owners = owners
-		reading.Offered = offered
-	}
 	if len(enabled) == 0 {
 		return all, nil
 	}

@@ -3,19 +3,24 @@
 package runner
 
 import (
+	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 type observations struct {
-	started map[string]string
-	ended   map[string]bool
-	stats   map[string]wire.CommandStats
-	skills  []string
+	readonly   string
+	candidates map[string]string
+	started    map[string]string
+	ended      map[string]bool
+	stats      map[string]wire.CommandStats
+	skills     []string
 }
 
 func classify(line string) (string, string) {
@@ -43,14 +48,40 @@ func classify(line string) (string, string) {
 		}
 		if strings.Contains(line, "SKILL.md") {
 			path := strings.Trim(fields[len(fields)-1], "'\"")
-			if filepath.Base(path) != "SKILL.md" || filepath.Base(filepath.Dir(filepath.Dir(path))) != "skills" {
-				return "skills", ""
+			if filepath.Base(fields[0]) == "cat" && len(fields) == 2 && filepath.Base(path) == "SKILL.md" {
+				return "skills", path
 			}
-			return "skills", filepath.Base(filepath.Dir(path))
+			return "skills", ""
 		}
 		return "files", ""
 	}
 	return "other", ""
+}
+
+// A read-only copy can group its skills by category. Resolve only files
+// under that copy, without following a link out of the read-only tree.
+func (o *observations) skill(path string) string {
+	if o.readonly == "" || path == "" {
+		return ""
+	}
+	path = strings.Replace(path, "$WINDKRAFT_READONLY_DIR/", o.readonly+"/", 1)
+	rel, err := filepath.Rel(o.readonly, path)
+	if err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	parts := strings.Split(filepath.ToSlash(rel), "/")
+	if (len(parts) != 4 && len(parts) != 5) || parts[1] != "skills" {
+		return ""
+	}
+	root, err := os.OpenRoot(o.readonly)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = root.Close() }()
+	if info, err := root.Stat(rel); err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return parts[len(parts)-2]
 }
 
 func (o *observations) take(e agent.Event) {
@@ -60,13 +91,14 @@ func (o *observations) take(e agent.Event) {
 	if o.stats == nil {
 		o.stats = map[string]wire.CommandStats{}
 		o.started = map[string]string{}
+		o.candidates = map[string]string{}
 		o.ended = map[string]bool{}
 	}
-	if start := e.CommandStarted; start != nil && o.started[start.ID] == "" && len(o.started) < 100000 {
-		group, skill := classify(start.Line)
+	if start := e.CommandStarted; start != nil && !o.ended[start.ID] && o.started[start.ID] == "" && len(o.started) < 100000 {
+		group, path := classify(start.Line)
 		o.started[start.ID] = group
-		if skill != "" && !slices.Contains(o.skills, skill) {
-			o.skills = append(o.skills, skill)
+		if skill := o.skill(path); skill != "" {
+			o.candidates[start.ID] = skill
 		}
 		c := o.stats[group]
 		c.Count++
@@ -74,10 +106,20 @@ func (o *observations) take(e agent.Event) {
 	}
 	id := e.CommandEnded
 	group := o.started[id]
-	if group == "" || o.ended[id] {
+	if id == "" || o.ended[id] {
 		return
 	}
 	o.ended[id] = true
+	if group == "" {
+		c := o.stats["other"]
+		c.Count++
+		c.Partial = true
+		o.stats["other"] = c
+		return
+	}
+	if skill := o.candidates[id]; skill != "" && e.CommandSucceeded && e.CommandBytes != nil && *e.CommandBytes > 0 && !slices.Contains(o.skills, skill) {
+		o.skills = append(o.skills, skill)
+	}
 	c := o.stats[group]
 	if e.CommandBytes != nil {
 		c.Measured++
@@ -121,4 +163,70 @@ func (o *observations) save(m *runMeta) {
 	if r.Valid(m.BriefBytes) {
 		m.Reading = &r
 	}
+}
+
+func skillSet(list []plugins.Plugin) ([]string, bool) {
+	names := []string{}
+	partial := false
+	for _, p := range list {
+		partial = partial || p.Skills == nil
+		names = append(names, p.Skills...)
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	if !wire.ValidIdentifiers(names) || partial && len(names) == 0 {
+		return nil, true
+	}
+	return names, partial
+}
+
+func recordInventory(r *wire.Reading, installed []plugins.Plugin) []plugins.Plugin {
+	available := []string{}
+	var loaded []plugins.Plugin
+	for _, p := range installed {
+		available = append(available, p.ID)
+		if !p.Disabled {
+			loaded = append(loaded, p)
+		}
+	}
+	if !wire.ValidIdentifiers(available) {
+		return loaded
+	}
+	r.Available = available
+	r.AvailableSkills, r.AvailablePartial = skillSet(installed)
+	r.Offered, r.OfferedPartial = skillSet(loaded)
+	if r.Expected != nil {
+		r.Missing = append([]string{}, plugins.Missing(r.Expected, loaded)...)
+		expected := plugins.Enabling(r.Expected, installed)
+		r.ExpectedSkills, r.ExpectedPartial = skillSet(expected)
+		if len(plugins.Missing(r.Expected, installed)) > 0 {
+			r.ExpectedPartial = true
+			if len(r.ExpectedSkills) == 0 {
+				r.ExpectedSkills = nil
+			}
+		}
+		if !r.ExpectedPartial && !r.OfferedPartial {
+			r.MissingSkills = []string{}
+			for _, skill := range r.ExpectedSkills {
+				if !slices.Contains(r.Offered, skill) {
+					r.MissingSkills = append(r.MissingSkills, skill)
+				}
+			}
+		}
+	}
+	if !r.OfferedPartial {
+		owners := map[string]string{}
+		for _, p := range loaded {
+			for _, skill := range p.Skills {
+				if prior, ok := owners[skill]; ok && prior != p.ID {
+					owners[skill] = ""
+				} else {
+					owners[skill] = p.ID
+				}
+			}
+		}
+		maps.DeleteFunc(owners, func(_, id string) bool { return id == "" })
+		r.Owners = owners
+	}
+	return loaded
 }
