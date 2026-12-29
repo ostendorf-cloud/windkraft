@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -224,7 +225,7 @@ func flagDocumented(page []string, path []string, flag string) bool {
 func TestEveryFlagIsDocumentedAtItsCommand(t *testing.T) {
 	t.Parallel()
 	for page := range referencePages {
-		lines := strings.Split(string(readRepositoryFile(t, page)), "\n")
+		lines := section(t, page, referencePages[page])
 		for _, c := range documented((&app{}).command()) {
 			c.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
 				if f.Hidden || f.Name == "help" {
@@ -234,6 +235,49 @@ func TestEveryFlagIsDocumentedAtItsCommand(t *testing.T) {
 					t.Errorf("%s: `--%s` of `%s` is not described at its command", page, f.Name, c.CommandPath())
 				}
 			})
+		}
+	}
+}
+
+func TestFlagIndexMatchesCommandDefaults(t *testing.T) {
+	t.Parallel()
+	want := make(map[string]string)
+	for _, c := range documented((&app{}).command()) {
+		c.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
+			if f.Hidden || f.Name == "help" {
+				return
+			}
+			value := f.DefValue
+			if value == "[]" {
+				value = ""
+			}
+			want[strings.Join(words(c), " ")+" --"+f.Name] = value
+		})
+	}
+	for page, heading := range map[string]string{
+		"docs/04.reference/8.cli.md":    "## Flags by name",
+		"docs/de/04.reference/8.cli.md": "## Flags nach Namen",
+	} {
+		got := make(map[string]string)
+		for _, row := range rows(section(t, page, heading)) {
+			cells := strings.Split(strings.Trim(row, "| "), " | ")
+			if len(cells) != 5 {
+				t.Fatalf("%s: expected five cells in %s", page, row)
+			}
+			flag := strings.Trim(cells[0], "`")
+			if cells[2] == "" || !hasWords(strings.Trim(cells[4], "`"), flag) {
+				t.Errorf("%s: missing type or example for %s", page, flag)
+			}
+			value := strings.Trim(cells[3], "`")
+			if value == "none" || value == "keiner" {
+				value = ""
+			}
+			for _, command := range codes(cells[1]) {
+				got[command+" "+flag] = value
+			}
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s: flag defaults (-command +index):\n%s", page, diff)
 		}
 	}
 }
