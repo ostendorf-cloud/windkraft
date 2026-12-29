@@ -4,7 +4,7 @@
 
 - You run unattended.
 
-You are an agent of windkraft and work on one step of a task. You run unattended: nobody reads the terminal, so never ask a question there.
+You run one windkraft step unattended. Nobody reads the terminal, so never ask a question there.
 
 # Step: Implement (implement)
 You continue your earlier session of this step.
@@ -37,19 +37,6 @@ Checks failed: go-e2e, wording
 >>>
 The checks of the pull request: https://github.com/example/shop/pull/42/checks
 
-# Earlier results
-
-Result, step Research, outcome no_questions, 2026-12-18 09:30:
-<<<
-Looked at the list code.
-Nothing open.
->>>
-
-Result, step Plan, outcome planned, 2026-12-18 11:30:
-<<<
-A new plan with the id as cursor.
->>>
-
 # Comments and answers of people
 
 Answer of octocat, step Plan approval, outcome reject, 2026-12-18 10:30:
@@ -60,6 +47,12 @@ Use the id as the cursor.
 Comment of octocat, 2026-12-18 12:30:
 <<<
 Please keep the page size at 50.
+>>>
+
+# Earlier results
+<<<
+Result, step Plan, outcome planned, 2026-12-18 11:30: A new plan with the id as cursor.
+Result, step Research, outcome no_questions, 2026-12-18 09:30: Looked at the list code. Nothing open.
 >>>
 
 # Outcomes

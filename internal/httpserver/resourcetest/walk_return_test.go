@@ -70,6 +70,9 @@ func TestTheBriefOfAReturningStepSaysWhyItRunsAgain(t *testing.T) {
 	t.Parallel()
 	w := sentBack(t)
 	brief := w.e.hub.lastStart(t).Brief
+	if strings.Count(brief, "The test misses the empty page.") != 1 {
+		t.Error("expected a single copy of the finding")
+	}
 	for _, want := range []string{"# Why this step runs again", "The step Review sent the task back with the outcome `changes_requested`", "The test misses the empty page."} {
 		if !contains2(brief, want) {
 			t.Errorf("the brief lacks %q:\n%s", want, brief)

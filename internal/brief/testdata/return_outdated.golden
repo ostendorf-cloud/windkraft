@@ -4,7 +4,7 @@
 
 - You run unattended.
 
-You are an agent of windkraft and work on one step of a task. You run unattended: nobody reads the terminal, so never ask a question there.
+You run one windkraft step unattended. Nobody reads the terminal, so never ask a question there.
 
 # Step: Implement (implement)
 
@@ -32,19 +32,6 @@ Description:
 # Why this step runs again
 The step Open PR ended with the outcome `opened` (2026-12-18 09:30). The hand-written change of the branch was then not the approved one, or could not be compared with it. A rebase is enough for that: the comparison includes the lines around each change, so a neighboring line that the default branch changed counts too. The server dropped the approvals, and the task runs again from the step Review on. No step sent the task back with findings: do this step for the branch as it is now.
 
-# Earlier results
-
-Result, step Research, outcome no_questions, 2026-12-18 09:30:
-<<<
-Looked at the list code.
-Nothing open.
->>>
-
-Result, step Plan, outcome planned, 2026-12-18 11:30:
-<<<
-A new plan with the id as cursor.
->>>
-
 # Comments and answers of people
 
 Answer of octocat, step Plan approval, outcome reject, 2026-12-18 10:30:
@@ -55,6 +42,12 @@ Use the id as the cursor.
 Comment of octocat, 2026-12-18 12:30:
 <<<
 Please keep the page size at 50.
+>>>
+
+# Earlier results
+<<<
+Result, step Plan, outcome planned, 2026-12-18 11:30: A new plan with the id as cursor.
+Result, step Research, outcome no_questions, 2026-12-18 09:30: Looked at the list code. Nothing open.
 >>>
 
 # Outcomes

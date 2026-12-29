@@ -4,7 +4,7 @@
 
 - You run unattended.
 
-You are an agent of windkraft and work on one step of a task. You run unattended: nobody reads the terminal, so never ask a question there.
+You run one windkraft step unattended. Nobody reads the terminal, so never ask a question there.
 
 # Step: Implement (implement)
 
@@ -28,19 +28,6 @@ Description:
 
 1. Add the cursor.
 2. Test it.
->>>
-
-# Earlier results
-
-Result, step Research, outcome no_questions, 2026-12-18 09:30:
-<<<
-Looked at the list code.
-Nothing open.
->>>
-
-Result, step Plan, outcome planned, 2026-12-18 11:30:
-<<<
-A new plan with the id as cursor.
 >>>
 
 # Comments and answers of people
@@ -96,6 +83,12 @@ Question 1 (q1), text:
 The page size
 
 Recommended answer: 50
+>>>
+
+# Earlier results
+<<<
+Result, step Plan, outcome planned, 2026-12-18 11:30: A new plan with the id as cursor.
+Result, step Research, outcome no_questions, 2026-12-18 09:30: Looked at the list code. Nothing open.
 >>>
 
 # Outcomes

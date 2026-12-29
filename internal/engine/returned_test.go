@@ -3,7 +3,9 @@
 package engine
 
 import (
+	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -319,5 +321,28 @@ func TestAReturnSurvivesABlockedResult(t *testing.T) {
 	}
 	if len(comments) != 2 || comments[1].Outcome != "blocked" {
 		t.Errorf("withoutOwnBlocked changed its input: %+v", comments)
+	}
+}
+
+func TestFindingsSurviveImplementationAndBlockedReview(t *testing.T) {
+	t.Parallel()
+	comments := history(resultOf("review", "changes_requested"), resultOf("implement", "implemented"), resultOf("review", "blocked"), resultOf("security", "changes_requested"), resultOf("security", "approved"))
+	markFindings(comments, returnFlow())
+	for i, want := range []bool{true, false, true, false, false} {
+		if comments[i].Finding != want {
+			t.Errorf("finding %d = %v", i, !want)
+		}
+	}
+}
+
+func TestBriefWarning(t *testing.T) {
+	t.Parallel()
+	var b strings.Builder
+	s := Service{logger: slog.New(slog.NewJSONHandler(&b, nil))}
+	s.observeBrief(t.Context(), brief.Rendered{Text: "private text", Overruns: []brief.Overrun{{Section: "people", Actual: 5001, Allowed: 5000}}})
+	for _, want := range []string{`"section":"people"`, `"actual_bytes":5001`, `"allowed_bytes":5000`} {
+		if strings.Count(b.String(), want) != 1 || strings.Contains(b.String(), "private text") {
+			t.Fatal(b.String())
+		}
 	}
 }

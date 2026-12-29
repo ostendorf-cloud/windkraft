@@ -503,7 +503,9 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		return "", err
 	}
 
+	markFindings(comments, steps)
 	in := brief.Input{
+		TaskID: task.ID, API: api,
 		StepName: step.Name, StepKey: step.Key, Rules: rules, Instruction: instructionOf(step), Outcomes: outcomesOf(steps, step),
 		TaskNumber: task.Number, Branch: task.Branch, Title: task.Title, Description: task.Description, AskLevel: task.AskLevel,
 		CreatedByAgent: task.CreatedBy == CreatorAgent, CreatedBySystem: task.CreatedBy == CreatorSystem, Comments: comments, Rounds: rounds,
@@ -539,7 +541,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 	open := withoutOwnBlocked(comments, step.Key)
 	if ret, ok := returnForCreator(open, steps, step.Key, task.CreatedBy); ok {
 		in.Return = &brief.ReturnReason{
-			Automatic: ret.Comment.Code == CodePreReview, StepName: ret.From.Name, Outcome: ret.Comment.Outcome, Body: ret.Comment.Body, At: ret.Comment.At,
+			ID: ret.Comment.ID, ByOrchestrator: ret.Comment.ByOrchestrator, Automatic: ret.Comment.Code == CodePreReview, StepName: ret.From.Name, Outcome: ret.Comment.Outcome, Body: ret.Comment.Body, At: ret.Comment.At,
 			// From the full list: a blocked result of the step ends an older error.
 			Repeated: lastRunError(comments, step.Key),
 		}
@@ -577,7 +579,47 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 	if err := fillProjectTasks(ctx, q, task, steps, &in); err != nil {
 		return "", err
 	}
-	return brief.Build(in)
+	out, err := brief.Render(in)
+	if err != nil {
+		return "", err
+	}
+	s.observeBrief(ctx, out)
+	return out.Text, nil
+}
+
+// BriefObserver receives one observation per rendered task brief.
+type BriefObserver interface{ BriefBuilt(int, []brief.Overrun) }
+
+func (s *Service) observeBrief(ctx context.Context, out brief.Rendered) {
+	if o, ok := s.observer.(BriefObserver); ok {
+		o.BriefBuilt(len(out.Text), out.Overruns)
+	}
+	for _, x := range out.Overruns {
+		s.logger.WarnContext(ctx, "task brief exceeds budget", "section", x.Section, "actual_bytes", x.Actual, "allowed_bytes", x.Allowed)
+	}
+}
+
+// A blocked visit does not resolve a previous request for changes. Only
+// a later judgment of the same step can supersede it.
+func markFindings(comments []brief.Comment, steps []gen.Step) {
+	for _, step := range steps {
+		if step.Type != gen.StepTypeAgent || !slices.ContainsFunc(step.Outcomes, func(o gen.Outcome) bool { _, back := EarlierTarget(steps, step.Key, o.Key); return back }) {
+			continue
+		}
+		blocked := false
+		for i, c := range slices.Backward(comments) {
+			if c.Kind != "result" || c.StepKey != step.Key {
+				continue
+			}
+			if c.Outcome == "blocked" {
+				comments[i].Finding = !blocked
+				blocked = true
+				continue
+			}
+			_, comments[i].Finding = EarlierTarget(steps, c.StepKey, c.Outcome)
+			break
+		}
+	}
 }
 
 // decisionsOf is what the brief says about the concept and the records. The

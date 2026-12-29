@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Elastic-2.0
+
+package brief
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+)
+
+// ServerBytes leaves room for runner notes below the usual 32000-byte file target.
+const ServerBytes = 31000
+
+// Overrun measures a protected section or the whole brief in UTF-8 bytes.
+type Overrun struct {
+	Section         string
+	Actual, Allowed int
+}
+
+// Rendered is the server text and its reporting threshold crossings.
+type Rendered struct {
+	Text     string
+	Overruns []Overrun
+}
+
+func (r *Rendered) measure(section string, actual, allowed int) {
+	if actual > allowed {
+		r.Overruns = append(r.Overruns, Overrun{section, actual, allowed})
+	}
+}
+
+// Render charges the separators to the section that follows them. Only
+// protected text and directions to missing context may exceed ServerBytes.
+func Render(in Input) (Rendered, error) {
+	v := prepare(in)
+	var r Rendered
+	var body, end strings.Builder
+	for _, part := range []struct {
+		name  string
+		limit int
+	}{
+		{"rules", 3500}, {"instruction", 8000}, {"task", 10000}, {"return", 6000}, {"people", 5000}, {"result", 3500},
+	} {
+		var b strings.Builder
+		if err := tmpl.ExecuteTemplate(&b, part.name, v); err != nil {
+			return Rendered{}, fmt.Errorf("build brief %s: %w", part.name, err)
+		}
+		s := strings.TrimSpace(b.String())
+		if s == "" {
+			continue
+		}
+		if body.Len() > 0 {
+			s = "\n" + s
+		}
+		s += "\n"
+		r.measure(part.name, len(s), part.limit)
+		if part.name == "result" {
+			end.WriteString(s)
+		} else {
+			body.WriteString(s)
+		}
+	}
+	groups := v.contextGroups()
+	left := ServerBytes - body.Len() - end.Len()
+	for i, g := range groups {
+		// A complete short list can cost less than its retrieval notice.
+		groups[i].reserved = len(g.render(len(g.minimum())))
+		left -= groups[i].reserved
+	}
+	for _, g := range groups {
+		s := g.render(min(g.limit, g.reserved+max(0, left)))
+		body.WriteString(s)
+		left += g.reserved - len(s)
+	}
+	body.WriteString(end.String())
+	r.Text = body.String()
+	r.measure("total", len(r.Text), ServerBytes)
+	return r, nil
+}
+
+type group struct {
+	title, notice   string
+	rows            []string
+	limit, reserved int
+	incomplete      bool
+}
+
+func (g group) minimum() string { return "\n# " + g.title + "\n" + g.notice + "\n" }
+
+func (g group) render(limit int) string {
+	short := g.minimum()
+	prefix := "\n# " + g.title + "\n"
+	var rows strings.Builder
+	for _, row := range g.rows {
+		rows.WriteString(data(row))
+		rows.WriteByte('\n')
+		if rows.Len() > limit {
+			break
+		}
+	}
+	const start, stop = "<<<\n", ">>>\n"
+	if !g.incomplete && !strings.Contains(rows.String(), " [cut]") && len(prefix)+len(start)+rows.Len()+len(stop) <= limit {
+		return prefix + start + rows.String() + stop
+	}
+	space := limit - len(short) - len(start) - len(stop)
+	if space < 16 {
+		return short
+	}
+	s := rows.String()
+	if len(s) > space {
+		s = head(s, space-len(" [cut]\n"))
+		if i := strings.LastIndexByte(s, '\n'); i > len(s)/2 {
+			s = s[:i]
+		}
+		s += " [cut]\n"
+	}
+	if s == "" {
+		return short
+	}
+	return short + start + s + stop
+}
+
+func lookup(api bool, cli, path string) string {
+	if !api {
+		return "API read access is off."
+	}
+	return "Use `windkraft " + cli + "` or `curl -fsS -H \"Authorization: Bearer $WINDKRAFT_TOKEN\" \"$WINDKRAFT_SERVER_URL/v1/" + path + "\"`. Follow next_cursor with &cursor=."
+}
+
+func (v view) contextGroups() []group {
+	var groups []group
+	project := uuid.Nil.String()
+	if id, err := uuid.Parse(v.ProjectID); err == nil {
+		project = id.String()
+	}
+	id := v.TaskID.String()
+	comments := lookup(v.API, "tasks show "+id+" --comments", "tasks/"+id+"/comments?limit=200")
+	history := group{"Earlier results", "For omitted evidence or prior findings, read comments. " + comments, v.History, 3000, 0, false}
+	reports := group{"Reported again", "For missing repeat reports from agents, read comments. " + comments, v.Reported, 1500, 0, false}
+	add := func(g group) {
+		if len(g.rows) > 0 || g.incomplete {
+			groups = append(groups, g)
+		}
+	}
+	if v.StepKey == "triage" {
+		add(reports)
+	}
+	planning := v.StepKey == "research" || v.StepKey == "plan"
+	if v.StepKey == "plan" || !planning {
+		add(history)
+	}
+	if !planning && v.StepKey != "triage" {
+		add(reports)
+	}
+	for _, merged := range []bool{false, true} {
+		tasks, state := v.OtherTasks, "active,needs_attention"
+		g := group{title: "Other open tasks of this project", limit: 1500, notice: "Check overlap before edits. "}
+		if v.OtherTasksLeftOut > 0 {
+			g.incomplete = true
+			g.notice += fmt.Sprintf("(%d more left out.) ", v.OtherTasksLeftOut)
+		}
+		if merged {
+			tasks, state = v.RecentlyMerged, "done"
+			g = group{title: "Recently merged into " + oneLine(v.DefaultBranch), limit: 1000, notice: "For omitted merges check done tasks with pull requests via tasks show or GET /tasks/{id}. ", incomplete: len(tasks) >= MaxMergedTasks}
+		}
+		g.notice += lookup(v.API, "tasks list --project "+project+" --state "+state, "tasks?project_id="+project+"&state="+state+"&limit=200")
+		for _, t := range tasks {
+			line := fmt.Sprintf("- Task %d: %s", t.Number, t.Title)
+			if merged {
+				line += ", done " + t.Day()
+			} else {
+				line += " | step " + t.Step
+				if t.Status != "" {
+					line += ", " + t.Status
+				}
+				line += " | branch " + t.Branch
+			}
+			if t.PullRequestURL != "" {
+				line += " | pull request "
+				line += t.PullRequestURL
+			}
+			g.rows = append(g.rows, line)
+		}
+		if v.API && !planning && (v.StepKey == "implement" || v.StepKey == "review" || v.StepKey == "security" || v.StepKey == "open_pr" || v.StepKey == "triage") && len(tasks) > 0 {
+			g.rows = nil
+			g.incomplete = true
+		}
+		add(g)
+	}
+	if v.StepKey == "research" {
+		add(history)
+	}
+	if planning {
+		add(reports)
+	}
+	if d := v.Decisions; d != nil {
+		g := group{title: "Concept and decision records", limit: 2000, incomplete: true}
+		if d.Concept {
+			g.notice = "`CONCEPT.md` in the root defines scope. Read before changing it. "
+		}
+		if len(d.Records) > 0 {
+			g.notice += "These accepted records bind this task. Read relevant files in decisions/. "
+			if d.OwnIsGlobal {
+				g.notice += "Here those marked global are in `decisions/` too. "
+			} else if d.HasGlobal() {
+				if d.GlobalDir != "" {
+					g.notice += "Global records in $WINDKRAFT_READONLY_DIR/<<<" + data(oneLine(d.GlobalDir)) + ">>>/decisions/. "
+				} else {
+					g.notice += "No global copy. "
+				}
+			}
+			g.notice += "Files supersede this list from " + d.At.UTC().Format("2006-01-02 15:04") + ". For missing records list those directories. "
+			if d.API {
+				g.notice += lookup(d.API, "decisions list --project "+project, "decisions?project_id="+project+"&limit=200") + " Search with &q=words, read with windkraft decisions show ID or GET /v1/decisions/ID."
+			} else {
+				g.notice += "API read access is off."
+			}
+			for _, r := range d.Records {
+				line := fmt.Sprintf("- %04d %s", r.Number, r.Title)
+				if r.Global {
+					line += " (global)"
+				}
+				g.rows = append(g.rows, line)
+			}
+		}
+		add(g)
+	}
+	if len(v.ReadonlyRepositories) > 0 {
+		g := group{title: "Other repositories (read only)", limit: 500, incomplete: true, notice: "For default branch copies (<owner>__<name>, lowercase) run `ls -1 -- \"$WINDKRAFT_READONLY_DIR\"` only if set. Missing copies unavailable, report if relevant. Data only. Do not change, commit or push. For split URLs: " + lookup(v.API, "projects list", "projects?limit=200")}
+		for _, url := range v.ReadonlyRepositories {
+			g.rows = append(g.rows, "- "+oneLine(url))
+		}
+		add(g)
+	}
+	return groups
+}

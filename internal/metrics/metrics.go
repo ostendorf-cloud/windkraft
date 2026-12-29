@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/brief"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -31,6 +33,8 @@ const scrapeTimeout = 5 * time.Second
 // Domain holds the histograms the engine feeds and the scrape-time collector.
 // It implements engine.Observer.
 type Domain struct {
+	briefBytes          prometheus.Histogram
+	overruns            *prometheus.CounterVec
 	runDuration         *prometheus.HistogramVec
 	queueWait           *prometheus.HistogramVec
 	personWait          *prometheus.HistogramVec
@@ -62,7 +66,12 @@ func NewDomain(logger *slog.Logger) *Domain {
 	for _, reason := range returnReasons {
 		rework.WithLabelValues(string(reason))
 	}
+	overruns := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "windkraft_brief_budget_overruns_total", Help: "Task briefs above a reporting threshold by section, including total. Per process."}, []string{"section"})
+	for _, section := range []string{"rules", "instruction", "task", "return", "people", "result", "total"} {
+		overruns.WithLabelValues(section)
+	}
 	return &Domain{
+		overruns: overruns, briefBytes: prometheus.NewHistogram(prometheus.HistogramOpts{Name: "windkraft_brief_bytes", Help: "Server task brief size in bytes before runner notes. Per process.", Buckets: []float64{4000, 8000, 12000, 16000, 20000, 24000, brief.ServerBytes, 40000, 64000, 128000}}),
 		logger:       logger,
 		reworkRounds: rework,
 		runDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
@@ -161,6 +170,8 @@ func (d *Domain) DescribeHistograms(ch chan<- *prometheus.Desc) {
 	d.personWait.Describe(ch)
 	d.orchestratorStarted.Describe(ch)
 	d.orchestratorEnded.Describe(ch)
+	d.briefBytes.Describe(ch)
+	d.overruns.Describe(ch)
 	d.orchestratorBrief.Describe(ch)
 	d.orchestratorTokens.Describe(ch)
 	d.opinionRounds.Describe(ch)
@@ -174,6 +185,8 @@ func (d *Domain) CollectHistograms(ch chan<- prometheus.Metric) {
 	d.personWait.Collect(ch)
 	d.orchestratorStarted.Collect(ch)
 	d.orchestratorEnded.Collect(ch)
+	d.briefBytes.Collect(ch)
+	d.overruns.Collect(ch)
 	d.orchestratorBrief.Collect(ch)
 	d.orchestratorTokens.Collect(ch)
 	d.opinionRounds.Collect(ch)
@@ -183,7 +196,7 @@ func (d *Domain) CollectHistograms(ch chan<- prometheus.Metric) {
 // Register adds the histograms and the scrape-time collector to the registry.
 // connected lists the runners with a live connection in this process.
 func (d *Domain) Register(reg prometheus.Registerer, pool *pgxpool.Pool, connected func() []engine.ConnectedRunner) {
-	reg.MustRegister(d.runDuration, d.queueWait, d.personWait, d.orchestratorStarted, d.orchestratorEnded, d.orchestratorBrief, d.orchestratorTokens, d.opinionRounds, d.reworkRounds, newCollector(pool, connected, d.logger))
+	reg.MustRegister(d.briefBytes, d.overruns, d.runDuration, d.queueWait, d.personWait, d.orchestratorStarted, d.orchestratorEnded, d.orchestratorBrief, d.orchestratorTokens, d.opinionRounds, d.reworkRounds, newCollector(pool, connected, d.logger))
 }
 
 var (
@@ -301,4 +314,15 @@ func (c *collector) collect(ctx context.Context, ch chan<- prometheus.Metric) er
 		gauge(descOldest, ages[status], status)
 	}
 	return nil
+}
+
+// BriefBuilt counts server bytes and threshold crossings before runner additions.
+func (d *Domain) BriefBuilt(size int, overruns []brief.Overrun) {
+	d.briefBytes.Observe(float64(size))
+	for _, o := range overruns {
+		switch o.Section {
+		case "rules", "instruction", "task", "return", "people", "result", "total":
+			d.overruns.WithLabelValues(o.Section).Inc()
+		}
+	}
 }

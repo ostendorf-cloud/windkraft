@@ -4,7 +4,7 @@
 
 - You run unattended.
 
-You are an agent of windkraft and work on one step of a task. You run unattended: nobody reads the terminal, so never ask a question there.
+You run one windkraft step unattended. Nobody reads the terminal, so never ask a question there.
 
 # Step: Implement (implement)
 
@@ -30,30 +30,6 @@ Description:
 2. Test it.
 >>>
 
-# Concept and decision records
-`CONCEPT.md` in the root of the repository says what the product does and what it leaves out. Read it before you change either.
-These accepted records bind this task. Read each one whose title touches your change: a record of this repository is in `decisions/`, a global one in example__platform/decisions/ of WINDKRAFT_READONLY_DIR.
-<<<
-- 0001 Sign every commit (global)
-- 0002 Record 2
-- 0003 Record 3
->>>
-The list is from 2026-12-18 09:30. The files are newer when they differ.
-To search the records, call `GET /v1/decisions?project_id=0199a1b2-0000-7000-8000-000000000001&q=<words>`, and `GET /v1/decisions/<id>` for the text of one.
-
-# Earlier results
-
-Result, step Research, outcome no_questions, 2026-12-18 09:30:
-<<<
-Looked at the list code.
-Nothing open.
->>>
-
-Result, step Plan, outcome planned, 2026-12-18 11:30:
-<<<
-A new plan with the id as cursor.
->>>
-
 # Comments and answers of people
 
 Answer of octocat, step Plan approval, outcome reject, 2026-12-18 10:30:
@@ -64,6 +40,20 @@ Use the id as the cursor.
 Comment of octocat, 2026-12-18 12:30:
 <<<
 Please keep the page size at 50.
+>>>
+
+# Earlier results
+<<<
+Result, step Plan, outcome planned, 2026-12-18 11:30: A new plan with the id as cursor.
+Result, step Research, outcome no_questions, 2026-12-18 09:30: Looked at the list code. Nothing open.
+>>>
+
+# Concept and decision records
+`CONCEPT.md` in the root defines scope. Read before changing it. These accepted records bind this task. Read relevant files in decisions/. Global records in $WINDKRAFT_READONLY_DIR/<<<example__platform>>>/decisions/. Files supersede this list from 2026-12-18 09:30. For missing records list those directories. Use `windkraft decisions list --project 0199a1b2-0000-7000-8000-000000000001` or `curl -fsS -H "Authorization: Bearer $WINDKRAFT_TOKEN" "$WINDKRAFT_SERVER_URL/v1/decisions?project_id=0199a1b2-0000-7000-8000-000000000001&limit=200"`. Follow next_cursor with &cursor=. Search with &q=words, read with windkraft decisions show ID or GET /v1/decisions/ID.
+<<<
+- 0001 Sign every commit (global)
+- 0002 Record 2
+- 0003 Record 3
 >>>
 
 # Outcomes
