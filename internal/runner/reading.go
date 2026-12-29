@@ -16,6 +16,7 @@ import (
 
 type observations struct {
 	readonly   string
+	files      map[string]string
 	candidates map[string]string
 	started    map[string]string
 	ended      map[string]bool
@@ -73,15 +74,24 @@ func (o *observations) skill(path string) string {
 	if (len(parts) != 4 && len(parts) != 5) || parts[1] != "skills" {
 		return ""
 	}
+	name := parts[len(parts)-2]
+	if o.files[name] != rel {
+		return ""
+	}
 	root, err := os.OpenRoot(o.readonly)
 	if err != nil {
 		return ""
 	}
 	defer func() { _ = root.Close() }()
-	if info, err := root.Stat(rel); err != nil || !info.Mode().IsRegular() {
+	for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
+		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+			return ""
+		}
+	}
+	if info, err := root.Lstat(rel); err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
-	return parts[len(parts)-2]
+	return name
 }
 
 func (o *observations) take(e agent.Event) {
@@ -151,7 +161,7 @@ func (o *observations) save(m *runMeta) {
 		r.Commands[key] = c
 	}
 	if r.Offered != nil {
-		if r.Read == nil {
+		if r.Read == nil && o.stats["skills"].Count == 0 {
 			r.Read = []string{}
 		}
 		for _, name := range o.skills {

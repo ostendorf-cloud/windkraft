@@ -64,6 +64,7 @@ const (
 
 // run is one run of an agent: its output, its state and its final frame.
 type run struct {
+	skillFiles            map[string]string
 	pushURL               string
 	id, taskID, sessionID uuid.UUID
 	// initiativeID is set instead of taskID for a turn of an initiative.
@@ -1210,6 +1211,7 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		return nil, nil
 	}
 	loaded := recordInventory(reading, installed)
+	run.skillFiles = plugins.SkillFiles(prep.Worktree, prep.ReadonlyDir, reading.Owners)
 	all := reportedPlugins(loaded)
 	if len(enabled) == 0 {
 		return all, nil

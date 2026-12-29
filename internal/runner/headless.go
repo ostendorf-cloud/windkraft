@@ -267,7 +267,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	r.announceStart(run, f, cmd, spec)
 
 	var st stream
-	observed := observations{readonly: prep.ReadonlyDir}
+	observed := observations{readonly: prep.ReadonlyDir, files: run.skillFiles}
 	var spoolMu sync.Mutex
 	// totals is what the agent reported as the tokens of its session so far.
 	var totals *workspace.UsageTotal

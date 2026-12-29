@@ -3,8 +3,10 @@
 package runner
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
@@ -30,7 +32,7 @@ func TestPluginsOfOtherProgramsAreUnknown(t *testing.T) {
 
 func TestCommandReplayAndRepeatedReads(t *testing.T) {
 	t.Parallel()
-	o := observations{readonly: t.TempDir()}
+	o := observations{readonly: t.TempDir(), files: map[string]string{"go": filepath.Join("copy", "skills", "language", "go", "SKILL.md")}}
 	path := filepath.Join(o.readonly, "copy", "skills", "language", "go", "SKILL.md")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
@@ -79,7 +81,7 @@ func TestCommandEvidence(t *testing.T) {
 	for _, name := range []string{"namesake", "failed", "start", "completion", "empty"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			o := observations{readonly: root}
+			o := observations{readonly: root, files: map[string]string{"go": filepath.Join("copy", "skills", "go", "SKILL.md")}}
 			line := "cat " + path
 			if name == "namesake" {
 				line = "cat /unrelated/skills/go/SKILL.md"
@@ -104,6 +106,50 @@ func TestCommandEvidence(t *testing.T) {
 				if c.Partial != orphan || (c.Measured == 0) != orphan || name == "empty" && c.Bytes != 0 {
 					t.Errorf("stats %+v", c)
 				}
+			}
+		})
+	}
+}
+
+func TestSkillSource(t *testing.T) {
+	t.Parallel()
+	root, work := t.TempDir(), t.TempDir()
+	write := func(dir, file, body string) {
+		t.Helper()
+		path := filepath.Join(dir, file)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(work, ".claude/settings.json", `{"extraKnownMarketplaces":{"market":{"source":{"source":"github","repo":"example/a"}}}}`)
+	write(root, "example__a/.claude-plugin/plugin.json", `{"name":"tools","skills":["./skills/language/go"]}`)
+	write(root, "example__a/.claude-plugin/marketplace.json", `{"name":"market","plugins":[{"name":"tools","source":"./"}]}`)
+	for _, file := range []string{"example__a/skills/language/go/SKILL.md", "example__b/skills/go/SKILL.md", "example__b/skills/language/go/SKILL.md", "example__a/skills/other/go/SKILL.md"} {
+		write(root, file, "skill")
+		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+			r := wire.Reading{}
+			recordInventory(&r, []plugins.Plugin{{ID: "tools@market", Skills: []string{"go"}}})
+			o := observations{readonly: root, files: plugins.SkillFiles(work, root, r.Owners)}
+			n := int64(5)
+			o.take(agent.Event{CommandStarted: &agent.OpenCommand{ID: "read", Line: "cat " + filepath.Join(root, file)}})
+			o.take(agent.Event{CommandEnded: "read", CommandBytes: &n, CommandSucceeded: true})
+			m := runMeta{Reading: &r}
+			o.save(&m)
+			got := m.Reading
+			if file == "example__a/skills/language/go/SKILL.md" {
+				if len(got.Read) != 1 || got.Read[0] != "go" || got.Owners["go"] != "tools@market" {
+					t.Errorf("missing verified read %+v", got)
+				}
+			} else if got.Read != nil {
+				t.Errorf("unknown source credited %+v", got)
+			}
+			data, err := json.Marshal(got)
+			if err != nil || strings.Contains(string(data), "example__") || strings.Contains(string(data), "SKILL.md") {
+				t.Errorf("unexpected report %s, %v", data, err)
 			}
 		})
 	}
