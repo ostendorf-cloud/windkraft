@@ -66,6 +66,17 @@ func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
 	if len(st.chosenAgents()) == 0 || len(wanted)+len(st.sync.installed) == 0 {
 		return st.claudePluginsCheck(ctx)
 	}
+	if st.body.Agents.Antigravity != nil && *st.body.Agents.Antigravity {
+		// Antigravity installs by name alone, regardless of marketplace.
+		first := map[string]string{}
+		for _, p := range wanted {
+			name, _, _ := strings.Cut(p.Plugin, "@")
+			if prev := first[name]; prev != "" && prev != p.Plugin {
+				return false, "", fmt.Errorf("antigravity plugins %s and %s have the same name", prev, p.Plugin)
+			}
+			first[name] = p.Plugin
+		}
+	}
 	var notes []string
 	ready := true
 	if claudeChosen(st.body.Agents) {

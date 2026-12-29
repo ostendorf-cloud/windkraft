@@ -908,3 +908,16 @@ func TestCodexProtectsAnotherPlugin(t *testing.T) {
 		t.Fatalf("foreign plugin: %+v", failedStep(steps))
 	}
 }
+
+func TestAntigravityConflictingNames(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
+	list := append(listOf("one@a"), pinned("v2", "one@b")...)
+	body.Plugins = &list
+	steps, ok := r.run(body)
+	if ok || !strings.Contains(failedStep(steps).Message, "antigravity plugins one@a and one@b") || r.fake.AgyPlugin || r.fake.CodexPlugin {
+		t.Fatalf("conflict: %+v", failedStep(steps))
+	}
+}
