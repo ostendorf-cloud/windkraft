@@ -2,6 +2,7 @@
 """Tests of the install check of the runner chart, with every command replaced."""
 
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -62,6 +63,7 @@ class Cluster:
         )
 
 
+@patch.dict(os.environ, clear=True)
 class RunTest(unittest.TestCase):
     def test_postgres_follows_compose(self) -> None:
         digest = "a" * 64
@@ -98,6 +100,8 @@ class RunTest(unittest.TestCase):
                 with redirect_stderr(io.StringIO()) as error:
                     self.assertEqual(run.go(), 1)
                 self.assertIn("compose.yaml", error.getvalue())
+                if content is not None:
+                    self.assertIn("compose.yaml:3:", error.getvalue())
                 self.assertIn("services.postgres.image", error.getvalue())
                 self.assertEqual(run.commands, [])
 

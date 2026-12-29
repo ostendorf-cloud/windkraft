@@ -119,14 +119,14 @@ def qualified_repository(repository: str) -> str:
 
 def postgres_image() -> str:
     """Read the direct service image in the two-space block layout of compose.yaml."""
-    error = "compose.yaml: services.postgres.image needs a repository, tag and SHA-256 digest"
+    error = "services.postgres.image needs a repository, tag and SHA-256 digest"
     try:
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
-        raise ValueError(f"{error} ({exc})") from exc
+        raise ValueError(f"compose.yaml: {error} ({exc})") from exc
 
     services = postgres = False
-    for line in compose.splitlines():
+    for number, line in enumerate(compose.splitlines(), start=1):
         content = re.split(r"(?:^|\s)#", line, maxsplit=1)[0].rstrip()
         if not content:
             continue
@@ -146,9 +146,9 @@ def postgres_image() -> str:
                 re.ASCII,
             )
             if not match:
-                raise ValueError(error)
+                raise ValueError(f"compose.yaml:{number}: {error}")
             return qualified_repository(match[1]) + match[2]
-    raise ValueError(error)
+    raise ValueError(f"compose.yaml: {error}")
 
 
 def test_image_of(values: str) -> str:

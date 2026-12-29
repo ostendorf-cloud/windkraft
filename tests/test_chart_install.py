@@ -2,6 +2,7 @@
 """Tests of the chart install check, with every command replaced."""
 
 import io
+import os
 import sys
 import tempfile
 import unittest
@@ -168,6 +169,7 @@ class InstallArgumentsTest(unittest.TestCase):
             self.assertIn(part, joined)
 
 
+@patch.dict(os.environ, clear=True)
 class RunInstallTest(unittest.TestCase):
     def test_postgres_follows_compose(self) -> None:
         digest = "a" * 64
@@ -216,6 +218,8 @@ class RunInstallTest(unittest.TestCase):
                 with redirect_stderr(io.StringIO()) as error:
                     self.assertEqual(run.go(), 1)
                 self.assertIn("compose.yaml", error.getvalue())
+                if content and content.startswith("services:\n  postgres:\n    image:"):
+                    self.assertIn("compose.yaml:3:", error.getvalue())
                 self.assertIn("services.postgres.image", error.getvalue())
                 self.assertEqual(run.commands, [])
 
