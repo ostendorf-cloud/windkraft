@@ -3,8 +3,9 @@
 package workflow_test
 
 import (
+	"io/fs"
 	"os"
-	"path/filepath"
+	"path"
 	"regexp"
 	"testing"
 
@@ -39,19 +40,20 @@ func TestGettingStartedConditionalAnswers(t *testing.T) {
 	if !direct || !skip {
 		t.Fatal("Default changed its paths to Plan. Review the getting started guides.")
 	}
+	docs := os.DirFS("../../docs")
 	for locale, pattern := range map[string]string{
 		"":   `(?i)\bAnswers\b[^.\n]*\bonly (if|when|for)\b[^.\n]*\bquestions\b`,
 		"de": `(?i)\bAnswers\b[^.\n]*\bnur\b[^.\n]*\bFragen\b`,
 	} {
 		conditional := regexp.MustCompile(pattern)
 		for _, page := range []string{"2.quick-start.md", "3.first-run.md"} {
-			path := filepath.Join("..", "..", "docs", locale, "01.getting-started", page)
-			content, err := os.ReadFile(path)
+			file := path.Join(locale, "01.getting-started", page)
+			content, err := fs.ReadFile(docs, file)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !conditional.Match(content) {
-				t.Errorf("%s must explain when Answers waits for questions", path)
+				t.Errorf("%s must explain when Answers waits for questions", file)
 			}
 		}
 	}
