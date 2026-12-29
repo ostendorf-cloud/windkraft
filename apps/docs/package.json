@@ -6,8 +6,8 @@
   "license": "Elastic-2.0",
   "dependencies": {
     "@iconify-json/vscode-icons": "1.2.107",
-    "@kirchdev/duxt": "0.25.0",
-    "@kirchdev/duxt-api-reference": "0.23.0",
+    "@kirchdev/duxt": "0.29.0",
+    "@kirchdev/duxt-api-reference": "0.29.0",
     "nuxt": "4.7.1",
     "vue": "3.5.46"
   },

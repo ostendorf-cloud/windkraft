@@ -65,6 +65,18 @@
     "docs/**",
     "api/openapi.yaml"
   ],
+  "docs-e2e": [
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    ".npmrc",
+    "apps/docs/**",
+    "docs/**",
+    "api/openapi.yaml",
+    "apps/app/e2e/**",
+    "apps/landing/e2e/static-server.ts",
+    "scripts/run_with_limit.py"
+  ],
   "docs-i18n": [
     "package.json",
     "pnpm-lock.yaml",

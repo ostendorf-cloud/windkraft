@@ -10,5 +10,13 @@
     "rewriteRelativeImportExtensions": true,
     "types": ["node"]
   },
-  "include": ["scripts/**/*", "tests/**/*", "build/**/*", "app/utils/**/*", "site.ts"]
+  "include": [
+    "scripts/**/*",
+    "tests/**/*",
+    "build/**/*",
+    "app/utils/**/*",
+    "site.ts",
+    "playwright.config.ts",
+    "e2e/**/*"
+  ]
 }
