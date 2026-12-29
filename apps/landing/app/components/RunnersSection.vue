@@ -53,14 +53,14 @@ const programs = [
       </dl>
     </div>
     <div class="mt-10 flex flex-wrap justify-center gap-3">
-      <div v-if="links.hosts" :data-ss-any="links.hosts">
+      <div v-for="url in links.hosts ? [links.hosts] : []" :key="url" :data-ss-any="url">
         <UiButton as-child variant="outline">
-          <a :href="links.hosts">{{ t('runners.hostLink') }}<ArrowRight aria-hidden="true" /></a>
+          <a :href="url">{{ t('runners.hostLink') }}<ArrowRight aria-hidden="true" /></a>
         </UiButton>
       </div>
-      <div v-if="links.programs" :data-ss-any="links.programs">
+      <div v-for="url in links.programs ? [links.programs] : []" :key="url" :data-ss-any="url">
         <UiButton as-child variant="outline">
-          <a :href="links.programs">{{ t('runners.programsLink') }}<ArrowRight aria-hidden="true" /></a>
+          <a :href="url">{{ t('runners.programsLink') }}<ArrowRight aria-hidden="true" /></a>
         </UiButton>
       </div>
     </div>

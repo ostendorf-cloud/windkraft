@@ -6,13 +6,14 @@ until the health checks of the server and app images succeed inside their
 containers, until `/readyz` answers on the host and until the app answers
 `/healthz`, `/config.json` and `/en-US/login` with its security headers and until
 Chromium loads the login page without a policy violation. It does the same for the
-documentation site and the landing page, which are static sites in the mode `site`. Then it
-stops everything and removes the volumes. It runs next to `task dev` and
-`task up`. A browser load is repeated when the network of the host changed
+documentation site and the landing page, which are static sites in the mode `site`.
+It repeats the landing check without the documentation and repository links and then
+without the legal links. Then it stops everything and removes the volumes. It runs next
+to `task dev` and `task up`. A browser load is repeated when the network of the host changed
 (`ERR_NETWORK_CHANGED`) and the only other findings are timeouts of the checks, up to three
 runs in all.
 
-Before the first browser starts, the check waits until no IPv6 address of the host is pending.
+After each Compose start, the check waits until no IPv6 address of the host is pending.
 A new container gives its host interface an address that stays tentative for a moment, and
 Chromium drops the requests that wait for a connection when the address becomes valid.
 
@@ -231,6 +232,10 @@ LANDING_SETTINGS = {
     "docs_url": "https://docs.example.test",
     "repository_url": "https://git.example.test/org/windkraft",
 }
+LANDING_CASES = {
+    "without documentation and repository": {"LANDING_DOCS_URL": "", "REPOSITORY_URL": ""},
+    "without legal links": {"IMPRINT_URL": "", "PRIVACY_URL": ""},
+}
 
 
 def page_problems(fetch: Fetch, path: str, parts: list[str], absent: list[str]) -> list[str]:
@@ -317,6 +322,14 @@ def site_problems(
 
 
 @dataclass
+class LandingRun:
+    name: str
+    up: Callable[[], int]
+    ready: Callable[[], bool]
+    browser: Callable[[], bool]
+
+
+@dataclass
 class Steps:
     """What the check does to the outside world, replaceable in a test."""
 
@@ -337,6 +350,7 @@ class Steps:
     landing_browser: Callable[[], bool] = field(default=lambda: True)
     # No address of the host is pending, so a browser can start.
     network_settled: Callable[[], bool] = field(default=lambda: True)
+    landing_runs: list[LandingRun] = field(default_factory=list)
 
 
 def check_image(
@@ -347,6 +361,18 @@ def check_image(
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     """Runs the steps and always stops the project. Returns the exit code."""
+
+    def wait_for_network() -> None:
+        if not wait_until(
+            steps.network_settled,
+            NETWORK_TIMEOUT_SECONDS,
+            NETWORK_INTERVAL_SECONDS,
+            clock,
+            sleep,
+        ):
+            # An interface that has nothing to do with the check must not fail it.
+            print("image_run: an address of the host is still pending, going on", file=sys.stderr)
+
     try:
         if steps.up() != 0:
             print("image_run: compose up failed", file=sys.stderr)
@@ -365,15 +391,7 @@ def check_image(
             print("image_run: the landing page did not answer as it should", file=sys.stderr)
             steps.logs()
             return 1
-        if not wait_until(
-            steps.network_settled,
-            NETWORK_TIMEOUT_SECONDS,
-            NETWORK_INTERVAL_SECONDS,
-            clock,
-            sleep,
-        ):
-            # An interface that has nothing to do with the check must not fail it.
-            print("image_run: an address of the host is still pending, going on", file=sys.stderr)
+        wait_for_network()
         if not steps.browser():
             print("image_run: the browser found a problem with the app", file=sys.stderr)
             steps.logs()
@@ -390,6 +408,20 @@ def check_image(
                 "image_run: the browser found a problem with the landing page",
                 file=sys.stderr,
             )
+            steps.logs()
+            return 1
+        for run in steps.landing_runs:
+            print(f"image_run: checking landing page {run.name}", flush=True)
+            if run.up() != 0:
+                problem = "compose up failed"
+            elif not wait_until(run.ready, timeout, interval, clock, sleep):
+                problem = "the page did not become ready"
+            else:
+                wait_for_network()
+                if run.browser():
+                    continue
+                problem = "the browser found a problem"
+            print(f"image_run: landing page {run.name}: {problem}", file=sys.stderr)
             steps.logs()
             return 1
         print("image_run: the image is healthy and ready")
@@ -460,14 +492,24 @@ def real_steps(compose: str) -> Steps:
             print(f"image_run: {problem}", file=sys.stderr)
         return not problems
 
-    def landing_browser() -> bool:
+    def landing_browser(settings: dict[str, str]) -> bool:
         # Chromium loads both languages, switches the language and the theme, and reports policy
         # violations and requests to other origins.
         command = [
             "pnpm", "--filter", "@windkraft/landing", "exec",
             "node", "scripts/image-csp.ts", f"http://localhost:{landing_port}",
         ]  # fmt: skip
-        return run_browser(command, env)
+        return run_browser(command, settings)
+
+    def landing_run(name: str, case: dict[str, str]) -> LandingRun:
+        settings = {**env, **case}
+        command = [*base, "up", "--detach", "--no-deps", "landing"]
+        return LandingRun(
+            name=name,
+            up=lambda: subprocess.run(command, env=settings, check=False).returncode,
+            ready=lambda: not landing_problems(fetch_landing),
+            browser=lambda: landing_browser(settings),
+        )
 
     def docs_ready() -> bool:
         problems = [
@@ -530,7 +572,8 @@ def real_steps(compose: str) -> Steps:
         docs_ready=docs_ready,
         docs_browser=docs_browser,
         landing_ready=landing_ready,
-        landing_browser=landing_browser,
+        landing_browser=lambda: landing_browser(env),
+        landing_runs=[landing_run(name, case) for name, case in LANDING_CASES.items()],
         network_settled=network_settled,
         logs=lambda: subprocess.run([*base, "logs"], check=False, env=env),
         down=lambda: subprocess.run([*base, "down", "--volumes"], check=False, env=env),

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -239,6 +240,75 @@ class CheckImageTest(unittest.TestCase):
         steps.landing_browser = lambda: False
         self.assertEqual(image_run.check_image(steps, 10, 1, FakeClock().clock, lambda _: None), 1)
         self.assertEqual(fake.calls[-2:], ["logs", "down"])
+
+    def test_landing_runs_wait_for_the_network_in_order(self) -> None:
+        fake = FakeSteps()
+        steps = fake.steps()
+        steps.landing_browser = lambda: fake.record("landing", True)
+        steps.network_settled = lambda: fake.record("network", True)
+
+        def extra(name: str) -> image_run.LandingRun:
+            def up() -> int:
+                fake.calls.append(name)
+                return 0
+
+            return image_run.LandingRun(
+                name, up, lambda: fake.record("ready", True), lambda: fake.record("browser", True)
+            )
+
+        steps.landing_runs = [extra("first"), extra("second")]
+        self.assertEqual(image_run.check_image(steps), 0)
+        self.assertEqual(
+            fake.calls[3:],
+            ["network", "landing"]
+            + ["first", "ready", "network", "browser"]
+            + ["second", "ready", "network", "browser", "down"],
+        )
+
+    def test_failed_landing_run_logs_and_stops(self) -> None:
+        for failure in ("up", "ready", "browser"):
+            with self.subTest(failure=failure):
+                fake = FakeSteps()
+                steps = fake.steps()
+                clock = FakeClock()
+                steps.landing_runs = [
+                    image_run.LandingRun(
+                        "without legal links",
+                        lambda failure=failure: int(failure == "up"),
+                        lambda failure=failure: failure != "ready",
+                        lambda failure=failure: failure != "browser",
+                    )
+                ]
+                with contextlib.redirect_stderr(io.StringIO()) as errors:
+                    result = image_run.check_image(steps, 6, 2, clock.clock, clock.sleep)
+                self.assertEqual(result, 1)
+                self.assertIn("without legal links", errors.getvalue())
+                self.assertEqual(fake.calls[-2:], ["logs", "down"])
+
+    def test_extra_runs_restart_only_landing_with_matching_browser_settings(self) -> None:
+        with patch.dict("os.environ", {}, clear=True):
+            steps = image_run.real_steps("docker compose")
+        with (
+            patch("image_run.run_browser", return_value=True) as browser,
+            patch("image_run.subprocess.run") as compose,
+        ):
+            compose.return_value.returncode = 0
+            self.assertTrue(steps.landing_browser())
+            original = browser.call_args.args[1]
+            self.assertEqual(len(steps.landing_runs), 2)
+            for run, empty in zip(
+                steps.landing_runs,
+                [("LANDING_DOCS_URL", "REPOSITORY_URL"), ("IMPRINT_URL", "PRIVACY_URL")],
+                strict=True,
+            ):
+                self.assertEqual(run.up(), 0)
+                self.assertTrue(run.browser())
+                expected = {**original, **dict.fromkeys(empty, "")}
+                self.assertEqual(
+                    compose.call_args.args[0][-4:], ["up", "--detach", "--no-deps", "landing"]
+                )
+                self.assertEqual(compose.call_args.kwargs["env"], expected)
+                self.assertEqual(browser.call_args.args[1], expected)
 
     def test_a_landing_page_that_never_answers_fails(self) -> None:
         fake = FakeSteps()
