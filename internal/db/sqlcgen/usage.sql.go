@@ -1177,21 +1177,24 @@ WITH attempts AS (
     LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
     LEFT JOIN opinion_rounds rd ON rd.id = j.round_id
     WHERE r.ended_at IS NOT NULL
-      AND ($5::text IS NULL OR r.account = $5)
-      AND ($6::text IS NULL OR s.step_key = $6)
-      AND ($7::text IS NULL OR r.account || '/' || s.agent_type = $7)
+      AND ($7::text IS NULL OR r.account = $7)
+      AND ($8::text IS NULL OR s.step_key = $8)
+      AND ($9::text IS NULL OR r.account || '/' || s.agent_type = $9)
 )
 SELECT a.id, a.ended_at, a.step, a.provider, a.usage_input_tokens, a.usage_output_tokens, a.usage_cache_read_tokens, a.usage_cache_creation_tokens, a.brief_bytes, a.reading_stats, a.plugins, a.skills, COALESCE(w.workflow_id::text, '')::text AS workflow_key
 FROM attempts a LEFT JOIN tasks t ON t.id = a.owner_id
 LEFT JOIN workflow_revisions w ON w.id = t.workflow_revision_id
-WHERE a.ended_at >= $1::timestamptz AND a.ended_at < $2::timestamptz
-    AND ($3::uuid IS NULL OR t.project_id = $3)
-      AND ($4::uuid IS NULL OR w.workflow_id = $4)
+WHERE ((a.ended_at >= $1::timestamptz AND a.ended_at < $2::timestamptz)
+    OR (a.ended_at >= $3::timestamptz AND a.ended_at < $4::timestamptz))
+    AND ($5::uuid IS NULL OR t.project_id = $5)
+      AND ($6::uuid IS NULL OR w.workflow_id = $6)
 `
 
 type SummaryRunsParams struct {
 	RangeStart time.Time
 	RangeEnd   time.Time
+	WeekStart  time.Time
+	WeekEnd    time.Time
 	ProjectID  *uuid.UUID
 	Workflow   *uuid.UUID
 	Account    *string
@@ -1219,6 +1222,8 @@ func (q *Queries) SummaryRuns(ctx context.Context, arg SummaryRunsParams) ([]Sum
 	rows, err := q.db.Query(ctx, summaryRuns,
 		arg.RangeStart,
 		arg.RangeEnd,
+		arg.WeekStart,
+		arg.WeekEnd,
 		arg.ProjectID,
 		arg.Workflow,
 		arg.Account,
@@ -1505,9 +1510,9 @@ WITH attempts AS (
     LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
     LEFT JOIN opinion_rounds rd ON rd.id = j.round_id
     WHERE r.ended_at IS NOT NULL
-      AND ($5::text IS NULL OR r.account = $5)
-      AND ($6::text IS NULL OR s.step_key = $6)
-      AND ($7::text IS NULL OR r.account || '/' || s.agent_type = $7)
+      AND ($7::text IS NULL OR r.account = $7)
+      AND ($8::text IS NULL OR s.step_key = $8)
+      AND ($9::text IS NULL OR r.account || '/' || s.agent_type = $9)
 ), pulls AS (
     SELECT c.task_id, min(c.finished_at) AS cutoff,
         COALESCE(c.merged_pull_request_url, c.merge_url_without_lines) AS identity_url
@@ -1537,16 +1542,19 @@ SELECT o.kind::text AS kind, o.cutoff::timestamptz AS cutoff, COALESCE(w.workflo
 FROM outcomes o JOIN tasks t ON t.id = o.task_id
 LEFT JOIN workflow_revisions w ON w.id = t.workflow_revision_id
 LEFT JOIN attempts a ON a.owner_id = t.id AND a.ended_at <= o.cutoff AND (o.prior_merge IS NULL OR a.ended_at > o.prior_merge)
-WHERE o.cutoff >= $1::timestamptz AND o.cutoff < $2::timestamptz
-  AND ($3::uuid IS NULL OR t.project_id = $3)
-      AND ($4::uuid IS NULL OR w.workflow_id = $4)
-  AND (a.id IS NOT NULL OR ($5::text IS NULL AND $6::text IS NULL AND $7::text IS NULL))
+WHERE ((o.cutoff >= $1::timestamptz AND o.cutoff < $2::timestamptz)
+    OR (o.cutoff >= $3::timestamptz AND o.cutoff < $4::timestamptz))
+  AND ($5::uuid IS NULL OR t.project_id = $5)
+      AND ($6::uuid IS NULL OR w.workflow_id = $6)
+  AND (a.id IS NOT NULL OR ($7::text IS NULL AND $8::text IS NULL AND $9::text IS NULL))
 GROUP BY t.id, o.kind, o.ordinal, o.cutoff, o.ambiguous, w.workflow_id
 `
 
 type UsageOutcomesParams struct {
 	RangeStart time.Time
 	RangeEnd   time.Time
+	WeekStart  time.Time
+	WeekEnd    time.Time
 	ProjectID  *uuid.UUID
 	Workflow   *uuid.UUID
 	Account    *string
@@ -1571,6 +1579,8 @@ func (q *Queries) UsageOutcomes(ctx context.Context, arg UsageOutcomesParams) ([
 	rows, err := q.db.Query(ctx, usageOutcomes,
 		arg.RangeStart,
 		arg.RangeEnd,
+		arg.WeekStart,
+		arg.WeekEnd,
 		arg.ProjectID,
 		arg.Workflow,
 		arg.Account,

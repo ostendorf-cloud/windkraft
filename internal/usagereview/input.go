@@ -172,6 +172,7 @@ func (in *Input) Numbers(ctx context.Context, from, to time.Time) (gen.UsageRevi
 	if err != nil {
 		return out, err
 	}
+	summary.Inventory = summary.Inventory[:min(len(summary.Inventory), 30)]
 	out.Summary = &summary
 	reports := map[usagestore.Group]usagestore.Report{}
 	for _, g := range []usagestore.Group{usagestore.GroupNone, usagestore.GroupAccount, usagestore.GroupStep, usagestore.GroupProject, usagestore.GroupTask} {
@@ -452,8 +453,18 @@ func bound(n *gen.UsageReviewNumbers) error {
 			n.MissingSignals++
 		case dropLast(n.Skills, "skill:"):
 		case dropLast(n.Plugins, "plugins:"):
+		case n.Summary != nil && len(n.Summary.Largest) > 0:
+			n.Summary.Largest = n.Summary.Largest[:len(n.Summary.Largest)-1]
+		case len(n.Tasks) > 0:
+			n.Tasks = n.Tasks[:len(n.Tasks)-1]
+		case len(n.Projects) > 0:
+			n.Projects = n.Projects[:len(n.Projects)-1]
+		case len(n.Steps) > 0:
+			n.Steps = n.Steps[:len(n.Steps)-1]
+		case len(n.Accounts) > 0:
+			n.Accounts = n.Accounts[:len(n.Accounts)-1]
 		default:
-			return nil
+			return fmt.Errorf("usage review exceeds %d bytes", MaxInputBytes)
 		}
 	}
 }

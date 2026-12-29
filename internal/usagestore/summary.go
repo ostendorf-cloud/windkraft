@@ -10,6 +10,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -108,21 +109,38 @@ func (r readings) add(a sqlcgen.SummaryRunsRow, v wire.Reading) {
 	r.inventory("skill", "offered", v.Offered)
 	r.inventory("skill", "read", v.Read)
 	r.inventory("skill", "activated", a.Skills)
+	for status, names := range map[string][]string{"read": v.Read, "activated": a.Skills} {
+		if names == nil || len(v.Owners) == 0 {
+			continue
+		}
+		used := []string{}
+		for _, name := range names {
+			prefix, skill, qualified := strings.Cut(name, ":")
+			if !qualified {
+				skill = name
+			}
+			owner := v.Owners[skill]
+			plugin, _, _ := strings.Cut(owner, "@")
+			if owner != "" && (!qualified || prefix == plugin || prefix == owner) {
+				used = append(used, owner)
+			}
+		}
+		r.inventory("plugin", status, used)
+	}
 }
 
 // Summary selects outcomes by their cutoff and reading by the end of the run.
 // The notice clock is independent of the displayed range.
 func (s *Store) Summary(ctx context.Context, p gen.GetUsageSummaryParams, anchor time.Time) (gen.UsageSummary, error) {
-	out := gen.UsageSummary{From: p.From.UTC(), To: p.To.UTC(), PreviousFrom: p.From.UTC().Add(p.From.Sub(p.To)), Largest: []gen.LargeOutput{}, Inventory: []gen.InventoryCount{}, Reading: []gen.ReadingGroup{}}
-	end := anchor.UTC().Truncate(24 * time.Hour)
-	start := end.Add(-14 * 24 * time.Hour)
-	weeks := comparisons{}
-	q := sqlcgen.UsageOutcomesParams{ProjectID: p.Project, Workflow: p.Workflow, Step: p.Step, Provider: p.Provider, Account: p.Account, RangeStart: out.PreviousFrom, RangeEnd: out.To}
-	if start.Before(q.RangeStart) {
-		q.RangeStart = start
+	out := gen.UsageSummary{
+		From: p.From.UTC(), To: p.To.UTC(), PreviousFrom: p.From.UTC().Add(p.From.Sub(p.To)),
+		Largest: []gen.LargeOutput{}, Inventory: []gen.InventoryCount{}, Reading: []gen.ReadingGroup{},
 	}
-	if end.After(q.RangeEnd) {
-		q.RangeEnd = end
+	end := anchor.UTC().Truncate(24 * time.Hour)
+	weeks := comparisons{}
+	q := sqlcgen.UsageOutcomesParams{
+		ProjectID: p.Project, Workflow: p.Workflow, Step: p.Step, Provider: p.Provider, Account: p.Account,
+		RangeStart: out.PreviousFrom, RangeEnd: out.To, WeekStart: end.Add(-2 * week), WeekEnd: end,
 	}
 	outcomes, err := s.q.UsageOutcomes(ctx, q)
 	if err != nil {
@@ -171,9 +189,6 @@ func (s *Store) Summary(ctx context.Context, p gen.GetUsageSummaryParams, anchor
 		}
 	}
 	q.RangeStart = out.From
-	if start.Before(q.RangeStart) {
-		q.RangeStart = start
-	}
 	runs, err := s.q.SummaryRuns(ctx, sqlcgen.SummaryRunsParams(q))
 	if err != nil {
 		return out, fmt.Errorf("read ended runs: %w", err)
@@ -202,8 +217,10 @@ func (s *Store) Summary(ctx context.Context, p gen.GetUsageSummaryParams, anchor
 	slices.SortFunc(out.Inventory, func(a, b gen.InventoryCount) int {
 		return cmp.Or(cmp.Compare(b.Runs, a.Runs), cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.Status, b.Status), cmp.Compare(a.Name, b.Name))
 	})
-	q.RangeStart, q.RangeEnd = out.From, out.To
-	largest, err := s.q.LargestOutputs(ctx, sqlcgen.LargestOutputsParams(q))
+	largest, err := s.q.LargestOutputs(ctx, sqlcgen.LargestOutputsParams{
+		RangeStart: out.From, RangeEnd: out.To, ProjectID: p.Project, Workflow: p.Workflow,
+		Account: p.Account, Step: p.Step, Provider: p.Provider,
+	})
 	if err != nil {
 		return out, fmt.Errorf("read largest outputs: %w", err)
 	}

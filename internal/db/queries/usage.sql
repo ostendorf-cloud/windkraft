@@ -631,7 +631,8 @@ SELECT o.kind::text AS kind, o.cutoff::timestamptz AS cutoff, COALESCE(w.workflo
 FROM outcomes o JOIN tasks t ON t.id = o.task_id
 LEFT JOIN workflow_revisions w ON w.id = t.workflow_revision_id
 LEFT JOIN attempts a ON a.owner_id = t.id AND a.ended_at <= o.cutoff AND (o.prior_merge IS NULL OR a.ended_at > o.prior_merge)
-WHERE o.cutoff >= @range_start::timestamptz AND o.cutoff < @range_end::timestamptz
+WHERE ((o.cutoff >= @range_start::timestamptz AND o.cutoff < @range_end::timestamptz)
+    OR (o.cutoff >= @week_start::timestamptz AND o.cutoff < @week_end::timestamptz))
   AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
       AND (sqlc.narg('workflow')::uuid IS NULL OR w.workflow_id = sqlc.narg('workflow'))
   AND (a.id IS NOT NULL OR (sqlc.narg('account')::text IS NULL AND sqlc.narg('step')::text IS NULL AND sqlc.narg('provider')::text IS NULL))
@@ -654,7 +655,8 @@ WITH attempts AS (
 SELECT a.id, a.ended_at, a.step, a.provider, a.usage_input_tokens, a.usage_output_tokens, a.usage_cache_read_tokens, a.usage_cache_creation_tokens, a.brief_bytes, a.reading_stats, a.plugins, a.skills, COALESCE(w.workflow_id::text, '')::text AS workflow_key
 FROM attempts a LEFT JOIN tasks t ON t.id = a.owner_id
 LEFT JOIN workflow_revisions w ON w.id = t.workflow_revision_id
-WHERE a.ended_at >= @range_start::timestamptz AND a.ended_at < @range_end::timestamptz
+WHERE ((a.ended_at >= @range_start::timestamptz AND a.ended_at < @range_end::timestamptz)
+    OR (a.ended_at >= @week_start::timestamptz AND a.ended_at < @week_end::timestamptz))
     AND (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
       AND (sqlc.narg('workflow')::uuid IS NULL OR w.workflow_id = sqlc.narg('workflow'));
 

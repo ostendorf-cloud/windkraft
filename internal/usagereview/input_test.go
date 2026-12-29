@@ -142,3 +142,18 @@ func TestTheWaitOfARange(t *testing.T) {
 		})
 	}
 }
+
+func TestBoundRetainsNotices(t *testing.T) {
+	t.Parallel()
+	n := gen.UsageReviewNumbers{Summary: &gen.UsageSummary{Notices: []gen.UsageNotice{{Cause: "missing", Samples: 10, Affected: 5}}}}
+	for range 500 {
+		n.Summary.Inventory = append(n.Summary.Inventory, gen.InventoryCount{Name: strings.Repeat("x", 100)})
+	}
+	if err := bound(&n); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := engine.EncodeUsageNumbers(n)
+	if err != nil || len(raw) > MaxInputBytes || !strings.HasPrefix(string(raw), `{"summary":`) || !strings.Contains(string(raw), `"affected":5`) {
+		t.Errorf("bounded review %d bytes, %v", len(raw), err)
+	}
+}

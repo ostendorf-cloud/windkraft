@@ -82,7 +82,11 @@ func (m comparisons) notices(end time.Time) []gen.UsageNotice {
 		if now.n < 10 || now.incomplete {
 			continue
 		}
-		n := gen.UsageNotice{Cause: key.cause, Step: key.step, Provider: key.provider, Workflow: key.workflow, Name: key.name, From: end.Add(-week), To: end, PreviousFrom: end.Add(-2 * week), Samples: now.n, Affected: now.n, PreviousSamples: before.n, Current: float64(now.sum) / float64(now.n)}
+		n := gen.UsageNotice{
+			Cause: key.cause, Step: key.step, Provider: key.provider, Workflow: key.workflow, Name: key.name,
+			From: end.Add(-week), To: end, PreviousFrom: end.Add(-2 * week),
+			Samples: now.n, Affected: now.n, PreviousSamples: before.n, Current: float64(now.sum) / float64(now.n),
+		}
 		if before.n >= 10 && !before.incomplete {
 			avg := float64(before.sum) / float64(before.n)
 			n.Previous = &avg
@@ -100,7 +104,7 @@ func (m comparisons) notices(end time.Time) []gen.UsageNotice {
 			if key.cause == "brief" || key.cause == "commands" {
 				floor = 16384
 			}
-			if n.Previous == nil || *n.Previous <= 0 || n.Current < ratio**n.Previous || n.Current-*n.Previous < floor {
+			if n.Previous == nil || *n.Previous <= 0 || n.Current < ratio*(*n.Previous) || n.Current-*n.Previous < floor {
 				continue
 			}
 		}
@@ -113,7 +117,11 @@ func (m comparisons) notices(end time.Time) []gen.UsageNotice {
 		return n.Current / *n.Previous - 1
 	}
 	slices.SortFunc(out, func(a, b gen.UsageNotice) int {
-		return cmp.Or(cmp.Compare(b.Affected, a.Affected), cmp.Compare(change(b), change(a)), cmp.Compare(a.Cause, b.Cause), cmp.Compare(a.Provider, b.Provider), cmp.Compare(a.Workflow, b.Workflow), cmp.Compare(a.Step, b.Step), cmp.Compare(a.Name, b.Name))
+		return cmp.Or(
+			cmp.Compare(b.Affected, a.Affected), cmp.Compare(change(b), change(a)),
+			cmp.Compare(a.Cause, b.Cause), cmp.Compare(a.Provider, b.Provider),
+			cmp.Compare(a.Workflow, b.Workflow), cmp.Compare(a.Step, b.Step), cmp.Compare(a.Name, b.Name),
+		)
 	})
 	return out[:min(len(out), 5)]
 }

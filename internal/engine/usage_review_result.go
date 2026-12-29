@@ -41,7 +41,12 @@ func EncodeUsageNumbers(n gen.UsageReviewNumbers) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
 	enc.SetEscapeHTML(false)
-	if err := enc.Encode(n); err != nil {
+	// Put costs and notice evidence before the optional lists of detail.
+	input := struct {
+		Summary *gen.UsageSummary `json:"summary,omitempty"`
+		gen.UsageReviewNumbers
+	}{n.Summary, n}
+	if err := enc.Encode(input); err != nil {
 		return nil, fmt.Errorf("write the numbers: %w", err)
 	}
 	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil

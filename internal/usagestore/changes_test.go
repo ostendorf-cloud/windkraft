@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
@@ -218,5 +220,94 @@ func TestSummaryThroughMerge(t *testing.T) {
 	rep, err := store.Report(t.Context(), from, p.To, usagestore.GroupNone, usagestore.Filter{})
 	if err != nil || rep.Merged != 1 || rep.Totals.InputTokens+rep.Totals.OutputTokens+rep.Totals.CacheReadTokens+rep.Totals.CacheCreationTokens != 1550 {
 		t.Fatalf("period %+v %v", rep, err)
+	}
+}
+
+func TestSummaryCoverageAndCutoffs(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	from := day(12, 1)
+	to := day(12, 2)
+	ctx := t.Context()
+	run := func(task, account string, at time.Time, n int64) {
+		w.run(runSpec{project: "p", task: task, account: account, model: "m", stepKey: "review", endedAt: at, usage: &usageSpec{requests: 1, in: n}})
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := w.pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("one", "acc1", from.Add(-24*time.Hour), 100)
+	w.merge("one", "merge_pull_request", "first", 0, 0, from.Add(-24*time.Hour))
+	run("one", "acc1", from, 200)
+	w.check("one", "wait_for_merge", "ok", from)
+	exec("UPDATE checks SET merge_url_without_lines='second' WHERE task_id=$1 AND finished_at=$2", w.tasks["one"], from)
+	w.merge("one", "wait_for_merge", "second", 0, 0, from.Add(time.Hour))
+	w.merge("one", "wait_for_merge", "third", 0, 0, to)
+	run("mixed", "acc1", from, 50)
+	run("mixed", "acc2", from, 80)
+	run("zero", "acc1", from, 0)
+	w.run(runSpec{project: "p", task: "unknown", account: "acc1", model: "m", stepKey: "review", endedAt: from})
+	w.check("unknown", "wait_for_merge", "ok", from)
+	exec("UPDATE tasks SET state='done',state_changed_at=$1 WHERE id<>$2", from, w.tasks["one"])
+	revision := w.insert("INSERT INTO workflow_revisions (workflow_id, number, document) VALUES ($1,1,'{}') RETURNING id", w.workflow)
+	exec("UPDATE tasks SET workflow_revision_id=$1 WHERE id=$2", revision, w.tasks["one"])
+	p := gen.GetUsageSummaryParams{From: from, To: to}
+	summary := func() gen.UsageSummary {
+		t.Helper()
+		got, err := store.Summary(ctx, p, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := summary()
+	if c := got.Tasks.Current; c.Eligible != 3 || c.Measured != 1 || c.Average == nil || *c.Average != 0 || got.Unidentified != 1 {
+		t.Errorf("coverage %+v", got)
+	}
+	if m := got.Merges; m.Current.Eligible != 1 || m.Current.Input != 200 || m.Previous.Input != 100 || m.ChangePercent == nil || *m.ChangePercent != 100 {
+		t.Errorf("merges %+v", m)
+	}
+	project, step, provider, account := w.projects["p"], "review", "acc1/claude", "acc1"
+	p.Workflow, p.Project, p.Provider, p.Account, p.Step = &w.workflow, &project, &provider, &account, &step
+	if got := summary(); got.Runs != 1 || got.Tasks.Current.Eligible != 0 || got.Merges.Current.Input != 200 || got.Unidentified != 0 {
+		t.Errorf("filtered %+v", got)
+	}
+	step = "build"
+	if got := summary(); got.Merges.Current.Eligible != 0 || got.Runs != 0 {
+		t.Errorf("unmatched %+v", got)
+	}
+}
+
+func TestSummaryRanksOnceAndRejectsPaths(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	from := day(12, 1)
+	w.run(runSpec{project: "p", account: "acc1", model: "m", endedAt: from})
+	var id uuid.UUID
+	if err := w.pool.QueryRow(t.Context(), "SELECT id FROM runs").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	reading := wire.Reading{Commands: map[string]wire.CommandStats{"files": {Count: 2, Measured: 2, Bytes: 200, Largest: 120}, "git": {Count: 1, Measured: 1, Bytes: 0}}}
+	reading.Expected = []string{"/private/path"}
+	invalid, err := store.RecordContext(t.Context(), id, wire.RunContext{Reading: &reading})
+	if err != nil || len(invalid) != 1 || invalid[0] != "reading_stats" {
+		t.Fatalf("invalid %v %v", invalid, err)
+	}
+	reading.Expected = nil
+	for _, c := range []wire.RunContext{{Reading: &reading}, {Reading: &reading}, {}} {
+		if invalid, err := store.RecordContext(t.Context(), id, c); err != nil || len(invalid) != 0 {
+			t.Fatalf("record %v %v", invalid, err)
+		}
+	}
+	s, err := store.Summary(t.Context(), gen.GetUsageSummaryParams{From: from, To: day(12, 2)}, day(12, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Largest) != 2 || s.Largest[0].RunId != id || s.Largest[0].Bytes != 120 || s.Largest[1].Bytes != 0 || s.Reading[0].Bytes != 200 || s.Reading[0].Commands != 3 {
+		t.Errorf("reading %+v", s)
 	}
 }
