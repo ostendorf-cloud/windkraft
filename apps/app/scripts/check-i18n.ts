@@ -8,6 +8,7 @@ import * as contract from '@windkraft/api-client/enums'
 import {
   checkFamilies,
   compareLocales,
+  findOldName,
   findFixedText,
   findUndefinedKeys,
   findUnused,
@@ -123,6 +124,7 @@ usage.prefixes.add('push.reason.')
 usage.prefixes.add('push.cause.')
 usage.prefixes.add('push.message.')
 const findings: Finding[] = [
+  ...locales.flatMap(findOldName),
   ...compareLocales(
     source,
     locales.filter((locale) => locale !== source),
@@ -147,6 +149,8 @@ const titles: Record<FindingKind, string> = {
   unused: 'Unused key',
   'undefined-key': 'Key used in code but not defined',
   family: 'Value of the contract',
+  'product-name': 'Write Windkraft',
+  'developer-tool': 'Contributor instruction',
   'fixed-text': 'Fixed text in a template',
 }
 for (const finding of findings) {

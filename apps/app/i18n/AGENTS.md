@@ -25,7 +25,7 @@ This list of German words holds for the app, the landing page and the docs.
 | finding                                                  | Befund (der)                       |                                                                     |
 | hold, put on hold                                        | zurückstellen, Zurückstellung      |                                                                     |
 | hold-ups                                                 | Engpässe                           |                                                                     |
-| host                                                     | Host (der)                         | The entry windkraft manages.                                        |
+| host                                                     | Host (der)                         | The entry Windkraft manages.                                        |
 | inbox                                                    | Posteingang (der)                  |                                                                     |
 | incoming (page)                                          | Issues                             | "Eingang" is easy to confuse with "Posteingang".                    |
 | limit, quota                                             | Limit (das), "verbleibendes Limit" | "Nutzungslimit" stays.                                              |
@@ -36,6 +36,7 @@ This list of German words holds for the app, the landing page and the docs.
 | optional                                                 | optional                           |                                                                     |
 | pass on                                                  | weitergeben                        |                                                                     |
 | per                                                      | pro                                |                                                                     |
+| product name                                             | Windkraft                          | Use a hyphen in Windkraft-Web-App. The command stays windkraft.     |
 | provider                                                 | Anbieter (der)                     |                                                                     |
 | reason                                                   | Grund (der)                        |                                                                     |
 | request (to an API)                                      | Anfrage (die)                      |                                                                     |
@@ -55,7 +56,7 @@ This list of German words holds for the app, the landing page and the docs.
 | turn (of the orchestrator)                               | Durchgang (der)                    |                                                                     |
 | usage                                                    | Verbrauch (der)                    | "Nutzungslimit" stays.                                              |
 | waste (usage review)                                     | Verschwendung (die)                |                                                                     |
-| who runs windkraft                                       | "wer windkraft betreibt"           |                                                                     |
+| who runs Windkraft                                       | "wer Windkraft betreibt"           |                                                                     |
 
 ## Unchanged
 

@@ -129,7 +129,7 @@ test.describe('sources', () => {
       repository: 'Repository',
       submit: 'Add',
       switchOn: 'Switch on',
-      message: 'windkraft could not confirm that you can read this.',
+      message: 'Windkraft could not confirm that you can read this.',
     },
     {
       locale: 'de-DE',
@@ -138,7 +138,7 @@ test.describe('sources', () => {
       repository: 'Repository',
       submit: 'Hinzufügen',
       switchOn: 'Einschalten',
-      message: 'windkraft konnte nicht bestätigen, dass du darauf zugreifen kannst.',
+      message: 'Windkraft konnte nicht bestätigen, dass du darauf zugreifen kannst.',
     },
   ]) {
     test(`a repository the person cannot read is refused (${locale})`, async ({ page }) => {

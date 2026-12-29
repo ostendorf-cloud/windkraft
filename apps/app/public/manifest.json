@@ -1,6 +1,6 @@
 {
-  "name": "windkraft",
-  "short_name": "windkraft",
+  "name": "Windkraft",
+  "short_name": "Windkraft",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

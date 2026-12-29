@@ -24,12 +24,12 @@ test('the summary, the models and the averages of the range', async ({ page }) =
   await expect(agents.first()).toContainText('Claude Code')
   await expect(agents.last()).toContainText('Codex')
   // The mock estimates the cost of the Codex account, and of no other.
-  await expect(agents.first()).not.toContainText('estimated by windkraft')
-  await expect(agents.last()).toContainText('estimated by windkraft')
-  await expect(page.getByTestId('usage-estimated')).toContainText('windkraft estimated the cost of')
+  await expect(agents.first()).not.toContainText('estimated by Windkraft')
+  await expect(agents.last()).toContainText('estimated by Windkraft')
+  await expect(page.getByTestId('usage-estimated')).toContainText('Windkraft estimated the cost of')
   const accounts = page.getByTestId('usage-by-account').getByTestId('usage-line')
-  await expect(accounts.filter({ hasText: 'team' })).toContainText('estimated by windkraft')
-  await expect(accounts.filter({ hasText: 'personal' })).not.toContainText('estimated by windkraft')
+  await expect(accounts.filter({ hasText: 'team' })).toContainText('estimated by Windkraft')
+  await expect(accounts.filter({ hasText: 'personal' })).not.toContainText('estimated by Windkraft')
 
   // Sorted by share, with the model that has no name last as its own row.
   const rows = page.getByTestId('usage-model-row')
@@ -39,8 +39,8 @@ test('the summary, the models and the averages of the range', async ({ page }) =
   await expect(rows.nth(0)).toContainText('Anthropic')
   await expect(rows.nth(1)).toContainText('gpt-6.3-astra')
   await expect(rows.nth(1)).toContainText('OpenAI')
-  await expect(rows.nth(1)).toContainText('estimated by windkraft')
-  await expect(rows.nth(0)).not.toContainText('estimated by windkraft')
+  await expect(rows.nth(1)).toContainText('estimated by Windkraft')
+  await expect(rows.nth(0)).not.toContainText('estimated by Windkraft')
   await expect(rows.nth(2)).toContainText('Unknown model')
   await expect(rows.nth(2)).toContainText('Unknown provider')
 
@@ -136,7 +136,7 @@ test('the estimate marker wraps inside a phone', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('/de-DE/usage')
   await expect(page.getByTestId('usage-estimated')).toBeVisible()
-  await expect(page.getByTestId('usage-agents')).toContainText('von windkraft geschätzt')
+  await expect(page.getByTestId('usage-agents')).toContainText('von Windkraft geschätzt')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 })
 

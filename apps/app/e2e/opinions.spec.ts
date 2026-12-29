@@ -215,7 +215,7 @@ test('a round that started by itself and was canceled says so in both languages'
   await page.goto(`/en-US/tasks/${taskId(1)}`)
   const section = page.getByTestId('task-opinions')
   await expect(section.getByRole('status')).toContainText('Canceled')
-  await expect(section.getByRole('status')).toContainText('Started by windkraft for this concept')
+  await expect(section.getByRole('status')).toContainText('Started by Windkraft for this concept')
   // The opinion that arrived before the cancellation stays.
   await section.getByText('Full opinion').click()
   await expect(section.getByText('I would do it.')).toBeVisible()
@@ -224,7 +224,7 @@ test('a round that started by itself and was canceled says so in both languages'
 
   await page.goto(`/de-DE/tasks/${taskId(1)}`)
   await expect(section.getByRole('status')).toContainText('Abgebrochen')
-  await expect(section.getByRole('status')).toContainText('Von windkraft für dieses Konzept gestartet')
+  await expect(section.getByRole('status')).toContainText('Von Windkraft für dieses Konzept gestartet')
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )

@@ -4,7 +4,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { snippetSources } from '../shared/install'
+import { installWays, snippetSources } from '../shared/install'
+
+it('offers Helm and the two runner installs', () => {
+  expect(installWays).toEqual(['helm', 'runner', 'brew'])
+})
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
 

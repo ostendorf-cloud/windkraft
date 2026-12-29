@@ -10,6 +10,8 @@ test.describe('without a session', () => {
     await page.goto('/en-US/tasks')
     await expect(page).toHaveURL(/\/en-US\/login\?return_to=(%2F|\/)en-US(%2F|\/)tasks/)
     await expect(page.getByRole('heading', { name: 'Sign in', level: 1 })).toBeVisible()
+    await expect(page).toHaveTitle(/Sign in - Windkraft$/)
+    await expect(page.getByText('Windkraft', { exact: true })).toBeVisible()
   })
 })
 

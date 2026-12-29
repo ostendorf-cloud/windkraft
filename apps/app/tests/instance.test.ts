@@ -10,13 +10,13 @@ const token = (name: string) => new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6});`).e
 
 describe('the title of the tab', () => {
   it('puts the label first', () => {
-    expect(documentTitle('Inbox', 'windkraft', 'stage')).toBe('stage · Inbox - windkraft')
-    expect(documentTitle(undefined, 'windkraft', 'stage')).toBe('stage · windkraft')
+    expect(documentTitle('Inbox', 'Windkraft', 'stage')).toBe('stage · Inbox - Windkraft')
+    expect(documentTitle(undefined, 'Windkraft', 'stage')).toBe('stage · Windkraft')
   })
 
   it('is unchanged without a label', () => {
-    expect(documentTitle('Inbox', 'windkraft', null)).toBe('Inbox - windkraft')
-    expect(documentTitle(undefined, 'windkraft', undefined)).toBe('windkraft')
+    expect(documentTitle('Inbox', 'Windkraft', null)).toBe('Inbox - Windkraft')
+    expect(documentTitle(undefined, 'Windkraft', undefined)).toBe('Windkraft')
   })
 })
 

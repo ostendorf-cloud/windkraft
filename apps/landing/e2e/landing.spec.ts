@@ -41,8 +41,8 @@ const pages = [
       'One server, several runners and accounts',
       'See what your agents use and what holds them up',
       'What else it does',
-      'Set up windkraft',
-      'windkraft next to other tools',
+      'Set up Windkraft',
+      'Windkraft next to other tools',
       'Send it a first task',
     ],
     estimate: 'The cost is an estimate',
@@ -55,9 +55,9 @@ const pages = [
       'Was du entscheidest und was die Agenten übernehmen',
       'Ein Server, mehrere Runner und Konten',
       'Verbrauch und Wartezeiten deiner Agenten',
-      'Was windkraft noch kann',
-      'So richtest du windkraft ein',
-      'windkraft und andere Tools',
+      'Was Windkraft noch kann',
+      'So richtest du Windkraft ein',
+      'Windkraft und andere Tools',
       'Die erste Aufgabe anlegen',
     ],
     estimate: 'Die Kosten sind geschätzt',
@@ -186,7 +186,7 @@ for (const { locale, heading, sections, estimate, links } of pages) {
 
     test('has the head of a page that search engines read', async ({ page }) => {
       await page.goto(`/${locale}`)
-      await expect(page).toHaveTitle(/windkraft/)
+      await expect(page).toHaveTitle(/Windkraft/)
       await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /.{40,}/)
       await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
         'href',
@@ -272,7 +272,7 @@ for (const { locale, heading, sections, estimate, links } of pages) {
       expect(overflow).toBeLessThanOrEqual(0)
     })
 
-    test('has no horizontal scroll at 360 pixels for every way to run windkraft', async ({ page }) => {
+    test('has no horizontal scroll at 360 pixels for every way to run Windkraft', async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 780 })
       await page.goto(`/${locale}`, { waitUntil: 'networkidle' })
       const ways = page
@@ -280,7 +280,8 @@ for (const { locale, heading, sections, estimate, links } of pages) {
         .getByRole('tablist')
         .first()
         .getByRole('tab')
-      await expect(ways).toHaveCount(4)
+      await expect(ways).toHaveCount(3)
+      await expect(page.locator('body')).not.toContainText(/mise install|task up/)
       for (const way of await ways.all()) {
         await way.click()
         await expect(way).toHaveAttribute('aria-selected', 'true')
@@ -537,7 +538,7 @@ test('the root page links both languages without a script', async ({ browser, ba
   const context = await browser.newContext({ javaScriptEnabled: false, baseURL })
   const page = await context.newPage()
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('windkraft')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Windkraft')
   await expect(page.getByRole('link', { name: 'Deutsch' })).toHaveAttribute('href', '/de-DE')
   await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/en-US')
   // The page is parsed by the browser: no inline script, no inline style, no style attribute.
@@ -577,15 +578,15 @@ test('the install switch changes the command and the setup section, and the choi
 }) => {
   await page.goto('/en-US')
   const hero = page.locator('section.hero')
-  await expect(hero.getByRole('combobox', { name: 'Way to run windkraft' })).toHaveValue('helm')
+  await expect(hero.getByRole('combobox', { name: 'Way to run Windkraft' })).toHaveValue('helm')
   await expect(hero.locator('pre')).toContainText(
     'helm install windkraft oci://ghcr.io/ostendorf-cloud/charts/windkraft',
   )
-  await hero.getByRole('combobox', { name: 'Way to run windkraft' }).selectOption('runner')
+  await hero.getByRole('combobox', { name: 'Way to run Windkraft' }).selectOption('runner')
   await expect(hero.locator('pre')).toContainText('windkraft-runner check')
   await expect(page.getByRole('tab', { name: 'Runner binary' })).toHaveAttribute('data-state', 'active')
   await page.reload()
-  await expect(hero.getByRole('combobox', { name: 'Way to run windkraft' })).toHaveValue('runner')
+  await expect(hero.getByRole('combobox', { name: 'Way to run Windkraft' })).toHaveValue('runner')
   await expect(hero.locator('pre')).toContainText('windkraft-runner run --server')
 })
 
@@ -605,7 +606,7 @@ for (const stored of [undefined, 'brew']) {
     if (stored) await storeWay(page, stored)
     const run = await holdScripts(page, '/en-US')
     const hero = page.locator('section.hero')
-    const select = hero.getByRole('combobox', { name: 'Way to run windkraft' })
+    const select = hero.getByRole('combobox', { name: 'Way to run Windkraft' })
     await select.selectOption('runner')
     await run()
     await expect(select).toHaveValue('runner')
@@ -615,12 +616,18 @@ for (const stored of [undefined, 'brew']) {
   })
 }
 
+test('a saved local install falls back to Helm', async ({ page }) => {
+  await storeWay(page, 'local')
+  await openHydrated(page, '/en-US')
+  await expect(page.locator('section.hero').getByRole('combobox')).toHaveValue('helm')
+})
+
 test('a switch nobody touched before the application runs keeps the stored choice', async ({ page }) => {
   await storeWay(page, 'brew')
   const run = await holdScripts(page, '/en-US')
   await run()
   await expect(
-    page.locator('section.hero').getByRole('combobox', { name: 'Way to run windkraft' }),
+    page.locator('section.hero').getByRole('combobox', { name: 'Way to run Windkraft' }),
   ).toHaveValue('brew')
   expect(await storedWay(page)).toBe('brew')
 })

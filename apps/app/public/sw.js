@@ -129,7 +129,7 @@ function targetOf(payload) {
  * best text there is, and the page of the app is where a click goes.
  */
 function fallbackNotification(payload, base = '/') {
-  const title = payload && payload.title ? String(payload.title) : 'windkraft'
+  const title = payload && payload.title ? String(payload.title) : 'Windkraft'
   const target = targetOf(payload)
   const locale = payload && payload.locale ? String(payload.locale) : 'en-US'
   return {

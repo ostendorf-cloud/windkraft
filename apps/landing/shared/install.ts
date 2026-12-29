@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 // The ways to run windkraft that exist today, and the snippets the page shows for them. Every
-// snippet is a code block of the documentation or of CONTRIBUTING, letter for letter. The test
+// snippet is a code block of the documentation, letter for letter. The test
 // tests/install.test.ts reads those files and fails when a snippet drifts.
 
-export const installWays = ['helm', 'runner', 'brew', 'local'] as const
+export const installWays = ['helm', 'runner', 'brew'] as const
 export type InstallWay = (typeof installWays)[number]
 export const defaultWay: InstallWay = 'helm'
 
@@ -17,7 +17,6 @@ export const installCommands: Record<InstallWay, string> = {
     'windkraft-runner check\n' +
     'windkraft-runner run --server https://api.example.com --token-file /etc/windkraft-runner/token',
   brew: 'brew install ostendorf-cloud/tap/windkraft-runner',
-  local: 'mise install\n' + 'task up',
 }
 
 export interface Snippet {
@@ -92,8 +91,6 @@ export const runnerToken: Snippet = {
   code: 'install -d -m 0700 /etc/windkraft-runner\n' + '(umask 077; cat > /etc/windkraft-runner/token)',
 }
 
-export const localSignIn = 'http://localhost:8080/v1/auth/github/login'
-
 /** Where each snippet comes from, for the test. Paths are relative to the repository root. */
 export const snippetSources: { snippet: string; files: string[] }[] = [
   { snippet: installCommands.helm, files: ['docs/02.guides/2.install-with-helm.md'] },
@@ -103,7 +100,6 @@ export const snippetSources: { snippet: string; files: string[] }[] = [
     files: ['docs/02.guides/3.run-a-runner.md'],
   },
   { snippet: installCommands.brew, files: ['docs/02.guides/3.run-a-runner.md'] },
-  { snippet: installCommands.local, files: ['CONTRIBUTING.md'] },
   { snippet: helmSecrets.code, files: ['docs/02.guides/2.install-with-helm.md'] },
   { snippet: valuesFiles.hosts.code, files: ['docs/02.guides/2.install-with-helm.md'] },
   { snippet: valuesFiles.paths.code, files: ['docs/02.guides/2.install-with-helm.md'] },

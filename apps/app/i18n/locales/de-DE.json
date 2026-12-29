@@ -1,6 +1,6 @@
 {
   "app": {
-    "name": "windkraft"
+    "name": "Windkraft"
   },
   "nav": {
     "label": "Hauptnavigation",
@@ -45,7 +45,7 @@
   },
   "login": {
     "title": "Anmelden",
-    "text": "Melde dich mit deinem GitHub-Konto an, um windkraft zu nutzen.",
+    "text": "Melde dich mit deinem GitHub-Konto an, um Windkraft zu nutzen.",
     "button": "Mit GitHub anmelden"
   },
   "legal": {
@@ -84,11 +84,11 @@
     },
     "settings": {
       "title": "Die App kann nicht starten",
-      "text": "Die Datei config.json fehlt oder ist ungültig. Bitte die Person, die windkraft betreibt, sie zu prüfen."
+      "text": "Die Datei config.json fehlt oder ist ungültig. Bitte die Person, die Windkraft betreibt, sie zu prüfen."
     },
     "page": {
       "title": "Diese Seite kann nicht angezeigt werden",
-      "text": "Versuche es erneut. Wenn das Problem bleibt, wende dich an die Person, die windkraft betreibt."
+      "text": "Versuche es erneut. Wenn das Problem bleibt, wende dich an die Person, die Windkraft betreibt."
     },
     "toInbox": "Zum Posteingang",
     "unreachable": {
@@ -102,7 +102,7 @@
       "too_short": "Der Text ist zu kurz.",
       "out_of_range": "Der Wert liegt außerhalb des erlaubten Bereichs.",
       "not_unique": "Diesen Wert gibt es schon.",
-      "not_readable": "windkraft konnte nicht bestätigen, dass du darauf zugreifen kannst.",
+      "not_readable": "Windkraft konnte nicht bestätigen, dass du darauf zugreifen kannst.",
       "unknown_step": "Der Schritt existiert nicht.",
       "unknown_runner": "Der Runner existiert nicht.",
       "unknown_workflow": "Der Workflow existiert nicht.",
@@ -425,7 +425,7 @@
     },
     "mergeHeld": "Merge seit {time} angehalten: Der Standard-Branch ist rot.",
     "mergeHeldProject": "Projekt anzeigen",
-    "createdBySystem": "Von windkraft angelegt",
+    "createdBySystem": "Von Windkraft angelegt",
     "keptOnRunner": "{runner} hat den letzten Lauf nicht gestartet und gibt seinen Agenten keinen Lesezugriff. Von selbst wechselt die Aufgabe nicht zu einem Runner mit Lesezugriff. Du kannst sie aber zu einem anderen Runner verschieben.",
     "runnerPaused": {
       "text": "Wartet auf einen Runner, der pausiert oder außerhalb seiner Zeiten ist. Weiter geht es, sobald er fortgesetzt wird oder seine Zeiten beginnen.",
@@ -486,10 +486,10 @@
         "pattern": "Mögliches Geheimnis ({name}) auf {runner}"
       },
       "text": {
-        "github_login": "Widerrufe das Token auf GitHub und melde dich auf dem Runner neu an. Wenn windkraft die Zugangsdaten für die Hosts speichert, ersetze sie auch dort.",
+        "github_login": "Widerrufe das Token auf GitHub und melde dich auf dem Runner neu an. Wenn Windkraft die Zugangsdaten für die Hosts speichert, ersetze sie auch dort.",
         "runner_token": "Erstelle ein neues Token für den Runner und hinterlege es auf seinem Host.",
         "variable": "Erzeuge dort, wo die Zugangsdaten herkommen, einen neuen Wert und hinterlege ihn für den Runner-Dienst.",
-        "pattern": "Diese Zugangsdaten kennt windkraft nicht. Wenn sie echt sind, ersetze sie."
+        "pattern": "Diese Zugangsdaten kennt Windkraft nicht. Wenn sie echt sind, ersetze sie."
       }
     },
     "proposes": "Der Orchestrator schlägt etwas vor",
@@ -599,7 +599,7 @@
     },
     "empty": {
       "title": "Keine Workflows gefunden",
-      "text": "Ein Workflow legt fest, welche Schritte eine Aufgabe durchläuft, zum Beispiel Plan, Implement und Review. Du kannst im Projekt einen eingebauten Workflow oder eine Kopie davon wählen. Wer windkraft betreibt, kann mit dem Befehl windkraft auch Workflows aus YAML-Dateien importieren. Danach stehen sie im Projekt zur Auswahl."
+      "text": "Ein Workflow legt fest, welche Schritte eine Aufgabe durchläuft, zum Beispiel Plan, Implement und Review. Du kannst im Projekt einen eingebauten Workflow oder eine Kopie davon wählen. Wer Windkraft betreibt, kann mit dem Befehl windkraft auch Workflows aus YAML-Dateien importieren. Danach stehen sie im Projekt zur Auswahl."
     },
     "checkAction": {
       "wait_for_ci": "Auf CI warten",
@@ -738,8 +738,8 @@
       "unknownProject": "Ein unbekanntes Projekt",
       "target": {
         "tool": {
-          "label": "Ideen zu windkraft selbst",
-          "hint": "Der Agent schlägt zum Beispiel vor, in windkraft einen fehlenden Button zu ergänzen oder einen Text verständlicher zu formulieren. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
+          "label": "Ideen zu Windkraft selbst",
+          "hint": "Der Agent schlägt zum Beispiel vor, in Windkraft einen fehlenden Button zu ergänzen oder einen Text verständlicher zu formulieren. Ohne Projekt bleibt die Idee als Kommentar bei der Aufgabe."
         },
         "prompt": {
           "label": "Ideen zu Prompts",
@@ -827,35 +827,35 @@
     },
     "notifications": {
       "orchestrator": "Mich auch über Einträge beim Orchestrator und über Runner benachrichtigen, die nicht bereit oder nicht verbunden sind",
-      "orchestratorText": "Für Einträge beim Orchestrator bekommst du nur eine Nachricht über den Webhook. Ist ein Runner nicht bereit oder nicht verbunden, benachrichtigt dich windkraft per Push.",
+      "orchestratorText": "Für Einträge beim Orchestrator bekommst du nur eine Nachricht über den Webhook. Ist ein Runner nicht bereit oder nicht verbunden, benachrichtigt dich Windkraft per Push.",
       "text": "Wähle, wie du erfährst, dass eine Aufgabe auf dich wartet oder erledigt ist. Im Posteingang siehst du die Aufgabe in jedem Fall.",
       "webhook": {
         "title": "Webhook",
-        "text": "Wenn eine Aufgabe auf eine Person wartet oder erledigt ist, sendet windkraft eine signierte JSON-Nachricht an diese Adresse. Sie muss mit https:// beginnen und aus dem Internet erreichbar sein.",
+        "text": "Wenn eine Aufgabe auf eine Person wartet oder erledigt ist, sendet Windkraft eine signierte JSON-Nachricht an diese Adresse. Sie muss mit https:// beginnen und aus dem Internet erreichbar sein.",
         "url": "Adresse",
-        "urlHint": "Wenn du den Schalter ausgeschaltet lässt, bleibt die Adresse gespeichert, ohne dass windkraft Nachrichten dorthin sendet.",
+        "urlHint": "Wenn du den Schalter ausgeschaltet lässt, bleibt die Adresse gespeichert, ohne dass Windkraft Nachrichten dorthin sendet.",
         "enabled": "Benachrichtigungen an diese Adresse senden",
         "secret": "Geheimnis",
-        "secretOnce": "Mit diesem Geheimnis signiert windkraft jede Nachricht. Kopiere es jetzt, denn du siehst es nur einmal. Falls du es verlierst, kannst du ein neues erzeugen.",
+        "secretOnce": "Mit diesem Geheimnis signiert Windkraft jede Nachricht. Kopiere es jetzt, denn du siehst es nur einmal. Falls du es verlierst, kannst du ein neues erzeugen.",
         "latest": "Letzte Zustellung:",
         "none": "noch keine.",
         "delivered": "zugestellt am {time}.",
-        "pending": "am {time} fehlgeschlagen ({error}). windkraft versucht es erneut.",
-        "failed": "am {time} fehlgeschlagen ({error}). windkraft versucht es nicht erneut.",
+        "pending": "am {time} fehlgeschlagen ({error}). Windkraft versucht es erneut.",
+        "failed": "am {time} fehlgeschlagen ({error}). Windkraft versucht es nicht erneut.",
         "unknown": "unbekannter Fehler",
         "create": "Adresse speichern",
         "save": "Änderungen speichern",
         "rotate": "Neues Geheimnis erzeugen",
         "delete": "Webhook löschen",
         "deleteTitle": "Den Webhook löschen?",
-        "deleteLost": "windkraft sendet keine Nachrichten mehr an diese Adresse. Noch ausstehende Nachrichten werden verworfen.",
+        "deleteLost": "Windkraft sendet keine Nachrichten mehr an diese Adresse. Noch ausstehende Nachrichten werden verworfen.",
         "saved": "Webhook gespeichert",
         "deleted": "Webhook gelöscht",
         "problem": {
           "required": "Gib eine Adresse ein.",
           "https": "Beginne die Adresse mit https://.",
           "long": "Verwende höchstens 2000 Zeichen.",
-          "refused": "windkraft kann an diese Adresse nicht senden. Verwende eine öffentliche https://-Adresse."
+          "refused": "Windkraft kann an diese Adresse nicht senden. Verwende eine öffentliche https://-Adresse."
         },
         "copy": "Geheimnis kopieren",
         "copied": "Geheimnis kopiert",
@@ -887,7 +887,7 @@
     },
     "runnerLogin": {
       "title": "GitHub-Zugangsdaten der Runner-Hosts",
-      "text": "windkraft speichert die Zugangsdaten für ein GitHub-Konto verschlüsselt und überträgt sie auf alle Hosts, die windkraft einrichtet. Installierst du einen Runner von Hand, behält er die Zugangsdaten des Rechners.",
+      "text": "Windkraft speichert die Zugangsdaten für ein GitHub-Konto verschlüsselt und überträgt sie auf alle Hosts, die Windkraft einrichtet. Installierst du einen Runner von Hand, behält er die Zugangsdaten des Rechners.",
       "tokenAdvice": "Beschränke das Token auf die Repositories, die deine Runner brauchen. Jeder Host erhält das Token und ein Agent auf dem Host kann es lesen.",
       "field": {
         "git_name": "Git-Name",
@@ -907,12 +907,12 @@
       "cleared": "Geleert",
       "clearTitle": "{field} leeren?",
       "clearText": "Auf {hosts} wird der Wert gelöscht. Bis du einen neuen Wert speicherst, schlagen Läufe dort fehl.",
-      "clearNoHosts": "Noch kein Host hat Zugangsdaten von windkraft.",
+      "clearNoHosts": "Noch kein Host hat Zugangsdaten von Windkraft.",
       "delete": "Zugangsdaten löschen",
       "deleteTitle": "Die gespeicherten Zugangsdaten löschen?",
       "deleted": "Zugangsdaten gelöscht",
       "deleteText": "Auf {hosts} bleibt eine Kopie der Zugangsdaten gespeichert. Der Zugriff endet erst, wenn du das Token bei GitHub widerrufst.",
-      "deleteNoHosts": "Kein Host hat Zugangsdaten von windkraft erhalten. Deshalb bleibt auf keinem Host eine Kopie zurück.",
+      "deleteNoHosts": "Kein Host hat Zugangsdaten von Windkraft erhalten. Deshalb bleibt auf keinem Host eine Kopie zurück.",
       "hostsUnknown": {
         "loading": "Die Hosts werden noch geladen. Warte mit dem Bestätigen, bis die Liste vollständig ist.",
         "failed": "Die Hosts konnten nicht geladen werden. Daher ist unklar, welche Hosts betroffen sind. Schließe den Dialog und öffne ihn erneut."
@@ -929,7 +929,7 @@
         "title": "GitHub-Zugangsdaten ändern",
         "description": "Lass die Felder leer, die du nicht ändern möchtest.",
         "submit": "Speichern",
-        "hosts": "windkraft überträgt die Änderung sofort auf {hosts} und überschreibt dort auch Zugangsdaten, die du von Hand eingetragen hast."
+        "hosts": "Windkraft überträgt die Änderung sofort auf {hosts} und überschreibt dort auch Zugangsdaten, die du von Hand eingetragen hast."
       }
     },
     "opinions": {
@@ -952,7 +952,7 @@
     },
     "usageReview": {
       "title": "Verbrauchsprüfung",
-      "text": "Lege fest, ob windkraft den Verbrauch wöchentlich prüft und welches Modell dafür zum Einsatz kommt. Jede Prüfung kostet Tokens für einen Agentenlauf.",
+      "text": "Lege fest, ob Windkraft den Verbrauch wöchentlich prüft und welches Modell dafür zum Einsatz kommt. Jede Prüfung kostet Tokens für einen Agentenlauf.",
       "weekly": "Den Verbrauch jeden Montag um 06:00 UTC prüfen",
       "own": "Anbieter, Konto und Modell wählen",
       "ownHint": "Ohne eigene Auswahl gilt der Standard der Installation. Ist kein Standard festgelegt, läuft die Prüfung mit einem beliebigen Konto.",
@@ -961,7 +961,7 @@
     },
     "reporters": {
       "title": "Rechner, die Verbrauch melden",
-      "text": "Lege hier einen Rechner an, um auch die Tokens der Claude-Code-Sitzungen zu zählen, die dort außerhalb von windkraft laufen. Der Rechner meldet das Modell, die Anzahl der Tokens und die Hashwerte der Anfrage- und Sitzungs-IDs. Prompts, Pfade und Projektnamen überträgt er nie. Dieser Verbrauch zählt für kein Budget.",
+      "text": "Lege hier einen Rechner an, um auch die Tokens der Claude-Code-Sitzungen zu zählen, die dort außerhalb von Windkraft laufen. Der Rechner meldet das Modell, die Anzahl der Tokens und die Hashwerte der Anfrage- und Sitzungs-IDs. Prompts, Pfade und Projektnamen überträgt er nie. Dieser Verbrauch zählt für kein Budget.",
       "empty": "Noch kein Rechner meldet seinen Verbrauch. Lege einen Rechner an und führe dort den angezeigten Befehl aus.",
       "list": "Deine Rechner, die Verbrauch melden",
       "new": "Rechner anlegen",
@@ -1133,14 +1133,14 @@
     "run": {
       "change": "Ändern, was läuft",
       "title": "Was {step} ausführt",
-      "description": "Wähle Anbieter, Konto und Modell für diesen Schritt. Ist diese Kombination nicht verfügbar, versucht windkraft es mit der nächsten.",
+      "description": "Wähle Anbieter, Konto und Modell für diesen Schritt. Ist diese Kombination nicht verfügbar, versucht Windkraft es mit der nächsten.",
       "submit": "Speichern",
       "done": "Gespeichert",
       "useDefault": "Standard der Installation verwenden",
       "useDefaultHint": "Für diesen Schritt gilt der Standard der Installation. Du legst ihn auf der Seite „Anbieter“ fest.",
       "run": "Läuft auf",
       "fallbacks": "Wenn das nicht geht",
-      "fallbacksHint": "Lege bis zu {max} Alternativen fest. windkraft probiert sie in der angegebenen Reihenfolge aus.",
+      "fallbacksHint": "Lege bis zu {max} Alternativen fest. Windkraft probiert sie in der angegebenen Reihenfolge aus.",
       "addFallback": "Wahl hinzufügen",
       "removeFallback": "Entfernen",
       "moveUp": "Nach oben",
@@ -1284,7 +1284,7 @@
       "slotsHint": "Lege fest, wie viele Läufe der Runner jeweils gleichzeitig ausführen darf.",
       "slotsFor": "Slots für {type}",
       "readAccess": "Lesezugriff für Agenten",
-      "readAccessHint": "Agenten auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows in windkraft lesen.",
+      "readAccessHint": "Agenten auf diesem Runner können Aufgaben, Kommentare, Projekte und Workflows in Windkraft lesen.",
       "slotsForAccount": "Slots für {type}, Konto {account}"
     },
     "rotate": {
@@ -1320,7 +1320,7 @@
     "metrics": {
       "button": "Metriken",
       "title": "Metriken von {name}",
-      "description": "Der Runner meldet die CPU-Auslastung und die Belegung des Arbeitsspeichers und der Festplatte, auf der sein Arbeitsverzeichnis liegt. windkraft speichert den Verlauf genauso lange wie den Verbrauch der Läufe.",
+      "description": "Der Runner meldet die CPU-Auslastung und die Belegung des Arbeitsspeichers und der Festplatte, auf der sein Arbeitsverzeichnis liegt. Windkraft speichert den Verlauf genauso lange wie den Verbrauch der Läufe.",
       "rangeLabel": "Zeitraum",
       "range": {
         "1h": "Letzte Stunde",
@@ -1405,7 +1405,7 @@
     "create": {
       "button": "Host hinzufügen",
       "title": "Host hinzufügen",
-      "description": "Gib dem Rechner einen Namen und führe anschließend den angezeigten Befehl auf dem Rechner aus. Er verbindet sich dann automatisch mit windkraft, auch hinter einem Router.",
+      "description": "Gib dem Rechner einen Namen und führe anschließend den angezeigten Befehl auf dem Rechner aus. Er verbindet sich dann automatisch mit Windkraft, auch hinter einem Router.",
       "submit": "Host hinzufügen"
     },
     "edit": {
@@ -1431,7 +1431,7 @@
     "remove": {
       "button": "Entfernen",
       "title": "{name} entfernen?",
-      "text": "windkraft entfernt den Eintrag für diesen Host und stoppt den Dienst. Der Runner bleibt auf dem Rechner. Mit diesem Befehl löschst du dort auch den Dienst: {command}",
+      "text": "Windkraft entfernt den Eintrag für diesen Host und stoppt den Dienst. Der Runner bleibt auf dem Rechner. Mit diesem Befehl löschst du dort auch den Dienst: {command}",
       "confirm": "Host entfernen",
       "done": "Host entfernt"
     },
@@ -1486,7 +1486,7 @@
       "old-caches": "Alten Build-Cache entfernen",
       "sign-in": "Anmeldebefehle für die ausgewählten Agentenprogramme anzeigen",
       "smoke-run": "Jedes Agentenprogramm ausprobieren",
-      "guard": "Einrichtung des Hosts durch windkraft prüfen",
+      "guard": "Einrichtung des Hosts durch Windkraft prüfen",
       "installed": "Installierte Programme ermitteln",
       "drain": "Auf das Ende der Läufe warten",
       "restart": "Runner neu starten",
@@ -1521,7 +1521,7 @@
     "setup": {
       "button": "Einrichten",
       "title": "{name} als Runner einrichten",
-      "description": "windkraft härtet den Host ab und installiert den Runner, die Agentenprogramme und die Dienste. Das dauert einige Minuten. Du kannst die Einrichtung jederzeit wiederholen. Was schon eingerichtet ist, bleibt erhalten.",
+      "description": "Windkraft härtet den Host ab und installiert den Runner, die Agentenprogramme und die Dienste. Das dauert einige Minuten. Du kannst die Einrichtung jederzeit wiederholen. Was schon eingerichtet ist, bleibt erhalten.",
       "submit": "Einrichtung starten",
       "started": "Einrichtung gestartet",
       "agentsTitle": "Agentenprogramme",
@@ -1536,10 +1536,10 @@
       "slotsHint": "Lege fest, wie viele Läufe dieses Programms auf dem Host gleichzeitig möglich sind.",
       "loginsTitle": "Zugangsdaten für den Runner-Benutzer",
       "copyCommand": "Befehl kopieren",
-      "loginsStored": "windkraft überträgt bei der Einrichtung die gespeicherten Zugangsdaten auf den Host: {fields}.",
+      "loginsStored": "Windkraft überträgt bei der Einrichtung die gespeicherten Zugangsdaten auf den Host: {fields}.",
       "loginsNone": "Es sind keine Zugangsdaten gespeichert.",
       "missingTitle": "Die Einrichtung wird an der Prüfung des Runners scheitern",
-      "missingText": "In den gespeicherten Zugangsdaten fehlt ein Wert. windkraft weiß auch nicht, ob er auf dem Host hinterlegt ist.",
+      "missingText": "In den gespeicherten Zugangsdaten fehlt ein Wert. Windkraft weiß auch nicht, ob er auf dem Host hinterlegt ist.",
       "settingsLink": "In den Einstellungen speichern"
     },
     "update": {
@@ -1548,7 +1548,7 @@
     "removeRunner": {
       "button": "Runner entfernen",
       "title": "Runner von {name} entfernen?",
-      "text": "windkraft stoppt den Runner auf {name} und löscht dort den Benutzer windkraft samt Home-Verzeichnis /var/lib/windkraft. Damit gehen die Zugangsdaten der Agenten, die Tool-Caches und die Arbeitsverzeichnisse aller Aufgaben verloren. Das betrifft auch Änderungen, die nie gepusht wurden. Wie viele Aufgaben betroffen sind, weiß windkraft erst danach. Du findest sie dann in der Schrittliste. windkraft löscht auch /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Pakete, apt-Repositories und die Härtung bleiben erhalten. Auf dem Server löscht windkraft den Runner. Sein Token wird ungültig, aber Sitzungen und Verbrauch bleiben unter seinem Namen erhalten. Das lässt sich nicht rückgängig machen.",
+      "text": "Windkraft stoppt den Runner auf {name} und löscht dort den Benutzer windkraft samt Home-Verzeichnis /var/lib/windkraft. Damit gehen die Zugangsdaten der Agenten, die Tool-Caches und die Arbeitsverzeichnisse aller Aufgaben verloren. Das betrifft auch Änderungen, die nie gepusht wurden. Wie viele Aufgaben betroffen sind, weiß Windkraft erst danach. Du findest sie dann in der Schrittliste. Windkraft löscht auch /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units Windkraft-*. Pakete, apt-Repositories und die Härtung bleiben erhalten. Auf dem Server löscht Windkraft den Runner. Sein Token wird ungültig, aber Sitzungen und Verbrauch bleiben unter seinem Namen erhalten. Das lässt sich nicht rückgängig machen.",
       "confirm": "Runner entfernen"
     },
     "login": {
@@ -1647,7 +1647,7 @@
       "noModels": "unbekannt",
       "estimate": "Die Kosten hat der Agent zum Listenpreis geschätzt. Sie sind keine Rechnung, und mit einem Abo bezahlst du diesen Betrag nicht. Wenn der Agent beendet wurde, können seine letzten Anfragen fehlen.",
       "incompleteDetail": "Nur für {costed} von {requests} Anfragen sind Kosten bekannt, deshalb ist die Summe zu niedrig.",
-      "estimateByWindkraft": "Weil der Agent keine Kosten gemeldet hat, hat windkraft sie aus den Listenpreisen geschätzt. Lange Anfragen können mehr kosten als geschätzt. Mit einem Abo bezahlst du diesen Betrag nicht.",
+      "estimateByWindkraft": "Weil der Agent keine Kosten gemeldet hat, hat Windkraft sie aus den Listenpreisen geschätzt. Lange Anfragen können mehr kosten als geschätzt. Mit einem Abo bezahlst du diesen Betrag nicht.",
       "share": "{share} aus dem Cache",
       "shareDetail": "Anteil der Eingabe aus dem Cache: {share}."
     },
@@ -1699,10 +1699,10 @@
     "hint": {
       "device": "Du bekommst auf diesem Gerät eine Benachrichtigung, wenn etwas auf dich wartet.",
       "unsupported": "Dieser Browser unterstützt keine Push-Benachrichtigungen.",
-      "unconfigured": "Dieser Server verschickt noch keine Push-Benachrichtigungen. Wer windkraft betreibt, muss sie erst einrichten.",
+      "unconfigured": "Dieser Server verschickt noch keine Push-Benachrichtigungen. Wer Windkraft betreibt, muss sie erst einrichten.",
       "denied": "Dein Browser blockiert Benachrichtigungen für diese Seite. Ändere das in seinen Einstellungen.",
       "failed": "Die Einstellung konnte nicht geändert werden. Versuche es erneut.",
-      "install": "Für Benachrichtigungen auf dem iPhone oder iPad fügst du windkraft zum Home-Bildschirm hinzu und öffnest es von dort."
+      "install": "Für Benachrichtigungen auf dem iPhone oder iPad fügst du Windkraft zum Home-Bildschirm hinzu und öffnest es von dort."
     },
     "reason": {
       "human_step": "Aufgabe {number} wartet auf deine Antwort",
@@ -1715,7 +1715,7 @@
       "secret_github_login": "Geheimnis abgefangen: Ersetze die GitHub-Zugangsdaten von {runner}",
       "secret_runner_token": "Geheimnis abgefangen: Ersetze das Runner-Token von {runner}",
       "secret_variable": "Geheimnis abgefangen: Ersetze {name} auf {runner}",
-      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus Zugangsdaten, die windkraft nicht kennt",
+      "secret_pattern": "Geheimnis auf {runner} abgefangen: {name}, aus Zugangsdaten, die Windkraft nicht kennt",
       "grouped": "{count} neue Benachrichtigungen",
       "default_branch_red": "Standard-Branch ist rot: Aufgabe {number} repariert ihn",
       "proposal": "Der Orchestrator schlägt eine Aktion vor",
@@ -1739,7 +1739,7 @@
     }
   },
   "usage": {
-    "text": "Was die Läufe verbraucht haben, nach Agentenprogramm, Modell, Schritt, Projekt, Konto und Aufgabe. Externe Sitzungen, also Claude-Code-Sitzungen außerhalb von windkraft, zählen mit. Gerechnet werden die Läufe, die im Zeitraum endeten, und die Anfragen aus dem Zeitraum (UTC). Die Filter schränken alle Abschnitte ein.",
+    "text": "Was die Läufe verbraucht haben, nach Agentenprogramm, Modell, Schritt, Projekt, Konto und Aufgabe. Externe Sitzungen, also Claude-Code-Sitzungen außerhalb von Windkraft, zählen mit. Gerechnet werden die Läufe, die im Zeitraum endeten, und die Anfragen aus dem Zeitraum (UTC). Die Filter schränken alle Abschnitte ein.",
     "rangeLabel": "Zeitraum",
     "range": {
       "24h": "24 Stunden",
@@ -1796,7 +1796,7 @@
       "line": "{tokens} Tokens · {cost}",
       "note": "Schätzung zum Listenpreis der API. Ein Abo wird nicht pro Token abgerechnet.",
       "uncosted": "Anfragen ohne Preis fehlen in dieser Summe: {count}.",
-      "estimated": "windkraft hat die Kosten von {count} von {requests} Anfragen aus Listenpreisen geschätzt. Lange Anfragen können mehr kosten als die Schätzung.",
+      "estimated": "Windkraft hat die Kosten von {count} von {requests} Anfragen aus Listenpreisen geschätzt. Lange Anfragen können mehr kosten als die Schätzung.",
       "fromCache": "Aus dem Cache",
       "fromCacheText": "Cache gelesen / (Eingabe + Cache gelesen + Cache geschrieben).",
       "cacheRead": "{tokens} Tokens aus dem Cache gelesen",
@@ -1889,8 +1889,8 @@
     "noAccount": "Kein Konto",
     "noProject": "Kein Projekt",
     "reviewsLink": "Verbrauchsprüfungen",
-    "estimated": "von windkraft geschätzt",
-    "estimateNote": "windkraft schätzt Kosten, die das Programm nicht meldet.",
+    "estimated": "von Windkraft geschätzt",
+    "estimateNote": "Windkraft schätzt Kosten, die das Programm nicht meldet.",
     "costKinds": {
       "title": "Kosten nach Art der Tokens",
       "text": "So verteilen sich die geschätzten Kosten nach den Listenpreisen auf die Arten von Tokens.",
@@ -1947,7 +1947,7 @@
     },
     "external": {
       "title": "Externe Sitzungen",
-      "text": "Die Claude-Code-Sitzungen außerhalb von windkraft nach Rechner, Konto und Modell, immer für ganze UTC-Tage. Die Kosten sind zum Listenpreis geschätzt.",
+      "text": "Die Claude-Code-Sitzungen außerhalb von Windkraft nach Rechner, Konto und Modell, immer für ganze UTC-Tage. Die Kosten sind zum Listenpreis geschätzt.",
       "caption": "Verbrauch externer Sitzungen",
       "noProject": "Externe Sitzungen haben kein Projekt. Wähle alle Projekte, um sie zu sehen.",
       "empty": "In diesem Zeitraum wurde keine Sitzung gemeldet. Lege deinen Rechner in den Einstellungen an, damit seine Claude-Code-Sitzungen zählen.",
@@ -2108,7 +2108,7 @@
       "antigravity": "Antigravity"
     },
     "title": "Bei {agent} auf {runner} anmelden",
-    "description": "Der Runner startet auf seinem Rechner die Anmeldung von {agent}. Du gibst dann beim Anbieter einen Einmalcode ein. Passwörter und Tokens laufen dabei nicht über windkraft.",
+    "description": "Der Runner startet auf seinem Rechner die Anmeldung von {agent}. Du gibst dann beim Anbieter einen Einmalcode ein. Passwörter und Tokens laufen dabei nicht über Windkraft.",
     "starting": "{agent} erzeugt gerade den Link und den Code.",
     "step": {
       "open": "Öffne diesen Link in deinem Browser und melde dich an:",
@@ -2135,7 +2135,7 @@
     "help": {
       "title": "Bei {agent} auf {runner} anmelden",
       "description": "Führe diesen Befehl auf dem Rechner des Runners als der Benutzer aus, unter dem der Runner läuft. Wähle danach „Erneut prüfen“.",
-      "why": "Bei {agent} musst du einen Code im Programm selbst eingeben. Weil windkraft keine Codes weiterleitet, meldest du dich direkt auf dem Rechner an.",
+      "why": "Bei {agent} musst du einen Code im Programm selbst eingeben. Weil Windkraft keine Codes weiterleitet, meldest du dich direkt auf dem Rechner an.",
       "titleAccount": "Konto {account} von {agent} auf {runner} anmelden"
     },
     "titleAccount": "Konto {account} von {agent} auf {runner} anmelden"
@@ -2156,7 +2156,7 @@
     },
     "empty": {
       "title": "Noch keine Anbieter",
-      "text": "Hier siehst du die Anbieter, sobald windkraft die Konten laden kann."
+      "text": "Hier siehst du die Anbieter, sobald Windkraft die Konten laden kann."
     },
     "independent": {
       "label": "Unabhängige Prüfung",
@@ -2192,7 +2192,7 @@
       "replaceText": "Der Runner nutzt für dieses Programm bereits ein anderes Konto. Du ersetzt es durch {account}. Bereits gestartete Läufe gehen normal zu Ende.",
       "replace": "Konto ersetzen",
       "removeTitle": "Konto {name} entfernen?",
-      "removeText": "windkraft hebt die Zuweisung zu {count} Runner auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende. | windkraft hebt die Zuweisung zu {count} Runnern auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende.",
+      "removeText": "Windkraft hebt die Zuweisung zu {count} Runner auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende. | Windkraft hebt die Zuweisung zu {count} Runnern auf und löscht das Konto samt seinen Limits. Bereits gestartete Läufe gehen normal zu Ende.",
       "removed": "Konto {name} entfernt"
     },
     "limit": {
@@ -2234,7 +2234,7 @@
       "replaceText": "Das Konto ist gespeichert. Auf {runners} ist diesem Programm bereits ein anderes Konto zugewiesen. {account} ersetzt es. Bereits gestartete Läufe gehen normal zu Ende.",
       "attachFailed": "Das Konto ist gespeichert, konnte aber {runners} nicht zugewiesen werden. Grund: {reason}",
       "runners": "Runner",
-      "runnersHint": "Beim Speichern weist windkraft das Konto den ausgewählten Runnern zu und hebt alle anderen Zuweisungen dieses Kontos auf.",
+      "runnersHint": "Beim Speichern weist Windkraft das Konto den ausgewählten Runnern zu und hebt alle anderen Zuweisungen dieses Kontos auf.",
       "noRunners": "Es gibt noch keinen Runner. Lege auf der Seite „Runner“ einen an.",
       "create": "Konto hinzufügen",
       "save": "Konto speichern",
@@ -2245,7 +2245,7 @@
       "title": "Standard der Installation",
       "text": "Lege den Standard für Schritte ohne eigene Auswahl fest. Ohne Standard kommen alle angemeldeten Konten aller Anbieter infrage.",
       "none": "Kein Standard",
-      "noneHint": "windkraft wählt dann unter allen angemeldeten Konten das mit dem größten verbleibenden Limit.",
+      "noneHint": "Windkraft wählt dann unter allen angemeldeten Konten das mit dem größten verbleibenden Limit.",
       "save": "Standard speichern",
       "done": "Standard gespeichert"
     },
@@ -2814,9 +2814,9 @@
   },
   "source": {
     "title": "Quellen",
-    "text": "Füge ein GitHub-Repository oder ein Linear-Team als Quelle hinzu. Nur du siehst deine Quellen und deren Issues. Verlierst du den Lesezugriff, schaltet windkraft die Quelle aus. Jedes neue Issue erscheint auf der Seite „Issues“. Deine Regel legt fest, ob windkraft automatisch eine Aufgabe startet oder der Eintrag auf dich wartet. Fehlt im Workflow die Triage-Freigabe, wartet die automatisch angelegte Aufgabe im Backlog. windkraft kommentiert das Issue einmal und aktualisiert den Kommentar, sobald sich der Status der Aufgabe ändert.",
+    "text": "Füge ein GitHub-Repository oder ein Linear-Team als Quelle hinzu. Nur du siehst deine Quellen und deren Issues. Verlierst du den Lesezugriff, schaltet Windkraft die Quelle aus. Jedes neue Issue erscheint auf der Seite „Issues“. Deine Regel legt fest, ob Windkraft automatisch eine Aufgabe startet oder der Eintrag auf dich wartet. Fehlt im Workflow die Triage-Freigabe, wartet die automatisch angelegte Aufgabe im Backlog. Windkraft kommentiert das Issue einmal und aktualisiert den Kommentar, sobald sich der Status der Aufgabe ändert.",
     "empty": "Du hast noch keine Quelle. Füge ein Repository oder ein Team hinzu, um neue Issues zu sehen.",
-    "noKinds": "Auf diesem Server sind noch keine Quellen eingerichtet. Wer windkraft betreibt, muss zuerst die Zugangsdaten für die GitHub App oder für Linear hinterlegen.",
+    "noKinds": "Auf diesem Server sind noch keine Quellen eingerichtet. Wer Windkraft betreibt, muss zuerst die Zugangsdaten für die GitHub App oder für Linear hinterlegen.",
     "list": "Quellen",
     "new": "Quelle hinzufügen",
     "off": "Aus",
@@ -2841,7 +2841,7 @@
     },
     "create": {
       "title": "Quelle hinzufügen",
-      "description": "Wähle die Quelle und lege fest, für welche Issues windkraft automatisch eine Aufgabe startet.",
+      "description": "Wähle die Quelle und lege fest, für welche Issues Windkraft automatisch eine Aufgabe startet.",
       "submit": "Hinzufügen",
       "done": "Quelle hinzugefügt"
     },
@@ -2859,11 +2859,11 @@
       "repository": "Repository",
       "repositoryHint": "Gib das Repository im Format Besitzer/Name an. Du brauchst Lesezugriff auf das Repository und die GitHub App muss dort installiert sein.",
       "team": "Linear-Team-ID",
-      "teamHint": "Gib die ID des Teams an, nicht das Kürzel. Du brauchst Lesezugriff auf das Team. Wer windkraft betreibt, muss deine Linear-E-Mail-Adresse hinterlegt haben.",
+      "teamHint": "Gib die ID des Teams an, nicht das Kürzel. Du brauchst Lesezugriff auf das Team. Wer Windkraft betreibt, muss deine Linear-E-Mail-Adresse hinterlegt haben.",
       "linearProject": "Linear-Projekt-ID",
       "linearProjectHint": "Lass das Feld leer, um alle Projekte des Teams einzubeziehen.",
       "project": "Projekt",
-      "projectHint": "In diesem Projekt legt windkraft die Aufgaben für Issues aus der Quelle an.",
+      "projectHint": "In diesem Projekt legt Windkraft die Aufgaben für Issues aus der Quelle an.",
       "projectByRepository": "Das Projekt mit diesem Repository",
       "labels": "Labels, die eine Aufgabe starten",
       "labelsHint": "Trenne die Labels durch Kommas oder schreibe jedes in eine eigene Zeile. Lass das Feld leer, damit jedes Issue auf dich wartet.",
@@ -3259,7 +3259,7 @@
     "session": "Sitzung öffnen",
     "fullText": "Ganze Meinung",
     "askedByOrchestrator": "gefragt vom Orchestrator am {time}",
-    "startedByWindkraft": "Von windkraft für dieses Konzept gestartet am {time}"
+    "startedByWindkraft": "Von Windkraft für dieses Konzept gestartet am {time}"
   },
   "chat": {
     "title": "Chat",
@@ -3298,11 +3298,11 @@
     },
     "state": {
       "off": "Der Orchestrator ist aus. Alte Nachrichten bleiben lesbar.",
-      "sessionWorking": "Eine Sitzung außerhalb von windkraft bearbeitet gerade, was neu hinzugekommen ist.",
-      "sessionWorkingSince": "Eine Sitzung außerhalb von windkraft bearbeitet seit {time}, was neu hinzugekommen ist.",
-      "sessionWaiting": "Eine Sitzung außerhalb von windkraft wartet auf Ereignisse.",
-      "sessionNone": "Noch wartet keine Sitzung außerhalb von windkraft auf Ereignisse.",
-      "sessionNoneSince": "Seit {time} wartet keine Sitzung außerhalb von windkraft.",
+      "sessionWorking": "Eine Sitzung außerhalb von Windkraft bearbeitet gerade, was neu hinzugekommen ist.",
+      "sessionWorkingSince": "Eine Sitzung außerhalb von Windkraft bearbeitet seit {time}, was neu hinzugekommen ist.",
+      "sessionWaiting": "Eine Sitzung außerhalb von Windkraft wartet auf Ereignisse.",
+      "sessionNone": "Noch wartet keine Sitzung außerhalb von Windkraft auf Ereignisse.",
+      "sessionNoneSince": "Seit {time} wartet keine Sitzung außerhalb von Windkraft.",
       "startSession": "Starte eine Sitzung mit",
       "sessionGuide": "So richtest du sie ein",
       "limit": "Das Tageslimit für Kosten ist erreicht. Bis {time} startet kein Durchgang.",
@@ -3417,7 +3417,7 @@
       "no_front_matter": "Am Anfang der Datei fehlt das Front Matter.",
       "unknown_status": "Der Status fehlt oder ist unbekannt.",
       "too_large": "Die Datei ist größer als 64 KiB.",
-      "over_limit": "Die Datei wurde nicht mehr gelesen, weil windkraft aus einem Repository höchstens 300 Einträge und eine begrenzte Menge Text liest."
+      "over_limit": "Die Datei wurde nicht mehr gelesen, weil Windkraft aus einem Repository höchstens 300 Einträge und eine begrenzte Menge Text liest."
     },
     "filter": {
       "scope": "Geltungsbereich",
@@ -3429,12 +3429,12 @@
     "empty": {
       "none": {
         "title": "Noch keine Entscheidungen",
-        "text": "Bei jedem Lauf liest windkraft die Dateien in decisions/ auf dem Standard-Branch im Repository des Projekts. Starte eine Aufgabe, dann erscheinen die Entscheidungen hier.",
+        "text": "Bei jedem Lauf liest Windkraft die Dateien in decisions/ auf dem Standard-Branch im Repository des Projekts. Starte eine Aufgabe, dann erscheinen die Entscheidungen hier.",
         "action": "Projekte öffnen"
       },
       "noIndex": {
         "title": "Noch nicht gelesen",
-        "text": "windkraft hat dieses Repository noch nicht gelesen. Beim nächsten Lauf im Projekt liest es decisions/ und CONCEPT.md vom Standard-Branch.",
+        "text": "Windkraft hat dieses Repository noch nicht gelesen. Beim nächsten Lauf im Projekt liest es decisions/ und CONCEPT.md vom Standard-Branch.",
         "action": "Aufgaben öffnen"
       },
       "noRecords": {
@@ -3584,7 +3584,7 @@
     },
     "create": {
       "title": "Aufgabe anlegen",
-      "text": "windkraft schreibt die Beschreibung aus der Verschwendung mit ihren Zahlen, der Ursache und dem Vorschlag. Die Aufgabe startet wie eine, die du über „Neue Aufgabe“ anlegst.",
+      "text": "Windkraft schreibt die Beschreibung aus der Verschwendung mit ihren Zahlen, der Ursache und dem Vorschlag. Die Aufgabe startet wie eine, die du über „Neue Aufgabe“ anlegst.",
       "titleLabel": "Titel",
       "proposal": "Vorschlag",
       "project": "Projekt",

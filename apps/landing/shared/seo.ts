@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { productName } from './product'
 import { defaultLocale, locales, pageUrl, type Settings } from './settings'
 
 // The head of a page and the two files for search engines. Pure functions, so tests can read them.
@@ -24,7 +25,7 @@ export function buildHead(input: HeadInput) {
   const meta = [
     { name: 'description', content: description },
     { property: 'og:type', content: 'website' },
-    { property: 'og:site_name', content: 'windkraft' },
+    { property: 'og:site_name', content: productName },
     { property: 'og:title', content: title },
     { property: 'og:description', content: description },
     { property: 'og:url', content: canonical },
@@ -75,14 +76,14 @@ export function structuredData(input: HeadInput): string {
       '@type': 'WebSite',
       // One entity for each language: the address and the language differ, so the identifier does too.
       '@id': `${page}#website`,
-      name: 'windkraft',
+      name: productName,
       url: page,
       inLanguage: locale,
     },
     {
       '@type': 'SoftwareApplication',
       '@id': `${page}#software`,
-      name: 'windkraft',
+      name: productName,
       headline: title,
       description,
       url: page,

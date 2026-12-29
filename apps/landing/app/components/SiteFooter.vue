@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+import { productName } from '../../shared/product'
+
 const { t } = useI18n()
 const links = useSiteLinks()
 
@@ -24,7 +26,7 @@ const legalSettings = computed(() => legal.value.map((item) => item.href).join('
       <div class="flex flex-col gap-2">
         <span class="flex items-center gap-2 font-semibold">
           <RotorMark />
-          {{ t('app.name') }}
+          {{ productName }}
         </span>
         <p class="text-sm text-muted-foreground">{{ t('footer.license') }}</p>
       </div>

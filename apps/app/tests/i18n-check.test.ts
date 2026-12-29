@@ -6,6 +6,8 @@ import {
   compareLocales,
   findCalledKeys,
   findFixedText,
+  findDeveloperTools,
+  findOldName,
   findUndefinedKeys,
   findUnused,
   findUsage,
@@ -185,5 +187,47 @@ describe('findFixedText', () => {
 
   it('allows marks without letters', () => {
     expect(findFixedText('A.vue', wrap('<p>#{{ n }} · {{ m }}</p>'))).toEqual([])
+  })
+})
+
+describe('product name', () => {
+  it.each(['windkraft stores', 'windkraft-Web-App', 'the user windkraft uses windkraft'])(
+    'flags %s',
+    (title) => {
+      expect(findOldName(locale('en', { title }))).toEqual([
+        { kind: 'product-name', where: 'en.title', detail: title },
+      ])
+    },
+  )
+
+  it.each([
+    'Windkraft',
+    'the command windkraft',
+    'Benutzer windkraft',
+    '/var/lib/windkraft',
+    'windkraft-runner',
+    'https://windkraft.dev',
+    'windkraft orchestrator wait',
+    '@windkraft/api-client',
+    'windkraft/123',
+  ])('allows %s', (title) => {
+    expect(findOldName(locale('en', { title }))).toEqual([])
+  })
+})
+
+describe('landing page instructions', () => {
+  it.each([
+    'mise install',
+    'task up',
+    'task check:web',
+    'Taskfile.yaml',
+    'build from source',
+    'aus dem Quellcode',
+  ])('flags %s', (text) => {
+    expect(findDeveloperTools('hero', text)).toMatchObject([{ kind: 'developer-tool', where: 'hero' }])
+  })
+
+  it('allows ordinary task vocabulary', () => {
+    expect(findDeveloperTools('hero', 'a task waits')).toEqual([])
   })
 })

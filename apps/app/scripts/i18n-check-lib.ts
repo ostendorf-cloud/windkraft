@@ -16,6 +16,8 @@ export type FindingKind =
   | 'undefined-key'
   | 'family'
   | 'fixed-text'
+  | 'product-name'
+  | 'developer-tool'
 
 export interface Finding {
   kind: FindingKind
@@ -255,4 +257,22 @@ export function findFixedText(file: string, source: string): Finding[] {
   }
   visit(root)
   return findings
+}
+
+// Allow technical names and references to the command or system user.
+const oldName =
+  /(?<![\w./@-])(?<!\b(?:command|user|Befehl|Benutzer) )windkraft(?![\w/@]|\.\w|-(?:runner|host|core)\b| orchestrator\b)/
+
+export function findOldName(locale: Locale): Finding[] {
+  return Object.entries(locale.messages)
+    .filter(([, text]) => oldName.test(text))
+    .map(([key, detail]) => ({ kind: 'product-name', where: `${locale.name}.${key}`, detail }))
+}
+
+export function findDeveloperTools(where: string, text: string): Finding[] {
+  const match =
+    /\b(?:mise|task\s+(?:up|down|dev|build|check|generate|fmt)|Taskfile|build from source|aus dem Quellcode)\b/i.exec(
+      text,
+    )
+  return match ? [{ kind: 'developer-tool', where, detail: match[0] }] : []
 }
