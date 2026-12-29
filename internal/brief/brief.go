@@ -431,7 +431,7 @@ func prepare(in Input) view {
 				continue
 			}
 			entry := l.Header + ": " + oneLine(c.Body)
-			if in.StepKey == "plan" && c.StepKey == "research" {
+			if (in.StepKey == "plan" || in.StepKey == "concept") && c.StepKey == "research" {
 				research = append(research, l.Header+": "+c.Body)
 				continue
 			}

@@ -68,6 +68,9 @@ func Render(in Input) (Rendered, error) {
 		groups[i].reserved = len(g.render(len(g.minimum())))
 		left -= groups[i].reserved
 	}
+	if left < 0 && v.API {
+		left += shareCommentsLookup(groups, v.commentsLookup())
+	}
 	for _, g := range groups {
 		s := g.render(min(g.limit, g.reserved+max(0, left)))
 		body.WriteString(s)
@@ -80,17 +83,47 @@ func Render(in Input) (Rendered, error) {
 }
 
 type group struct {
-	title, notice   string
-	rows            []string
-	limit, reserved int
-	incomplete      bool
+	title, notice, guidance string
+	rows                    []string
+	limit, reserved         int
+	incomplete              bool
 }
 
-func (g group) minimum() string { return "\n# " + g.title + "\n" + g.notice + "\n" }
+// Both sections can need the same command. Keep it visible even if the
+// space saved lets the first section show all its rows.
+func shareCommentsLookup(groups []group, command string) int {
+	var first *group
+	for i := range groups {
+		g := &groups[i]
+		if !strings.HasSuffix(g.notice, command) || g.reserved != len(g.minimum()) {
+			continue
+		}
+		if first == nil {
+			first = g
+			continue
+		}
+		first.guidance = first.notice + "\n"
+		first.notice = ""
+		g.notice = strings.TrimSuffix(g.notice, command) + "See " + first.title + "."
+		saved := g.reserved - len(g.minimum())
+		g.reserved -= saved
+		return saved
+	}
+	return 0
+}
+
+func (g group) prefix() string { return "\n# " + g.title + "\n" + g.guidance }
+
+func (g group) minimum() string {
+	if g.notice == "" {
+		return g.prefix()
+	}
+	return g.prefix() + g.notice + "\n"
+}
 
 func (g group) render(limit int) string {
 	short := g.minimum()
-	prefix := "\n# " + g.title + "\n"
+	prefix := g.prefix()
 	var rows strings.Builder
 	for _, row := range g.rows {
 		rows.WriteString(data(row))
@@ -128,16 +161,20 @@ func lookup(api bool, cli, path string) string {
 	return "Use `windkraft " + cli + "` or `curl -fsS -H \"Authorization: Bearer $WINDKRAFT_TOKEN\" \"$WINDKRAFT_SERVER_URL/v1/" + path + "\"`. Follow next_cursor with &cursor=."
 }
 
+func (v view) commentsLookup() string {
+	id := v.TaskID.String()
+	return lookup(v.API, "tasks show "+id+" --comments", "tasks/"+id+"/comments?limit=200")
+}
+
 func (v view) contextGroups() []group {
 	var groups []group
 	project := uuid.Nil.String()
 	if id, err := uuid.Parse(v.ProjectID); err == nil {
 		project = id.String()
 	}
-	id := v.TaskID.String()
-	comments := lookup(v.API, "tasks show "+id+" --comments", "tasks/"+id+"/comments?limit=200")
-	history := group{"Earlier results", "For omitted evidence or prior findings, read comments. " + comments, v.History, 3000, 0, false}
-	reports := group{"Reported again", "For missing repeat reports from agents, read comments. " + comments, v.Reported, 1500, 0, false}
+	comments := v.commentsLookup()
+	history := group{title: "Earlier results", notice: "For omitted evidence or prior findings, read comments. " + comments, rows: v.History, limit: 3000}
+	reports := group{title: "Reported again", notice: "For missing repeat reports from agents, read comments. " + comments, rows: v.Reported, limit: 1500}
 	add := func(g group) {
 		if len(g.rows) > 0 || g.incomplete {
 			groups = append(groups, g)
@@ -155,16 +192,19 @@ func (v view) contextGroups() []group {
 	}
 	for _, merged := range []bool{false, true} {
 		tasks, state := v.OtherTasks, "active,needs_attention"
-		g := group{title: "Other open tasks of this project", limit: 1500, notice: "Check overlap before edits if relevant. "}
+		g := group{title: "Other open tasks of this project", limit: 1500, guidance: "Check overlap before edits. Read the task when you need more than a title and have access.\n"}
 		if v.OtherTasksLeftOut > 0 {
 			g.incomplete = true
 			g.notice += fmt.Sprintf("(%d more left out.) ", v.OtherTasksLeftOut)
 		}
 		if merged {
 			tasks, state = v.RecentlyMerged, "done"
-			g = group{title: "Recently merged into " + data(cut(oneLine(v.DefaultBranch), 80)), limit: 1000, notice: "For overlap check omitted done tasks and their pull requests. ", incomplete: len(tasks) >= MaxMergedTasks}
+			g = group{title: "Recently merged into " + data(cut(oneLine(v.DefaultBranch), 80)), limit: 1000, guidance: "Done does not imply a merge. Check pull requests when available.\n", notice: "For overlap, check omitted completed tasks. ", incomplete: len(tasks) >= MaxMergedTasks}
 		}
-		g.notice += lookup(v.API, "tasks list --project "+project+" --state "+state+" --output json", "tasks?project_id="+project+"&state="+state+"&limit=200")
+		g.notice += lookup(v.API, "tasks list --project "+project+" --state "+state+" --limit 200 --output json", "tasks?project_id="+project+"&state="+state+"&limit=200")
+		if v.API {
+			g.notice += " Lists use ID order, not state change time. For older tasks raise --limit or page with curl. For branch and PR use `windkraft tasks show ID --output json` or `curl -fsS -H \"Authorization: Bearer $WINDKRAFT_TOKEN\" \"$WINDKRAFT_SERVER_URL/v1/tasks/ID\"` with each matching ID."
+		}
 		for _, t := range tasks {
 			line := fmt.Sprintf("- Task %d: %s", t.Number, t.Title)
 			if merged {

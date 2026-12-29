@@ -949,3 +949,67 @@ func TestProtectedOverrunGolden(t *testing.T) {
 	}
 	golden(t, "protected_overrun.golden", out.Text)
 }
+
+func TestSharedCommentsLookup(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.API = true
+	in.Comments = nil
+	in.Description += strings.Repeat("x", 30500-len(build(t, in)))
+	for range 100 {
+		in.Comments = append(in.Comments, brief.Comment{Kind: "result", Body: strings.Repeat("x", 100)}, brief.Comment{Kind: "system", Code: "reported_again", Body: strings.Repeat("y", 100)})
+	}
+	got, err := brief.Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Text) > brief.ServerBytes || strings.Count(got.Text, "windkraft tasks show") != 1 || !strings.Contains(got.Text, "omitted evidence") || !strings.Contains(got.Text, "missing repeat reports") {
+		t.Errorf("comments lookup at %d bytes: %s", len(got.Text), got.Text[30500:])
+	}
+	for _, over := range got.Overruns {
+		if over.Section == "total" {
+			t.Error(over)
+		}
+	}
+}
+
+func TestConceptKeepsResearch(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.StepKey, in.StepName = "concept", "Concept"
+	research := strings.Repeat("a", 497) + "END"
+	in.Comments = []brief.Comment{{Kind: "result", StepKey: "research", Body: research, Outcome: "no_questions"}}
+	if !strings.Contains(build(t, in), research) {
+		t.Error("shortened research")
+	}
+	in.Comments = append(in.Comments, brief.Comment{Kind: "result", StepKey: "concept", Body: strings.Repeat("b", 3000)}, brief.Comment{Kind: "response", StepKey: "concept_approval", Outcome: "reject", Body: "Revise scope."})
+	if !strings.Contains(build(t, in), research) {
+		t.Error("lost research after rejection")
+	}
+}
+
+func TestProjectOverlapGuidance(t *testing.T) {
+	t.Parallel()
+	in := otherTasks()
+	in.OtherTasks = in.OtherTasks[:1]
+	in.OtherTasksLeftOut = 0
+	for _, api := range []bool{false, true} {
+		in.API = api
+		got := build(t, in)
+		for _, want := range []string{"Check overlap before edits.", "more than a title", "Done does not imply a merge."} {
+			if !strings.Contains(got, want) {
+				t.Errorf("API %t lacks %q", api, want)
+			}
+		}
+		if strings.Contains(got, in.OtherTasks[0].Title) == api {
+			t.Errorf("wrong deferral for API %t", api)
+		}
+		if api {
+			for _, want := range []string{"--limit 200", "raise --limit", "windkraft tasks show ID --output json", "/v1/tasks/ID", "ID order"} {
+				if strings.Count(got, want) != 2 {
+					t.Errorf("missing lookup %q", want)
+				}
+			}
+		}
+	}
+}
