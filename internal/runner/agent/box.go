@@ -17,6 +17,8 @@ type BoxFiles struct {
 	Plugins []string
 	// SharedPlugins are the corresponding paths in the default account.
 	SharedPlugins []string
+	// CodexConfig names the account configuration with local marketplace sources.
+	CodexConfig string
 	// Copy are files the program also writes: each run starts with a copy of the
 	// one of the host.
 	Copy []string
@@ -98,8 +100,9 @@ func (c Codex) BoxFiles(home string, env func(string) string) BoxFiles {
 		read = append(read, below(filepath.Join(home, ".codex"), config...)...)
 	}
 	return BoxFiles{
-		Read:    read,
-		Plugins: below(dir, "plugins", ".tmp/marketplaces"), SharedPlugins: shared,
+		Read:        read,
+		CodexConfig: filepath.Join(dir, "config.toml"),
+		Plugins:     below(dir, "plugins", ".tmp/marketplaces"), SharedPlugins: shared,
 		Login: below(dir, "auth.json"),
 		State: []string{dir},
 	}

@@ -56,6 +56,15 @@ func (b *runBox) pluginFiles(adapter agent.Adapter, getenv func(string) string, 
 		}
 		b.box.Mounts = append(b.box.Mounts, boundary.Mount{Source: target, Target: dir})
 	}
+	if files.CodexConfig != "" {
+		for path, data := range plugins.CodexManifests(files.CodexConfig) {
+			copyPath := filepath.Join(b.pluginDir, fmt.Sprintf("market-%d.json", len(b.box.Mounts)))
+			if err := os.WriteFile(copyPath, data, 0o600); err != nil {
+				return err
+			}
+			b.box.Mounts = append(b.box.Mounts, boundary.Mount{Source: copyPath, Target: path})
+		}
+	}
 	return nil
 }
 

@@ -31,6 +31,17 @@ func TestAccountPluginMounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	market := t.TempDir()
+	manifest := filepath.Join(market, ".claude-plugin", "marketplace.json")
+	write(manifest, "catalog")
+	write(filepath.Join(market, "private"), "outside")
+	write(filepath.Join(home, ".codex", "config.toml"), "[marketplaces.m]\nsource_type = 'local'\nsource = '"+market+"'\n")
+	if err := os.Mkdir(filepath.Join(home, "account"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(home, ".codex", "config.toml"), filepath.Join(home, "account", "config.toml")); err != nil {
+		t.Fatal(err)
+	}
 	settings := filepath.Join(work, ".claude", "settings.json")
 	write(settings, `{"enabledPlugins":{"chosen@m":true,"other@m":false}}`)
 	cache := filepath.Join(home, ".codex", "plugins", "cache", "m")
@@ -46,10 +57,17 @@ func TestAccountPluginMounts(t *testing.T) {
 		if err := b.pluginFiles(agent.Codex{Dir: filepath.Join(home, "account")}, func(string) string { return "" }, work, true); err != nil {
 			t.Fatal(err)
 		}
-		if len(b.box.Mounts) != 4 {
+		if len(b.box.Mounts) != 5 {
 			t.Fatalf("mounts %v", b.box.Mounts)
 		}
+		found := false
 		for _, m := range b.box.Mounts {
+			if m.Target == manifest {
+				found = true
+				if data, err := os.ReadFile(m.Source); err != nil || string(data) != "catalog" {
+					t.Fatalf("catalog %q: %v", data, err)
+				}
+			}
 			if m.Writable {
 				t.Fatal("writable plugin mount")
 			}
@@ -71,6 +89,9 @@ func TestAccountPluginMounts(t *testing.T) {
 					t.Fatalf("disabled plugin %q visible", name)
 				}
 			}
+		}
+		if !found {
+			t.Fatal("missing local marketplace manifest")
 		}
 	}
 }

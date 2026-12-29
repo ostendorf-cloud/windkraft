@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 )
 
@@ -121,6 +123,34 @@ type listEntry struct {
 // With an empty dir only installs for the whole host count.
 func Loaded(ctx context.Context, run checks.Exec, binary, dir string) ([]Plugin, error) {
 	return Inventory(ctx, run, "claude", binary, dir)
+}
+
+// CodexManifests reads only the catalogs of local marketplaces. Codex
+// validates them even for plugins already installed in its cache. Leave
+// missing or unreadable sources to the native inventory diagnostic.
+func CodexManifests(config string) map[string][]byte {
+	var cfg struct {
+		Marketplaces map[string]struct {
+			Type   string `toml:"source_type"`
+			Source string `toml:"source"`
+		} `toml:"marketplaces"`
+	}
+	data, err := os.ReadFile(config) //nolint:gosec // the account configuration mounted in the box
+	if err != nil || toml.Unmarshal(data, &cfg) != nil {
+		return nil
+	}
+	files := map[string][]byte{}
+	for _, market := range cfg.Marketplaces {
+		if market.Type != "local" || !filepath.IsAbs(market.Source) {
+			continue
+		}
+		for _, name := range []string{".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"} {
+			if data, err := readInside(market.Source, name); err == nil {
+				files[filepath.Join(market.Source, name)] = data
+			}
+		}
+	}
+	return files
 }
 
 // CodexConfig applies the same per-command overrides to inventory and sessions.
