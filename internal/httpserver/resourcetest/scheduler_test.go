@@ -701,3 +701,23 @@ func TestStartFrameCarriesTheRepositoriesOfTheOtherProjectsForAMarkedStep(t *tes
 		t.Errorf("the step that is not marked got repositories: %+v", second.ReadonlyRepositories)
 	}
 }
+
+func TestTaskBriefLookupsWithRunAccess(t *testing.T) {
+	t.Parallel()
+	e, p, _ := reportsEnv(t)
+	task, start := e.running(p.Id)
+	h := e.withTokens()
+	for path, want := range map[string]int{
+		"/tasks/" + task.Id.String() + "/comments?limit=200":                             http.StatusOK,
+		"/tasks?project_id=" + p.Id.String() + "&state=active,needs_attention&limit=200": http.StatusOK,
+		"/tasks?project_id=" + p.Id.String() + "&state=done&limit=200":                   http.StatusOK,
+		"/decisions?project_id=" + p.Id.String() + "&limit=200&q=words":                  http.StatusOK,
+		"/projects?limit=200":                          http.StatusOK,
+		"/tasks/" + task.Id.String() + "/rounds":       http.StatusForbidden,
+		"/runs/" + start.RunID.String() + "/recording": http.StatusForbidden,
+	} {
+		if got := doWith(h, readToken, http.MethodGet, path, nil).Code; got != want {
+			t.Errorf("%s: got %d, want %d", path, got, want)
+		}
+	}
+}

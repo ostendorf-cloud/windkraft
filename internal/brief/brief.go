@@ -21,7 +21,7 @@ import (
 //go:embed brief.tmpl
 var source string
 
-var tmpl = template.Must(template.New("brief").Funcs(template.FuncMap{"data": data}).Parse(source))
+var tmpl = template.Must(template.New("brief").Funcs(template.FuncMap{"data": data, "remoteRef": remoteRef}).Parse(source))
 
 const (
 	// MaxResultChars is the character limit of the result contract.
@@ -475,8 +475,7 @@ func (a acted) Who() string {
 	return a.Login
 }
 
-// actedOf cuts each comment of a Retry or Move, and leaves out the oldest when
-// all of them together are too large.
+// actedOf keeps the complete explanation of a Retry or Move.
 func actedOf(p *PersonReason) *acted {
 	if p == nil {
 		return nil
@@ -642,4 +641,9 @@ func data(s string) string {
 		i += n
 	}
 	return b.String()
+}
+
+// remoteRef quotes branch names for the shell commands in the review range.
+func remoteRef(branch string) string {
+	return "'origin/" + strings.ReplaceAll(branch, "'", "'\\''") + "'"
 }

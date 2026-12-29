@@ -886,6 +886,23 @@ func TestProtectedBrief(t *testing.T) {
 			t.Fatal(x)
 		}
 	}
+	for _, lang := range []string{"", "de"} {
+		path := filepath.Join("..", "..", "docs", lang, "05.operations", "5.metrics-and-alerts.md")
+		page, err := os.ReadFile(path) //nolint:gosec // Both paths are repository documentation.
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range got.Overruns {
+			sep := ","
+			if lang == "de" {
+				sep = "."
+			}
+			want := fmt.Sprintf("`%s` %d%s%03d", x.Section, x.Allowed/1000, sep, x.Allowed%1000)
+			if !strings.Contains(string(page), want) {
+				t.Errorf("%s lacks %s", path, want)
+			}
+		}
+	}
 	in = input()
 	in.Comments = nil
 	in.Description += strings.Repeat("x", brief.ServerBytes-len(build(t, in)))
@@ -905,4 +922,30 @@ func TestRepeatReviewAndReturn(t *testing.T) {
 	if got := build(t, in); strings.Count(got, c.Body) != 1 || !strings.Contains(got, "see Why this step runs again") {
 		t.Fatal("missing or duplicate return")
 	}
+}
+
+func TestBriefRetrievalAndReviewRange(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.API = true
+	in.ReadonlyRepositories = []string{"https://example.com/a/b"}
+	in.DefaultBranch = "it's-main"
+	in.Reviewed = &brief.ReviewedChange{From: "abc", To: "def"}
+	got := build(t, in)
+	for _, want := range []string{"windkraft projects list --output json", `'origin/it'\''s-main'`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+func TestProtectedOverrunGolden(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.Rules = strings.Repeat("Keep the full rule.\n", 176) + "Last rule."
+	out, err := brief.Render(in)
+	if err != nil || len(out.Overruns) != 1 || out.Overruns[0].Section != "rules" || out.Overruns[0].Allowed != 3500 {
+		t.Fatalf("%v %v", err, out.Overruns)
+	}
+	golden(t, "protected_overrun.golden", out.Text)
 }

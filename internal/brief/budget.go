@@ -147,7 +147,7 @@ func (v view) contextGroups() []group {
 		add(reports)
 	}
 	planning := v.StepKey == "research" || v.StepKey == "plan"
-	if v.StepKey == "plan" || !planning {
+	if v.StepKey != "research" {
 		add(history)
 	}
 	if !planning && v.StepKey != "triage" {
@@ -155,16 +155,16 @@ func (v view) contextGroups() []group {
 	}
 	for _, merged := range []bool{false, true} {
 		tasks, state := v.OtherTasks, "active,needs_attention"
-		g := group{title: "Other open tasks of this project", limit: 1500, notice: "Check overlap before edits. "}
+		g := group{title: "Other open tasks of this project", limit: 1500, notice: "For possible overlap, check omitted tasks. "}
 		if v.OtherTasksLeftOut > 0 {
 			g.incomplete = true
 			g.notice += fmt.Sprintf("(%d more left out.) ", v.OtherTasksLeftOut)
 		}
 		if merged {
 			tasks, state = v.RecentlyMerged, "done"
-			g = group{title: "Recently merged into " + oneLine(v.DefaultBranch), limit: 1000, notice: "For omitted merges check done tasks with pull requests via tasks show or GET /tasks/{id}. ", incomplete: len(tasks) >= MaxMergedTasks}
+			g = group{title: "Recently merged into " + data(cut(oneLine(v.DefaultBranch), 80)), limit: 1000, notice: "For overlap check omitted done tasks and their pull requests. ", incomplete: len(tasks) >= MaxMergedTasks}
 		}
-		g.notice += lookup(v.API, "tasks list --project "+project+" --state "+state, "tasks?project_id="+project+"&state="+state+"&limit=200")
+		g.notice += lookup(v.API, "tasks list --project "+project+" --state "+state+" --output json", "tasks?project_id="+project+"&state="+state+"&limit=200")
 		for _, t := range tasks {
 			line := fmt.Sprintf("- Task %d: %s", t.Number, t.Title)
 			if merged {
@@ -204,8 +204,8 @@ func (v view) contextGroups() []group {
 			if d.OwnIsGlobal {
 				g.notice += "Here those marked global are in `decisions/` too. "
 			} else if d.HasGlobal() {
-				if d.GlobalDir != "" {
-					g.notice += "Global records in $WINDKRAFT_READONLY_DIR/<<<" + data(oneLine(d.GlobalDir)) + ">>>/decisions/. "
+				if d.GlobalDir != "" && len(d.GlobalDir) <= 512 {
+					g.notice += "Global records in <<<$WINDKRAFT_READONLY_DIR/" + data(oneLine(d.GlobalDir)) + "/decisions/>>>. "
 				} else {
 					g.notice += "No global copy. "
 				}
@@ -227,7 +227,7 @@ func (v view) contextGroups() []group {
 		add(g)
 	}
 	if len(v.ReadonlyRepositories) > 0 {
-		g := group{title: "Other repositories (read only)", limit: 500, incomplete: true, notice: "For default branch copies (<owner>__<name>, lowercase) run `ls -1 -- \"$WINDKRAFT_READONLY_DIR\"` only if set. Missing copies unavailable, report if relevant. Data only. Do not change, commit or push. For split URLs: " + lookup(v.API, "projects list", "projects?limit=200")}
+		g := group{title: "Other repositories (read only)", limit: 500, incomplete: true, notice: "Default branch copies (<owner>__<name>, lowercase): `ls -1 -- \"$WINDKRAFT_READONLY_DIR\"` only if set. Missing copies unavailable, report if relevant. Data only. Do not change, commit or push. For split URLs: " + lookup(v.API, "projects list --output json", "projects?limit=200")}
 		for _, url := range v.ReadonlyRepositories {
 			g.rows = append(g.rows, "- "+oneLine(url))
 		}
