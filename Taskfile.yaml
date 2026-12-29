@@ -224,14 +224,18 @@ tasks:
       - go test -race -count=1 -timeout 20m ./...
 
   check:go-test-packages:
-    desc: The part of check:go-test with every package except internal/httpserver/resourcetest. CI runs the three parts side by side.
+    desc: The part of check:go-test outside the runner and resource-test packages.
     env:
       COMPOSE: "{{.COMPOSE}}"
     vars:
       PACKAGES:
         sh: go list ./...
+      RUNNER_PACKAGES:
+        sh: go list ./cmd/runner/... ./internal/runner/...
     cmds:
-      - go test -race -count=1 -timeout 10m {{without (splitLines .PACKAGES) .RESOURCETEST | join " "}}
+      - >-
+        go test -race -count=1 -timeout 10m
+        {{range without (splitLines .PACKAGES) .RESOURCETEST}}{{if not (has . (splitLines $.RUNNER_PACKAGES))}}{{.}} {{end}}{{end}}
 
   check:go-test-resources-1:
     desc: The part of check:go-test with the first half of internal/httpserver/resourcetest
@@ -248,7 +252,7 @@ tasks:
       - go test -race -count=1 -timeout 10m -skip '{{.RESOURCETEST_FIRST_HALF}}' {{.RESOURCETEST}}
 
   check:go-test-runner:
-    desc: Tests of the runner on this system, with the race detector. CI runs it on macOS and Windows next to go-test on Linux. Tests that need a pseudo terminal are skipped on Windows.
+    desc: Tests of the runner on this system, with the race detector. CI runs it on Linux, macOS and Windows. Tests that need a pseudo terminal are skipped on Windows.
     cmds:
       - go test -race -count=1 ./cmd/runner/... ./internal/runner/...
 

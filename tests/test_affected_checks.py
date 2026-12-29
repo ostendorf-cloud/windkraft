@@ -342,18 +342,18 @@ class Repository(unittest.TestCase):
     def test_go_test_fails_unless_every_part_passed(self):
         self.assertEqual(
             self.go_test_parts(),
-            ["go-test-packages", "go-test-resources-1", "go-test-resources-2"],
+            ["go-test-packages", "go-test-runner", "go-test-resources-1", "go-test-resources-2"],
         )
         lines = self.jobs()["go-test"]
         self.assertIn("          RESULTS: ${{ join(needs.*.result, ' ') }}", lines)
         start = lines.index("        run: |") + 1
         script = "\n".join(lines[start : lines.index("        env:", start)])
         cases = {
-            "success success success success": True,
-            "success success failure success": False,
-            "success success success cancelled": False,  # spelling-ok: GitHub value
-            "success skipped success success": False,
-            "failure success success success": False,
+            "success success success success success": True,
+            "success success failure success success": False,
+            "success success success cancelled success": False,  # spelling-ok: GitHub value
+            "success skipped success success success": False,
+            "failure success success success success": False,
         }
         for results, passes in cases.items():
             with self.subTest(results=results):

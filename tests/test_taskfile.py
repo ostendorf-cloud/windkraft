@@ -34,10 +34,11 @@ class GoTestPartsTest(unittest.TestCase):
     def test_the_parts_run_every_go_test(self) -> None:
         # Either side of the split is the rest of the other, so no package and no test drops out.
         taskfile = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
-        go_test = "      - go test -race -count=1 -timeout "
+        go_test = "go test -race -count=1 "
         commands = {
             "go-test": "20m ./...",
-            "go-test-packages": '10m {{without (splitLines .PACKAGES) .RESOURCETEST | join " "}}',
+            "go-test-packages": "10m",
+            "go-test-runner": "./cmd/runner/... ./internal/runner/...",
             "go-test-resources-1": "10m -run '{{.RESOURCETEST_FIRST_HALF}}' {{.RESOURCETEST}}",
             "go-test-resources-2": "10m -skip '{{.RESOURCETEST_FIRST_HALF}}' {{.RESOURCETEST}}",
         }
@@ -46,9 +47,23 @@ class GoTestPartsTest(unittest.TestCase):
                 task = re.search(
                     rf"^  check:{name}:\n((?:(?:    .*)?\n)+)", taskfile, re.MULTILINE
                 ).group(1)
-                found = [line for line in task.splitlines() if "go test " in line]
-                self.assertEqual(found, [go_test + arguments])
+                found = [
+                    line.strip().removeprefix("- ")
+                    for line in task.splitlines()
+                    if "go test " in line
+                ]
+                timeout = "" if name == "go-test-runner" else "-timeout "
+                self.assertEqual(found, [(go_test + timeout + arguments).strip()])
         self.assertIn("      PACKAGES:\n        sh: go list ./...\n", taskfile)
+        self.assertIn(
+            "      RUNNER_PACKAGES:\n        sh: go list ./cmd/runner/... ./internal/runner/...\n",
+            taskfile,
+        )
+        self.assertIn(
+            "{{range without (splitLines .PACKAGES) .RESOURCETEST}}"
+            "{{if not (has . (splitLines $.RUNNER_PACKAGES))}}{{.}} {{end}}{{end}}",
+            taskfile,
+        )
 
 
 if __name__ == "__main__":
