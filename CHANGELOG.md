@@ -1,5 +1,29 @@
 # Changelog
 
+## [v0.17.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.16.0...v0.17.0) (2026-12-29)
+
+### Breaking Changes
+
+- **runner:** recover a lost push only at its confirmed commit ([#556](https://github.com/ostendorf-cloud/windkraft/pull/556))
+
+### Features
+
+- **engine:** check for conflicts before review ([#574](https://github.com/ostendorf-cloud/windkraft/pull/574))
+- **landing:** show public Windkraft merge activity ([#573](https://github.com/ostendorf-cloud/windkraft/pull/573))
+- use Windkraft spelling and keep dev tools off landing page ([#567](https://github.com/ostendorf-cloud/windkraft/pull/567))
+
+### Bug Fixes
+
+- **runner:** install ripgrep and jq on hosts and in the image ([#576](https://github.com/ostendorf-cloud/windkraft/pull/576))
+- **app:** prevent stale task edits and restore navigation ([#575](https://github.com/ostendorf-cloud/windkraft/pull/575))
+- **engine:** recheck the selected login before starting a run ([#562](https://github.com/ostendorf-cloud/windkraft/pull/562))
+- **docs:** keep navigation in the language of the article ([#557](https://github.com/ostendorf-cloud/windkraft/pull/557))
+- **runner:** load convention plugins in Codex and Antigravity runs ([#560](https://github.com/ostendorf-cloud/windkraft/pull/560))
+- **cli:** disable terminal echo before prompting for a token ([#555](https://github.com/ostendorf-cloud/windkraft/pull/555))
+- **runner:** accept pull requests after a repository rename ([#554](https://github.com/ostendorf-cloud/windkraft/pull/554))
+- **landing:** preserve hydration markers for empty links ([#553](https://github.com/ostendorf-cloud/windkraft/pull/553))
+- **runner:** keep Playwright browsers used by other runs ([#551](https://github.com/ostendorf-cloud/windkraft/pull/551))
+
 ## [v0.16.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.15.0...v0.16.0) (2026-12-28)
 
 ### Features
