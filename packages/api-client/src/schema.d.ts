@@ -4700,6 +4700,14 @@ export interface components {
             thinking?: components["schemas"]["ThinkingLevel"];
         };
         AgentStep: {
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
+            /** Format: int64 */
+            task_limit_tokens?: number | null;
             /**
              * @description What runs the step. Without it, the step takes `default_run` of the settings, and without that any
              *     signed-in account of any provider with the default model of the program.
@@ -6819,6 +6827,23 @@ export interface components {
          */
         RunFailure: "exit_code" | "no_result" | "invalid_result" | "timeout" | "usage_limit" | "runner_error";
         Run: {
+            /** Format: int64 */
+            warning_tokens_used?: number | null;
+            stopped_by_token_limit?: boolean;
+            /** Format: int64 */
+            weighted_tokens?: number | null;
+            warning_reached?: boolean;
+            stop_reached?: boolean;
+            /** @enum {string} */
+            token_check?: "live" | "completion" | "unavailable";
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
+            /** Format: int64 */
+            task_limit_tokens?: number | null;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -8527,6 +8552,8 @@ export interface components {
          *     On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
          */
         TaskLimits: {
+            /** Format: int64 */
+            tokens?: number | null;
             /**
              * Format: double
              * @example 5
@@ -8545,6 +8572,11 @@ export interface components {
         };
         /** @description The limits that apply to a task now, with what the task used. */
         TaskLimitsEffective: {
+            /** Format: int64 */
+            tokens?: number | null;
+            /** Format: int64 */
+            used_tokens?: number | null;
+            reached?: string;
             /** Format: double */
             cost_usd: number | null;
             runs: number | null;
@@ -9067,6 +9099,12 @@ export interface components {
             description: string;
         };
         Settings: {
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
             /** @description The default limits of every task. A replace without it keeps the current ones. */
             task_limits?: components["schemas"]["TaskLimits"];
             /** @description A step marked independent never runs on a model family that wrote on the task. */
@@ -9108,6 +9146,12 @@ export interface components {
         };
         /** @description The fields of the settings to change. A missing field keeps its value. */
         SettingsWrite: {
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
             /** @description The default limits of every task. */
             task_limits?: components["schemas"]["TaskLimits"];
             /** @description A step marked independent never runs on a model family that wrote on the task. */
@@ -9343,6 +9387,14 @@ export interface components {
          *     runner prepares an empty scratch directory without a repository.
          */
         RunnerStart: {
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
+            /** Format: int64 */
+            task_limit_tokens?: number | null;
             /** @enum {string} */
             type: "start";
             /** Format: uuid */
@@ -9492,6 +9544,9 @@ export interface components {
             lease?: number;
         };
         RunnerFinished: {
+            /** Format: int64 */
+            warning_tokens_used?: number | null;
+            stopped_by_token_limit?: boolean;
             /** @enum {string} */
             type: "finished";
             /** Format: uuid */

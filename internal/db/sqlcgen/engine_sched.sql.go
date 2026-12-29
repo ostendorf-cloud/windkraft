@@ -569,21 +569,25 @@ func (q *Queries) InsertCaughtSecret(ctx context.Context, arg InsertCaughtSecret
 }
 
 const insertRun = `-- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_revision, release, rules_hash)
+INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_revision, release, rules_hash, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens)
 VALUES ($1, $2, 'starting', $3, $4, $5, $6,
-        $7::text, $8::text)
+        $7::text, $8::text, $9, $10, $11, $12)
 RETURNING id
 `
 
 type InsertRunParams struct {
-	SessionID        uuid.UUID
-	Attempt          int32
-	Account          *string
-	Family           *string
-	WorkflowID       *uuid.UUID
-	WorkflowRevision *int32
-	Release          string
-	RulesHash        string
+	SessionID          uuid.UUID
+	Attempt            int32
+	Account            *string
+	Family             *string
+	WorkflowID         *uuid.UUID
+	WorkflowRevision   *int32
+	Release            string
+	RulesHash          string
+	CommandOutputChars *int32
+	RunWarningTokens   *int64
+	RunStopTokens      *int64
+	TaskLimitTokens    *int64
 }
 
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID, error) {
@@ -596,6 +600,10 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 		arg.WorkflowRevision,
 		arg.Release,
 		arg.RulesHash,
+		arg.CommandOutputChars,
+		arg.RunWarningTokens,
+		arg.RunStopTokens,
+		arg.TaskLimitTokens,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

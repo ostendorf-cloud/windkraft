@@ -751,7 +751,7 @@ const getTask = `-- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit, limit_tokens
 FROM tasks
 WHERE id = $1
 `
@@ -811,6 +811,7 @@ func (q *Queries) GetTask(ctx context.Context, id uuid.UUID) (Task, error) {
 		&i.PushedCommit,
 		&i.BacklogByOrchestrator,
 		&i.PushConfirmedCommit,
+		&i.LimitTokens,
 	)
 	return i, err
 }
@@ -819,7 +820,7 @@ const getTaskForUpdate = `-- name: GetTaskForUpdate :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit, limit_tokens
 FROM tasks
 WHERE id = $1
 FOR NO KEY UPDATE
@@ -881,6 +882,7 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 		&i.PushedCommit,
 		&i.BacklogByOrchestrator,
 		&i.PushConfirmedCommit,
+		&i.LimitTokens,
 	)
 	return i, err
 }
@@ -1080,7 +1082,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7,
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit, limit_tokens
 `
 
 type InsertTaskParams struct {
@@ -1173,6 +1175,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (Task, e
 		&i.PushedCommit,
 		&i.BacklogByOrchestrator,
 		&i.PushConfirmedCommit,
+		&i.LimitTokens,
 	)
 	return i, err
 }
@@ -2080,7 +2083,7 @@ const listTasks = `-- name: ListTasks :many
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit, limit_tokens
 FROM tasks
 WHERE ($1::uuid IS NULL OR project_id = $1)
   AND (cardinality($2::text[]) = 0 OR state = ANY($2::text[]))
@@ -2181,6 +2184,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]Task, e
 			&i.PushedCommit,
 			&i.BacklogByOrchestrator,
 			&i.PushConfirmedCommit,
+			&i.LimitTokens,
 		); err != nil {
 			return nil, err
 		}
@@ -2503,7 +2507,7 @@ WITH found AS MATERIALIZED (
       AND s.body LIKE ALL (string_to_array(lower(array_to_string($14::text[], E'\n')), E'\n'))
       AND t.number IS DISTINCT FROM $11::bigint
 )
-SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.passed_on_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, tasks.workflow_id, tasks.cancel_reason, tasks.lease, tasks.push_confirmed_run, tasks.person_reason, tasks.no_reaction_since, tasks.attention_level, tasks.pushed_commit, tasks.backlog_by_orchestrator, tasks.push_confirmed_commit, found.match_rank
+SELECT tasks.id, tasks.number, tasks.project_id, tasks.title, tasks.description, tasks.priority, tasks.state, tasks.step_key, tasks.step_status, tasks.step_entered_at, tasks.entry_step_key, tasks.pull_request_url, tasks.attention_reason, tasks.attention_detail, tasks.runner_id, tasks.created_by, tasks.created_by_user_id, tasks.parent_task_id, tasks.suggestion_target, tasks.deferred_state, tasks.deferred_step_status, tasks.priority_rank, tasks.attention_at, tasks.state_changed_at, tasks.created_at, tasks.updated_at, tasks.current_run_id, tasks.kept_questions, tasks.done_acknowledged_at, tasks.ask_level, tasks.initiative_id, tasks.limit_cost_micros, tasks.limit_runs, tasks.limit_run_seconds, tasks.attention_audience, tasks.passed_on_reason, tasks.branch, tasks.branch_pushed, tasks.target_release, tasks.released_in, tasks.workflow_revision_id, tasks.workflow_id, tasks.cancel_reason, tasks.lease, tasks.push_confirmed_run, tasks.person_reason, tasks.no_reaction_since, tasks.attention_level, tasks.pushed_commit, tasks.backlog_by_orchestrator, tasks.push_confirmed_commit, tasks.limit_tokens, found.match_rank
 FROM found
 JOIN tasks ON tasks.id = found.id
 WHERE ($1::uuid IS NULL OR tasks.project_id = $1)
@@ -2625,6 +2629,7 @@ func (q *Queries) SearchTasks(ctx context.Context, arg SearchTasksParams) ([]Sea
 			&i.Task.PushedCommit,
 			&i.Task.BacklogByOrchestrator,
 			&i.Task.PushConfirmedCommit,
+			&i.Task.LimitTokens,
 			&i.MatchRank,
 		); err != nil {
 			return nil, err
@@ -2876,8 +2881,8 @@ func (q *Queries) TaskWaitsForPausedRunner(ctx context.Context, id uuid.UUID) (b
 const updateTaskFields = `-- name: UpdateTaskFields :exec
 UPDATE tasks
 SET title = $1, description = $2, priority = $3, ask_level = $4,
-    limit_cost_micros = $5, limit_runs = $6, limit_run_seconds = $7, updated_at = now()
-WHERE id = $8
+    limit_cost_micros = $5, limit_runs = $6, limit_run_seconds = $7, limit_tokens = $8, updated_at = now()
+WHERE id = $9
 `
 
 type UpdateTaskFieldsParams struct {
@@ -2888,6 +2893,7 @@ type UpdateTaskFieldsParams struct {
 	LimitCostMicros *int64
 	LimitRuns       *int32
 	LimitRunSeconds *int32
+	LimitTokens     *int64
 	ID              uuid.UUID
 }
 
@@ -2900,6 +2906,7 @@ func (q *Queries) UpdateTaskFields(ctx context.Context, arg UpdateTaskFieldsPara
 		arg.LimitCostMicros,
 		arg.LimitRuns,
 		arg.LimitRunSeconds,
+		arg.LimitTokens,
 		arg.ID,
 	)
 	return err

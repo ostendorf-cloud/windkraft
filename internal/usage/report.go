@@ -111,3 +111,16 @@ func addSat(a, b int64) int64 {
 	}
 	return a + b
 }
+
+// WeightedTokens rounds the relative cost once for the whole run. Split off
+// whole units before multiplying so that even a saturated report fits.
+func (r Report) WeightedTokens() int64 {
+	n := addSat(r.InputTokens, r.CacheCreationTokens)
+	n = addSat(n, r.CacheCreationTokens/4)
+	n = addSat(n, r.CacheReadTokens/20)
+	n = addSat(n, (5*(r.CacheCreationTokens%4)+r.CacheReadTokens%20+10)/20)
+	for range 5 {
+		n = addSat(n, r.OutputTokens)
+	}
+	return n
+}

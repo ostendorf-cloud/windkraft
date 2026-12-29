@@ -502,6 +502,8 @@ ORDER BY s.step_key;
 -- moves a task to needs attention.
 -- name: TaskLimitSums :one
 SELECT
+    LEAST(9223372036854775807, COALESCE(sum(round(r.usage_input_tokens::numeric +
+        1.25 * r.usage_cache_creation_tokens + 0.05 * r.usage_cache_read_tokens + 5.0 * r.usage_output_tokens)), 0))::bigint AS tokens,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds

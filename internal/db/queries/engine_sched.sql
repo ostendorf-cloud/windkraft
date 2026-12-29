@@ -172,9 +172,9 @@ FROM runs
 WHERE session_id = @session_id;
 
 -- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_revision, release, rules_hash)
+INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_revision, release, rules_hash, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens)
 VALUES (@session_id, @attempt, 'starting', @account, @family, sqlc.narg('workflow_id'), sqlc.narg('workflow_revision'),
-        @release::text, @rules_hash::text)
+        @release::text, @rules_hash::text, @command_output_chars, @run_warning_tokens, @run_stop_tokens, @task_limit_tokens)
 RETURNING id;
 
 -- name: GetRunForUpdate :one

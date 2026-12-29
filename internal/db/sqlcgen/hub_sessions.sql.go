@@ -16,7 +16,7 @@ SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_co
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
        usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
        skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash,
-       brief_bytes, plugins, skills
+       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, warning_tokens_used, stopped_by_token_limit
 FROM runs
 WHERE id = $1
 `
@@ -54,6 +54,12 @@ type GetRunRow struct {
 	BriefBytes               *int64
 	Plugins                  []byte
 	Skills                   []string
+	CommandOutputChars       *int32
+	RunWarningTokens         *int64
+	RunStopTokens            *int64
+	TaskLimitTokens          *int64
+	WarningTokensUsed        *int64
+	StoppedByTokenLimit      bool
 }
 
 func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
@@ -92,6 +98,12 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 		&i.BriefBytes,
 		&i.Plugins,
 		&i.Skills,
+		&i.CommandOutputChars,
+		&i.RunWarningTokens,
+		&i.RunStopTokens,
+		&i.TaskLimitTokens,
+		&i.WarningTokensUsed,
+		&i.StoppedByTokenLimit,
 	)
 	return i, err
 }
@@ -204,7 +216,7 @@ SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_co
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
        usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
        skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash,
-       brief_bytes, plugins, skills
+       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, warning_tokens_used, stopped_by_token_limit
 FROM runs
 WHERE session_id = ANY($1::uuid[])
 ORDER BY session_id, attempt
@@ -243,6 +255,12 @@ type ListRunsOfSessionsRow struct {
 	BriefBytes               *int64
 	Plugins                  []byte
 	Skills                   []string
+	CommandOutputChars       *int32
+	RunWarningTokens         *int64
+	RunStopTokens            *int64
+	TaskLimitTokens          *int64
+	WarningTokensUsed        *int64
+	StoppedByTokenLimit      bool
 }
 
 // Runs of sessions, oldest first.
@@ -288,6 +306,12 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 			&i.BriefBytes,
 			&i.Plugins,
 			&i.Skills,
+			&i.CommandOutputChars,
+			&i.RunWarningTokens,
+			&i.RunStopTokens,
+			&i.TaskLimitTokens,
+			&i.WarningTokensUsed,
+			&i.StoppedByTokenLimit,
 		); err != nil {
 			return nil, err
 		}
