@@ -334,8 +334,8 @@ func TestUpdateReadsTheInstalledAgents(t *testing.T) {
 	}
 }
 
-// A host that was set up before windkraft installed uv gets it with an update.
 func TestUpdateInstallsMissingDistributionTools(t *testing.T) {
+	t.Parallel()
 	r := newRig(t, "0.7.1")
 	r.setUp()
 	packages := []string{"jq", "ripgrep"}
@@ -355,6 +355,7 @@ func TestUpdateInstallsMissingDistributionTools(t *testing.T) {
 	}
 }
 
+// A host that was set up before windkraft installed uv gets it with an update.
 func TestUpdateInstallsUVOnAHostWithoutIt(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	r.setUp()
