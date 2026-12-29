@@ -6,6 +6,7 @@ const props = defineProps<{ summary: Schemas['UsageSummary'] }>()
 const { t } = useI18n()
 const format = useFormat()
 const localePath = useLocalePath()
+const utcDate = (value: string) => format.date(value, 'UTC')
 const number = (n: number | null) => (n === null ? t('attribution.unknown') : format.number(Math.round(n)))
 const costs = computed(() => [
   { label: t('attribution.task'), cost: props.summary.tasks },
@@ -61,8 +62,7 @@ const costs = computed(() => [
       >
       <p>{{ notice.workflow }}</p>
       <p>
-        {{ format.date(notice.from, 'UTC') }} – {{ format.date(notice.to, 'UTC') }}
-        {{ t('attribution.utc') }} ·
+        {{ utcDate(notice.from) }} – {{ utcDate(notice.to) }} {{ t('attribution.utc') }} ·
         {{
           t('attribution.samples', {
             value: notice.cause === 'missing' ? number(notice.affected) : number(notice.current),
@@ -71,8 +71,7 @@ const costs = computed(() => [
         }}
       </p>
       <p v-if="notice.previous !== null">
-        {{ format.date(notice.previous_from, 'UTC') }} – {{ format.date(notice.from, 'UTC') }}
-        {{ t('attribution.utc') }} ·
+        {{ utcDate(notice.previous_from) }} – {{ utcDate(notice.from) }} {{ t('attribution.utc') }} ·
         {{
           t('attribution.samples', {
             value:

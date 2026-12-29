@@ -590,7 +590,7 @@ for (const locale of ['en-US', 'de-DE']) {
     test.use({ allowStatuses: [503] })
     test(`completion states in ${locale}`, async ({ page }) => {
       let fail = true
-      const ready = Promise.withResolvers<void>()
+      const ready = Promise.withResolvers<undefined>()
       await page.route(/\/v1\/usage\/summary\?/, async (route) => {
         await ready.promise
         if (fail) return route.fulfill({ status: 503, json: { code: 'unavailable' } })
@@ -601,7 +601,7 @@ for (const locale of ['en-US', 'de-DE']) {
       try {
         await expect(state.locator('[data-shape="tiles"]')).toBeVisible()
       } finally {
-        ready.resolve()
+        ready.resolve(undefined)
       }
       const alert = state.getByRole('alert')
       await expect(alert.locator('svg').first()).toBeVisible()
