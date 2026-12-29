@@ -9491,6 +9491,8 @@ export interface components {
             status: "clean" | "confirmed" | "indeterminate";
             task_tip: string;
             target_tip: string;
+            /** @description True when the runner reports a sample of the findings. */
+            truncated?: boolean;
             conflicts: string[];
             collisions: components["schemas"]["NumberCollision"][];
         };

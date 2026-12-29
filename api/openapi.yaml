@@ -11364,6 +11364,7 @@ components:
         status: { type: string, enum: [clean, confirmed, indeterminate] }
         task_tip: { type: string }
         target_tip: { type: string }
+        truncated: { type: boolean, description: True when the runner reports a sample of the findings. }
         conflicts:
           type: array
           items: { type: string }

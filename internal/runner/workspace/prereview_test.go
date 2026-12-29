@@ -3,11 +3,13 @@
 package workspace_test
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 func TestPreReview(t *testing.T) {
@@ -60,5 +62,27 @@ func TestPreReviewNumbersAndUnavailableHistory(t *testing.T) {
 	}
 	if got, err := i.ws.PreReview(t.Context(), req); err == nil || got.Status != "indeterminate" {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestPreReviewSamplesLargeComparison(t *testing.T) {
+	t.Parallel()
+	i := newIdentified(t)
+	task, target := map[string]string{"code.txt": "task"}, map[string]string{"code.txt": "target"}
+	for n := range 300 {
+		task[fmt.Sprintf("migrations/8_task%03d.sql", n)] = "a"
+		target[fmt.Sprintf("migrations/8_live%03d.sql", n)] = "b"
+	}
+	i.commit(task)
+	if err := push(t.Context(), i.ws, i.taskID, 7); err != nil {
+		t.Fatal(err)
+	}
+	i.moveMain(target)
+	got, err := i.ws.PreReview(t.Context(), gen.RunnerPreReview{RepositoryUrl: repoURL, Branch: branchOf(7), Target: "main"})
+	if err != nil || got.Status != "confirmed" || got.Truncated == nil || !*got.Truncated || len(got.Conflicts) != 1 || got.Conflicts[0] != "code.txt" || len(got.Collisions) == 0 || got.Collisions[0].Path != "migrations/8_task000.sql" {
+		t.Fatalf("status %s, %d pairs, conflicts %v, error %v", got.Status, len(got.Collisions), got.Conflicts, err)
+	}
+	if data, err := wire.Marshal(got); err != nil || len(data) > wire.MaxTextFrame {
+		t.Fatal(len(data), err)
 	}
 }

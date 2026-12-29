@@ -61,13 +61,20 @@ func (w *Workspace) PreReview(ctx context.Context, req gen.RunnerPreReview) (gen
 		if e != nil {
 			return r, e
 		}
+		budget := sampleBytes
 		for _, p := range paths {
+			if err := ctx.Err(); err != nil {
+				return r, err
+			}
 			if !attrs[p.path][attrGenerated] {
+				if !takeEvidence(&r, &budget, len(p.path)) {
+					break
+				}
 				r.Conflicts = append(r.Conflicts, p.path)
 			}
 		}
 	}
-	if err = compareNumbers(run, base, &r); err != nil {
+	if err = compareNumbers(ctx, run, base, &r); err != nil {
 		return r, err
 	}
 	r.Status = "clean"
@@ -110,7 +117,20 @@ func numbered(p string) (series, string, bool) {
 	return series{dir, tail[:1], ext, n}, stem, true
 }
 
-func compareNumbers(run func(io.Reader, ...string) (string, error), base string, r *gen.RunnerPreReviewFinished) error {
+// Reserve separate space for each kind of finding. Even with six-byte JSON
+// escapes and record overhead, both samples fit in one text frame.
+const sampleBytes = wire.MaxTextFrame / 16
+
+func takeEvidence(r *gen.RunnerPreReviewFinished, budget *int, size int) bool {
+	*budget -= size + 96
+	if *budget < 0 {
+		r.Truncated = new(true)
+		return false
+	}
+	return true
+}
+
+func compareNumbers(ctx context.Context, run func(io.Reader, ...string) (string, error), base string, r *gen.RunnerPreReviewFinished) error {
 	raw, err := run(nil, "diff", "--raw", "-z", "-M", "--diff-filter=AR", base, r.TaskTip, "--")
 	if err != nil || raw == "" {
 		return err
@@ -169,18 +189,28 @@ func compareNumbers(run func(io.Reader, ...string) (string, error), base string,
 		k    series
 		a, b string
 	}
+	budget := sampleBytes
 	seen := map[pair]bool{}
 	for _, f := range candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if !attrs[f.path][attrNumbered] {
 			continue
 		}
 		k, a, _ := numbered(f.path)
 		source, old, _ := numbered(sources[f.path])
 		for _, p := range bySeries[k] {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			_, b, _ := numbered(p)
 			key := pair{k, a, b}
 			if a == b || source == k && old == b || seen[key] {
 				continue
+			}
+			if !takeEvidence(r, &budget, len(f.path)+len(p)+len(k.number)) {
+				return nil
 			}
 			seen[key] = true
 			r.Collisions = append(r.Collisions, gen.NumberCollision{Number: k.number, Path: f.path, CompetingPath: p})

@@ -8069,7 +8069,10 @@ type RunnerPreReviewFinished struct {
 	Status     RunnerPreReviewFinishedStatus `json:"status"`
 	TargetTip  string                        `json:"target_tip"`
 	TaskTip    string                        `json:"task_tip"`
-	Type       RunnerPreReviewFinishedType   `json:"type"`
+
+	// Truncated True when the runner reports a sample of the findings.
+	Truncated *bool                       `json:"truncated,omitempty"`
+	Type      RunnerPreReviewFinishedType `json:"type"`
 }
 
 // RunnerPreReviewFinishedStatus defines model for RunnerPreReviewFinished.Status.
