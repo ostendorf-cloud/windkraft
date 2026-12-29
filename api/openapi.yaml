@@ -11062,6 +11062,8 @@ components:
           description: The task reported a successful push.
         pending_push_commit:
           type: string
+          pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$'
+          not: { pattern: '^0+$' }
           description: A remote task branch must match this unresolved push exactly.
         initiative_id:
           type: string
@@ -11440,6 +11442,14 @@ components:
         The runner asks whether it is still responsible before it changes something outside: a push or a merge.
         It does not push or merge without the answer `ok`, and waits at most 30 seconds.
       required: [type, confirm_id, task_id, lease, effect]
+      oneOf:
+        - type: object
+          required: [run_id, branch, commit]
+          properties:
+            effect: { type: string, enum: [push] }
+        - type: object
+          properties:
+            effect: { type: string, enum: [merge] }
       properties:
         type: { type: string, enum: [confirm] }
         confirm_id: { type: string, format: uuid }
@@ -11448,7 +11458,12 @@ components:
         effect: { type: string, enum: [push, merge] }
         run_id: { type: string, format: uuid, description: Required for push. }
         branch: { type: string, description: Required for push. }
-        commit: { type: string, description: Required for push. Full nonzero lowercase hexadecimal commit ID. }
+        commit:
+          type: string
+          pattern: '^[0-9a-f]{40}([0-9a-f]{24})?$'
+          not: { pattern: '^0+$' }
+          description: The full commit ID the run intends to push.
+          example: '0123456789abcdef0123456789abcdef01234567'
     RunnerConfirmed:
       type: object
       required: [type, confirm_id, ok]

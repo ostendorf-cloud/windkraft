@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -436,7 +437,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 				fin.Pushed = new(false)
 				fin.PushedCommit = nil
 			} else {
-				fin.Pushed = new(verified || (failed && commitID.MatchString(fin.VerifiedPush)))
+				fin.Pushed = new(verified || (failed && wire.ValidCommit(fin.VerifiedPush)))
 				if !*fin.Pushed || deref(fin.PushedCommit) != fin.VerifiedPush {
 					fin.PushedCommit = nil
 				}
@@ -893,7 +894,7 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		if task.CurrentRunID == nil || intent.RunID == nil || *task.CurrentRunID != *intent.RunID {
 			return "the run is no longer current", nil
 		}
-		if task.Branch != intent.Branch || intent.Branch == "" || !commitID.MatchString(intent.Commit) || strings.Trim(intent.Commit, "0") == "" {
+		if task.Branch != intent.Branch || intent.Branch == "" || !wire.ValidCommit(intent.Commit) {
 			return "invalid push branch or commit", nil
 		}
 		run, err := q.GetRunRunner(ctx, *task.CurrentRunID)

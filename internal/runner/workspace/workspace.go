@@ -241,9 +241,8 @@ type PrepareInput struct {
 	TaskID     uuid.UUID
 	RunID      uuid.UUID
 	TaskNumber int64
-	// Branch is the branch of the task. BranchPushed tells that it reached the
-	// remote: while it is false, a branch of that name on the remote belongs
-	// to somebody else.
+	// BranchPushed records ownership. An unresolved push still requires
+	// an exact match before checkout, even on an owned branch.
 	Branch            string
 	BranchPushed      bool
 	PendingPushCommit string
@@ -373,20 +372,12 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	if err := w.ensureClone(ctx, repoDir, in.RepositoryURL); err != nil {
 		return Prepared{}, err
 	}
-	var remoteTip string
-	{
-		ref := "refs/remotes/origin/" + in.Branch
-		if w.refExists(ctx, repoDir, ref) {
-			tip, err := w.revParse(ctx, repoDir, ref)
-			if err != nil {
-				return Prepared{}, err
-			}
-			remoteTip = tip
-			if in.PendingPushCommit != "" && tip != in.PendingPushCommit {
-				return Prepared{}, fmt.Errorf("branch %s expected %s but found %s. Inspect and preserve the remote work, then reconcile the branch before retrying", in.Branch, in.PendingPushCommit, tip)
-			}
-			in.BranchPushed = in.BranchPushed || in.PendingPushCommit != ""
-		}
+	remoteTip, err := w.fetchedTip(ctx, repoDir, in.Branch)
+	if err != nil {
+		return Prepared{}, err
+	}
+	if remoteTip != "" && in.PendingPushCommit != "" && remoteTip != in.PendingPushCommit {
+		return Prepared{}, fmt.Errorf("branch %s expected %s but found %s. Inspect and preserve the remote work, then reconcile the branch before retrying", in.Branch, in.PendingPushCommit, remoteTip)
 	}
 	if err := os.MkdirAll(taskDir, 0o700); err != nil {
 		return Prepared{}, fmt.Errorf("create task directory: %w", err)
@@ -409,7 +400,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	}
 	// Asked before the meta file is written again: it must have named this branch already.
 	own := w.ownTip(ctx, ownRepo(repoDir, worktree), old, hadMeta, in.Branch)
-	if !in.BranchPushed && !own {
+	if remoteTip != "" && in.PendingPushCommit == "" && !in.BranchPushed && !own {
 		if err := w.refuseForeignBranch(ctx, repoDir, in.Branch); err != nil {
 			return Prepared{}, err
 		}
@@ -564,9 +555,6 @@ func (w *Workspace) renameBranch(ctx context.Context, repoDir, clone string, old
 // server, and the branch is its own.
 func (w *Workspace) refuseForeignBranch(ctx context.Context, repoDir, branch string) error {
 	remote := "refs/remotes/origin/" + branch
-	if !w.refExists(ctx, repoDir, remote) {
-		return nil
-	}
 	local := "refs/heads/" + branch
 	if w.refExists(ctx, repoDir, local) && w.git(ctx, gitQuickTimeout, repoDir, "merge-base", "--is-ancestor", remote, local) == nil {
 		return nil
@@ -664,6 +652,26 @@ func (w *Workspace) branchHolder(in PrepareInput) (uuid.UUID, bool) {
 		}
 	}
 	return uuid.Nil, false
+}
+
+// fetchedTip distinguishes a missing ref from a failed lookup. A prefix can
+// also match nested branches, so only use the exact ref.
+func (w *Workspace) fetchedTip(ctx context.Context, mirror, branch string) (string, error) {
+	ref := "refs/remotes/origin/" + branch
+	out, err := w.gitOutput(ctx, gitQuickTimeout, mirror, "for-each-ref", "--format=%(refname) %(objectname) %(symref)", ref)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(out) {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == ref {
+			if len(fields) != 2 || !wire.ValidCommit(fields[1]) {
+				return "", errors.New("invalid remote task ref")
+			}
+			return fields[1], nil
+		}
+	}
+	return "", nil
 }
 
 func (w *Workspace) refExists(ctx context.Context, dir, ref string) bool {

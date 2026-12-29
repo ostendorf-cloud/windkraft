@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/oapi-codegen/runtime"
@@ -2283,16 +2284,16 @@ func (e RunnerCleanupFinishedType) Valid() bool {
 
 // Defines values for RunnerConfirmEffect.
 const (
-	Merge RunnerConfirmEffect = "merge"
-	Push  RunnerConfirmEffect = "push"
+	RunnerConfirmEffectMerge RunnerConfirmEffect = "merge"
+	RunnerConfirmEffectPush  RunnerConfirmEffect = "push"
 )
 
 // Valid indicates whether the value is a known member of the RunnerConfirmEffect enum.
 func (e RunnerConfirmEffect) Valid() bool {
 	switch e {
-	case Merge:
+	case RunnerConfirmEffectMerge:
 		return true
-	case Push:
+	case RunnerConfirmEffectPush:
 		return true
 	default:
 		return false
@@ -2308,6 +2309,36 @@ const (
 func (e RunnerConfirmType) Valid() bool {
 	switch e {
 	case Confirm:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerConfirm0Effect.
+const (
+	RunnerConfirm0EffectPush RunnerConfirm0Effect = "push"
+)
+
+// Valid indicates whether the value is a known member of the RunnerConfirm0Effect enum.
+func (e RunnerConfirm0Effect) Valid() bool {
+	switch e {
+	case RunnerConfirm0EffectPush:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerConfirm1Effect.
+const (
+	RunnerConfirm1EffectMerge RunnerConfirm1Effect = "merge"
+)
+
+// Valid indicates whether the value is a known member of the RunnerConfirm1Effect enum.
+func (e RunnerConfirm1Effect) Valid() bool {
+	switch e {
+	case RunnerConfirm1EffectMerge:
 		return true
 	default:
 		return false
@@ -7610,7 +7641,9 @@ type RunnerConfirm struct {
 	// Branch Required for push.
 	Branch *string `json:"branch,omitempty"`
 
-	// Commit Required for push. Full nonzero lowercase hexadecimal commit ID.
+	// Commit The full commit ID the run intends to push.
+	//
+	// Example: 0123456789abcdef0123456789abcdef01234567
 	Commit    *string             `json:"commit,omitempty"`
 	ConfirmId openapi_types.UUID  `json:"confirm_id"`
 	Effect    RunnerConfirmEffect `json:"effect"`
@@ -7620,6 +7653,7 @@ type RunnerConfirm struct {
 	RunId  *openapi_types.UUID `json:"run_id,omitempty"`
 	TaskId openapi_types.UUID  `json:"task_id"`
 	Type   RunnerConfirmType   `json:"type"`
+	union  json.RawMessage
 }
 
 // RunnerConfirmEffect defines model for RunnerConfirm.Effect.
@@ -7627,6 +7661,22 @@ type RunnerConfirmEffect string
 
 // RunnerConfirmType defines model for RunnerConfirm.Type.
 type RunnerConfirmType string
+
+// RunnerConfirm0 defines model for RunnerConfirm.0.
+type RunnerConfirm0 struct {
+	Effect *RunnerConfirm0Effect `json:"effect,omitempty"`
+}
+
+// RunnerConfirm0Effect defines model for RunnerConfirm.0.Effect.
+type RunnerConfirm0Effect string
+
+// RunnerConfirm1 defines model for RunnerConfirm.1.
+type RunnerConfirm1 struct {
+	Effect *RunnerConfirm1Effect `json:"effect,omitempty"`
+}
+
+// RunnerConfirm1Effect defines model for RunnerConfirm.1.Effect.
+type RunnerConfirm1Effect string
 
 // RunnerConfirmed defines model for RunnerConfirmed.
 type RunnerConfirmed struct {
@@ -11746,6 +11796,262 @@ type ReplaceWorkflowJSONRequestBody = WorkflowReplace
 
 // CopyWorkflowJSONRequestBody defines body for CopyWorkflow for application/json ContentType.
 type CopyWorkflowJSONRequestBody = WorkflowCopy
+
+// adoptUnion reconciles RunnerConfirm's own fields with the union data b that From*
+// or Merge* just put in place of previous.
+// A property that MarshalJSON always writes, and that is unset or still holds the
+// value previous had for it, takes b's value; one the caller has set to something else
+// keeps it. Otherwise a zero value, or an earlier variant's value, would overwrite b's
+// when marshaling.
+func (t *RunnerConfirm) adoptUnion(previous, b json.RawMessage) {
+	object := make(map[string]json.RawMessage)
+	if runtime.JSONUnmarshal(b, &object) != nil {
+		return
+	}
+	held := make(map[string]json.RawMessage)
+	_ = runtime.JSONUnmarshal(previous, &held)
+	if raw, found := object["confirm_id"]; found {
+		var old, next openapi_types.UUID
+		unchanged := runtime.JSONUnmarshal(held["confirm_id"], &old) == nil && reflect.DeepEqual(old, t.ConfirmId)
+		current := reflect.ValueOf(t.ConfirmId)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.ConfirmId = next
+		}
+	}
+	if raw, found := object["effect"]; found {
+		var old, next RunnerConfirmEffect
+		unchanged := runtime.JSONUnmarshal(held["effect"], &old) == nil && reflect.DeepEqual(old, t.Effect)
+		current := reflect.ValueOf(t.Effect)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.Effect = next
+		}
+	}
+	if raw, found := object["lease"]; found {
+		var old, next int64
+		unchanged := runtime.JSONUnmarshal(held["lease"], &old) == nil && reflect.DeepEqual(old, t.Lease)
+		current := reflect.ValueOf(t.Lease)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.Lease = next
+		}
+	}
+	if raw, found := object["task_id"]; found {
+		var old, next openapi_types.UUID
+		unchanged := runtime.JSONUnmarshal(held["task_id"], &old) == nil && reflect.DeepEqual(old, t.TaskId)
+		current := reflect.ValueOf(t.TaskId)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.TaskId = next
+		}
+	}
+	if raw, found := object["type"]; found {
+		var old, next RunnerConfirmType
+		unchanged := runtime.JSONUnmarshal(held["type"], &old) == nil && reflect.DeepEqual(old, t.Type)
+		current := reflect.ValueOf(t.Type)
+		if (unchanged || !current.IsValid() || current.IsZero()) && runtime.JSONUnmarshal(raw, &next) == nil {
+			t.Type = next
+		}
+	}
+}
+
+// AsRunnerConfirm0 returns the union data inside the RunnerConfirm as a RunnerConfirm0
+func (t RunnerConfirm) AsRunnerConfirm0() (RunnerConfirm0, error) {
+	var body RunnerConfirm0
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRunnerConfirm0 overwrites any union data inside the RunnerConfirm as the provided RunnerConfirm0
+func (t *RunnerConfirm) FromRunnerConfirm0(v RunnerConfirm0) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeRunnerConfirm0 performs a merge with any union data inside the RunnerConfirm, using the provided RunnerConfirm0
+func (t *RunnerConfirm) MergeRunnerConfirm0(v RunnerConfirm0) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// AsRunnerConfirm1 returns the union data inside the RunnerConfirm as a RunnerConfirm1
+func (t RunnerConfirm) AsRunnerConfirm1() (RunnerConfirm1, error) {
+	var body RunnerConfirm1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromRunnerConfirm1 overwrites any union data inside the RunnerConfirm as the provided RunnerConfirm1
+func (t *RunnerConfirm) FromRunnerConfirm1(v RunnerConfirm1) error {
+	b, err := runtime.JSONMarshal(v)
+	previous := t.union
+	t.union = b
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+// MergeRunnerConfirm1 performs a merge with any union data inside the RunnerConfirm, using the provided RunnerConfirm1
+func (t *RunnerConfirm) MergeRunnerConfirm1(v RunnerConfirm1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	previous := t.union
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	if err == nil {
+		t.adoptUnion(previous, b)
+	}
+	return err
+}
+
+func (t RunnerConfirm) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	if err != nil {
+		return nil, err
+	}
+	object := make(map[string]json.RawMessage)
+	if t.union != nil {
+		err = runtime.JSONUnmarshal(b, &object)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	if t.Branch != nil {
+		object["branch"], err = runtime.JSONMarshal(t.Branch)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'branch': %w", err)
+		}
+	}
+
+	if t.Commit != nil {
+		object["commit"], err = runtime.JSONMarshal(t.Commit)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'commit': %w", err)
+		}
+	}
+
+	object["confirm_id"], err = runtime.JSONMarshal(t.ConfirmId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'confirm_id': %w", err)
+	}
+
+	object["effect"], err = runtime.JSONMarshal(t.Effect)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'effect': %w", err)
+	}
+
+	object["lease"], err = runtime.JSONMarshal(t.Lease)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'lease': %w", err)
+	}
+
+	if t.RunId != nil {
+		object["run_id"], err = runtime.JSONMarshal(t.RunId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'run_id': %w", err)
+		}
+	}
+
+	object["task_id"], err = runtime.JSONMarshal(t.TaskId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'task_id': %w", err)
+	}
+
+	object["type"], err = runtime.JSONMarshal(t.Type)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'type': %w", err)
+	}
+
+	b, err = runtime.JSONMarshal(object)
+	return b, err
+}
+
+func (t *RunnerConfirm) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	if err != nil {
+		return err
+	}
+	object := make(map[string]json.RawMessage)
+	err = runtime.JSONUnmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["branch"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Branch)
+		if err != nil {
+			return fmt.Errorf("error reading 'branch': %w", err)
+		}
+	}
+
+	if raw, found := object["commit"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Commit)
+		if err != nil {
+			return fmt.Errorf("error reading 'commit': %w", err)
+		}
+	}
+
+	if raw, found := object["confirm_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.ConfirmId)
+		if err != nil {
+			return fmt.Errorf("error reading 'confirm_id': %w", err)
+		}
+	}
+
+	if raw, found := object["effect"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Effect)
+		if err != nil {
+			return fmt.Errorf("error reading 'effect': %w", err)
+		}
+	}
+
+	if raw, found := object["lease"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Lease)
+		if err != nil {
+			return fmt.Errorf("error reading 'lease': %w", err)
+		}
+	}
+
+	if raw, found := object["run_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.RunId)
+		if err != nil {
+			return fmt.Errorf("error reading 'run_id': %w", err)
+		}
+	}
+
+	if raw, found := object["task_id"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.TaskId)
+		if err != nil {
+			return fmt.Errorf("error reading 'task_id': %w", err)
+		}
+	}
+
+	if raw, found := object["type"]; found {
+		err = runtime.JSONUnmarshal(raw, &t.Type)
+		if err != nil {
+			return fmt.Errorf("error reading 'type': %w", err)
+		}
+	}
+
+	return err
+}
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {

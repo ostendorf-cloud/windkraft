@@ -221,3 +221,30 @@ func TestDirectPushTimeout(t *testing.T) {
 		t.Fatal("push without a confirmation")
 	}
 }
+
+func TestFailedSecondDirectPushKeepsFirstTip(t *testing.T) {
+	g := newRig(t)
+	hook := filepath.Join(g.remote, "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nread -r old new ref\ntest \"$old\" = "+strings.Repeat("0", 40)+"\n"), 0o700); err != nil { //nolint:gosec // Git only runs executable hooks.
+		t.Fatal(err)
+	}
+	start, fin := runOne(t, g, "mode=direct_twice\n")
+	got := g.srv.confirmsOf(start.TaskID)
+	if len(got) != 2 || fin.VerifiedPush != got[0].Commit || fin.FailedPush != got[1].Commit || fin.Pushed == nil || !*fin.Pushed || fin.PushedCommit == nil || *fin.PushedCommit != got[0].Commit {
+		t.Fatalf("confirmed %+v, verified %q, failed %q", got, fin.VerifiedPush, fin.FailedPush)
+	}
+	if actual := strings.TrimSpace(g.git(g.remote, "rev-parse", "refs/heads/"+start.Branch)); actual != got[0].Commit {
+		t.Fatalf("remote tip = %s", actual)
+	}
+}
+
+func TestDirectPushWithoutHookLeavesNoConfirmation(t *testing.T) {
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=push_without_hook\n")
+	if fin.Result == nil || fin.VerifiedPush != "" || len(g.srv.confirmsOf(start.TaskID)) != 0 || !strings.Contains(remoteBranches(g), start.Branch) {
+		t.Fatal("expected a direct push with no recovery evidence")
+	}
+}

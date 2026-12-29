@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -445,5 +446,29 @@ func TestPushConfirmationIsBoundToCurrentRunBranchAndCommit(t *testing.T) {
 	}
 	if e.confirmedPush(task.Id) != nil || !e.getTask(task.Id).BranchPushed {
 		t.Fatal("verified push did not settle the confirmation")
+	}
+}
+
+func TestGenericAndStaleReportsLeaveTheConfirmedCommitUnresolved(t *testing.T) {
+	t.Parallel()
+	for _, stale := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stale=%t", stale), func(t *testing.T) {
+			e, project, runner := reportsEnv(t)
+			task, start := e.running(project.Id)
+			e.confirmPush(runner, start)
+			commit := pushIntent(start).Commit
+			fin := engine.RunFinished{Error: ptr("interrupted"), Pushed: new(false), PushedCommit: &commit, Lease: start.Lease}
+			if stale {
+				fin.Lease--
+				fin.VerifiedPush = commit
+				fin.Pushed = new(true)
+			}
+			if err := e.svc.Reports().RunFinished(t.Context(), start.RunID, fin); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.confirmedPush(task.Id); got == nil || *got != start.RunID || e.getTask(task.Id).BranchPushed {
+				t.Fatal("unresolved push changed")
+			}
+		})
 	}
 }

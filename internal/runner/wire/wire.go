@@ -577,9 +577,11 @@ type Finished struct {
 	// PushedCommit is the commit of the task branch on the remote, as the runner
 	// saw it when the run ended. It is left out when the branch is not on the
 	// remote. An older runner does not send it, an older server ignores it.
-	VerifiedPush string  `json:"verified_push,omitempty"`
-	FailedPush   string  `json:"failed_push,omitempty"`
 	PushedCommit *string `json:"pushed_commit,omitempty"`
+	// VerifiedPush names a confirmed commit verified on origin. FailedPush
+	// can accompany it when a later attempt left that commit in place.
+	VerifiedPush string `json:"verified_push,omitempty"`
+	FailedPush   string `json:"failed_push,omitempty"`
 }
 
 // Usage is the usage of one run: the sums and the single requests. It holds

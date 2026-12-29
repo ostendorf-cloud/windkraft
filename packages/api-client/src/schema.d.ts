@@ -9590,9 +9590,18 @@ export interface components {
             run_id?: string;
             /** @description Required for push. */
             branch?: string;
-            /** @description Required for push. Full nonzero lowercase hexadecimal commit ID. */
+            /**
+             * @description The full commit ID the run intends to push.
+             * @example 0123456789abcdef0123456789abcdef01234567
+             */
             commit?: string;
-        };
+        } & ({
+            /** @enum {string} */
+            effect?: "push";
+        } | {
+            /** @enum {string} */
+            effect?: "merge";
+        });
         RunnerConfirmed: {
             /** @enum {string} */
             type: "confirmed";

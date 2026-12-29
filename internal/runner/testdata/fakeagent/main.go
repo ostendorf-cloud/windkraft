@@ -157,6 +157,14 @@ func main() {
 	time.Sleep(work)
 
 	switch mode {
+	case "push_without_hook":
+		commit(cwd)
+		cmd := exec.Command("git", "-c", "core.hooksPath="+os.DevNull, "push", "origin", "HEAD")
+		cmd.Dir = cwd
+		if err := cmd.Run(); err != nil {
+			os.Exit(5)
+		}
+		writeResult(resultPath, `{"outcome":"done","comment":"pushed"}`)
 	case "direct_twice", "double_commit", "direct_push":
 		for i := 0; i < 2; i++ {
 			commit(cwd)
