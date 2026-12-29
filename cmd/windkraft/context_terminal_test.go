@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -68,14 +69,37 @@ func checkEcho(t *testing.T, master, slave *os.File) {
 	}
 }
 
+// Ctrl-D makes a partial line readable without completing ReadString.
+// Observe it in the queue before releasing the prompt, then wait for the
+// reader to consume it so cancellation cannot hit the pre-read check.
+func waitForInputQueue(t *testing.T, tty *os.File, empty bool) {
+	t.Helper()
+	fd := int(tty.Fd()) //nolint:gosec // A file descriptor fits an int.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		n, err := unix.IoctlGetInt(fd, unix.TIOCINQ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (n == 0) == empty {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("terminal input queue has %d bytes, want empty=%t", n, empty)
+		}
+		runtime.Gosched()
+	}
+}
+
 func TestContextCreateOnATerminal(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name               string
-		cancel, quiet, eof bool
+		name                        string
+		cancel, reading, quiet, eof bool
 	}{
 		{name: "the token is typed"},
 		{name: "Ctrl-C", cancel: true},
+		{name: "Ctrl-C during read", cancel: true, reading: true},
 		{name: "empty end of file", eof: true},
 		{name: "echo already disabled", quiet: true},
 	} {
@@ -130,6 +154,14 @@ func TestContextCreateOnATerminal(t *testing.T) {
 				want = exitFailed
 			}
 			if tc.cancel {
+				if tc.reading {
+					if _, err := ptmx.WriteString("x\x04"); err != nil {
+						t.Fatal(err)
+					}
+					waitForInputQueue(t, tty, false)
+					release()
+					waitForInputQueue(t, tty, true)
+				}
 				cancel()
 				want = exitFailed
 			} else if _, err := ptmx.WriteString(input); err != nil {
