@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -56,7 +57,31 @@ func (t *tick) limitReached(ctx context.Context, w sqlcgen.ListWaitingTasksRow, 
 	if !st.Reached {
 		return false, nil
 	}
-	if _, err := t.s.Apply(ctx, w.ID, Command{Kind: CmdAttention, Reason: ReasonLimitReached, Detail: st.Detail}); err != nil && !isInvalidState(err) {
+	// The selection was optimistic. Check the current overrides, revision
+	// and defaults under the same locks as dispatch before placing a hold.
+	err = t.s.Do(ctx, func(tx *Tx) error {
+		if _, err := holdUnpaused(ctx, tx.q); err != nil {
+			return err
+		}
+		row, snap, steps, err := tx.Snapshot(ctx, w.ID, true)
+		if err != nil {
+			return err
+		}
+		if row.State != StateActive || row.StepStatus == nil || *row.StepStatus != StatusWaiting || row.StepKey == nil || *row.StepKey != step.Key {
+			return errSkip
+		}
+		current, used, err := tx.EffectiveLimits(ctx, row)
+		if err != nil {
+			return err
+		}
+		status := usagestore.CheckLimits(used, current)
+		if !status.Reached {
+			return errSkip
+		}
+		_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdAttention, Reason: ReasonLimitReached, Detail: status.Detail})
+		return err
+	})
+	if err != nil && !errors.Is(err, errSkip) && !isInvalidState(err) {
 		return false, fmt.Errorf("stop task %d at its limit: %w", w.Number, err)
 	}
 	return true, nil

@@ -127,7 +127,7 @@ func TestUsageSeriesAndTaskUsageTools(t *testing.T) {
 		case "/v1/tasks/" + id:
 			_, _ = io.WriteString(w, `{"id":"`+id+`","number":42}`)
 		case "/v1/tasks/" + id + "/usage":
-			_, _ = io.WriteString(w, `{"steps":[{"step_key":"plan","step_name":"Plan","live_runs":0,"sums":{"runs":1,"cost_usd":0.5,`+zero+`}},
+			_, _ = io.WriteString(w, `{"limits_effective":{"tokens":7,"used_tokens":7},"steps":[{"step_key":"plan","step_name":"Plan","live_runs":0,"sums":{"runs":1,"cost_usd":0.5,`+zero+`}},
 				{"step_key":"implement","step_name":"Implement","live_runs":1,"sums":{"runs":0,"cost_usd":0,`+zero+`}}],"total":{"runs":1,"cost_usd":0.5,`+zero+`}}`)
 		}
 	}))
@@ -155,7 +155,7 @@ func TestUsageSeriesAndTaskUsageTools(t *testing.T) {
 		head+`"by":"task",`+totals+`"points":[`+b+`,`+empty+`],"more":1,`+
 			`"groups":[{"key":"b","label":"b","runs":1,"cost_usd":0},{"key":"a","label":"a","runs":1,"cost_usd":0}],"more_groups":1}`)
 	check("task_usage", map[string]any{"ref": id},
-		`{"total":{"runs":1,"cost_usd":0.5},"steps":[{"step_key":"plan","step_name":"Plan","runs":1,"cost_usd":0.5},`+
+		`{"limits_effective":{"cost_usd":null,"run_seconds":null,"runs":null,"tokens":7,"used_cost_usd":0,"used_run_seconds":0,"used_runs":0,"used_tokens":7},"total":{"runs":1,"cost_usd":0.5},"steps":[{"step_key":"plan","step_name":"Plan","runs":1,"cost_usd":0.5},`+
 			`{"step_key":"implement","step_name":"Implement","live_runs":1,"runs":0,"cost_usd":0}]}`)
 
 	const query = "GET /v1/usage/series?from=2026-12-01T00%3A00%3A00Z"

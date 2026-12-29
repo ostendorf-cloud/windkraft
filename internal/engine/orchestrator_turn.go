@@ -240,7 +240,7 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
 			return err
 		}
-		if err := holdSettings(ctx, q, seen); err != nil {
+		if err := holdSettings(ctx, q, &seen); err != nil {
 			return err
 		}
 		// Held, so the mode cannot change while the turn starts.

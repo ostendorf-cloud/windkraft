@@ -72,7 +72,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 				return fmt.Errorf("hold runner: %w", err)
 			}
 		}
-		if err := holdSettings(ctx, q, seen); err != nil {
+		if err := holdSettings(ctx, q, &seen); err != nil {
 			return err
 		}
 		// The first run pins the task to the newest revision, before anything
