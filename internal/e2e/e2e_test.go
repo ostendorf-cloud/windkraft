@@ -1045,7 +1045,7 @@ func TestBriefCountsTheOtherTasksLeftOut(t *testing.T) {
 	if !strings.Contains(got, "Neighbor 09") || strings.Contains(got, "Neighbor 10") {
 		t.Errorf("the brief does not list exactly the newest ten:\n%s", got)
 	}
-	if !strings.Contains(got, "(3 more left out.)") {
+	if !strings.Contains(got, "(3 more left out.)") || !strings.Contains(got, "Check overlap before edits") {
 		t.Errorf("the brief lacks the count of the rest:\n%s", got)
 	}
 }

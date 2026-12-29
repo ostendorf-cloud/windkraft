@@ -5,6 +5,8 @@ package resourcetest
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
 
@@ -699,5 +702,80 @@ func TestStartFrameCarriesTheRepositoriesOfTheOtherProjectsForAMarkedStep(t *tes
 	second := e.hub.starts[1]
 	if second.StepKey != "plain" || len(second.ReadonlyRepositories) != 0 || strings.Contains(second.Brief, "Other repositories") {
 		t.Errorf("the step that is not marked got repositories: %+v", second.ReadonlyRepositories)
+	}
+}
+
+func TestTaskBriefLookupsWithRunAccess(t *testing.T) {
+	t.Parallel()
+	e, p, _ := reportsEnv(t)
+	task, start := e.running(p.Id)
+	h := e.withTokens()
+	for path, want := range map[string]int{
+		"/tasks/" + task.Id.String() + "/comments?limit=200":                             http.StatusOK,
+		"/tasks?project_id=" + p.Id.String() + "&state=active,needs_attention&limit=200": http.StatusOK,
+		"/tasks?project_id=" + p.Id.String() + "&state=done&limit=200":                   http.StatusOK,
+		"/decisions?project_id=" + p.Id.String() + "&limit=200&q=words":                  http.StatusOK,
+		"/projects?limit=200":                          http.StatusOK,
+		"/tasks/" + task.Id.String() + "/rounds":       http.StatusForbidden,
+		"/runs/" + start.RunID.String() + "/recording": http.StatusForbidden,
+	} {
+		if got := doWith(h, readToken, http.MethodGet, path, nil).Code; got != want {
+			t.Errorf("%s: got %d, want %d", path, got, want)
+		}
+	}
+}
+
+func TestBriefFindsOlderTaskCompletedRecently(t *testing.T) {
+	t.Parallel()
+	e, p, _ := reportsEnv(t)
+	id := e.env.doneTask(p.Id, e.clock.Now(), true)
+	e.exec("UPDATE tasks SET branch = 'feat/older' WHERE id = $1", id)
+	for range 200 {
+		e.env.doneTask(p.Id, e.clock.Now().Add(-time.Hour), false)
+	}
+	_, start := e.running(p.Id)
+	const pr = "https://github.com/example/shop/pull/1"
+	if !strings.Contains(start.Brief, pr) {
+		t.Fatal("recent completion missing from brief")
+	}
+
+	h := e.withTokens()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = host
+		h.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	client := cli.NewClient(cli.Config{Server: server.URL, Token: cli.Secret(readToken)}, "test")
+	project, err := client.FindProject(t.Context(), p.Id.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	filter := cli.TaskFilter{ProjectID: &project.Id, States: []gen.TaskState{"done"}}
+	items, err := client.ListTasks(t.Context(), filter, 201)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 201 || items[200].Id != id {
+		t.Fatalf("expected old task last in CLI, got %d items", len(items))
+	}
+	detail, err := client.FindTask(t.Context(), items[200].Id.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	path := "/tasks?project_id=" + p.Id.String() + "&state=done&limit=200"
+	first := decode[gen.TaskList](t, doWith(h, readToken, http.MethodGet, path, nil), http.StatusOK)
+	if len(first.Items) != 200 || first.NextCursor == nil {
+		t.Fatal("missing first page or cursor")
+	}
+	next := decode[gen.TaskList](t, doWith(h, readToken, http.MethodGet, path+"&cursor="+url.QueryEscape(*first.NextCursor), nil), http.StatusOK)
+	if len(next.Items) != 1 || next.Items[0].Id != id {
+		t.Fatal("old task missing from second page")
+	}
+	raw := decode[gen.Task](t, doWith(h, readToken, http.MethodGet, "/tasks/"+next.Items[0].Id.String(), nil), http.StatusOK)
+	for name, task := range map[string]gen.Task{"CLI": detail, "GET": raw} {
+		if task.Id != id || task.Branch != "feat/older" || task.PullRequestUrl == nil || *task.PullRequestUrl != pr {
+			t.Errorf("%s missing task details", name)
+		}
 	}
 }

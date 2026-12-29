@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/brief"
 )
@@ -160,7 +163,7 @@ func TestOnlyAWorkResultMayCreateTasksAndSuggestions(t *testing.T) {
 
 func TestBriefNamesProjectOnlyWithOtherRepositories(t *testing.T) {
 	t.Parallel()
-	const field = "and `project`, the URL of another repository listed above"
+	const field = "and `project`, the URL of another repository (see Other repositories)"
 	in := input()
 	for _, repos := range [][]string{nil, {"https://github.com/example/api"}} {
 		in.ReadonlyRepositories = repos
@@ -233,133 +236,6 @@ func TestDataCannotBreakOutOfItsBlock(t *testing.T) {
 				t.Errorf("a marker survived inside the description block:\n%s", inside)
 			}
 		})
-	}
-}
-
-func TestHistoryIsBounded(t *testing.T) {
-	t.Parallel()
-	in := input()
-	in.Comments = nil
-	for i := range 10 {
-		// Two of these fit into the budget of the older results.
-		body := fmt.Sprintf("result %d\nsecond line\n", i) + strings.Repeat("r", brief.MaxOlderResultChars*2/5)
-		in.Comments = append(in.Comments, brief.Comment{Kind: "result", StepName: fmt.Sprintf("S%d", i), Outcome: "ok", Body: body, At: at})
-	}
-	for range 20 {
-		in.Comments = append(in.Comments, brief.Comment{Kind: "comment", User: "p", Body: strings.Repeat("x", 4000), At: at})
-	}
-	got, err := brief.Build(in)
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	// The newest four are in full, and two older ones that fit the budget.
-	if want := brief.FullResults + 2; strings.Count(got, "second line") != want {
-		t.Errorf("full results = %d, want %d", strings.Count(got, "second line"), want)
-	}
-	if !strings.Contains(got, "\n- Result, step S0, outcome ok, 2026-12-18 09:30: result 0\n") {
-		t.Error("an old result is not summarized in one line")
-	}
-	results := brief.FullResults*brief.MaxOlderResultChars*2/5 + brief.MaxOlderResultChars
-	if len(got) > brief.MaxHumanChars+brief.MaxDescriptionChars/10+8000+results {
-		t.Errorf("the brief has %d bytes", len(got))
-	}
-	if !strings.Contains(got, "older left out") {
-		t.Error("left out comments are not noted")
-	}
-}
-
-// results are comments of one result each, oldest first, with the steps R0, R1
-// and so on.
-func results(bodies ...string) []brief.Comment {
-	var comments []brief.Comment
-	for i, body := range bodies {
-		comments = append(comments, brief.Comment{Kind: "result", StepName: fmt.Sprintf("R%d", i), Outcome: "ok", Body: body, At: at})
-	}
-	return comments
-}
-
-func TestAnEarlierResultStaysWholeAfterManyShortOnes(t *testing.T) {
-	t.Parallel()
-	body := "The check failed:\n" + strings.Repeat("output of the failing check\n", 75) + "The end."
-	bodies := []string{body}
-	for i := range 7 {
-		bodies = append(bodies, fmt.Sprintf("Short result %d.", i))
-	}
-	in := input()
-	in.Comments = results(bodies...)
-	if got := build(t, in); !strings.Contains(got, "\n"+body+"\n") {
-		t.Errorf("the first result is not whole:\n%s", got)
-	}
-}
-
-func TestOlderResultsShareABudget(t *testing.T) {
-	t.Parallel()
-	// sized is a result of two lines with that many characters.
-	sized := func(name string, size int) string {
-		return name + "\n" + strings.Repeat("ä", size-len(name)-1)
-	}
-	newest := []string{"n1", "n2", "n3", "n4"}
-	large := []string{
-		sized("n1", brief.MaxResultChars), sized("n2", brief.MaxResultChars),
-		sized("n3", brief.MaxResultChars), sized("n4", brief.MaxResultChars),
-	}
-	half := brief.MaxOlderResultChars/2 + 1
-	for name, tt := range map[string]struct {
-		older, newest []string
-		// whole says for each older result whether it is in full.
-		whole []bool
-	}{
-		"at the budget":    {[]string{sized("a", brief.MaxOlderResultChars)}, newest, []bool{true}},
-		"above the budget": {[]string{sized("a", brief.MaxOlderResultChars+1)}, newest, []bool{false}},
-		"the newer of two": {[]string{sized("a", half), sized("b", half)}, newest, []bool{false, true}},
-		"a smaller one before one that does not fit": {
-			[]string{sized("a", 100), sized("b", brief.MaxOlderResultChars+1)}, newest, []bool{true, false},
-		},
-		"the newest do not count": {[]string{sized("a", brief.MaxOlderResultChars)}, large, []bool{true}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			in := input()
-			in.Comments = results(append(append([]string{}, tt.older...), tt.newest...)...)
-			got := build(t, in)
-			for i, body := range tt.older {
-				header := fmt.Sprintf("Result, step R%d, outcome ok, 2026-12-18 09:30", i)
-				first, _, _ := strings.Cut(body, "\n")
-				want := "\n- " + header + ": " + first + "\n"
-				if tt.whole[i] {
-					want = "\n" + header + ":\n<<<\n" + body + "\n>>>\n"
-				}
-				if !strings.Contains(got, want) {
-					t.Errorf("result R%d: whole = %v is not what the brief shows", i, tt.whole[i])
-				}
-			}
-			for _, body := range tt.newest {
-				if !strings.Contains(got, "\n"+body+"\n") {
-					t.Error("one of the newest results is not whole")
-				}
-			}
-			last := -1
-			for i := range len(tt.older) + len(tt.newest) {
-				pos := strings.Index(got, fmt.Sprintf("Result, step R%d,", i))
-				if pos <= last {
-					t.Errorf("result R%d is missing or out of order", i)
-				}
-				last = pos
-			}
-		})
-	}
-}
-
-func TestLongTextIsCutOnARuneBoundary(t *testing.T) {
-	t.Parallel()
-	in := input()
-	in.Description = strings.Repeat("é", brief.MaxDescriptionChars+1)
-	got, err := brief.Build(in)
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	if !strings.Contains(got, "[cut]") || strings.ContainsRune(got, '�') {
-		t.Error("the description was not cut cleanly")
 	}
 }
 
@@ -522,25 +398,6 @@ func TestBriefSaysWhyAStepRunsAgainWithoutAReturnOfAStep(t *testing.T) {
 	}
 }
 
-func TestTheCommentsOfARetryAreBounded(t *testing.T) {
-	t.Parallel()
-	in := input()
-	in.Comments = nil
-	p := &brief.PersonReason{Login: "octocat", StepName: "Implement"}
-	for i := range 7 {
-		p.Comments = append(p.Comments, brief.Comment{Body: fmt.Sprintf("comment %d ", i) + strings.Repeat("x", brief.MaxCommentChars)})
-	}
-	in.Person = p
-	got := build(t, in)
-	// Each comment is cut, so four of them fit and the oldest three are left out.
-	if !strings.Contains(got, "(3 older left out.)") || strings.Contains(got, "comment 2 ") || !strings.Contains(got, "comment 3 ") {
-		t.Errorf("the oldest comments are not left out")
-	}
-	if n := strings.Count(got, "x [cut]\n>>>"); n != 4 {
-		t.Errorf("cut comments = %d, want 4", n)
-	}
-}
-
 func TestBriefHasNoReturnSectionWithoutAReturn(t *testing.T) {
 	t.Parallel()
 	got, err := brief.Build(input())
@@ -664,7 +521,7 @@ func TestAnswersAreNeverCutOrLeftOut(t *testing.T) {
 	answer := func(size int) brief.Comment {
 		return brief.Comment{Kind: "response", User: "octocat", Body: strings.Repeat("a", size-4) + "END.", At: at}
 	}
-	for _, size := range []int{20000, brief.MaxHumanChars + 1000} {
+	for _, size := range []int{20000, 31000} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			t.Parallel()
 			a := answer(size)
@@ -678,8 +535,8 @@ func TestAnswersAreNeverCutOrLeftOut(t *testing.T) {
 				t.Error("the answer is not complete")
 			}
 			// Five comments of 5000 characters and their marks exceed the limit.
-			if !strings.Contains(got, "(3 older left out.)") || strings.Contains(got, "comment-2 ") {
-				t.Errorf("the older comments are not left out and counted")
+			if strings.Contains(got, "older left out") || !strings.Contains(got, "comment-0 ") {
+				t.Errorf("a comment was lost")
 			}
 			if !strings.Contains(got, "comment-3 ") || !strings.Contains(got, "comment-7 ") {
 				t.Error("a newer comment is missing")
@@ -688,40 +545,6 @@ func TestAnswersAreNeverCutOrLeftOut(t *testing.T) {
 				t.Error("the answer and the comments are not in the order of time")
 			}
 		})
-	}
-}
-
-func TestQuestionsAboveTheLimitAreLeftOutWhole(t *testing.T) {
-	t.Parallel()
-	q := func(round, number, size int) brief.Question {
-		return brief.Question{Number: number, ID: fmt.Sprintf("r%dq%d", round, number), Title: "T", Body: strings.Repeat("b", size), Kind: "text"}
-	}
-	in := input()
-	in.Rounds = []brief.Round{
-		// Small enough to fit, but older than the first question that does not.
-		{At: at, Questions: []brief.Question{q(1, 1, 10)}},
-		{At: at.Add(time.Hour), Questions: []brief.Question{q(2, 1, 9000), q(2, 2, 9000), q(2, 3, 10)}},
-		{At: at.Add(2 * time.Hour), Questions: []brief.Question{q(3, 1, 9000), q(3, 2, 9000)}},
-	}
-	got := build(t, in)
-	for _, want := range []string{"(3 questions left out.)", "(r3q1)", "(r3q2)", "(r2q1)"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the brief lacks %q", want)
-		}
-	}
-	for _, out := range []string{"(r2q2)", "(r2q3)", "(r1q1)"} {
-		if strings.Contains(got, out) {
-			t.Errorf("the brief holds %q", out)
-		}
-	}
-	if strings.Index(got, "(r2q1)") > strings.Index(got, "(r3q1)") {
-		t.Error("the rounds are not oldest first")
-	}
-
-	in.Rounds = []brief.Round{{At: at, Questions: []brief.Question{q(1, 1, brief.MaxQuestionChars)}}}
-	got = build(t, in)
-	if !strings.Contains(got, "(1 question left out.)") || strings.Contains(got, "Round answered") {
-		t.Errorf("a question above the limit is not left out alone")
 	}
 }
 
@@ -919,39 +742,6 @@ func TestBriefNamesTheTimeLimit(t *testing.T) {
 	}
 }
 
-func TestResultsAreNotCut(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		comment brief.Comment
-		body    string
-		cut     bool
-	}{
-		{"result at the limit", brief.Comment{Kind: "result", StepName: "R", Outcome: "ok", At: at}, strings.Repeat("ä", brief.MaxResultChars), false},
-		{"result above the limit", brief.Comment{Kind: "result", StepName: "R", Outcome: "ok", At: at}, strings.Repeat("ä", brief.MaxResultChars+1), true},
-		{"comment of a person above the limit", brief.Comment{Kind: "comment", User: "p", At: at}, strings.Repeat("ä", brief.MaxCommentChars+1), true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			in := input()
-			tt.comment.Body = tt.body
-			in.Comments = []brief.Comment{tt.comment}
-			got, err := brief.Build(in)
-			if err != nil {
-				t.Fatalf("Build: %v", err)
-			}
-			whole := strings.Contains(got, "\n"+tt.body+"\n")
-			if tt.cut && (whole || !strings.Contains(got, " [cut]")) {
-				t.Error("the text was not cut")
-			}
-			if !tt.cut && (!whole || strings.Contains(got, "[cut]")) {
-				t.Error("the text was cut")
-			}
-		})
-	}
-}
-
 func TestResultLimitMatchesTheContract(t *testing.T) {
 	t.Parallel()
 	got, err := brief.Build(input())
@@ -971,35 +761,6 @@ func TestReturnedResultIsNotCut(t *testing.T) {
 	section, _, _ = strings.Cut(section, "\n# ")
 	if !found || !strings.Contains(section, "\n"+body+"\n") {
 		t.Error("the result that sent the task back is not whole")
-	}
-}
-
-func TestBriefShowsTheNewestReports(t *testing.T) {
-	t.Parallel()
-	in := input()
-	for i := range brief.MaxReports + 2 {
-		body := fmt.Sprintf("#%d: found again\n\n>>> fact %d", i+100, i)
-		if i == brief.MaxReports+1 {
-			body += strings.Repeat("x", brief.MaxCommentChars)
-		}
-		in.Comments = append(in.Comments, brief.Comment{Kind: "system", Code: "reported_again", Body: body, At: at})
-	}
-	got, err := brief.Build(in)
-	if err != nil {
-		t.Fatalf("Build: %v", err)
-	}
-	for _, want := range []string{"# Reported again", "(2 older left out.)", "#102: found again", ">> > fact 11", " [cut]"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("the brief lacks %q", want)
-		}
-	}
-	for _, not := range []string{"#100: found again", "#101: found again", "The run failed and is repeated once."} {
-		if strings.Contains(got, not) {
-			t.Errorf("the brief has %q", not)
-		}
-	}
-	if strings.Index(got, "# Reported again") > strings.Index(got, "# Comments and answers of people") {
-		t.Error("the reports come after the comments of people")
 	}
 }
 
@@ -1055,6 +816,230 @@ func TestOnlyAStepThatCanSendBackSaysHowToEndUnfinished(t *testing.T) {
 			if has := strings.Contains(got, "When you cannot finish before that, end with `blocked`"); has != want {
 				t.Errorf("can return %v, limit %ds: said %v", canReturn, seconds, has)
 			}
+		}
+	}
+}
+
+func TestBriefBudgets(t *testing.T) {
+	t.Parallel()
+	for _, api := range []bool{false, true} {
+		t.Run(fmt.Sprint(api), func(t *testing.T) {
+			t.Parallel()
+			in := input()
+			in.API = api
+			in.StepKey = "plan"
+			in.TaskID = uuid.MustParse("01900000-0000-7000-8000-000000000042")
+			in.Decisions = &brief.Decisions{API: api}
+			for i := range 400 {
+				s := fmt.Sprintf("%d >>> <<< 界", i)
+				in.Comments = append(in.Comments, brief.Comment{Kind: "result", Body: s}, brief.Comment{Kind: "system", Code: "reported_again", Body: s})
+				in.OtherTasks = append(in.OtherTasks, brief.TaskLine{Title: s})
+				in.RecentlyMerged = append(in.RecentlyMerged, brief.TaskLine{Title: s})
+				in.Decisions.Records = append(in.Decisions.Records, brief.DecisionRecord{Title: s})
+				in.ReadonlyRepositories = append(in.ReadonlyRepositories, s)
+			}
+			got := build(t, in)
+			if len(got) > brief.ServerBytes || !utf8.ValidString(got) || got != build(t, in) || strings.Count(got, "<<<") != strings.Count(got, ">>>") || !strings.Contains(got, "399 >> > < << 界") {
+				t.Fatal("unstable, oversized or unsafe brief")
+			}
+			for name, limit := range map[string]int{"Earlier results": 3000, "Reported again": 1500, "Concept and decision records": 2000, "Other repositories": 500, "Other open tasks": 1500, "Recently merged": 1000} {
+				pos := strings.Index(got, "\n# "+name)
+				if pos < 0 {
+					t.Fatal(name)
+				}
+				end := strings.Index(got[pos+1:], "\n# ") + pos + 1
+				if end-pos > limit || end <= pos || !strings.Contains(got[pos:end], "[cut]") {
+					t.Errorf("%s bytes %d, missing cut or over budget", name, end-pos)
+				}
+			}
+			if api != strings.Contains(got, "tasks/"+in.TaskID.String()+"/comments?limit=200") || api == strings.Contains(got, "API read access is off") {
+				t.Fatal("wrong retrieval guidance")
+			}
+			in.Description = strings.Repeat("x", 23000)
+			if n := len(build(t, in)); n > brief.ServerBytes {
+				t.Errorf("optional rows exceeded budget: %d", n)
+			}
+		})
+	}
+}
+
+func TestProtectedBrief(t *testing.T) {
+	t.Parallel()
+	in := input()
+	body := strings.Repeat("ä", 31000) + "END"
+	in.Description = body
+	in.Rules = body
+	in.Instruction = body
+	in.LastError = body
+	in.Outcomes[0].Leads = body
+	in.Rounds = []brief.Round{{Questions: []brief.Question{{Body: body}}}}
+	in.Comments = append(in.Comments, brief.Comment{Kind: "result", Body: strings.Repeat("omitted marker", 1000)}, brief.Comment{Kind: "comment", Body: body})
+	got, err := brief.Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(got.Text, body) != 7 || strings.Contains(got.Text, "omitted marker") || len(got.Overruns) != 7 {
+		t.Fatalf("protected content or accounting wrong: %d %#v", strings.Count(got.Text, body), got.Overruns)
+	}
+	for _, x := range got.Overruns {
+		if x.Actual <= x.Allowed || x.Section == "total" && x.Actual != len(got.Text) {
+			t.Fatal(x)
+		}
+	}
+	for _, lang := range []string{"", "de"} {
+		path := filepath.Join("..", "..", "docs", lang, "05.operations", "5.metrics-and-alerts.md")
+		page, err := os.ReadFile(path) //nolint:gosec // Both paths are repository documentation.
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range got.Overruns {
+			sep := ","
+			if lang == "de" {
+				sep = "."
+			}
+			want := fmt.Sprintf("`%s` %d%s%03d", x.Section, x.Allowed/1000, sep, x.Allowed%1000)
+			if !strings.Contains(string(page), want) {
+				t.Errorf("%s lacks %s", path, want)
+			}
+		}
+	}
+	in = input()
+	in.Comments = nil
+	in.Description += strings.Repeat("x", brief.ServerBytes-len(build(t, in)))
+	if n := len(build(t, in)); n != brief.ServerBytes {
+		t.Fatal(n)
+	}
+}
+
+func TestRepeatReviewAndReturn(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.StepKey, in.StepName = "review", "Review"
+	c := brief.Comment{ID: uuid.MustParse("01900000-0000-7000-8000-000000000012"), Kind: "result", StepKey: "review", StepName: "Review", Finding: true, Outcome: "changes_requested", Body: "Missing regression test."}
+	in.Comments = append(in.Comments, c, brief.Comment{Kind: "result", StepKey: "implement", Outcome: "implemented", Body: "Added test."})
+	golden(t, "repeat_review.golden", build(t, in))
+	in.Return = &brief.ReturnReason{ID: c.ID, StepName: c.StepName, Body: c.Body, Outcome: c.Outcome}
+	if got := build(t, in); strings.Count(got, c.Body) != 1 || !strings.Contains(got, "see Why this step runs again") {
+		t.Fatal("missing or duplicate return")
+	}
+}
+
+func TestBriefRetrievalAndReviewRange(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.API = true
+	in.ReadonlyRepositories = []string{"https://example.com/a/b"}
+	in.DefaultBranch = "it's-main"
+	in.Reviewed = &brief.ReviewedChange{From: "abc", To: "def"}
+	got := build(t, in)
+	for _, want := range []string{"windkraft projects list --output json", `'origin/it'\''s-main'`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}
+
+func TestProtectedOverrunGolden(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.Rules = strings.Repeat("Keep the full rule.\n", 176) + "Last rule."
+	out, err := brief.Render(in)
+	if err != nil || len(out.Overruns) != 1 || out.Overruns[0].Section != "rules" || out.Overruns[0].Allowed != 3500 {
+		t.Fatalf("%v %v", err, out.Overruns)
+	}
+	golden(t, "protected_overrun.golden", out.Text)
+}
+
+func TestSharedCommentsLookup(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.API = true
+	in.Comments = nil
+	in.Description += strings.Repeat("x", 30500-len(build(t, in)))
+	for range 100 {
+		in.Comments = append(in.Comments, brief.Comment{Kind: "result", Body: strings.Repeat("x", 100)}, brief.Comment{Kind: "system", Code: "reported_again", Body: strings.Repeat("y", 100)})
+	}
+	got, err := brief.Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Text) > brief.ServerBytes || strings.Count(got.Text, "windkraft tasks show") != 1 || !strings.Contains(got.Text, "omitted evidence") || !strings.Contains(got.Text, "missing repeat reports") {
+		t.Errorf("comments lookup at %d bytes: %s", len(got.Text), got.Text[30500:])
+	}
+	for _, over := range got.Overruns {
+		if over.Section == "total" {
+			t.Error(over)
+		}
+	}
+}
+
+func TestConceptKeepsResearch(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.StepKey, in.StepName = "concept", "Concept"
+	research := strings.Repeat("a", 497) + "END"
+	in.Comments = []brief.Comment{{Kind: "result", StepKey: "research", Body: research, Outcome: "no_questions"}}
+	if !strings.Contains(build(t, in), research) {
+		t.Error("shortened research")
+	}
+	in.Comments = append(in.Comments, brief.Comment{Kind: "result", StepKey: "concept", Body: strings.Repeat("b", 3000)}, brief.Comment{Kind: "response", StepKey: "concept_approval", Outcome: "reject", Body: "Revise scope."})
+	if !strings.Contains(build(t, in), research) {
+		t.Error("lost research after rejection")
+	}
+}
+
+func TestProjectOverlapGuidance(t *testing.T) {
+	t.Parallel()
+	in := otherTasks()
+	in.OtherTasks = in.OtherTasks[:1]
+	in.OtherTasksLeftOut = 0
+	for _, api := range []bool{false, true} {
+		in.API = api
+		got := build(t, in)
+		for _, want := range []string{"Check overlap before edits.", "more than a title", "Done does not imply a merge."} {
+			if !strings.Contains(got, want) {
+				t.Errorf("API %t lacks %q", api, want)
+			}
+		}
+		if strings.Contains(got, in.OtherTasks[0].Title) == api {
+			t.Errorf("wrong deferral for API %t", api)
+		}
+		if api {
+			for _, want := range []string{"--limit 200", "raise --limit", "windkraft tasks show ID --output json", "/v1/tasks/ID", "ID order"} {
+				if strings.Count(got, want) != 2 {
+					t.Errorf("missing lookup %q", want)
+				}
+			}
+		}
+	}
+}
+
+func TestSharedProjectLookup(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.API = true
+	in.Comments = nil
+	in.Description += strings.Repeat("x", 29600-len(build(t, in)))
+	if n := len(build(t, in)); n != 29600 {
+		t.Fatalf("protected bytes = %d", n)
+	}
+	in.OtherTasks = []brief.TaskLine{{Number: 1, Title: "Open"}}
+	in.RecentlyMerged = []brief.TaskLine{{Number: 2, Title: "Completed", At: at}}
+	got, err := brief.Render(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Text) > brief.ServerBytes {
+		t.Errorf("brief uses %d bytes", len(got.Text))
+	}
+	for _, want := range []string{"--state active,needs_attention", "--state done", "Check overlap before edits.", "Done does not imply a merge.", "raise --limit", "windkraft tasks show ID", "/v1/tasks/ID"} {
+		if strings.Count(got.Text, want) != 1 {
+			t.Errorf("expected %q once", want)
+		}
+	}
+	for _, over := range got.Overruns {
+		if over.Section == "total" {
+			t.Error(over)
 		}
 	}
 }

@@ -647,7 +647,7 @@ func TestTheBuiltinTextsSaySeriousThings(t *testing.T) {
 		if wantSchema := map[bool]gen.ResultSchema{true: gen.Judgment, false: gen.Work}[s.Key == "triage"]; *s.Agent.ResultSchema != wantSchema {
 			t.Errorf("result schema of %s = %s", s.Key, *s.Agent.ResultSchema)
 		}
-		if len(p) < 400 || len(p) > 20000 {
+		if len(p) < 400 || len(p) > 8000 {
 			t.Errorf("the instruction of %s has %d characters", s.Key, len(p))
 		}
 		conventions := strings.Contains(p, "git commit -s -S")
@@ -826,12 +826,7 @@ func TestTheBuiltinStepsProveACheckOnADraftPullRequest(t *testing.T) {
 
 // cannotRunRule is the whole item of the steps that run checks. Comparing with
 // one text keeps the copies in the built-in files from drifting apart.
-const cannotRunRule = "- A check cannot run when the host lacks something it needs that you cannot get with the setup the repository describes, " +
-	"for example a container engine or a privilege. Do not install an engine and do not work around the limits of the host. " +
-	"Run every other check by its own name when the command for all checks stops at this one, and run the parts of the check that do not need what is missing. " +
-	"Name each check that did not run, or ran only in part, in your comment, with what is missing, and leave it to CI. " +
-	"Say so when the CI of the repository does not run it. " +
-	"A check that runs and fails is not such a check: fix what it reports or report it as a finding, as your step says."
+const cannotRunRule = "- When repository setup cannot supply a prerequisite (engine, privilege), never install an engine or bypass host limits. Run available parts and every other check individually if the suite stops. In your comment name each partial or missing check, its missing prerequisite and whether CI covers it. Leave it to CI. For a check that ran and failed, fix or report the finding as your step requires."
 
 func TestTheBuiltinStepsLeaveACheckTheHostCannotRunToCI(t *testing.T) {
 	t.Parallel()

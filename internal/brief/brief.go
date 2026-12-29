@@ -7,7 +7,6 @@
 package brief
 
 import (
-	"bytes"
 	_ "embed" // The template is embedded.
 	"fmt"
 	"slices"
@@ -22,39 +21,17 @@ import (
 //go:embed brief.tmpl
 var source string
 
-var tmpl = template.Must(template.New("brief").Funcs(template.FuncMap{"data": data}).Parse(source))
+var tmpl = template.Must(template.New("brief").Funcs(template.FuncMap{"data": data, "remoteRef": remoteRef}).Parse(source))
 
-// Limits of the history in the brief.
 const (
-	// FullResults is how many of the newest results appear in full. Older
-	// results appear in full while they fit into MaxOlderResultChars, and
-	// otherwise shrink to one line.
-	FullResults = 4
-	// MaxOlderResultChars is the total size of the older results that appear
-	// in full.
-	MaxOlderResultChars = 20000
-	// MaxCommentChars cuts one comment of a person and each error text of the
-	// last run. It does not cut an answer of a person.
-	MaxCommentChars = 6000
-	// MaxResultChars cuts one result. It equals the most characters a result
-	// comment may have, so a valid result is never cut.
+	// MaxResultChars is the character limit of the result contract.
 	MaxResultChars = 20000
-	// MaxHumanChars is the total size of the comments of people. The oldest
-	// are left out when it is exceeded. Answers do not count and always stay.
-	MaxHumanChars = 30000
-	// MaxQuestionChars is the total size of the answered questions. A question
-	// is shown whole or not at all.
-	MaxQuestionChars = 30000
-	// MaxDescriptionChars cuts the description.
-	MaxDescriptionChars = 60000
 	// MaxOtherTasks is how many other open tasks of the project the brief lists.
 	MaxOtherTasks = 10
 	// MaxMergedTasks is how many recently merged tasks the brief lists.
 	MaxMergedTasks = 5
 	// MaxTaskTitleChars cuts the title of another task.
 	MaxTaskTitleChars = 120
-	// MaxReports is how many reports of the task the brief shows, the newest.
-	MaxReports = 10
 )
 
 // codeReportedAgain is the code of the system comment that holds the facts of
@@ -71,10 +48,11 @@ type Outcome struct {
 
 // Comment is one comment of the task.
 type Comment struct {
-	ID   uuid.UUID
-	Kind string // comment, result, response or system
-	Code string // the code of a system note
-	User string // the login of the person, for comment and response
+	Finding bool
+	ID      uuid.UUID
+	Kind    string // comment, result, response or system
+	Code    string // the code of a system note
+	User    string // the login of the person, for comment and response
 	// ByOrchestrator marks a comment or answer of the orchestrator, so that an
 	// agent does not take it for one of a person.
 	ByOrchestrator bool
@@ -117,9 +95,11 @@ type Option struct {
 
 // ReturnReason says why a step runs again: another step sent the task back.
 type ReturnReason struct {
-	Automatic bool
-	StepName  string
-	Outcome   string
+	ID             uuid.UUID
+	ByOrchestrator bool
+	Automatic      bool
+	StepName       string
+	Outcome        string
 	// Body is the result or answer that sent the task back.
 	Body string
 	At   time.Time
@@ -227,6 +207,8 @@ func (d *Decisions) HasGlobal() bool {
 
 // Input is what the brief is built from.
 type Input struct {
+	TaskID   uuid.UUID
+	API      bool
 	StepName string
 	StepKey  string
 	// Rules are the rules of the workflow. The brief starts with them.
@@ -317,41 +299,27 @@ type Input struct {
 
 // Build writes the brief.
 func Build(in Input) (string, error) {
-	view := prepare(in)
-	var b bytes.Buffer
-	if err := tmpl.Execute(&b, view); err != nil {
-		return "", fmt.Errorf("build brief: %w", err)
-	}
-	return strings.TrimSpace(b.String()) + "\n", nil
+	out, err := Render(in)
+	return out.Text, err
 }
 
 type view struct {
 	Input
-	Description string
-	Origin      string
-	History     []line
-	Humans      []line
-	Skipped     int
-	IsWork      bool
-	TimeLimit   string
-	Back        *ReturnReason
-	Acted       *acted
-	Outdated    *OutdatedReason
-	// Reported are the newest reports of the task, oldest first.
-	// ReportedLeftOut counts the older ones.
-	Reported        []string
-	ReportedLeftOut int
-	// Asked are the answered rounds that fit, oldest first. Omitted says how
-	// many questions did not.
-	Asked   []round
-	Omitted int
+	Origin            string
+	Findings, Humans  []line
+	History, Reported []string
+	IsWork            bool
+	TimeLimit         string
+	Back              *ReturnReason
+	Acted             *acted
+	Outdated          *OutdatedReason
+	Asked             []round
 }
 
-// acted is a PersonReason cut to its bounds.
+// acted is a PersonReason with its comments.
 type acted struct {
 	PersonReason
-	Bodies  []string
-	LeftOut int
+	Bodies []string
 }
 
 type round struct {
@@ -378,7 +346,7 @@ const (
 	markOlder = " (older than your last result)"
 )
 
-// prepare cuts the history to its bounds.
+// prepare groups comments in write order.
 func prepare(in Input) view {
 	in.Title = oneLine(in.Title)
 	in.StepName = oneLine(in.StepName)
@@ -396,7 +364,7 @@ func prepare(in Input) view {
 	}
 	in.OtherTasks = taskLines(in.OtherTasks)
 	in.RecentlyMerged = taskLines(in.RecentlyMerged)
-	v := view{Input: in, Description: cut(in.Description, MaxDescriptionChars), IsWork: in.ResultSchema != "judgment", TimeLimit: timeLimit(in.TimeoutSeconds)}
+	v := view{Input: in, IsWork: in.ResultSchema != "judgment", TimeLimit: timeLimit(in.TimeoutSeconds)}
 	switch {
 	case in.SuggestionTarget != "" && in.ParentNumber > 0:
 		v.Origin = fmt.Sprintf("Created by an agent as a suggestion for the %s, from task %d.", in.SuggestionTarget, in.ParentNumber)
@@ -421,8 +389,6 @@ func prepare(in Input) view {
 		r := *in.Return
 		r.StepName = oneLine(r.StepName)
 		r.Outcome = oneLine(r.Outcome)
-		r.Body = cut(r.Body, MaxResultChars)
-		r.Repeated = cut(r.Repeated, MaxCommentChars)
 		v.Back = &r
 	}
 
@@ -433,81 +399,71 @@ func prepare(in Input) view {
 	}
 	v.Acted = actedOf(in.Person)
 
-	v.LastError = cut(in.LastError, MaxCommentChars)
-
-	// The time of the last result of this step, to mark the comments of people.
-	var lastResult time.Time
-	hasResult := false
-	for _, c := range in.Comments {
+	seen := map[uuid.UUID]bool{}
+	if v.Back != nil {
+		seen[v.Back.ID] = true
+	}
+	if v.Acted != nil {
+		for _, c := range v.Acted.Comments {
+			seen[c.ID] = true
+		}
+	}
+	delete(seen, uuid.Nil)
+	last := -1
+	for i, c := range in.Comments {
 		if c.Kind == "result" && c.StepKey == in.StepKey {
-			lastResult, hasResult = c.At, true
+			last = i
 		}
 	}
-
-	// Results: the newest appear in full. Older ones do too while they fit into
-	// their budget, and the others are one line each.
-	var results []Comment
-	for _, c := range in.Comments {
-		if c.Kind == "result" {
-			results = append(results, c)
-		}
-	}
-	fullFrom := max(0, len(results)-FullResults)
-	budget := MaxOlderResultChars
-	// From the newest to the oldest, then turned around.
-	for i, c := range slices.Backward(results) {
-		head := headerOf(c)
-		if i < fullFrom {
-			size := utf8.RuneCountInString(c.Body)
-			if size > budget {
-				v.History = append(v.History, line{Header: head + ": " + oneLine(firstLine(c.Body, 120))})
-				continue
+	var research []string
+	for i, c := range slices.Backward(in.Comments) {
+		if seen[c.ID] {
+			if v.Back != nil && v.Back.ID == c.ID {
+				v.History = append(v.History, headerOf(c)+" (see Why this step runs again)")
 			}
-			budget -= size
-		}
-		v.History = append(v.History, line{Header: head, Body: cut(c.Body, MaxResultChars)})
-	}
-	slices.Reverse(v.History)
-
-	// Comments and answers of people. An answer is a decision the agent must
-	// know, so it is complete and always there. Of the other comments the
-	// newest stay when the total is too large.
-	total := 0
-	// From the newest to the oldest, then turned around.
-	for _, c := range slices.Backward(in.Comments) {
-		body := c.Body
-		switch c.Kind {
-		case "response":
-		case "comment":
-			body = cut(body, MaxCommentChars)
-			total += len(body)
-			if total > MaxHumanChars {
-				v.Skipped++
-				continue
-			}
-		default:
 			continue
 		}
-		l := line{Header: headerOf(c), Body: body}
-		if hasResult {
-			l.Mark = markOlder
-			if c.At.After(lastResult) {
-				l.Mark = markNewer
+		l := line{Header: headerOf(c), Body: c.Body}
+		switch c.Kind {
+		case "result":
+			if c.Finding {
+				v.Findings = append(v.Findings, l)
+				continue
+			}
+			entry := l.Header + ": " + oneLine(c.Body)
+			if (in.StepKey == "plan" || in.StepKey == "concept") && c.StepKey == "research" {
+				research = append(research, l.Header+": "+c.Body)
+				continue
+			}
+			if c.Outcome != "blocked" && c.StepKey != in.StepKey && (in.StepKey != "open_pr" || c.StepKey != "implement") {
+				entry = l.Header + ": " + cut(oneLine(c.Body), 160)
+			}
+			v.History = append(v.History, entry)
+		case "comment", "response":
+			if last >= 0 {
+				l.Mark = markOlder
+				if i > last {
+					l.Mark = markNewer
+				}
+			}
+			v.Humans = append(v.Humans, l)
+		case "system":
+			if c.Code == codeReportedAgain {
+				v.Reported = append(v.Reported, c.Body)
 			}
 		}
-		v.Humans = append(v.Humans, l)
 	}
+	v.History = append(research, v.History...)
 	slices.Reverse(v.Humans)
-
-	for _, c := range in.Comments {
-		if c.Kind == "system" && c.Code == codeReportedAgain {
-			v.Reported = append(v.Reported, cut(c.Body, MaxCommentChars))
+	for _, r := range in.Rounds {
+		k := round{At: r.At}
+		for _, q := range r.Questions {
+			k.Questions = append(k.Questions, question{Header: fmt.Sprintf("Question %d (%s), %s:", q.Number, oneLine(q.ID), oneLine(q.Kind)), Body: questionText(q)})
+		}
+		if len(k.Questions) > 0 {
+			v.Asked = append(v.Asked, k)
 		}
 	}
-	if older := len(v.Reported) - MaxReports; older > 0 {
-		v.Reported, v.ReportedLeftOut = v.Reported[older:], older
-	}
-	v.Asked, v.Omitted = fit(in.Rounds)
 	return v
 }
 
@@ -519,25 +475,16 @@ func (a acted) Who() string {
 	return a.Login
 }
 
-// actedOf cuts each comment of a Retry or Move, and leaves out the oldest when
-// all of them together are too large.
+// actedOf keeps the complete explanation of a Retry or Move.
 func actedOf(p *PersonReason) *acted {
 	if p == nil {
 		return nil
 	}
 	a := &acted{PersonReason: *p}
 	a.Login, a.StepName = oneLine(a.Login), oneLine(a.StepName)
-	total := 0
-	for _, c := range slices.Backward(p.Comments) {
-		body := cut(c.Body, MaxCommentChars)
-		total += len(body)
-		if total > MaxHumanChars {
-			a.LeftOut++
-			continue
-		}
-		a.Bodies = append(a.Bodies, body)
+	for _, c := range p.Comments {
+		a.Bodies = append(a.Bodies, c.Body)
 	}
-	slices.Reverse(a.Bodies)
 	return a
 }
 
@@ -555,34 +502,6 @@ func timeLimit(seconds int) string {
 		return "1 " + unit
 	}
 	return fmt.Sprintf("%d %ss", n, unit)
-}
-
-// fit returns the questions that fit into MaxQuestionChars. It fills from the
-// newest round, inside a round from the first question on, and stops at the
-// first question that does not fit. It returns the rounds oldest first and the
-// number of questions it left out.
-func fit(rounds []Round) (kept []round, omitted int) {
-	total := 0
-	for _, r := range slices.Backward(rounds) {
-		k := round{At: r.At}
-		for _, q := range r.Questions {
-			body := questionText(q)
-			// After the first question that does not fit, the total stays
-			// over the limit, so every later one is left out too.
-			total += len(body)
-			if total > MaxQuestionChars {
-				omitted++
-				continue
-			}
-			header := fmt.Sprintf("Question %d (%s), %s:", q.Number, oneLine(q.ID), oneLine(q.Kind))
-			k.Questions = append(k.Questions, question{Header: header, Body: body})
-		}
-		if len(k.Questions) > 0 {
-			kept = append(kept, k)
-		}
-	}
-	slices.Reverse(kept)
-	return kept, omitted
 }
 
 // questionText writes what a question asked: the title, the body, the options
@@ -675,15 +594,6 @@ func headerOf(c Comment) string {
 // so a text that is data cannot start a line of the brief.
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-func firstLine(s string, limit int) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		s = s[:i]
-	}
-	return cut(s, limit)
-}
-
-// cut shortens s to limit characters (runes) and marks the cut.
 func cut(s string, limit int) string {
 	if utf8.RuneCountInString(s) <= limit {
 		return s
@@ -731,4 +641,9 @@ func data(s string) string {
 		i += n
 	}
 	return b.String()
+}
+
+// remoteRef quotes branch names for the shell commands in the review range.
+func remoteRef(branch string) string {
+	return "'origin/" + strings.ReplaceAll(branch, "'", "'\\''") + "'"
 }

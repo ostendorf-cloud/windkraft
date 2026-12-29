@@ -14,6 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/ostendorf-cloud/windkraft/internal/brief"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
@@ -366,4 +367,37 @@ windkraft_rework_rounds_total{reason="red_check"} 0
 	// A reason the list lacks makes no series of its own.
 	d.TaskReturned("0199c0de-0000-7000-8000-000000000000")
 	compare(want(1, 1))
+}
+
+func TestBriefMetrics(t *testing.T) {
+	t.Parallel()
+	d := metrics.NewDomain(nil)
+	reg := prometheus.NewRegistry()
+	reg.MustRegister(histogramsOnly{d})
+	d.BriefBuilt(31000, []brief.Overrun{{Section: "people"}, {Section: "unknown"}})
+	fs, err := reg.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var histogram, counter bool
+	for _, f := range fs {
+		switch f.GetName() {
+		case "windkraft_brief_bytes":
+			h := f.Metric[0].Histogram
+			for _, b := range h.Bucket {
+				if b.GetUpperBound() == 31000 {
+					histogram = h.GetSampleCount() == 1 && b.GetCumulativeCount() == 1
+				}
+			}
+		case "windkraft_brief_budget_overruns_total":
+			for _, m := range f.Metric {
+				if m.Label[0].GetValue() == "people" {
+					counter = len(f.Metric) == 7 && m.Counter.GetValue() == 1
+				}
+			}
+		}
+	}
+	if !counter || !histogram {
+		t.Fatalf("counter %v, histogram %v", counter, histogram)
+	}
 }
