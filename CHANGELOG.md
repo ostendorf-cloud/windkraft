@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.16.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.15.0...v0.16.0) (2026-12-28)
+
+### Features
+
+- **auth:** limit personal tokens to reads or task creation ([#550](https://github.com/ostendorf-cloud/windkraft/pull/550))
+
+### Bug Fixes
+
+- **scheduler:** end a limit pause when quota returns early ([#549](https://github.com/ostendorf-cloud/windkraft/pull/549))
+- **landing:** place documentation beside the product name ([#547](https://github.com/ostendorf-cloud/windkraft/pull/547))
+
 ## [v0.15.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.14.0...v0.15.0) (2026-12-28)
 
 ### Features
