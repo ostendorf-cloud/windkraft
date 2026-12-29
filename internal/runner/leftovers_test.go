@@ -73,13 +73,10 @@ func alive(pid int) bool {
 
 // startLinger starts the fake agent as a process of its own session that carries the marker of a run.
 // The test ends it when it ends, also when it fails.
-func startLinger(t *testing.T, runID uuid.UUID, ignoreTerm bool) int {
+func startLinger(t *testing.T, runID uuid.UUID) int {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), testutil.BuildTool(t, "fakeagent"), "linger") //nolint:gosec // the fake agent of the test
 	cmd.Env = append(os.Environ(), agent.EnvRunMarker+"="+runID.String())
-	if ignoreTerm {
-		cmd.Env = append(cmd.Env, "FAKE_LINGER_IGNORE_TERM=1")
-	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -125,7 +122,7 @@ func pidLines(log string, pid int) []string {
 
 func TestLeftoverOfARunEndsWithItsResult(t *testing.T) {
 	g, logs, dir := leftoverRig(t, "detach")
-	other := startLinger(t, uuid.New(), false)
+	other := startLinger(t, uuid.New())
 	_, fin := runOne(t, g, "mode=ok\n")
 	if fin.Result == nil || fin.Error != nil {
 		t.Fatalf("finished = %+v", fin)
@@ -206,7 +203,7 @@ func TestLeftoverEndsAfterAStopAndATimeout(t *testing.T) {
 				t.Helper()
 				start := newStart("mode=ok\n", func(s *wire.Start) { s.TimeoutSecs = 1 })
 				// The deadline tests cleanup, independently of how soon the agent is scheduled.
-				pid := startLinger(t, start.RunID, false)
+				pid := startLinger(t, start.RunID)
 				g.srv.send(start)
 				return start.RunID, pid
 			},
@@ -242,8 +239,8 @@ func TestLeftoverOfARunBeforeARestartEnds(t *testing.T) {
 	if _, err := g.ws.PrepareScratch(uuid.New(), runID, "brief"); err != nil {
 		t.Fatal(err)
 	}
-	mine := startLinger(t, runID, false)
-	unknown := startLinger(t, uuid.New(), false)
+	mine := startLinger(t, runID)
+	unknown := startLinger(t, uuid.New())
 	g.start()
 	g.srv.waitFinished(runID, 1)
 	if alive(mine) {
