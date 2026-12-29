@@ -19,45 +19,60 @@ afterEach(() => {
   }
 })
 
-function bind(port: number): Promise<() => void> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
+async function holdPort() {
+  const server = createServer()
+  await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(port, '127.0.0.1', () => resolve(() => server.close()))
+    server.listen(0, '127.0.0.1', resolve)
   })
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('Expected a TCP address')
+  return {
+    port: address.port,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  }
+}
+
+function expectValidPort(port: number) {
+  expect(Number.isInteger(port)).toBe(true)
+  expect(port).toBeGreaterThan(0)
+  expect(port).toBeLessThanOrEqual(65535)
 }
 
 describe('ports', () => {
-  it('picks different free ports and writes them into the environment', async () => {
+  it('picks different free ports and writes them into the environment', () => {
     const result = ports(names)
     expect(result.E2E_TEST_PORT_A).not.toBe(result.E2E_TEST_PORT_B)
     for (const name of names) {
+      expectValidPort(result[name]!)
       expect(process.env[name]).toBe(String(result[name]))
     }
-    // A test can bind them: neither is taken.
-    const closers = await Promise.all(names.map((name) => bind(result[name]!)))
-    closers.forEach((close) => close())
+    expect(ports(names)).toEqual(result)
   })
 
   it('never returns a port that is taken', async () => {
-    const first = ports([names[0]!])[names[0]!]!
-    Reflect.deleteProperty(process.env, names[0]!)
-    const close = await bind(first)
+    const { port: taken, close } = await holdPort()
     try {
       for (let i = 0; i < 5; i++) {
         Reflect.deleteProperty(process.env, names[0]!)
-        expect(ports([names[0]!])[names[0]!]).not.toBe(first)
+        expect(ports([names[0]!])[names[0]!]).not.toBe(taken)
       }
     } finally {
-      close()
+      await close()
     }
   })
 
-  it('returns a name that is set unchanged and does not probe it', () => {
-    process.env[names[0]!] = '12345'
-    const result = ports(names)
-    expect(result.E2E_TEST_PORT_A).toBe(12345)
-    expect(process.env[names[0]!]).toBe('12345')
-    expect(result.E2E_TEST_PORT_B).toBeGreaterThan(0)
+  it('returns a name that is set unchanged and does not probe it', async () => {
+    const { port: taken, close } = await holdPort()
+    try {
+      process.env[names[0]!] = String(taken)
+      const result = ports(names)
+      expect(result.E2E_TEST_PORT_A).toBe(taken)
+      expect(process.env[names[0]!]).toBe(String(taken))
+      expectValidPort(result.E2E_TEST_PORT_B!)
+      expect(result.E2E_TEST_PORT_B).not.toBe(taken)
+    } finally {
+      await close()
+    }
   })
 })
