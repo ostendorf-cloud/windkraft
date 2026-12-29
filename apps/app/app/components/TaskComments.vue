@@ -104,8 +104,14 @@ async function submit() {
           </p>
           <template v-if="view(comment).key">
             <p>{{ t(view(comment).key!) }}</p>
+            <p
+              v-if="comment.code === 'pre_review_return'"
+              class="wrap-anywhere whitespace-pre-wrap text-muted-foreground"
+            >
+              {{ comment.body }}
+            </p>
             <MarkdownText
-              v-if="view(comment).detail"
+              v-else-if="view(comment).detail"
               :source="view(comment).detail!"
               class="text-muted-foreground"
             />

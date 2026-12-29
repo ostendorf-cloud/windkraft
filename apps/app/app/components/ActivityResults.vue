@@ -206,6 +206,10 @@ const findingRows = computed(() => {
         <UiCardDescription>{{ t('activity.results.returns.text') }}</UiCardDescription>
       </UiCardHeader>
       <UiCardContent>
+        <p class="mb-3 wrap-anywhere">
+          {{ t('activity.results.automaticReturns') }} ·
+          {{ format.number(results.totals.automatic_returns ?? 0) }}
+        </p>
         <StatisticsTable
           :caption="t('activity.results.returns.caption')"
           :name-header="groupLabel"

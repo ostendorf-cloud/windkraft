@@ -66,7 +66,7 @@
     },
     "merge": {
       "title": "It is checked and merged",
-      "text": "A review, a security review and CI run before the merge. A setting keeps both reviews off the model family that wrote the change."
+      "text": "Windkraft catches merge conflicts and duplicate file numbers before you pay for a review. A review, a security review and CI run before the merge. A setting keeps both reviews off the model family that wrote the change."
     },
     "planned": "Release, deployment and a check of the live function are planned. Today the flow ends at the merged pull request.",
     "stepsTitle": "What each build task runs through"

@@ -358,6 +358,7 @@
       "branch_kept": "Das Ergebnis hat einen Branch-Namen vorgeschlagen. Weil der Branch schon auf dem Remote liegt, behält er seinen Namen.",
       "approval_kept": "Der Schritt läuft nicht erneut und seine Freigabe gilt weiter, weil der von Hand geschriebene Teil der Änderung gleich geblieben ist.",
       "approval_outdated": "Nach der Freigabe hat sich der von Hand geschriebene Teil der Änderung oder eine Zeile daneben geändert. Dafür genügt schon eine geänderte Zeile aus dem Standard-Branch. Oder der Vergleich war nicht möglich. Die Änderung wird deshalb erneut geprüft.",
+      "pre_review_return": "Windkraft hat die Aufgabe vor dem Review automatisch zurückgegeben.",
       "conflict_return": "Die Aufgabe wurde zurückgegeben, weil ihr Branch mit dem Standard-Branch in Konflikt steht. Für die Schritte, die jetzt erneut laufen, wird kein Besuch gezählt. Bisherige Rückgaben ohne gezählten Besuch:",
       "unchanged_return": "Die Änderung der Aufgabe ist dieselbe wie bei der letzten Prüfung. Deshalb wird auch für die Schritte, die jetzt erneut laufen, kein Besuch gezählt. Bisherige Rückgaben ohne gezählten Besuch:",
       "runner_deleted": "Der Runner der Aufgabe wurde gelöscht. Die Aufgabe läuft auf einem anderen Runner weiter.",
@@ -2465,6 +2466,7 @@
         "text": "Wie oft ein Agent- oder Prüfschritt eine Aufgabe an einen früheren Schritt zurückgegeben hat und aus welchem Grund. „Konflikt“ bedeutet, dass nur verlangt war, auf den Standard-Branch zu rebasen oder einen Konflikt mit ihm zu lösen.",
         "caption": "Rückgaben nach Grund"
       },
+      "automaticReturns": "Automatische Rückgaben vor dem Review",
       "allReturns": "Alle Rückgaben",
       "returnReason": {
         "finding": "Befund",
