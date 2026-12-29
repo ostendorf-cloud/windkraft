@@ -38,6 +38,10 @@ func (w *Workspace) ownTip(ctx context.Context, repoDir string, m meta, hadMeta 
 	if tip == m.RemoteTip && w.lastPush(ctx, repoDir, remote) == m.LastPush {
 		return true
 	}
+	return w.updatedByPush(ctx, repoDir, remote, tip)
+}
+
+func (w *Workspace) updatedByPush(ctx context.Context, repoDir, remote, tip string) bool {
 	out, err := w.gitOutput(ctx, gitQuickTimeout, repoDir, "log", "--walk-reflogs", "--max-count=1", "--format=%H %gs", remote, "--")
 	return err == nil && strings.TrimSpace(out) == tip+" update by push"
 }

@@ -588,7 +588,7 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	meta, haveMeta := readRunMeta(run.log, ref.Dir)
 	if meta.PushState == nil {
 		// Earlier runners kept the prepared tip only in the task metadata.
-		meta.PushState = &pushState{Expected: r.o.Workspace.RecordedTip(ref.TaskID, run.branch)}
+		meta.PushState = &pushState{Expected: r.o.Workspace.RecordedTip(ctx, ref.TaskID, run.branch)}
 	}
 	run.lease = meta.Lease
 	run.mu.Lock()

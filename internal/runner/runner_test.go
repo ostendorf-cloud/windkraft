@@ -988,11 +988,12 @@ func TestResumeFallsBackToAFreshSession(t *testing.T) {
 }
 
 func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
-	t.Run("new", func(t *testing.T) { restartWithResult(t, false) })
-	t.Run("owned", func(t *testing.T) { restartWithResult(t, true) })
+	t.Run("new", func(t *testing.T) { restartWithResult(t, false, false) })
+	t.Run("owned", func(t *testing.T) { restartWithResult(t, true, false) })
+	t.Run("direct push", func(t *testing.T) { restartWithResult(t, false, true) })
 }
 
-func restartWithResult(t *testing.T, owned bool) {
+func restartWithResult(t *testing.T, owned, direct bool) {
 	t.Helper()
 	t.Parallel()
 	g := newRig(t)
@@ -1005,6 +1006,10 @@ func restartWithResult(t *testing.T, owned bool) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if direct {
+		g.git(prep.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: direct push")
+		g.git(prep.Worktree, "push", "origin", "HEAD")
 	}
 	g.git(prep.Worktree, "commit", "--quiet", "--allow-empty", "-m", "feat: before the restart")
 	if err := os.WriteFile(prep.ResultFile, []byte(`{"outcome":"done","comment":"c"}`), 0o600); err != nil {

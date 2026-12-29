@@ -1442,8 +1442,9 @@ func (w *Workspace) OriginTip(ctx context.Context, taskID uuid.UUID, branch stri
 	return fields[0], nil
 }
 
-// RecordedTip returns the remote tip saved at preparation, before any agent fetch.
-func (w *Workspace) RecordedTip(taskID uuid.UUID, branch string) string {
+// RecordedTip recovers the prepared tip for runs from before push confirmation.
+// Only a push from the same clone can replace it. A fetch alone cannot.
+func (w *Workspace) RecordedTip(ctx context.Context, taskID uuid.UUID, branch string) string {
 	dir, err := w.TaskDir(taskID)
 	if err != nil || branch == "" {
 		return ""
@@ -1451,6 +1452,13 @@ func (w *Workspace) RecordedTip(taskID uuid.UUID, branch string) string {
 	m, ok := w.readMeta(dir)
 	if !ok || m.recordedBranch() != branch {
 		return ""
+	}
+	clone := filepath.Join(dir, "worktree")
+	remote := "refs/remotes/origin/" + branch
+	if isClone(clone) {
+		if tip, err := w.revParse(ctx, clone, remote); err == nil && w.updatedByPush(ctx, clone, remote, tip) {
+			return tip
+		}
 	}
 	return m.RemoteTip
 }
