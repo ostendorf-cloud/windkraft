@@ -24,11 +24,7 @@ func TitleProblem(title string) string {
 }
 
 // PullRequestTitle reads the title of a pull request with gh.
-func (c *Checker) PullRequestTitle(ctx context.Context, rawURL, repositoryURL string) (string, error) {
-	pr, err := ParsePullRequest(rawURL, repositoryURL)
-	if err != nil {
-		return "", err
-	}
+func (c *Checker) PullRequestTitle(ctx context.Context, pr PullRequest) (string, error) {
 	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "title")
 	if err != nil {
 		return "", err

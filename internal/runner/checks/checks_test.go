@@ -1892,3 +1892,50 @@ func TestOSExecTimeoutKeepsPlaywrightBrowsersForMise(t *testing.T) {
 		t.Fatalf("mise install = %+v, %v, want 1 on stdout", out, err)
 	}
 }
+
+func TestResolvePullRequest(t *testing.T) {
+	const renamed = "https://github.com/example/store/pull/42"
+	const lookup = "could not check whether the pull request is in the repository of the project"
+	id := step{Stdout: "123\n"}
+	for _, tt := range []struct {
+		name, url string
+		replies   []step
+		problem   string
+	}{
+		{"same", prURL, nil, ""},
+		{"rename", renamed, []step{id, id}, ""},
+		{"transfer", "https://github.com/other/shop/pull/42", []step{id, id}, ""},
+		{"foreign", renamed, []step{id, {Stdout: "456"}}, checks.ErrOtherRepository.Error()},
+		{"project unavailable", renamed, []step{notFound}, lookup},
+		{"other unavailable", renamed, []step{id, notFound}, lookup},
+		{"invalid ID", renamed, []step{{Stdout: "null"}}, lookup},
+		{"zero", renamed, []step{id, {Stdout: "0"}}, lookup},
+		{"invalid URL", renamed + "?x", nil, "pull request URL"},
+		{"dots", "https://github.com/example/../pull/42", nil, "invalid name"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := fakeGH(t, script{Repo: tt.replies}, true)
+			pr, err := newChecker().ResolvePullRequest(t.Context(), tt.url, repoURL)
+			if tt.problem == "" {
+				if err != nil || pr.URL() != prURL {
+					t.Fatalf("got %+v, %v", pr, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tt.problem) || errors.Is(err, checks.ErrOtherRepository) != (tt.name == "foreign") {
+				t.Fatalf("got %v, want %s", err, tt.problem)
+			}
+			got := calls(t, dir)
+			if len(got) != len(tt.replies) {
+				t.Fatalf("calls: %v", got)
+			}
+			for i, call := range got {
+				path := "repos/example/shop"
+				if i == 1 {
+					path = "repos/" + strings.TrimSuffix(strings.TrimPrefix(tt.url, "https://github.com/"), "/pull/42")
+				}
+				if !slices.Equal(call, []string{"api", path, "--jq", ".id"}) {
+					t.Errorf("unexpected call %v", call)
+				}
+			}
+		})
+	}
+}
