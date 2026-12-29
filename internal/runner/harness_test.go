@@ -483,15 +483,20 @@ var setRunnerToken = sync.OnceValue(func() error {
 
 func newRig(t *testing.T, opts ...rigOption) *rig {
 	t.Helper()
+	return newRigAt(t, shortDir(t), opts...)
+}
+
+func newRigAt(t *testing.T, root string, opts ...rigOption) *rig {
+	t.Helper()
 	remote, env := testutil.GitRemoteEnv(t, "example", "shop")
 	if err := setRunnerToken(); err != nil {
 		t.Fatal(err)
 	}
-	ws, err := workspace.New(shortDir(t))
+	ws, err := workspace.New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &rig{t: t, srv: newServer(t), remote: remote, env: env}
+	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote, env: env}
 	o := runner.Options{
 		Home:       t.TempDir(),
 		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
@@ -511,8 +516,6 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	for _, opt := range opts {
 		opt(&o)
 	}
-	ws = o.Workspace
-	g.ws = ws
 	// Read the environment on each call so serial tests can still set variables.
 	home := o.Home
 	ws.Environ = func() []string {

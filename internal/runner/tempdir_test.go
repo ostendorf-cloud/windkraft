@@ -15,9 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 // tempDirOf is where the temporary folder of a run of the rig belongs.
@@ -148,11 +146,7 @@ func TestLeftoverTemporaryFoldersGoAtTheStartAndBeforeARun(t *testing.T) {
 }
 
 func TestDirectPushWithLongWorkDirectory(t *testing.T) {
-	ws, err := workspace.New(filepath.Join(t.TempDir(), strings.Repeat("w", 125)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	g := newRig(t, func(o *runner.Options) { o.Workspace = ws })
+	g := newRigAt(t, filepath.Join(t.TempDir(), strings.Repeat("w", 125)))
 	start, fin := runOne(t, g, "mode=direct_push\n")
 	got := g.srv.confirmsOf(start.TaskID)
 	if fin.Error != nil || fin.Result == nil || len(got) != 1 || fin.VerifiedPush != got[0].Commit {
