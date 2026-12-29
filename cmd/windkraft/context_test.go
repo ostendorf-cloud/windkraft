@@ -303,7 +303,7 @@ func TestContextCreateFromFile(t *testing.T) {
 	for _, kind := range []string{"pipe", "file", "closed"} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
-			env, dir := configHome(t)
+
 			var in *os.File
 			if kind == "pipe" {
 				r, w, err := os.Pipe()
@@ -333,22 +333,34 @@ func TestContextCreateFromFile(t *testing.T) {
 			} else {
 				t.Cleanup(func() { _ = in.Close() })
 			}
-			var out, stderr bytes.Buffer
-			lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
-			code := execute(t.Context(), []string{"context", "create", "prod", "--server", "https://api.example.com"}, in, &out, &stderr, lookup)
-			if strings.Contains(stderr.String(), "Token: ") || strings.Contains(out.String()+stderr.String(), secret) {
-				t.Error("unexpected prompt or token in output")
-			}
-			path := filepath.Join(dir, "tokens", "prod")
-			if kind == "closed" {
-				if code != exitFailed || !strings.Contains(stderr.String(), "prepare terminal for token input") || exists(t, path) {
-					t.Error("expected terminal inspection to fail before reading")
-				}
-				return
-			}
-			if code != 0 || read(t, path) != secret+"\n" {
-				t.Errorf("exit %d, expected saved token", code)
-			}
+			checkContextInput(t, in, kind)
 		})
+	}
+}
+
+func checkContextInput(t *testing.T, in *os.File, kind string) {
+	t.Helper()
+	env, dir := configHome(t)
+	var out, stderr bytes.Buffer
+	lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+	code := execute(t.Context(), []string{"context", "create", "prod", "--server", "https://api.example.com"}, in, &out, &stderr, lookup)
+	if strings.Contains(stderr.String(), "Token: ") || strings.Contains(out.String()+stderr.String(), secret) {
+		t.Error("unexpected prompt or token in output")
+	}
+	path := filepath.Join(dir, "tokens", "prod")
+	if kind == "closed" {
+		if code != exitFailed || !strings.Contains(stderr.String(), "prepare terminal for token input") || exists(t, path) {
+			t.Error("expected terminal inspection to fail before reading")
+		}
+		return
+	}
+	if kind == "null" {
+		if code != exitUsage || !strings.Contains(stderr.String(), "the token is empty") || exists(t, path) {
+			t.Error("expected empty input without a token file")
+		}
+		return
+	}
+	if code != 0 || read(t, path) != secret+"\n" {
+		t.Errorf("exit %d, expected saved token", code)
 	}
 }

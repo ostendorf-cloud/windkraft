@@ -7,6 +7,7 @@ package main
 import (
 	"errors"
 	"os"
+	"runtime"
 
 	"golang.org/x/sys/unix"
 )
@@ -15,7 +16,9 @@ import (
 func hideInput(f *os.File) (func() error, error) {
 	fd := int(f.Fd()) //nolint:gosec // A file descriptor fits an int.
 	state, err := unix.IoctlGetTermios(fd, getTermios)
-	if errors.Is(err, unix.ENOTTY) {
+	// Darwin also reports EOPNOTSUPP for sockets and ENODEV for /dev/null.
+	if errors.Is(err, unix.ENOTTY) || (runtime.GOOS == "darwin" &&
+		(errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.ENODEV))) {
 		return nil, nil
 	}
 	if err != nil {

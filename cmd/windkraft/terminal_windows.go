@@ -8,6 +8,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// hideInput treats only disks and pipes as redirected input. A failed
+// console probe on a character device cannot rule out a terminal.
 func hideInput(f *os.File) (func() error, error) {
 	handle := windows.Handle(f.Fd())
 	kind, err := windows.GetFileType(handle)
