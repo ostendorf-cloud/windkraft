@@ -1,0 +1,4 @@
+{"type": "item.started", "item": {"id": "short", "type": "command_execution", "command": "bash -lc 'printf hello'", "aggregated_output": "", "exit_code": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "short", "type": "command_execution", "command": "bash -lc 'printf hello'", "aggregated_output": "hello", "exit_code": 0, "status": "completed"}}
+{"type": "item.started", "item": {"id": "long", "type": "command_execution", "command": "bash -lc 'seq 1 200000'", "aggregated_output": "", "exit_code": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "long", "type": "command_execution", "command": "bash -lc 'seq 1 200000'", "aggregated_output": "1\n2\n3\n4\n\n... 240319 bytes omitted ...\n200000\n", "exit_code": 0, "status": "completed"}}

@@ -96,14 +96,17 @@ func (c Codex) HeadlessCommand(spec Spec) (Command, error) {
 	return Command{Path: c.Binary, Args: args}, nil
 }
 
+var omittedBytes = regexp.MustCompile(`\n\.\.\. [0-9]+ bytes omitted \.\.\.\n`)
+
 // codexEvent is one line of `codex exec --json`: the fields the runner reads.
 type codexEvent struct {
 	Type     string `json:"type"`
 	ThreadID string `json:"thread_id"`
 	Item     *struct {
-		ID      string `json:"id"`
-		Type    string `json:"type"`
-		Command string `json:"command"`
+		ID      string  `json:"id"`
+		Type    string  `json:"type"`
+		Command string  `json:"command"`
+		Output  *string `json:"aggregated_output"`
 	} `json:"item"`
 	Usage *struct {
 		InputTokens       int64 `json:"input_tokens"`
@@ -150,7 +153,16 @@ func (Codex) ReadEvent(line []byte, now time.Time) Event {
 			return Event{}
 		}
 		if e.Type == "item.completed" {
-			return Event{CommandEnded: e.Item.ID}
+			event := Event{CommandEnded: e.Item.ID}
+			if output := e.Item.Output; output != nil {
+				n := int64(len(*output))
+				if marker := omittedBytes.FindStringIndex(*output); marker != nil {
+					event.CommandTruncated = true
+					n -= int64(marker[1] - marker[0])
+				}
+				event.CommandBytes = &n
+			}
+			return event
 		}
 		return Event{CommandStarted: &OpenCommand{ID: e.Item.ID, Line: e.Item.Command}}
 	case "turn.completed":

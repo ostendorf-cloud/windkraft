@@ -115,3 +115,31 @@ func TestCodexReadsTheOpenCommands(t *testing.T) {
 		t.Fatalf("got %+v %v", command, err)
 	}
 }
+
+// Codex 0.179.0 returned 524288 bytes from each end of the 1288895-byte
+// sequence. The fixture keeps eight and seven bytes around the original marker.
+func TestCodexCommandOutput(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("testdata/codex/commands.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	for i, want := range []int64{5, 15} {
+		start := agent.Codex{}.ReadEvent([]byte(lines[2*i]), time.Time{})
+		end := agent.Codex{}.ReadEvent([]byte(lines[2*i+1]), time.Time{})
+		if start.CommandStarted == nil || start.CommandStarted.ID != end.CommandEnded || end.CommandBytes == nil || *end.CommandBytes != want || end.CommandTruncated != (i == 1) {
+			t.Errorf("pair %d: %+v", i, end)
+		}
+	}
+	for _, raw := range []string{`{}`, `{"aggregated_output":""}`} {
+		line := `{"type":"item.completed","item":{"id":"a","type":"command_execution",` + raw[1:]
+		if raw == "{}" {
+			line = strings.TrimSuffix(line, ",}") + "}"
+		}
+		ev := agent.Codex{}.ReadEvent([]byte(line+"}"), time.Time{})
+		if ev.CommandEnded != "a" || (ev.CommandBytes == nil) != (raw == "{}") {
+			t.Errorf("output for %s", raw)
+		}
+	}
+}
