@@ -1,7 +1,7 @@
 {{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
 {{- /*
-The static site components: the file server of the app image in the mode `site`, one image, one host and one
-Deployment each. They share the named templates of `_site.tpl`. To add a site component, add its block of values
+The documentation and landing page each use their own static-server image and
+Deployment. They share the named templates of `_site.tpl`. To add a site component, add its block of values
 with the keys of `docs`, its schema entry and its name to this list and to `windkraft.site.enabled`.
 */}}
 {{- range $component := list "docs" "landing" }}

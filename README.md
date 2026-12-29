@@ -45,15 +45,16 @@ When you want a hosted service and nothing to run, the Copilot cloud agent or Cl
 - A GitHub OAuth App for the sign-in. Windkraft has no passwords.
 - A host or a Kubernetes pod for each runner. A host runs Linux or macOS, with `git`, the GitHub CLI `gh` and the CLI of Claude Code, the default, or Codex, each logged in as the user who runs the runner. See [Agent programs](https://docs.windkraft.dev/reference/agent-programs).
 
-The agent runs without permission prompts, on Linux in a box away from the logins of the runner, on macOS with the rights of the runner user. Read the [security model](https://docs.windkraft.dev/concepts/security-model) before you give a runner access to real repositories.
+The agent runs without permission prompts, in a bubblewrap box on Linux hosts with user namespaces. On macOS agents run with the rights of the runner user. The runner chart allows runs without a box by default, so agents can read the credentials in the pod. Read the [security model](https://docs.windkraft.dev/concepts/security-model) before you give a runner access to real repositories.
 
 ## 🚀 Quick start
 
-Create the Secrets and `values.yaml` as the [quick start guide](https://docs.windkraft.dev/getting-started/quick-start) shows. Then install the server and the runner:
+Create the Secrets and `values.yaml` as the [quick start guide](https://docs.windkraft.dev/getting-started/quick-start) shows. Replace `<version>` with the stable chart version without the leading `v`. The Homebrew command installs the latest stable runner.
 
 ```sh
 helm install windkraft oci://ghcr.io/ostendorf-cloud/charts/windkraft \
-  --version <version> --namespace windkraft --values values.yaml
+  --version <version> --namespace windkraft --values values.yaml --wait --wait-for-jobs
+helm test windkraft --namespace windkraft
 brew install ostendorf-cloud/tap/windkraft-runner
 ```
 

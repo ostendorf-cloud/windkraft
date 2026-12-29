@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )
@@ -224,7 +225,7 @@ func flagDocumented(page []string, path []string, flag string) bool {
 func TestEveryFlagIsDocumentedAtItsCommand(t *testing.T) {
 	t.Parallel()
 	for page := range referencePages {
-		lines := strings.Split(string(readRepositoryFile(t, page)), "\n")
+		lines := section(t, page, referencePages[page])
 		for _, c := range documented((&app{}).command()) {
 			c.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
 				if f.Hidden || f.Name == "help" {
@@ -238,8 +239,95 @@ func TestEveryFlagIsDocumentedAtItsCommand(t *testing.T) {
 	}
 }
 
+func TestFlagIndexMatchesCommandDefaults(t *testing.T) {
+	t.Parallel()
+	want := make(map[string]string)
+	for _, c := range documented((&app{}).command()) {
+		c.LocalNonPersistentFlags().VisitAll(func(f *pflag.Flag) {
+			if f.Hidden || f.Name == "help" {
+				return
+			}
+			value := f.DefValue
+			if value == "[]" {
+				value = ""
+			}
+			want[strings.Join(words(c), " ")+" --"+f.Name] = value
+		})
+	}
+	for page, heading := range map[string]string{
+		"docs/04.reference/8.cli.md":    "## Flags by name",
+		"docs/de/04.reference/8.cli.md": "## Flags nach Namen",
+	} {
+		got := make(map[string]string)
+		for _, row := range rows(section(t, page, heading)) {
+			cells := strings.Split(strings.Trim(row, "| "), " | ")
+			if len(cells) != 5 {
+				t.Fatalf("%s: expected five cells in %s", page, row)
+			}
+			flag := strings.Trim(cells[0], "`")
+			if cells[2] == "" || !hasWords(strings.Trim(cells[4], "`"), flag) {
+				t.Errorf("%s: missing type or example for %s", page, flag)
+			}
+			value := strings.Trim(cells[3], "`")
+			if value == "none" || value == "keiner" {
+				value = ""
+			}
+			for _, command := range codes(cells[1]) {
+				got[command+" "+flag] = value
+			}
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s: flag defaults (-command +index):\n%s", page, diff)
+		}
+	}
+}
+
 // runsItself tells whether a command with subcommands does something of its
 // own, not only print its help.
 func runsItself(c *cobra.Command) bool {
 	return c.Runnable() && reflect.ValueOf(c.RunE).Pointer() != reflect.ValueOf(helpRun).Pointer()
+}
+
+func TestGlobalFlagSettings(t *testing.T) {
+	t.Parallel()
+	root := (&app{}).command()
+	root.InitDefaultHelpFlag()
+	root.InitDefaultVersionFlag()
+	want := make(map[string]string)
+	root.LocalFlags().VisitAll(func(f *pflag.Flag) {
+		if f.Hidden {
+			return
+		}
+		name := "--" + f.Name
+		if f.Shorthand != "" {
+			name += ", -" + f.Shorthand
+		}
+		want[name] = f.DefValue
+	})
+	for page, heading := range map[string]string{
+		"docs/04.reference/8.cli.md":    "## Settings",
+		"docs/de/04.reference/8.cli.md": "## Einstellungen",
+	} {
+		got := make(map[string]string)
+		for _, row := range rows(section(t, page, heading)) {
+			cells := strings.Split(strings.Trim(row, "| "), " | ")
+			if len(cells) != 6 || !strings.HasPrefix(cells[1], "`--") {
+				continue
+			}
+			name := strings.ReplaceAll(cells[1], "`", "")
+			flag, _, _ := strings.Cut(name, ",")
+			if cells[3] == "" || !hasWords(strings.Trim(cells[5], "`"), flag) {
+				t.Errorf("%s: missing type or example for %s", page, flag)
+			}
+			value := strings.Trim(cells[4], "`")
+			// An empty context flag leaves the choice to the environment or config.
+			if value == "none" || value == "keiner" || (flag == "--context" && (value == "current context" || value == "aktueller Kontext")) {
+				value = ""
+			}
+			got[name] = value
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s: global flag defaults (-command +settings):\n%s", page, diff)
+		}
+	}
 }

@@ -11,7 +11,7 @@ The commit hook needs `python3` on the path.
 
 ## Run it locally
 
-You need a container engine, `git`, the GitHub CLI `gh` (logged in) and the Claude Code CLI (logged in) for a real run. The server needs PostgreSQL 18 or newer. Compose runs it.
+You need a container engine, `git`, the GitHub CLI `gh` (logged in) and the Claude Code CLI (logged in) for a real run. On Linux the runner needs bubblewrap and user namespaces for the runner user. See [Prepare the host](docs/02.guides/3.run-a-runner.md#prepare-the-host). The server needs PostgreSQL 18 or newer. Compose runs it.
 
 ```sh
 mise install
@@ -99,7 +99,7 @@ Run `task check:docs-e2e` to test language switches and English links on the sta
 
 `check:host-setup` adds a runner host with its command and runs the operations of the host on a real system (`internal/e2e/hostsetup`, build tag `hostsetup`). The host is Ubuntu 24.04 with systemd and sshd in a privileged container, the server runs in the test process, and the setup uses the real downloads of the agent programs and of `gh`. The runner is the one of the checked-out code: the test builds it and puts it where the script of the command expects it, so server and runner are of one version. It runs the command, checks the host, sets it up with every agent program, waits until the runner is connected and sets it up again. The second setup must write no file: the test compares inode, time, mode and owner of the files the setup writes before and after it. After the first setup a login with a key must work and a login with a password must not. Then it updates the host and removes the runner. It needs a container engine that may run a privileged container, PostgreSQL through Compose and network access. The setup logs `gh` in with `GITHUB_TOKEN`. Without that variable the check of the runner must fail with `gh is not logged in`, and the start of the service is not tested. When `CI` is set, the variable is required. Run it alone with `task check:host-setup`.
 
-An outage of an apt repository or of a download fails the job `host-setup` without a fault in the pull request. The script of a real host downloads the runner of the server's release from GitHub, which the job does not do: a unit test in `internal/hosts` holds that address and the file name, and `tests/test_release.py` the names and checksum files a release builds.
+An outage of an apt repository or of a download fails the job `host-setup` without a fault in the pull request. The script of a real host downloads the runner of the server's release from GitHub, which the command test replaces with a local build. A separate test, `TestUpdateToARealRelease`, downloads a published release and checks that the updater accepts only the expected signing identity. A unit test in `internal/hosts` holds that address and the file name, and `tests/test_release.py` the names and checksum files a release builds.
 
 In CI, `chart-install`, `image-run` and `image-build` read the layers of the app, documentation and landing images from the cache of GitHub Actions through `compose.cache.yaml`. Only `image-build` writes it, and only on `main`, through `compose.cache-write.yaml`. Pull requests and the merge queue read the cache of `main`. Every push to `main` has a run of its own.
 

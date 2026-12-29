@@ -9908,6 +9908,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The token name, access and lifetime in days. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ApiTokenCreate"];
@@ -10020,6 +10021,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The destination URL and whether to send notifications. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WebhookPut"];
@@ -10112,6 +10114,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The repository, default branch and settings for the new project. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProjectCreate"];
@@ -10176,6 +10179,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The project fields to change. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProjectUpdate"];
@@ -10237,6 +10241,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The name of the new priority group. */
         requestBody: {
             content: {
                 /**
@@ -10300,6 +10305,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The new name or position of the group. */
         requestBody: {
             content: {
                 /**
@@ -10356,6 +10362,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The group ID, or null to remove the project from its group. */
         requestBody: {
             content: {
                 /**
@@ -10664,6 +10671,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The publication time. It defaults to the current time. */
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["PublishRelease"];
@@ -10739,6 +10747,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The workflow name, rules and ordered steps. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WorkflowWrite"];
@@ -10764,6 +10773,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description A WorkflowWrite document in YAML. */
         requestBody: {
             content: {
                 "application/yaml": string;
@@ -10828,6 +10838,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The version being edited and the replacement workflow. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WorkflowReplace"];
@@ -10877,6 +10888,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description An optional name for the copy. */
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["WorkflowCopy"];
@@ -10998,6 +11010,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The runner name, capacity, hours and access settings. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunnerWrite"];
@@ -11062,6 +11075,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The complete runner settings, including capacity and hours. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunnerWrite"];
@@ -11167,6 +11181,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The agent program and account to sign in. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SignInStart"];
@@ -11294,6 +11309,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The name to display for the new host. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["HostCreate"];
@@ -11344,6 +11360,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The new display name of the host. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["HostUpdate"];
@@ -11457,6 +11474,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The operation and, for setup, the installation settings. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["HostOperationStart"];
@@ -11546,6 +11564,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The GitHub login settings to store or a request to clear them. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RunnerLoginUpdate"];
@@ -11633,6 +11652,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The project, title and initial task settings. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskCreate"];
@@ -11700,6 +11720,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The task IDs and the target release to assign. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SetTargetRelease"];
@@ -11765,6 +11786,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The task fields to change. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskUpdate"];
@@ -11924,6 +11946,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The pending request ID, the chosen outcome and any answers. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["HumanResponse"];
@@ -12085,6 +12108,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The reason for the hold and any task it depends on. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskHoldCreate"];
@@ -12165,6 +12189,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The notification level for this task. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskLevelSet"];
@@ -12283,6 +12308,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The key of the destination step in the workflow. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskMove"];
@@ -12325,6 +12351,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The runner ID, or null to let the scheduler choose. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TaskRebind"];
@@ -12367,6 +12394,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The reason for canceling the task. */
         requestBody?: {
             content: {
                 "application/json": components["schemas"]["TaskCancel"];
@@ -12481,6 +12509,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The text of the comment. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CommentCreate"];
@@ -12581,6 +12610,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The resolution of the secret alert. */
         requestBody: {
             content: {
                 /**
@@ -13174,6 +13204,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The replacement settings for this installation. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SettingsWrite"];
@@ -13220,6 +13251,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description Whether to pause the scheduler. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SchedulerUpdate"];
@@ -13324,6 +13356,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The name of the computer and the account it reports for. */
         requestBody: {
             content: {
                 /**
@@ -13376,6 +13409,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The usage records from sessions outside Windkraft. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ExternalUsageSubmission"];
@@ -13455,6 +13489,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The start and end of the period to review. */
         requestBody: {
             content: {
                 /** @example {} */
@@ -13508,6 +13543,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The project and task settings for the review finding. */
         requestBody: {
             content: {
                 /**
@@ -13611,6 +13647,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The complete list of account budgets. Omitted accounts lose their budgets. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BudgetUpdate"][];
@@ -13658,6 +13695,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The provider family, account name and billing settings. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProviderAccountWrite"];
@@ -13709,6 +13747,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The account fields to change. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ProviderAccountPatch"];
@@ -13804,6 +13843,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The browser subscription endpoint, keys and locale. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PushSubscriptionCreate"];
@@ -13876,6 +13916,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The source, destination project and rules for starting tasks. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SourceCreate"];
@@ -13947,6 +13988,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The source settings to change. */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SourceUpdate"];
@@ -14045,6 +14087,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The original GitHub delivery bytes covered by the signature. */
         requestBody: {
             content: {
                 "application/json": Record<string, never>;
@@ -14068,6 +14111,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The original Linear delivery bytes covered by the signature. */
         requestBody: {
             content: {
                 "application/json": Record<string, never>;
@@ -14152,6 +14196,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The orchestrator settings to change, including its authority. */
         requestBody: {
             content: {
                 /**
@@ -14292,6 +14337,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description A comment explaining the decision. */
         requestBody?: {
             content: {
                 /**
@@ -14324,6 +14370,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The comment and confirmation for taking back the action. */
         requestBody?: {
             content: {
                 /**
@@ -14395,6 +14442,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The message and, for a correction, the ID of the earlier message. */
         requestBody: {
             content: {
                 /**
@@ -14450,6 +14498,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The selected option or a written answer. */
         requestBody: {
             content: {
                 /**
@@ -14513,6 +14562,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The wait ID, omitted for the first question. */
         requestBody: {
             content: {
                 /**
@@ -14575,6 +14625,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The message, questions and cards for the conversation. */
         requestBody: {
             content: {
                 /**
@@ -14614,6 +14665,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The notes and lists of open and closed items. */
         requestBody: {
             content: {
                 /**
@@ -14655,6 +14707,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The requested time and a note for the orchestrator. */
         requestBody: {
             content: {
                 /**
@@ -14725,6 +14778,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The reason for closing the question. */
         requestBody: {
             content: {
                 /**
@@ -14809,6 +14863,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The rule text, its project scope and whether it is enabled. */
         requestBody: {
             content: {
                 /**
@@ -14840,6 +14895,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        /** @description The list of rules to import. */
         requestBody: {
             content: {
                 /**
@@ -14914,6 +14970,7 @@ export interface operations {
             };
             cookie?: never;
         };
+        /** @description The changes to the text, scope or status of the rule. */
         requestBody: {
             content: {
                 /**
