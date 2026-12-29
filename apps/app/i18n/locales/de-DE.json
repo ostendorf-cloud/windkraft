@@ -1548,7 +1548,7 @@
     "removeRunner": {
       "button": "Runner entfernen",
       "title": "Runner von {name} entfernen?",
-      "text": "Windkraft stoppt den Runner auf {name} und löscht dort den Benutzer windkraft samt Home-Verzeichnis /var/lib/windkraft. Damit gehen die Zugangsdaten der Agenten, die Tool-Caches und die Arbeitsverzeichnisse aller Aufgaben verloren. Das betrifft auch Änderungen, die nie gepusht wurden. Wie viele Aufgaben betroffen sind, weiß Windkraft erst danach. Du findest sie dann in der Schrittliste. Windkraft löscht auch /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units Windkraft-*. Pakete, apt-Repositories und die Härtung bleiben erhalten. Auf dem Server löscht Windkraft den Runner. Sein Token wird ungültig, aber Sitzungen und Verbrauch bleiben unter seinem Namen erhalten. Das lässt sich nicht rückgängig machen.",
+      "text": "Windkraft stoppt den Runner auf {name} und löscht dort den Benutzer windkraft samt Home-Verzeichnis /var/lib/windkraft. Damit gehen die Zugangsdaten der Agenten, die Tool-Caches und die Arbeitsverzeichnisse aller Aufgaben verloren. Das betrifft auch Änderungen, die nie gepusht wurden. Wie viele Aufgaben betroffen sind, weiß Windkraft erst danach. Du findest sie dann in der Schrittliste. Windkraft löscht auch /etc/windkraft-runner, /opt/windkraft-runner und die systemd-Units windkraft-*. Pakete, apt-Repositories und die Härtung bleiben erhalten. Auf dem Server löscht Windkraft den Runner. Sein Token wird ungültig, aber Sitzungen und Verbrauch bleiben unter seinem Namen erhalten. Das lässt sich nicht rückgängig machen.",
       "confirm": "Runner entfernen"
     },
     "login": {

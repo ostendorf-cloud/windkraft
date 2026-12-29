@@ -261,7 +261,7 @@ export function findFixedText(file: string, source: string): Finding[] {
 
 // Allow technical names and references to the command or system user.
 const oldName =
-  /(?<![\w./@-])(?<!\b(?:command|user|Befehl|Benutzer) )windkraft(?![\w/@]|\.\w|-(?:runner|host|core)\b| orchestrator\b)/
+  /(?<![\w./@-])(?<!\b(?:command|user|Befehl|Benutzer) )windkraft(?![\w/@]|\.\w|-(?:runner|host|core)\b|-\*| orchestrator\b)/
 
 export function findOldName(locale: Locale): Finding[] {
   return Object.entries(locale.messages)

@@ -206,6 +206,7 @@ describe('product name', () => {
     'Benutzer windkraft',
     '/var/lib/windkraft',
     'windkraft-runner',
+    'systemd units windkraft-*',
     'https://windkraft.dev',
     'windkraft orchestrator wait',
     '@windkraft/api-client',

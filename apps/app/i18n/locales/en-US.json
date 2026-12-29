@@ -1548,7 +1548,7 @@
     "removeRunner": {
       "button": "Remove runner",
       "title": "Remove the runner from {name}?",
-      "text": "This stops the runner on {name} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units Windkraft-*. The runner is deleted and its token stops working. Its sessions and usage keep its name. Windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages, apt repositories and the hardening stay. This cannot be undone.",
+      "text": "This stops the runner on {name} and deletes from the host: the user windkraft with its home /var/lib/windkraft (logins of the agents, tool caches, the work directory of every task), /etc/windkraft-runner, /opt/windkraft-runner and the systemd units windkraft-*. The runner is deleted and its token stops working. Its sessions and usage keep its name. Windkraft cannot know before the removal how many tasks have work on this host that was never pushed: that work is deleted too. The step list names these tasks afterwards. Packages, apt repositories and the hardening stay. This cannot be undone.",
       "confirm": "Remove runner"
     },
     "login": {
