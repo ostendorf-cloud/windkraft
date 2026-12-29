@@ -251,6 +251,36 @@ test.describe('with a session', () => {
     }
   }
 
+  test('the editor sends only edited fields', async ({ page }) => {
+    await page.request.patch(`${apiOrigin}/v1/tasks/${taskId(3)}`, {
+      data: { limits: { cost_usd: 2, runs: 5, run_seconds: 61 }, blocked_by: [taskId(2)] },
+    })
+    await page.goto(`/en-US/tasks/${taskId(3)}`)
+    for (const description of ['Updated text', '']) {
+      await page.getByRole('button', { name: 'Edit the task' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Edit task' })
+      await dialog.getByLabel('Description').fill(description)
+      await dialog.getByLabel('Branch').fill('')
+      const patch = page.waitForRequest((r) => r.method() === 'PATCH')
+      await dialog.getByRole('button', { name: 'Save' }).click()
+      expect((await patch).postDataJSON()).toEqual({ description })
+      await expect(dialog).toBeHidden()
+    }
+
+    await page.getByRole('button', { name: 'Edit the task' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await expect(dialog.getByLabel('Run time (minutes)')).toHaveValue('1.02')
+    await dialog.getByLabel('Runs', { exact: true }).fill('')
+    await dialog.getByRole('button', { name: 'Remove the dependency on task 2' }).click()
+    const patch = page.waitForRequest((r) => r.method() === 'PATCH')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    expect((await patch).postDataJSON()).toEqual({
+      limits: { cost_usd: 2, runs: null, run_seconds: 61 },
+      blocked_by: [],
+    })
+    await expect(dialog).toBeHidden()
+  })
+
   test('the branch can change in the edit dialog until it is pushed', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(3)}`)
     await page.getByRole('button', { name: 'Edit the task' }).click()
@@ -1088,6 +1118,11 @@ test.describe('a server failure', () => {
     await expect(dialog.getByText('The server had an error. Try again later.')).toBeVisible()
     await expect(dialog.getByLabel('Title')).toHaveValue('Break the server')
     await expect(dialog.getByLabel('Description')).toHaveValue('Kept text')
+    await dialog.getByLabel('Title').fill('Retry')
+    const patch = page.waitForRequest((r) => r.method() === 'PATCH')
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    expect((await patch).postDataJSON()).toEqual({ title: 'Retry', description: 'Kept text' })
+    await expect(dialog).toBeHidden()
   })
 })
 

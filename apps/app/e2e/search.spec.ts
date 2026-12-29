@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { Page } from '@playwright/test'
-import { accessibilityFindings, expect, signIn, test } from './fixtures'
+import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
 
 test.beforeEach(async ({ context }) => {
   await signIn(context)
@@ -116,4 +116,59 @@ test('the Running filter combines with a search', async ({ page }) => {
   await page.getByRole('button', { name: 'Show them' }).click()
   await expect(page).not.toHaveURL(/state=/)
   await expect(row(page, 'Unblock the build')).toBeVisible()
+})
+
+const shop = '0192f0a0-0000-7000-8000-000000000010'
+const missing = '0192f0a0-0000-7000-8000-000000000099'
+const projects = /\/v1\/projects\?/
+
+test('a stale Board link selects the first project without its old release', async ({ page }) => {
+  const boards: string[] = []
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/board') && request.resourceType() === 'fetch')
+      boards.push(request.url())
+  })
+  await page.goto(`/en-US/board?project=${missing}&release=1.2.3&q=login&keep=yes`)
+  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue(shop)
+  await expect(page).toHaveURL(`/en-US/board?project=${shop}&q=login&keep=yes`)
+  await expect(row(page, 'Fix login redirect')).toBeVisible()
+  await page.reload()
+  await expect(row(page, 'Fix login redirect')).toBeVisible()
+  expect(boards.length).toBeGreaterThan(0)
+  for (const url of boards) {
+    expect(new URL(url).pathname).toBe(`/v1/projects/${shop}/board`)
+    expect(new URL(url).searchParams.has('release')).toBe(false)
+  }
+})
+
+test('a later Board project keeps its release', async ({ page, request }) => {
+  await request.post(`${apiOrigin}/__mock/project-first?name=Earlier`)
+  const gate = Promise.withResolvers<boolean>()
+  await page.route(projects, async (route) => {
+    const response = await route.fetch()
+    const { items } = await response.json()
+    if (new URL(route.request().url()).searchParams.has('cursor')) {
+      await gate.promise
+      await route.fulfill({ response, json: { items: items.slice(1), next_cursor: null } })
+    } else
+      await route.fulfill({
+        response,
+        json: { items: items.slice(0, 1), next_cursor: 'later' },
+      })
+  })
+  const link = `/en-US/board?project=${shop}&release=1.2.3`
+  await page.goto(link)
+  await expect(page.getByRole('combobox', { name: 'Project' }).locator('option')).toHaveText(['Earlier'])
+  await expect(page).toHaveURL(link)
+  gate.resolve(true)
+  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue(shop)
+  await expect(page).toHaveURL(link)
+})
+
+test('a stale Board link without projects stays empty', async ({ page }) => {
+  await page.route(projects, (route) => route.fulfill({ json: { items: [], next_cursor: null } }))
+  const link = `/en-US/board?project=${missing}`
+  await page.goto(link)
+  await expect(page.getByText('No board to show')).toBeVisible()
+  await expect(page).toHaveURL(link)
 })

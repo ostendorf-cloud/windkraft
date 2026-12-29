@@ -432,3 +432,39 @@ test.describe('on a phone and in both color modes', () => {
     }
   }
 })
+
+test.describe('phone task panel', () => {
+  test.use({ viewport: { width: 360, height: 800 }, allowStatuses: [404] })
+  for (const [locale, retry, closeLabel] of [
+    ['en-US', 'Try again', 'Close the details'],
+    ['de-DE', 'Erneut versuchen', 'Details schließen'],
+  ] as const) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      for (const path of ['tasks', 'inbox', 'board']) {
+        test(`a missing task closes by keyboard on ${path}, ${locale}, ${colorScheme}`, async ({ page }) => {
+          await page.emulateMedia({ colorScheme })
+          const list = `/${locale}/${path}?q=login&keep=yes`
+          await page.goto(`${list}&task=${taskId(9999)}`)
+          await expect(page.getByRole('button', { name: retry })).toBeVisible()
+          const close = page.getByRole('link', { name: closeLabel })
+          await expect(close).toBeVisible()
+          expect(await accessibilityFindings(page)).toEqual([])
+          await close.focus()
+          await expect(close).toBeFocused()
+          await page.keyboard.press('Enter')
+          await expect(page).toHaveURL(list)
+          await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+          if (path !== 'inbox') await expect(page.getByRole('searchbox')).toHaveValue('login')
+        })
+      }
+    }
+  }
+  test('retry restores a disconnected detail', async ({ page }) => {
+    await page.route(`**/v1/tasks/${taskId(1)}`, (route) => route.abort('aborted'), { times: 1 })
+    await page.goto(`/en-US/tasks?task=${taskId(1)}`)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(
+      page.getByRole('region', { name: 'Task details' }).getByRole('heading').first(),
+    ).toBeVisible()
+  })
+})

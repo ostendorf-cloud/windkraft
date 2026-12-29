@@ -61,6 +61,9 @@ const terminalLink = computed(() => {
 
 const closeTo = computed(() => ({ path: route.path, query: { ...route.query, task: undefined } }))
 const editing = ref(false)
+watch(id, () => {
+  editing.value = false
+})
 // The comment a round links to.
 const revealed = ref<{ id: string } | null>(null)
 watch(id, () => (revealed.value = null))
@@ -195,6 +198,52 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
 
 <template>
   <section class="flex flex-col gap-6" :aria-label="variant === 'panel' ? t('task.detail.label') : undefined">
+    <header v-if="task || variant === 'panel'" class="flex items-start justify-between gap-3">
+      <div v-if="task" class="flex min-w-0 flex-col gap-1">
+        <p class="text-sm text-muted-foreground tabular-nums">
+          {{ t('task.number', { number: task.number }) }}
+          <template v-if="project"> · {{ project.name }}</template>
+        </p>
+        <component
+          :is="variant === 'page' ? 'h1' : 'h2'"
+          ref="heading"
+          tabindex="-1"
+          class="text-xl font-semibold break-words outline-none"
+        >
+          {{ title }}
+        </component>
+      </div>
+      <h1 v-else class="sr-only xl:hidden" tabindex="-1">{{ t('task.detail.label') }}</h1>
+      <div class="ml-auto flex shrink-0 gap-1">
+        <UiButton
+          v-if="task"
+          variant="ghost"
+          size="icon-sm"
+          :aria-label="t('task.edit.open')"
+          @click="editing = true"
+        >
+          <Pencil />
+        </UiButton>
+        <UiButton
+          v-if="task && variant === 'panel'"
+          as-child
+          variant="ghost"
+          size="icon-sm"
+          :aria-label="t('task.detail.openFull')"
+        >
+          <NuxtLink :to="localePath(`/tasks/${task.id}`)"><Maximize2 /></NuxtLink>
+        </UiButton>
+        <UiButton
+          v-if="variant === 'panel'"
+          as-child
+          variant="ghost"
+          size="icon-sm"
+          :aria-label="t('task.detail.close')"
+        >
+          <NuxtLink :to="closeTo"><X /></NuxtLink>
+        </UiButton>
+      </div>
+    </header>
     <ViewState
       size="page"
       shape="detail"
@@ -203,51 +252,6 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
       @retry="taskQuery.refetch()"
     >
       <template v-if="task">
-        <header class="flex items-start justify-between gap-3">
-          <div class="flex min-w-0 flex-col gap-1">
-            <p class="text-sm text-muted-foreground tabular-nums">
-              {{ t('task.number', { number: task.number }) }}
-              <template v-if="project"> · {{ project.name }}</template>
-            </p>
-            <component
-              :is="variant === 'page' ? 'h1' : 'h2'"
-              ref="heading"
-              tabindex="-1"
-              class="text-xl font-semibold break-words outline-none"
-            >
-              {{ title }}
-            </component>
-          </div>
-          <div class="flex shrink-0 gap-1">
-            <UiButton
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="t('task.edit.open')"
-              @click="editing = true"
-            >
-              <Pencil />
-            </UiButton>
-            <UiButton
-              v-if="variant === 'panel'"
-              as-child
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="t('task.detail.openFull')"
-            >
-              <NuxtLink :to="localePath(`/tasks/${task.id}`)"><Maximize2 /></NuxtLink>
-            </UiButton>
-            <UiButton
-              v-if="variant === 'panel'"
-              as-child
-              variant="ghost"
-              size="icon-sm"
-              :aria-label="t('task.detail.close')"
-            >
-              <NuxtLink :to="closeTo"><X /></NuxtLink>
-            </UiButton>
-          </div>
-        </header>
-
         <UiAlert v-if="task.waits_for_paused_runner" role="status" data-testid="task-runner-paused">
           <CirclePause />
           <UiAlertDescription class="min-w-0 wrap-anywhere">
@@ -512,7 +516,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         <UiSeparator />
         <TaskComments :task-id="task.id" :level="variant === 'page' ? 'h2' : 'h3'" :reveal="revealed" />
 
-        <EditTaskDialog v-model:open="editing" :task="task" @saved="edited" />
+        <EditTaskDialog :key="`edit-${task.id}`" v-model:open="editing" :task="task" @saved="edited" />
       </template>
     </ViewState>
   </section>

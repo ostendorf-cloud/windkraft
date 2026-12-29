@@ -59,11 +59,28 @@ function fromTask(): TaskFormValues {
   }
 }
 
+function snapshot() {
+  return {
+    id: props.task.id,
+    form: fromTask(),
+    blocked_by: props.task.blocked_by.map((link) => ({ ...link })),
+    limits: limitDrafts(props.task.limits),
+  }
+}
+
+let initial = snapshot()
+let disposed = false
+onBeforeUnmount(() => {
+  disposed = true
+})
+
 // Opening the dialog starts from the task as it is now.
 watch(open, (isOpen) => {
   if (!isOpen) return
+  initial = snapshot()
   values.value = fromTask()
   limits.value = limitDrafts(props.task.limits)
+  detail.value = undefined
   limitErrors.value = {}
   errors.value = {}
   failure.value = null
@@ -72,11 +89,16 @@ watch(open, (isOpen) => {
 async function submit() {
   failure.value = null
   detail.value = undefined
-  errors.value = validateTaskForm(
-    { ...values.value, branch: branchChange(props.task, values.value.branch) ?? '' },
-    false,
-  )
-  const parsed = limitsBody(limits.value)
+  const session = initial
+  const before = session.form
+  const form = values.value
+  const branch = branchChange({ ...props.task, branch: before.branch }, form.branch)
+  errors.value = validateTaskForm({ ...form, branch: branch ?? '' }, false)
+  const changedLimits =
+    limits.value.cost !== session.limits.cost ||
+    limits.value.runs !== session.limits.runs ||
+    limits.value.minutes !== session.limits.minutes
+  const parsed = changedLimits ? limitsBody(limits.value) : { body: undefined, errors: {} }
   limitErrors.value = parsed.errors
   if (Object.keys(errors.value).length > 0 || Object.keys(parsed.errors).length > 0) {
     await focusInvalid()
@@ -85,25 +107,29 @@ async function submit() {
   busy.value = true
   try {
     const saved = await mutations.update.mutateAsync({
-      id: props.task.id,
+      id: session.id,
       changes: {
-        title: values.value.title.trim(),
-        // A locked description stays out: the server refuses another text.
-        description: props.task.description_locked ? undefined : values.value.description,
-        ask_level: values.value.ask_level,
-        branch: branchChange(props.task, values.value.branch),
+        title: form.title.trim() === before.title.trim() ? undefined : form.title.trim(),
+        description:
+          props.task.description_locked || form.description === before.description
+            ? undefined
+            : form.description,
+        ask_level: form.ask_level === before.ask_level ? undefined : form.ask_level,
+        branch,
         limits: parsed.body,
-        blocked_by: dependencyChange(props.task, values.value.blocked_by),
+        blocked_by: dependencyChange(session, form.blocked_by),
       },
     })
+    if (disposed || session !== initial) return
     emit('saved', saved)
     open.value = false
     notify.success(t('task.edit.done'))
   } catch (error) {
+    if (disposed || session !== initial) return
     const result = describeFailure(error)
     errors.value = result.fields
     // A clash and a branch that is on the remote already are both a conflict on the branch.
-    if (result.code === 'conflict' && branchChange(props.task, values.value.branch) !== undefined) {
+    if (result.code === 'conflict' && branch !== undefined) {
       errors.value = { ...errors.value, branch: 'task.form.branchConflict' }
     }
     failure.value = failureText(error, t)
