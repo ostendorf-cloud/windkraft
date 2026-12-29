@@ -423,16 +423,11 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			}
 			return tx.endRun(ctx, p)
 		}
-		if !current || fin.Lease != row.Lease {
-			fin.Pushed = new(false)
-			fin.PushedCommit = nil
-			fin.VerifiedPush = ""
-			fin.FailedPush = ""
-		}
 		// Only a verified tip or the exact attempt that failed settles a pending push.
 		if pending := row.PushConfirmedCommit; pending != nil {
-			verified := fin.VerifiedPush == *pending
-			failed := row.PushConfirmedRun != nil && *row.PushConfirmedRun == runID && fin.FailedPush == *pending
+			live := current && fin.Lease == row.Lease
+			verified := live && fin.VerifiedPush == *pending
+			failed := live && row.PushConfirmedRun != nil && *row.PushConfirmedRun == runID && fin.FailedPush == *pending
 			if !verified && !failed {
 				fin.Pushed = new(false)
 				fin.PushedCommit = nil
