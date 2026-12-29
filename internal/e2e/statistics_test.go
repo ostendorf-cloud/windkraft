@@ -5,6 +5,7 @@
 package e2e
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -100,16 +101,21 @@ func TestPreReviewBeforeJudge(t *testing.T) {
 	other := t.TempDir()
 	testutil.Git(t, other, "clone", "-b", "integration", w.bare, ".")
 	write(other, "both.txt", "target")
-	testutil.Git(t, other, "add", "both.txt")
+	write(other, ".gitattributes", "*.sql windkraft-numbered\n")
+	dir := filepath.Join(w.workDir, "tasks", task.Id.String(), "worktree")
+	for n := range 300 {
+		write(other, fmt.Sprintf("8_live%03d.sql", n), "live")
+		write(dir, fmt.Sprintf("8_task%03d.sql", n), "task")
+	}
+	testutil.Git(t, other, "add", "both.txt", ".gitattributes", "*.sql")
 	testutil.Git(t, other, "commit", "-m", "feat: change target")
 	testutil.Git(t, other, "push", "origin", "integration")
-	dir := filepath.Join(w.workDir, "tasks", task.Id.String(), "worktree")
 	write(dir, "both.txt", "task")
-	testutil.Git(t, dir, "add", "both.txt")
+	testutil.Git(t, dir, "add", "both.txt", "*.sql")
 	write(w.agentDir, "gate", "")
 	w.eventually("repair started", func() bool { return w.starts() >= 4 })
 	repair := w.brief(4)
-	for _, want := range []string{"Automatic return before", "both.txt", "integration", strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "integration")), strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "feat/some-change"))} {
+	for _, want := range []string{"Automatic return before", "both.txt", "8_live000.sql", "8_task000.sql", "sample", "integration", strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "integration")), strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "feat/some-change"))} {
 		if !strings.Contains(repair, want) {
 			t.Fatalf("missing %q in repair brief", want)
 		}
@@ -165,5 +171,30 @@ func TestPreReviewBeforeJudge(t *testing.T) {
 	stats, err := c.RunStatistics(t.Context(), windkraftcli.RunReport{Range: "90d"}, "", time.Now().Add(24*time.Hour))
 	if err != nil || stats.Totals.AutomaticReturns == nil || *stats.Totals.AutomaticReturns != 2 || stats.Totals.Returns.Total != 0 {
 		t.Fatalf("statistics %+v %v", stats.Totals, err)
+	}
+}
+
+func TestPreReviewUnrelatedHistory(t *testing.T) {
+	w := newWorld(t, 2)
+	w.script(ok(result("no_questions", "Ready.")), ok(namedPlanResult),
+		agentEntry{Mode: "gate_ok", Result: result("implemented", "Built.")},
+		agentEntry{Mode: "numbered_gate", NoCommit: true, Result: result("approved", "Reviewed.")})
+	task := w.newTask("Unrelated target history")
+	w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve"})
+	w.eventually("implementation started", func() bool { return w.starts() == 3 })
+	tree := strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "main^{tree}"))
+	root := strings.TrimSpace(testutil.Git(t, w.bare, "commit-tree", tree, "-m", "Independent root"))
+	testutil.Git(t, w.bare, "update-ref", "refs/heads/main", root)
+	if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("review started", func() bool { return w.starts() >= 4 })
+	if stepOf(w.task(task.Id)) != "review" {
+		t.Fatal("unrelated target blocked review")
+	}
+	for _, note := range w.comments(task.Id) {
+		if note.Code != nil && *note.Code == "pre_review_return" {
+			t.Fatal("unexpected repair")
+		}
 	}
 }

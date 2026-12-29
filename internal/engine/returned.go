@@ -83,7 +83,19 @@ func returnForCreator(comments []brief.Comment, steps []gen.Step, stepKey, creat
 		c := comments[i]
 		if c.Kind == "system" && c.Code == CodePreReview {
 			from := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == c.StepKey })
-			if dest, _ := repairRoute(steps, from, creator); dest >= 0 && steps[dest].Key == stepKey {
+			dest, _ := repairRoute(steps, from, creator)
+			// Queues advance without leaving a result in the history.
+			for range steps {
+				if dest < 0 || steps[dest].Type != gen.StepTypeQueue || len(steps[dest].Outcomes) != 1 {
+					break
+				}
+				next, ok := EffectiveNext(steps, dest, steps[dest].Outcomes[0].To, creator)
+				if !ok {
+					return Return{}, false
+				}
+				dest = next
+			}
+			if dest >= 0 && steps[dest].Key == stepKey {
 				return Return{Comment: c, FromType: steps[from].Type, From: steps[from]}, true
 			}
 			return Return{}, false

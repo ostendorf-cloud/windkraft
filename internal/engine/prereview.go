@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"strings"
 
 	"github.com/google/uuid"
@@ -77,7 +78,7 @@ func (tx *Tx) pollComparison(ctx context.Context, row sqlcgen.Task, snap Task, s
 	if r.Status == "clean" {
 		return false, nil
 	}
-	if r.Status != "confirmed" || !wire.ValidCommit(r.TaskTip) || !wire.ValidCommit(r.TargetTip) || len(r.Conflicts)+len(r.Collisions) == 0 || row.PushedCommit != nil && *row.PushedCommit != r.TaskTip {
+	if r.Status != "confirmed" || !wire.ValidCommit(r.TaskTip) || !wire.ValidCommit(r.TargetTip) || !validEvidence(r) || row.PushedCommit != nil && *row.PushedCommit != r.TaskTip {
 		tx.s.logger.InfoContext(ctx, "pre-review comparison unavailable", "task_id", row.ID)
 		return false, nil
 	}
@@ -88,6 +89,9 @@ func (tx *Tx) pollComparison(ctx context.Context, row sqlcgen.Task, snap Task, s
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\nAutomatic return before %q. Task %s, target %q at %s.\n", tips, steps[i].Name, r.TaskTip, req.Target, r.TargetTip)
+	if r.Truncated != nil && *r.Truncated {
+		b.WriteString("Only a sample of findings is shown.\n")
+	}
 	add := func(line string) bool {
 		if b.Len()+len(line) > 19000 {
 			b.WriteString("…\n")
@@ -108,4 +112,21 @@ func (tx *Tx) pollComparison(ctx context.Context, row sqlcgen.Task, snap Task, s
 	}
 	_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdPreReview, Outcome: key, Comment: b.String()})
 	return true, err
+}
+
+func validEvidence(r gen.RunnerPreReviewFinished) bool {
+	validPath := func(p string) bool {
+		return p != "" && p != "." && p != ".." && !strings.HasPrefix(p, "../") && !path.IsAbs(p) && path.Clean(p) == p && !strings.ContainsRune(p, 0)
+	}
+	for _, p := range r.Conflicts {
+		if !validPath(p) {
+			return false
+		}
+	}
+	for _, n := range r.Collisions {
+		if !validPath(n.Path) || !validPath(n.CompetingPath) || n.Path == n.CompetingPath || n.Number == "" || strings.Trim(n.Number, "0123456789") != "" {
+			return false
+		}
+	}
+	return len(r.Conflicts)+len(r.Collisions) > 0
 }

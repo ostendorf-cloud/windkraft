@@ -7,6 +7,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 const (
@@ -272,5 +273,43 @@ func TestAutomaticReturnUsesUniqueEffectiveRoute(t *testing.T) {
 		if _, err := engine.Decide(tk, steps, c); err == nil {
 			t.Fatal("accepted a missing or ambiguous route")
 		}
+	}
+}
+
+func TestAutomaticReturnInBothWorkflows(t *testing.T) {
+	t.Parallel()
+	builtins, err := workflow.Builtins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, flow := range builtins {
+		if flow.Name != workflow.DefaultWorkflowName && flow.Name != workflow.WaitForMergeWorkflowName {
+			continue
+		}
+		t.Run(flow.Name, func(t *testing.T) {
+			for _, key := range []string{"review", "security"} {
+				tk := task("active", key, "waiting")
+				c := cmd(engine.CmdPreReview)
+				c.Outcome = "changes_requested"
+				ch := decide(t, tk, flow.Steps, c)
+				if ch.Task.StepKey == nil || *ch.Task.StepKey != "implement" {
+					t.Fatal(key, ch.Task.StepKey)
+				}
+			}
+		})
+	}
+}
+
+func TestAutomaticReturnPreservesExemptVisitAtLimit(t *testing.T) {
+	t.Parallel()
+	a := newApprovals(t)
+	a.task.ConflictRound = "ci"
+	a.task.Visits["review"] = 5
+	a.run("implement", "implemented", diffA)
+	a.apply(engine.Command{Kind: engine.CmdPreReview, Outcome: "changes_requested", Comment: "tips"})
+	a.run("implement", "implemented", diffB)
+	a.at("review", "waiting")
+	if a.task.ConflictRound != "ci" || a.task.Visits["review"] != 5 {
+		t.Fatal(a.task.ConflictRound, a.task.Visits)
 	}
 }
