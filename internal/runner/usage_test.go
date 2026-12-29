@@ -8,6 +8,7 @@ package runner_test
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,5 +167,101 @@ func TestTokenStopDeliversCommitWithoutResult(t *testing.T) {
 		if fin.Error != nil || fin.Pushed == nil || !*fin.Pushed || fin.VerifiedPush == "" || strings.TrimSpace(g.git(g.remote, "rev-parse", "refs/heads/"+start.Branch)) != fin.VerifiedPush {
 			t.Fatalf("unverified push %+v", fin)
 		}
+	}
+}
+
+func TestRecoverTokenStopSettlesPush(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		push, allow bool
+	}{{"accepted", true, true}, {"refused", true, false}, {"read only", false, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			g := newRig(t, withUsage)
+			start, _ := runOne(t, g, "mode=ok_no_commit\nexport=3\n", func(s *wire.Start) { s.Push = tc.push })
+			if err := g.stop(); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := g.ws.RunDir(start.TaskID, start.RunID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			work, err := g.ws.WorktreeDir(start.TaskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.push {
+				g.git(work, "commit", "--quiet", "--allow-empty", "-m", "feat: saved work")
+			}
+			for _, file := range []string{"finished.json", "acked"} {
+				if err := os.Remove(filepath.Join(dir, file)); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(dir, "run.json")
+			data, err := fs.ReadFile(os.DirFS(dir), "run.json")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var meta map[string]any
+			if err := json.Unmarshal(data, &meta); err != nil {
+				t.Fatal(err)
+			}
+			meta["stopped_by_token_limit"] = true
+			meta["warning_tokens_used"] = 206
+			data, err = json.Marshal(meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			next := newRig(t, func(o *runner.Options) { o.Workspace = g.ws })
+			next.srv.confirmAnswer = func(wire.Confirm) bool { return tc.allow }
+			next.start()
+			fin := next.srv.waitFinished(start.RunID, 1)
+			if !fin.StoppedByTokenLimit || fin.Interrupted || fin.WarningTokensUsed != 206 || fin.Result != nil {
+				t.Fatalf("lost stop %+v", fin)
+			}
+			if tc.allow {
+				tip := strings.TrimSpace(g.git(work, "rev-parse", "HEAD"))
+				if fin.Error != nil || fin.VerifiedPush != tip || fin.PushedCommit == nil || *fin.PushedCommit != tip || strings.TrimSpace(g.git(g.remote, "rev-parse", "refs/heads/"+start.Branch)) != tip {
+					t.Fatalf("unsettled push %+v", fin)
+				}
+			} else if fin.VerifiedPush != "" || (fin.Error != nil) != tc.push || tc.push && !strings.Contains(*fin.Error, "did not confirm") {
+				t.Fatalf("unexpected delivery %+v", fin)
+			}
+		})
+	}
+}
+
+func TestReconnectSendsWarningBeforeFinish(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, withUsage)
+	g.start()
+	g.srv.waitConns(1)
+	start := newStart("mode=hang\nexport=3\n")
+	start.RunWarningTokens, start.RunStopTokens = 100, 500
+	g.srv.mu.Lock()
+	g.srv.closeCode = 1011
+	g.srv.mu.Unlock()
+	g.srv.send(start)
+	g.srv.dropCurrent()
+	dir, err := g.ws.RunDir(start.TaskID, start.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.srv.waitFor("usage while disconnected", func() bool {
+		data, _ := fs.ReadFile(os.DirFS(dir), "usage.jsonl")
+		return len(g.srv.conns) >= 4 && len(data) > 0
+	})
+	g.srv.mu.Lock()
+	g.srv.closeCode = 0
+	g.srv.mu.Unlock()
+	g.srv.waitFor("warning", func() bool { return len(g.srv.warnings) > 0 })
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	if len(g.srv.warnings) != 1 || g.srv.warnings[0].Used != 206 || len(g.srv.finished[start.RunID]) != 0 {
+		t.Fatal("missing or duplicate live warning")
 	}
 }

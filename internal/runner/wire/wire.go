@@ -469,9 +469,10 @@ type RepositoryIndex struct {
 
 // Started tells that the agent runs.
 type Started struct {
-	Type  string    `json:"type"`
-	RunID uuid.UUID `json:"run_id"`
-	Lease int64     `json:"lease"`
+	UsageEnabled *bool     `json:"usage_enabled,omitempty"`
+	Type         string    `json:"type"`
+	RunID        uuid.UUID `json:"run_id"`
+	Lease        int64     `json:"lease"`
 }
 
 // Refused tells that the runner will not start the agent of a run: its host or

@@ -235,3 +235,53 @@ func TestExpireUsageDeletesOldRequestsAndKeepsTheSums(t *testing.T) {
 		t.Errorf("the sums changed: %+v", got)
 	}
 }
+
+func TestFinishedRetriesUsageBeforeAcknowledging(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	e.exec("ALTER TABLE runs ADD CONSTRAINT unavailable CHECK (usage_requests IS NULL)")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	frame := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, Usage: usageReport(e.clock.Now()), StoppedByTokenLimit: true}
+	c.sendJSON(frame)
+	recv(t, e.reports.disconnected, "failed write")
+	select {
+	case <-e.reports.finished:
+		t.Fatal("finished before storing usage")
+	default:
+	}
+	e.exec("ALTER TABLE runs DROP CONSTRAINT unavailable")
+	c, _ = e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	finish(t, e, c, frame)
+	if r := e.sessionRun(s); r.WeightedTokens == nil || *r.WeightedTokens != 365 || e.usageRows(s.RunID) != 2 {
+		t.Fatal("usage missing or repeated")
+	}
+}
+
+func TestStartedReportsTokenTiming(t *testing.T) {
+	yes, no := true, false
+	for _, tc := range []struct {
+		name    string
+		enabled *bool
+		want    gen.RunTokenCheck
+	}{
+		{"legacy", nil, gen.RunTokenCheckCompletion}, {"off", &no, gen.RunTokenCheckUnavailable}, {"watching", &yes, gen.RunTokenCheckLive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			s := e.seedRun(e.runnerID, "running")
+			e.exec("UPDATE runs SET run_stop_tokens=20 WHERE id=$1", s.RunID)
+			e.exec("UPDATE tasks SET current_run_id=$1,lease=4 WHERE id=$2", s.RunID, s.TaskID)
+			c, _ := e.connect(wire.Hello{Version: "1"})
+			recv(t, e.reports.hellos, "hello")
+			c.sendJSON(wire.Started{Type: wire.TypeStarted, RunID: s.RunID, Lease: 4, UsageEnabled: tc.enabled})
+			recv(t, e.reports.startedLease, "started")
+			if r := e.sessionRun(s); r.TokenCheck == nil || *r.TokenCheck != tc.want {
+				t.Fatalf("timing %v, want %v", r.TokenCheck, tc.want)
+			}
+		})
+	}
+}

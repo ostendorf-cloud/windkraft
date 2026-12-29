@@ -896,6 +896,12 @@ func (c *conn) onStarted(f *wire.Started) bool {
 		c.h.log.WarnContext(c.hctx, "started frame for a run of no one", "runner_id", c.runnerID)
 		return true
 	}
+	if f.UsageEnabled != nil {
+		if err := c.h.q.RecordUsageEnabled(c.hctx, sqlcgen.RecordUsageEnabledParams{Enabled: *f.UsageEnabled, RunID: f.RunID, RunnerID: c.runnerID, Lease: f.Lease}); err != nil {
+			c.fail(websocket.StatusInternalError, "the server failed")
+			return false
+		}
+	}
 	if err := c.h.reports.RunStarted(c.hctx, f.RunID, f.Lease); err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a started run", "run_id", f.RunID, "error", err)
 		c.fail(websocket.StatusInternalError, "the server failed")
@@ -1072,12 +1078,11 @@ func (c *conn) ack(runID uuid.UUID) {
 	_ = c.sendJSON(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: runID})
 }
 
-// recordUsage stores the usage a runner reports for a run. The usage is not
-// critical for the run: a failure is logged and the frame is acknowledged all
-// the same.
-func (c *conn) recordUsage(ctx context.Context, f *wire.Finished) {
+// Invalid reports cannot improve on replay. Retry storage failures before
+// the engine decides whether to stop the task or dispatch another run.
+func (c *conn) recordUsage(ctx context.Context, f *wire.Finished) error {
 	if f.Usage == nil {
-		return
+		return nil
 	}
 	h := c.h
 	err := h.usage.RecordRun(ctx, f.RunID, *f.Usage)
@@ -1085,11 +1090,12 @@ func (c *conn) recordUsage(ctx context.Context, f *wire.Finished) {
 	case errors.Is(err, usagestore.ErrInvalid):
 		h.log.WarnContext(ctx, "dropped the usage of a run: the report is not valid", "run_id", f.RunID, "runner_id", c.runnerID)
 	case err != nil:
-		h.log.ErrorContext(ctx, "could not store the usage of a run", "run_id", f.RunID, "error", err)
+		return err
 	}
+	return nil
 }
 
-// recordContext stores what a runner says a run started with. Like the usage
+// recordContext stores what a runner says a run started with. This metadata
 // it is not critical for the run.
 func (c *conn) recordContext(ctx context.Context, f *wire.Finished) {
 	if f.Context == nil {
@@ -1149,7 +1155,11 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	if f.WarningTokensUsed > 0 {
 		c.tokenWarning(ctx, &wire.TokenWarning{RunID: f.RunID, Lease: f.Lease, Used: f.WarningTokensUsed})
 	}
-	c.recordUsage(ctx, f)
+	if err := c.recordUsage(ctx, f); err != nil {
+		h.log.ErrorContext(ctx, "could not store the usage of a run", "run_id", f.RunID, "error", err)
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
 	c.recordContext(ctx, f)
 
 	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{

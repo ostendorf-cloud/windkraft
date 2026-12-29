@@ -27,6 +27,7 @@ ALTER TABLE runs
     ADD COLUMN run_warning_tokens bigint,
     ADD COLUMN run_stop_tokens bigint,
     ADD COLUMN task_limit_tokens bigint,
+    ADD COLUMN usage_enabled boolean,
     ADD COLUMN warning_tokens_used bigint,
     ADD COLUMN stopped_by_token_limit boolean NOT NULL DEFAULT false,
     ADD CONSTRAINT runs_token_limits CHECK (
@@ -52,5 +53,6 @@ ALTER TABLE runs
     DROP COLUMN run_warning_tokens,
     DROP COLUMN run_stop_tokens,
     DROP COLUMN task_limit_tokens,
+    DROP COLUMN usage_enabled,
     DROP COLUMN warning_tokens_used,
     DROP COLUMN stopped_by_token_limit;

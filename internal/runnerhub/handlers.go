@@ -85,10 +85,13 @@ func runToAPI(r sqlcgen.Run, provider string) gen.Run {
 		exit = &e
 	}
 	timing := gen.RunTokenCheckUnavailable
-	if r.RunStopTokens != nil && (r.EndedAt == nil || r.UsageRequests != nil) {
+	if r.RunStopTokens != nil && (r.UsageRequests != nil || r.EndedAt == nil && (r.UsageEnabled == nil || *r.UsageEnabled)) {
 		switch provider {
 		case "claude":
-			timing = gen.RunTokenCheckLive
+			timing = gen.RunTokenCheckCompletion
+			if r.UsageEnabled != nil && *r.UsageEnabled || r.WarningTokensUsed != nil || r.StoppedByTokenLimit {
+				timing = gen.RunTokenCheckLive
+			}
 		case "codex", "antigravity":
 			timing = gen.RunTokenCheckCompletion
 		}
@@ -239,7 +242,7 @@ func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][
 			SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
 			WorkflowID: r.WorkflowID, WorkflowRevision: r.WorkflowRevision, Release: r.Release, RulesHash: r.RulesHash,
 			CommandOutputChars: r.CommandOutputChars, RunWarningTokens: r.RunWarningTokens, RunStopTokens: r.RunStopTokens,
-			TaskLimitTokens: r.TaskLimitTokens, WarningTokensUsed: r.WarningTokensUsed,
+			UsageEnabled: r.UsageEnabled, TaskLimitTokens: r.TaskLimitTokens, WarningTokensUsed: r.WarningTokensUsed,
 			StoppedByTokenLimit: r.StoppedByTokenLimit,
 		}, r.AgentType))
 	}
@@ -355,7 +358,7 @@ func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
 		SkillsRepositoryUrl: row.SkillsRepositoryUrl, SkillsCommit: row.SkillsCommit,
 		WorkflowID: row.WorkflowID, WorkflowRevision: row.WorkflowRevision, Release: row.Release, RulesHash: row.RulesHash,
 		CommandOutputChars: row.CommandOutputChars, RunWarningTokens: row.RunWarningTokens, RunStopTokens: row.RunStopTokens,
-		TaskLimitTokens: row.TaskLimitTokens, WarningTokensUsed: row.WarningTokensUsed,
+		UsageEnabled: row.UsageEnabled, TaskLimitTokens: row.TaskLimitTokens, WarningTokensUsed: row.WarningTokensUsed,
 		StoppedByTokenLimit: row.StoppedByTokenLimit,
 	}, row.AgentType), nil
 }

@@ -857,6 +857,7 @@ type Run struct {
 	RunWarningTokens          *int64
 	RunStopTokens             *int64
 	TaskLimitTokens           *int64
+	UsageEnabled              *bool
 	WarningTokensUsed         *int64
 	StoppedByTokenLimit       bool
 	ReadingStats              []byte

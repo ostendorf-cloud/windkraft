@@ -114,3 +114,10 @@ RETURNING t.id;
 
 -- name: RecordTokenStop :exec
 UPDATE runs SET stopped_by_token_limit=true WHERE id = @id;
+
+-- name: RecordUsageEnabled :exec
+UPDATE runs r SET usage_enabled = @enabled::boolean
+FROM sessions s JOIN tasks t ON s.task_id=t.id
+WHERE r.session_id=s.id AND r.id = @run_id AND t.current_run_id=r.id
+AND t.lease = @lease AND s.runner_id = @runner_id
+AND r.ended_at IS NULL AND r.usage_enabled IS NULL;

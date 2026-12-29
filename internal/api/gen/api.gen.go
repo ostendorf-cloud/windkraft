@@ -8520,6 +8520,9 @@ type RunnerStarted struct {
 	Lease *int64             `json:"lease,omitempty"`
 	RunId openapi_types.UUID `json:"run_id"`
 	Type  RunnerStartedType  `json:"type"`
+
+	// UsageEnabled Whether this runner collects usage for this run and watches Claude thresholds.
+	UsageEnabled *bool `json:"usage_enabled,omitempty"`
 }
 
 // RunnerStartedType defines model for RunnerStarted.Type.

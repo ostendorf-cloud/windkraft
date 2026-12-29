@@ -11433,6 +11433,7 @@ components:
         type: { type: string, enum: [started] }
         run_id: { type: string, format: uuid }
         lease: { type: integer, format: int64, description: The lease of the `start` frame. }
+        usage_enabled: { type: boolean, description: Whether this runner collects usage for this run and watches Claude thresholds. }
     RunnerTokenWarning:
       type: object
       required: [type, run_id, lease, used]

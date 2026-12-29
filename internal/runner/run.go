@@ -66,6 +66,7 @@ const (
 // run is one run of an agent: its output, its state and its final frame.
 type run struct {
 	skillFiles            map[string]string
+	usageEnabled          bool
 	warning               atomic.Int64
 	pushURL               string
 	id, taskID, sessionID uuid.UUID
@@ -613,6 +614,7 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	fin := wire.Finished{TimedOut: meta.TimedOut, Stopped: meta.Stopped, StoppedByTokenLimit: meta.StoppedByTokenLimit, WarningTokensUsed: meta.WarningTokensUsed}
 	if meta.StoppedByTokenLimit {
 		valid = false
+		msg = ""
 	}
 	if valid {
 		redacted := run.redact(wire.PlaceResult, *result)
@@ -652,11 +654,9 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 			}
 			problem = r.deliver(ctx, run, ref.TaskID, branch, meta, fin.Result, &fin)
 		}
-		if problem == "" && meta.StoppedByTokenLimit {
-			run.finish(fin)
-			return
-		}
-		if problem != "" {
+		if fin.StoppedByTokenLimit {
+			msg = problem
+		} else if problem != "" {
 			msg += "; " + problem
 			fin.Result = nil
 		}
@@ -666,6 +666,14 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	r.settlePush(ctx, run, branch, &fin)
 	if ref.InitiativeID == uuid.Nil && ctx.Err() != nil {
 		return // shut down, also in the middle of a check: the next start recovers the run again
+	}
+	if fin.StoppedByTokenLimit {
+		if msg != "" {
+			msg = clip(run.redact(wire.PlaceError, msg), 4000)
+			fin.Error = &msg
+		}
+		run.finish(fin)
+		return
 	}
 	if fin.Result != nil {
 		r.log.Warn("run ended with the runner and left a result", "run_id", ref.RunID)
@@ -690,6 +698,11 @@ const (
 // the recording cannot be read, the output ends there: a run that is still
 // active is stopped, and the finished frame names the size that was sent.
 func (r *Runner) pump(s *session, run *run, offset int64) {
+	// Replay the first crossing on reconnect, including when a failed
+	// write raced with attaching this session. The hub stores it once.
+	if used := run.warning.Load(); used > 0 {
+		r.sendNow(wire.TokenWarning{Type: wire.TypeTokenWarning, RunID: run.id, Lease: run.lease, Used: used})
+	}
 	buf := make([]byte, wire.MaxOutputPayload)
 	failed, lost := 0, false
 	for {
@@ -1441,6 +1454,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 			// The run goes on without the numbers.
 			run.log.Warn("the agent runs without usage collection", "error", err.Error())
 		} else {
+			run.usageEnabled = true
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
 			if f.AgentType == gen.Claude && f.TaskID != uuid.Nil {
 				sink.out.watchTokens(run.runDir(), f.RunWarningTokens, f.RunStopTokens, func(used int64, stop bool) {
@@ -1449,7 +1463,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 						run.requestStop(stopTokens)
 					}
 					if first {
-						r.emit(wire.TokenWarning{Type: wire.TypeTokenWarning, RunID: f.RunID, Lease: f.Lease, Used: used}, uuid.Nil)
+						r.sendNow(wire.TokenWarning{Type: wire.TypeTokenWarning, RunID: f.RunID, Lease: f.Lease, Used: used})
 					}
 				})
 			}
@@ -1512,7 +1526,8 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 func (r *Runner) announceStart(run *run, f *wire.Start, cmd *boundary.Command, spec agent.Spec) {
 	run.log.Info("agent started", "pid", cmd.Process.Pid, "step_key", f.StepKey, "resume", spec.Resume)
 	if run.markStartedOnce() {
-		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID, Lease: f.Lease}, uuid.Nil)
+		enabled := run.usageEnabled
+		r.emit(wire.Started{UsageEnabled: &enabled, Type: wire.TypeStarted, RunID: f.RunID, Lease: f.Lease}, uuid.Nil)
 	}
 }
 

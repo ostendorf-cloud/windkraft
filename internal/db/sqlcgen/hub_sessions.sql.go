@@ -16,7 +16,7 @@ SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_co
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
        usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
        skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash,
-       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, warning_tokens_used, stopped_by_token_limit, (SELECT s.agent_type FROM sessions s WHERE s.id=runs.session_id) AS agent_type
+       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, usage_enabled, warning_tokens_used, stopped_by_token_limit, (SELECT s.agent_type FROM sessions s WHERE s.id=runs.session_id) AS agent_type
 FROM runs
 WHERE runs.id = $1
 `
@@ -58,6 +58,7 @@ type GetRunRow struct {
 	RunWarningTokens         *int64
 	RunStopTokens            *int64
 	TaskLimitTokens          *int64
+	UsageEnabled             *bool
 	WarningTokensUsed        *int64
 	StoppedByTokenLimit      bool
 	AgentType                string
@@ -103,6 +104,7 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (GetRunRow, error) {
 		&i.RunWarningTokens,
 		&i.RunStopTokens,
 		&i.TaskLimitTokens,
+		&i.UsageEnabled,
 		&i.WarningTokensUsed,
 		&i.StoppedByTokenLimit,
 		&i.AgentType,
@@ -218,7 +220,7 @@ SELECT id, session_id, attempt, state, outcome, failure, failure_detail, exit_co
        usage_requests, usage_costed_requests, usage_input_tokens, usage_output_tokens,
        usage_cache_read_tokens, usage_cache_creation_tokens, usage_cost_micros, usage_estimated_requests, usage_models,
        skills_repository_url, skills_commit, workflow_id, workflow_revision, release, rules_hash,
-       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, warning_tokens_used, stopped_by_token_limit, (SELECT s.agent_type FROM sessions s WHERE s.id=runs.session_id) AS agent_type
+       brief_bytes, plugins, skills, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens, usage_enabled, warning_tokens_used, stopped_by_token_limit, (SELECT s.agent_type FROM sessions s WHERE s.id=runs.session_id) AS agent_type
 FROM runs
 WHERE session_id = ANY($1::uuid[])
 ORDER BY session_id, attempt
@@ -261,6 +263,7 @@ type ListRunsOfSessionsRow struct {
 	RunWarningTokens         *int64
 	RunStopTokens            *int64
 	TaskLimitTokens          *int64
+	UsageEnabled             *bool
 	WarningTokensUsed        *int64
 	StoppedByTokenLimit      bool
 	AgentType                string
@@ -313,6 +316,7 @@ func (q *Queries) ListRunsOfSessions(ctx context.Context, sessionIds []uuid.UUID
 			&i.RunWarningTokens,
 			&i.RunStopTokens,
 			&i.TaskLimitTokens,
+			&i.UsageEnabled,
 			&i.WarningTokensUsed,
 			&i.StoppedByTokenLimit,
 			&i.AgentType,

@@ -9544,6 +9544,8 @@ export interface components {
              * @description The lease of the `start` frame.
              */
             lease?: number;
+            /** @description Whether this runner collects usage for this run and watches Claude thresholds. */
+            usage_enabled?: boolean;
         };
         RunnerTokenWarning: {
             /** @enum {string} */

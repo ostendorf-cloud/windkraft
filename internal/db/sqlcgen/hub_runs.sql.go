@@ -333,6 +333,31 @@ func (q *Queries) RecordTokenWarning(ctx context.Context, arg RecordTokenWarning
 	return id, err
 }
 
+const recordUsageEnabled = `-- name: RecordUsageEnabled :exec
+UPDATE runs r SET usage_enabled = $1::boolean
+FROM sessions s JOIN tasks t ON s.task_id=t.id
+WHERE r.session_id=s.id AND r.id = $2 AND t.current_run_id=r.id
+AND t.lease = $3 AND s.runner_id = $4
+AND r.ended_at IS NULL AND r.usage_enabled IS NULL
+`
+
+type RecordUsageEnabledParams struct {
+	Enabled  bool
+	RunID    uuid.UUID
+	Lease    int64
+	RunnerID uuid.UUID
+}
+
+func (q *Queries) RecordUsageEnabled(ctx context.Context, arg RecordUsageEnabledParams) error {
+	_, err := q.db.Exec(ctx, recordUsageEnabled,
+		arg.Enabled,
+		arg.RunID,
+		arg.Lease,
+		arg.RunnerID,
+	)
+	return err
+}
+
 const setCheckLimit = `-- name: SetCheckLimit :one
 UPDATE checks c
 SET limited_until = $1::timestamptz, limit_waited_seconds = GREATEST(c.limit_waited_seconds, $2::int), updated_at = now()
