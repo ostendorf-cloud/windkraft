@@ -9134,6 +9134,7 @@ export interface components {
              * @description What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
              *     program, each with a login directory of its own. `repositories`: it reports its list of repositories
              *     in `allowed_repositories`. `checked_cleanup`: it understands `keep_unpushed` of `RunnerCleanup`.
+             *     `pre_review`: it compares task and target tips before a judging step.
              */
             features?: string[];
             /**

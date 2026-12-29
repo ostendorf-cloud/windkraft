@@ -3,6 +3,7 @@
 package workspace_test
 
 import (
+	"os"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -23,6 +24,36 @@ func TestPreReview(t *testing.T) {
 	i.moveMain(map[string]string{"gen/out.txt": "other", "odd\npath": "target", "migrations/7_taken.up.sql": "up", "migrations/7_taken.down.sql": "down", "migrations/7-other.sql": "other"})
 	got, err := i.ws.PreReview(t.Context(), req)
 	if err != nil || got.Status != "confirmed" || len(got.Conflicts) != 1 || got.Conflicts[0] != "odd\npath" || len(got.Collisions) != 1 || got.Collisions[0].Number != "7" || got.TaskTip != first.TaskTip || got.TargetTip == first.TargetTip {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestPreReviewNumbersAndUnavailableHistory(t *testing.T) {
+	t.Parallel()
+	i := newIdentified(t)
+	i.host.git(t, i.worktree, "mv", "migrations/00001_a.sql", "migrations/1_b.sql")
+	i.commit(map[string]string{"gen/out.txt": "changed", "migrations/20260101010101_a.sql": "first", "migrations/20260101010102_b.sql": "second"})
+	if err := push(t.Context(), i.ws, i.taskID, 7); err != nil {
+		t.Fatal(err)
+	}
+	req := gen.RunnerPreReview{RepositoryUrl: repoURL, Branch: branchOf(7), Target: "main"}
+	i.moveMain(map[string]string{"gen/out.txt": "other", "migrations/20260101010103_c.sql": "third"})
+	if got, err := i.ws.PreReview(t.Context(), req); err != nil || got.Status != "clean" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	i.moveMain(map[string]string{"migrations/20260101010101_c.sql": "new"})
+	if got, err := i.ws.PreReview(t.Context(), req); err != nil || len(got.Collisions) != 1 || got.Collisions[0].Number != "20260101010101" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	req.Target = "absent"
+	if got, err := i.ws.PreReview(t.Context(), req); err == nil || got.Status != "indeterminate" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	req.Target = "main"
+	if err := os.Rename(i.host.remote, i.host.remote+"-gone"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := i.ws.PreReview(t.Context(), req); err == nil || got.Status != "indeterminate" {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

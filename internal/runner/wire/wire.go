@@ -50,26 +50,28 @@ const (
 
 // Types of the JSON frames.
 const (
-	TypeHello           = "hello"
-	TypeWelcome         = "welcome"
-	TypeHeartbeat       = "heartbeat"
-	TypeStart           = "start"
-	TypeStarted         = "started"
-	TypeRefused         = "refused"
-	TypeReady           = "ready"
-	TypeSecretCaught    = "secret_caught"
-	TypeFinished        = "finished"
-	TypeFinishedAck     = "finished_ack"
-	TypeStop            = "stop"
-	TypeCheck           = "check"
-	TypeCheckFinished   = "check_finished"
-	TypeCheckCancel     = "check_cancel"
-	TypeCheckRepeat     = "check_repeat"
-	TypeConfirm         = "confirm"
-	TypeConfirmed       = "confirmed"
-	TypeCleanup         = "cleanup"
-	TypeCleanupFinished = "cleanup_finished"
-	TypeAccounts        = "accounts"
+	TypeHello             = "hello"
+	TypeWelcome           = "welcome"
+	TypeHeartbeat         = "heartbeat"
+	TypeStart             = "start"
+	TypeStarted           = "started"
+	TypeRefused           = "refused"
+	TypeReady             = "ready"
+	TypeSecretCaught      = "secret_caught"
+	TypeFinished          = "finished"
+	TypeFinishedAck       = "finished_ack"
+	TypeStop              = "stop"
+	TypePreReview         = "pre_review"
+	TypePreReviewFinished = "pre_review_finished"
+	TypeCheck             = "check"
+	TypeCheckFinished     = "check_finished"
+	TypeCheckCancel       = "check_cancel"
+	TypeCheckRepeat       = "check_repeat"
+	TypeConfirm           = "confirm"
+	TypeConfirmed         = "confirmed"
+	TypeCleanup           = "cleanup"
+	TypeCleanupFinished   = "cleanup_finished"
+	TypeAccounts          = "accounts"
 	// TypeRepositoryIndex reports the decision records and the concept of a
 	// repository. A server that does not know the frame ignores it.
 	TypeRepositoryIndex = "repository_index"
@@ -777,6 +779,8 @@ func Parse(data []byte) (any, error) {
 		target = &Stop{}
 	case TypeFinishedAck:
 		target = &FinishedAck{}
+	case TypePreReview:
+		target = &gen.RunnerPreReview{}
 	case TypeCheck:
 		target = &Check{}
 	case TypeCheckCancel:

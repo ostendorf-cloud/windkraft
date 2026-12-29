@@ -1285,6 +1285,9 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		opt.c.busy++
 		if err := t.s.startRun(ctx, w.ID, departure{from: opt.from, checked: opt.removes}, opt.r.id, step, t.startChoiceOf(opt), t.settings); err != nil {
 			opt.c.busy--
+			if errors.Is(err, errComparing) {
+				return nil
+			}
 			return fmt.Errorf("start run of task %d: %w", w.Number, err)
 		}
 	case gen.StepTypeQueue:

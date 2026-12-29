@@ -89,6 +89,8 @@ type conn struct {
 	// checksCleanup tells that the runner checks a workspace before it removes it. It is
 	// set like accounts.
 	checksCleanup bool
+	preReview     bool
+	comparisons   sync.Map
 	// reportsRepositories and repositories are the list of the runner, set like accounts.
 	reportsRepositories bool
 	repositories        []string
@@ -273,6 +275,7 @@ func (c *conn) serve(ctx context.Context) {
 	c.disarm()
 	c.agentTypes = hello.AgentTypes
 	c.accounts = hello.Accounts
+	c.preReview = hello.PreReview
 	c.checksCleanup = hello.ChecksCleanup
 	c.reportsRepositories, c.repositories = hello.ReportsRepositories, hello.Repositories
 
@@ -625,6 +628,8 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return c.onSecretCaught(f)
 	case *wire.Finished:
 		return c.onFinished(ctx, f)
+	case *gen.RunnerPreReviewFinished:
+		c.acceptComparison(f)
 	case *wire.CheckFinished:
 		return c.onCheckFinished(f)
 	case *wire.CheckRepeat:

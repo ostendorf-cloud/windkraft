@@ -72,6 +72,8 @@ func parseFrame(data []byte) (any, error) {
 		target = &wire.SecretCaught{}
 	case wire.TypeFinished:
 		target = &wire.Finished{}
+	case wire.TypePreReviewFinished:
+		target = &gen.RunnerPreReviewFinished{}
 	case wire.TypeCheckFinished:
 		target = &wire.CheckFinished{}
 	case wire.TypeCheckRepeat:
@@ -122,6 +124,7 @@ type helloContent struct {
 	Accounts   bool
 	// ChecksCleanup tells that the runner checks a workspace before it removes it.
 	ChecksCleanup bool
+	PreReview     bool
 	// ReportsRepositories tells that Repositories is the list of the runner. Empty then
 	// means every repository.
 	ReportsRepositories bool
@@ -139,6 +142,7 @@ type helloContent struct {
 func readHelloContent(h *wire.Hello) helloContent {
 	out := helloContent{
 		Version: clean(h.Version, maxVersionLength), ReadyCheck: h.ReadyCheck, Accounts: slices.Contains(h.Features, wire.FeatureAccounts),
+		PreReview:     slices.Contains(h.Features, wire.TypePreReview),
 		ChecksCleanup: slices.Contains(h.Features, wire.FeatureCheckedCleanup),
 	}
 	out.BoundaryState, out.BoundaryReason = readBoundary(h.Boundary)

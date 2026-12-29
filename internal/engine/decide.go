@@ -555,6 +555,8 @@ type decision struct {
 
 func (d *decision) run() error {
 	switch d.c.Kind {
+	case CmdPreReview:
+		return d.preReview()
 	case CmdStart:
 		return d.start()
 	case CmdDefer:

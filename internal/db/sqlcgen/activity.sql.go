@@ -981,10 +981,10 @@ func (q *Queries) ListStatisticsFindings(ctx context.Context, arg ListStatistics
 
 const listStatisticsResults = `-- name: ListStatisticsResults :many
 SELECT c.id, c.task_id, COALESCE(c.step_key, '')::text AS step_key, COALESCE(c.step_name, '')::text AS step_name,
-       COALESCE(c.outcome, '')::text AS outcome, COALESCE(c.return_reason, '')::text AS return_reason, c.created_at,
+       (c.kind = 'system') AS automatic, COALESCE(c.outcome, '')::text AS outcome, COALESCE(c.return_reason, '')::text AS return_reason, c.created_at,
        (CASE WHEN c.run_id IS NULL THEN c.body ELSE '' END)::text AS body
 FROM comments c
-WHERE c.kind = 'result' AND c.task_id = ANY($1::uuid[])
+WHERE (c.kind = 'result' OR (c.kind = 'system' AND c.code = 'pre_review_return')) AND c.task_id = ANY($1::uuid[])
 ORDER BY c.task_id, c.created_at, c.id
 `
 
@@ -993,6 +993,7 @@ type ListStatisticsResultsRow struct {
 	TaskID       uuid.UUID
 	StepKey      string
 	StepName     string
+	Automatic    bool
 	Outcome      string
 	ReturnReason string
 	CreatedAt    time.Time
@@ -1015,6 +1016,7 @@ func (q *Queries) ListStatisticsResults(ctx context.Context, taskIds []uuid.UUID
 			&i.TaskID,
 			&i.StepKey,
 			&i.StepName,
+			&i.Automatic,
 			&i.Outcome,
 			&i.ReturnReason,
 			&i.CreatedAt,
@@ -1174,7 +1176,7 @@ FROM tasks t
 WHERE ($1::uuid IS NULL OR t.project_id = $1)
   AND t.id IN (
     SELECT c.task_id FROM comments c
-    WHERE c.kind = 'result' AND c.created_at >= $2::timestamptz AND c.created_at < $3::timestamptz
+    WHERE (c.kind = 'result' OR (c.kind = 'system' AND c.code = 'pre_review_return')) AND c.created_at >= $2::timestamptz AND c.created_at < $3::timestamptz
     UNION
     SELECT k.task_id FROM checks k
     WHERE k.state = 'finished' AND k.finished_at >= $2::timestamptz AND k.finished_at < $3::timestamptz

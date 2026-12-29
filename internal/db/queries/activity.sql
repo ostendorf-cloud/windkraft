@@ -273,7 +273,7 @@ FROM tasks t
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR t.project_id = sqlc.narg('project_id'))
   AND t.id IN (
     SELECT c.task_id FROM comments c
-    WHERE c.kind = 'result' AND c.created_at >= @range_start::timestamptz AND c.created_at < @range_end::timestamptz
+    WHERE (c.kind = 'result' OR (c.kind = 'system' AND c.code = 'pre_review_return')) AND c.created_at >= @range_start::timestamptz AND c.created_at < @range_end::timestamptz
     UNION
     SELECT k.task_id FROM checks k
     WHERE k.state = 'finished' AND k.finished_at >= @range_start::timestamptz AND k.finished_at < @range_end::timestamptz
@@ -300,10 +300,10 @@ WHERE t.id = ANY(@task_ids::uuid[]);
 -- result without a run, which is what a check wrote.
 -- name: ListStatisticsResults :many
 SELECT c.id, c.task_id, COALESCE(c.step_key, '')::text AS step_key, COALESCE(c.step_name, '')::text AS step_name,
-       COALESCE(c.outcome, '')::text AS outcome, COALESCE(c.return_reason, '')::text AS return_reason, c.created_at,
+       (c.kind = 'system') AS automatic, COALESCE(c.outcome, '')::text AS outcome, COALESCE(c.return_reason, '')::text AS return_reason, c.created_at,
        (CASE WHEN c.run_id IS NULL THEN c.body ELSE '' END)::text AS body
 FROM comments c
-WHERE c.kind = 'result' AND c.task_id = ANY(@task_ids::uuid[])
+WHERE (c.kind = 'result' OR (c.kind = 'system' AND c.code = 'pre_review_return')) AND c.task_id = ANY(@task_ids::uuid[])
 ORDER BY c.task_id, c.created_at, c.id;
 
 -- All runs of tasks, oldest first.

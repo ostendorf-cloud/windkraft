@@ -887,6 +887,26 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, id uuid.UUID) (Task, err
 	return i, err
 }
 
+const hasPreReviewReturn = `-- name: HasPreReviewReturn :one
+SELECT EXISTS (
+    SELECT 1 FROM comments
+    WHERE task_id = $1 AND kind = 'system' AND code = 'pre_review_return'
+      AND split_part(body, E'\n', 1) = $2::text
+)
+`
+
+type HasPreReviewReturnParams struct {
+	TaskID uuid.UUID
+	Tips   string
+}
+
+func (q *Queries) HasPreReviewReturn(ctx context.Context, arg HasPreReviewReturnParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasPreReviewReturn, arg.TaskID, arg.Tips)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertCheck = `-- name: InsertCheck :exec
 INSERT INTO checks (id, task_id, runner_id, step_key, action, timeout_seconds)
 VALUES ($1, $2, $3, $4, $5, $6)

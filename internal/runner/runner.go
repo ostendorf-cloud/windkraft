@@ -691,7 +691,7 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
 		AgentTypes: types, Problems: problems,
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
-		ReadyCheck: true, Features: []string{wire.FeatureAccounts, wire.FeatureRepositories, wire.FeatureCheckedCleanup},
+		ReadyCheck: true, Features: []string{wire.FeatureAccounts, wire.FeatureRepositories, wire.FeatureCheckedCleanup, wire.TypePreReview},
 		AllowedRepositories: r.o.Policy.Repositories,
 		Platform:            hostPlatform(),
 	}
@@ -816,6 +816,8 @@ func (r *Runner) dispatch(ctx context.Context, raw []byte) {
 		r.handleStop(f)
 	case *wire.FinishedAck:
 		r.handleAck(f)
+	case *gen.RunnerPreReview:
+		r.preReview(ctx, f)
 	case *wire.Check:
 		r.handleCheck(ctx, f)
 	case *wire.CheckCancel:
@@ -1055,4 +1057,38 @@ func clip(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+func (r *Runner) preReview(parent context.Context, f *gen.RunnerPreReview) {
+	repo, err := wire.ParseRepository(f.RepositoryUrl)
+	key, known := r.o.Workspace.TaskRepository(f.TaskId)
+	if err != nil || !r.o.Policy.RepositoryAllowed(repo) || known && key != repo.Key() || f.TaskId == uuid.Nil || f.CheckId == uuid.Nil || f.TimeoutSeconds < 1 || f.TimeoutSeconds > 120 {
+		r.log.WarnContext(parent, "refused pre-review comparison", "check_id", f.CheckId)
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.accepting || r.checkJobs[f.CheckId] != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(parent, time.Duration(f.TimeoutSeconds)*time.Second)
+	r.checkJobs[f.CheckId] = &checkJob{cancel: cancel}
+	r.jobs.Add(1)
+	go func() {
+		defer r.jobs.Done()
+		defer cancel()
+		result, e := r.o.Workspace.PreReview(ctx, *f)
+		if e != nil {
+			r.log.WarnContext(ctx, "pre-review comparison unavailable", "check_id", f.CheckId)
+		}
+		if data, err := wire.Marshal(result); err != nil || len(data) > wire.MaxTextFrame {
+			result.Status = "indeterminate"
+			result.Collisions = []gen.NumberCollision{}
+			result.Conflicts = []string{}
+		}
+		r.emitLive(result)
+		r.mu.Lock()
+		delete(r.checkJobs, f.CheckId)
+		r.mu.Unlock()
+	}()
 }

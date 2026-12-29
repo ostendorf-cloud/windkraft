@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -159,5 +160,53 @@ func TestRunnerOfTheOldProtocolIsToldToUpdate(t *testing.T) {
 	want := fmt.Sprintf("protocol 4 is not supported, this server needs %d: update the runner", wire.Protocol)
 	if reason != want {
 		t.Errorf("reason = %q, want %q", reason, want)
+	}
+}
+
+func TestPreReviewRequiresTheSameLease(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.connect(wire.Hello{Version: "1", Features: []string{wire.TypePreReview}})
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	req := gen.RunnerPreReview{Type: wire.TypePreReview, CheckId: uuid.New(), TaskId: uuid.New(), Lease: 4, TimeoutSeconds: 60}
+	poll := func() (gen.RunnerPreReviewFinished, bool) { return e.hub.PreReview(e.runnerID, "entry", req) }
+	if _, ready := poll(); ready {
+		t.Fatal("unexpected comparison")
+	}
+	if got := expect[*gen.RunnerPreReview](c); *got != req {
+		t.Fatal(got)
+	}
+	c.sendJSON(gen.RunnerPreReviewFinished{Type: wire.TypePreReviewFinished, Lease: 3, CheckId: req.CheckId, Status: "clean"})
+	c.sendJSON(gen.RunnerPreReviewFinished{Type: wire.TypePreReviewFinished, Lease: 4, CheckId: req.CheckId, Status: "confirmed"})
+	for range 500 {
+		if result, ready := poll(); ready {
+			if result.Status != "confirmed" || result.Lease != 4 {
+				t.Fatal(result)
+			}
+			return
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal("no reply")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	t.Fatal("no comparison received")
+}
+
+func TestPreReviewTimeout(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.connect(wire.Hello{Version: "1", Features: []string{wire.TypePreReview}})
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	req := gen.RunnerPreReview{Type: wire.TypePreReview, CheckId: uuid.New(), TaskId: uuid.New(), TimeoutSeconds: 5}
+	e.hub.PreReview(e.runnerID, "entry", req)
+	expect[*gen.RunnerPreReview](c)
+	e.clock.Advance(6 * time.Second)
+	if r, ready := e.hub.PreReview(e.runnerID, "entry", req); !ready || r.Status != "indeterminate" {
+		t.Fatal(r, ready)
+	}
+	if cancel := expect[*wire.CheckCancel](c); cancel.CheckID != req.CheckId {
+		t.Fatal(cancel)
 	}
 }

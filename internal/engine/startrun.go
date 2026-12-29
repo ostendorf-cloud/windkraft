@@ -78,15 +78,6 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		if err := pinRevision(ctx, q, taskID); err != nil {
 			return err
 		}
-		var left string
-		if from != nil {
-			// A skip below rolls this back.
-			name, err := leaveRunner(ctx, q, taskID, *from, runnerID, leave.checked)
-			if err != nil {
-				return err
-			}
-			left = name
-		}
 		row, snap, _, err := tx.Snapshot(ctx, taskID, true)
 		if err != nil {
 			return err
@@ -97,7 +88,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		if err := skipRefusedProject(ctx, q, runnerID, row.ProjectID, s.now()); err != nil {
 			return err
 		}
-		madeBinding = row.RunnerID == nil
+		madeBinding = row.RunnerID == nil || from != nil
 		if madeBinding {
 			if err := holdAllowed(ctx, q, row.ProjectID, runnerID); err != nil {
 				return err
@@ -120,6 +111,23 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		}
 		if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
 			return err
+		}
+		returned, err := tx.pollComparison(ctx, row, snap, steps, i, runnerID, version.RevisionID, project)
+		if err != nil || returned {
+			return err
+		}
+		var left string
+		if from != nil {
+			// A skip below rolls this back.
+			name, err := leaveRunner(ctx, q, taskID, *from, runnerID, leave.checked)
+			if err != nil {
+				return err
+			}
+			left = name
+			row, snap, _, err = tx.Snapshot(ctx, taskID, true)
+			if err != nil {
+				return err
+			}
 		}
 		step = steps[i]
 
@@ -250,6 +258,9 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		return err
 	}
 
+	if runID == uuid.Nil {
+		return errComparing
+	}
 	if from != nil {
 		s.logger.InfoContext(ctx, "task moved to another runner", "task_id", taskID, "from", *from, "to", runnerID, "account", choice.account)
 	}
@@ -526,9 +537,9 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		in.Person = &person
 	}
 	open := withoutOwnBlocked(comments, step.Key)
-	if ret, ok := returnOf(open, steps, step.Key); ok {
+	if ret, ok := returnForCreator(open, steps, step.Key, task.CreatedBy); ok {
 		in.Return = &brief.ReturnReason{
-			StepName: ret.From.Name, Outcome: ret.Comment.Outcome, Body: ret.Comment.Body, At: ret.Comment.At,
+			Automatic: ret.Comment.Code == CodePreReview, StepName: ret.From.Name, Outcome: ret.Comment.Outcome, Body: ret.Comment.Body, At: ret.Comment.At,
 			// From the full list: a blocked result of the step ends an older error.
 			Repeated: lastRunError(comments, step.Key),
 		}

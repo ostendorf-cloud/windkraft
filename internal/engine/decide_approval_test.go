@@ -237,3 +237,40 @@ func TestAnApprovalWithAnUnknownOutcomeIsNotKept(t *testing.T) {
 	a.run("implement", "implemented", diffA)
 	a.at("review", "waiting")
 }
+
+func TestAutomaticReturnKeepsTheJudgingVisit(t *testing.T) {
+	t.Parallel()
+	a := newApprovals(t)
+	a.run("implement", "implemented", diffA)
+	a.apply(engine.Command{Kind: engine.CmdPreReview, Outcome: "changes_requested", Comment: "tips"})
+	a.at("implement", "waiting")
+	if len(a.codes) != 1 || a.codes[0] != engine.CodePreReview {
+		t.Fatal(a.codes)
+	}
+	a.run("implement", "implemented", diffB)
+	a.at("review", "waiting")
+	if a.task.Visits["implement"] != 1 || a.task.Visits["review"] != 1 {
+		t.Fatal(a.task.Visits)
+	}
+}
+
+func TestAutomaticReturnUsesUniqueEffectiveRoute(t *testing.T) {
+	t.Parallel()
+	skip := true
+	steps := []gen.Step{agent("triage"), agent("mend"), independent(agent("inspect", o("repair", "triage"), o("pass", "done")))}
+	steps[0].SkipForUserTasks = &skip
+	tk := task("active", "inspect", "waiting")
+	tk.CreatedBy = "user"
+	c := cmd(engine.CmdPreReview)
+	c.Outcome = "repair"
+	ch := decide(t, tk, steps, c)
+	if ch.Task.StepKey == nil || *ch.Task.StepKey != "mend" {
+		t.Fatal(ch.Task.StepKey)
+	}
+	for _, outcomes := range [][]gen.Outcome{{o("pass", "done")}, {o("repair", "mend"), o("second", "triage")}} {
+		steps[2].Outcomes = outcomes
+		if _, err := engine.Decide(tk, steps, c); err == nil {
+			t.Fatal("accepted a missing or ambiguous route")
+		}
+	}
+}

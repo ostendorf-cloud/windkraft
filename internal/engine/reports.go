@@ -601,7 +601,7 @@ func checkBranchMoved(ctx context.Context, q *sqlcgen.Queries, taskID uuid.UUID,
 		return fmt.Errorf("list comments: %w", err)
 	}
 	ret, ok := returnOf(commentsOf(rows), steps, step.Key)
-	if !ok || (ret.FromType != gen.StepTypeAgent && ret.FromType != gen.StepTypeCheck) {
+	if !ok || ret.Comment.Code == CodePreReview || (ret.FromType != gen.StepTypeAgent && ret.FromType != gen.StepTypeCheck) {
 		return nil
 	}
 	// The current run has not ended yet, so it never counts itself.

@@ -40,7 +40,7 @@ Fetch the default branch and check the description against their changes before 
 {{end}}{{else}}{{.Who}} wrote no comment about it.
 {{end}}{{if not (or $.Back $.Outdated)}}No step sent the task back with findings: do the step for the branch and the task as they are now.
 {{end}}{{end}}{{with .Back}}{{if $.Acted}}
-{{end}}The step {{.StepName}} sent the task back with the outcome `{{.Outcome}}`{{if not .At.IsZero}} ({{.At.UTC.Format "2006-01-02 15:04"}}){{end}}. Its result is the work of this run: fix each item it names, or answer it in your comment.
+{{end}}{{if .Automatic}}Windkraft returned the task automatically before {{.StepName}}. Check the following paths against the target branch.{{else}}The step {{.StepName}} sent the task back with the outcome `{{.Outcome}}`{{if not .At.IsZero}} ({{.At.UTC.Format "2006-01-02 15:04"}}){{end}}. Its result is the work of this run: fix each item it names, or answer it in your comment.{{end}}
 <<<
 {{data .Body}}
 >>>

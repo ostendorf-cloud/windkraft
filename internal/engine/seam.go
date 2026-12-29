@@ -302,3 +302,8 @@ type PushIntent struct {
 	RunID          *uuid.UUID
 	Branch, Commit string
 }
+
+// Optional during runner upgrades. A pending comparison never occupies a run slot.
+type comparisonHub interface {
+	PreReview(uuid.UUID, string, gen.RunnerPreReview) (gen.RunnerPreReviewFinished, bool)
+}

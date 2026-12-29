@@ -50,6 +50,7 @@ type caseKind int
 
 const (
 	caseReturn caseKind = iota
+	caseAutomatic
 	caseFirstResult
 	caseRounds
 	caseRun
@@ -169,6 +170,7 @@ func (q statisticsQuery) findingsFilterable() bool {
 
 // taskHistory is a task with its past.
 type taskHistory struct {
+	automatic []statisticsCase
 	taskRef
 	history
 	createdBy string
@@ -210,6 +212,10 @@ func (s *Store) histories(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]*
 	}
 	for _, r := range results {
 		if t := out[r.TaskID]; t != nil {
+			if r.Automatic {
+				t.automatic = append(t.automatic, statisticsCase{kind: caseAutomatic, at: r.CreatedAt, dims: dims{stepKey: r.StepKey, stepName: r.StepName}})
+				continue
+			}
 			t.results = append(t.results, result{
 				id: r.ID, stepKey: r.StepKey, stepName: r.StepName, outcome: r.Outcome, reason: r.ReturnReason, at: r.CreatedAt, body: r.Body,
 			})
@@ -313,6 +319,9 @@ func (t *taskHistory) cases(q statisticsQuery) []statisticsCase {
 			out = append(out, c)
 		}
 	}
+	for _, c := range t.automatic {
+		add(c)
+	}
 	returns := t.returns()
 	for _, r := range returns {
 		// The split by step names the step that sent the task back.
@@ -401,12 +410,15 @@ func (r repeatSums) of(all repeatSums) gen.RepeatCost {
 // numbers sums up cases into one set of numbers. withRounds is false for a
 // group of the split by step, which has none.
 func numbers(cases []statisticsCase, withRounds bool) gen.StatisticsNumbers {
-	var out gen.StatisticsNumbers
+	out := gen.StatisticsNumbers{AutomaticReturns: new(int)}
 	var all, another, failure, repeated repeatSums
 	var rounds []int
 	var single int64
 	for _, c := range cases {
 		switch c.kind {
+		case caseAutomatic:
+
+			*out.AutomaticReturns++
 		case caseReturn:
 			out.Returns.Total++
 			switch gen.ReturnReason(c.reason) {
@@ -525,7 +537,7 @@ func (s *Store) Statistics(ctx context.Context, q statisticsQuery) (gen.RunStati
 					findings.Rejected.NotRecorded++
 				}
 			}
-		case caseReturn, caseFirstResult, caseRounds:
+		case caseAutomatic, caseReturn, caseFirstResult, caseRounds:
 		}
 	}
 	for reason, n := range reasons {
@@ -561,7 +573,7 @@ func groups(cases []statisticsCase, by gen.StatisticsGroupBy) []gen.StatisticsGr
 	labels, labeled := map[string]string{}, map[string]time.Time{}
 	for _, c := range cases {
 		switch c.kind {
-		case caseReturn, caseFirstResult, caseRun:
+		case caseAutomatic, caseReturn, caseFirstResult, caseRun:
 		case caseRounds:
 			// A task has no single step.
 			if by == gen.StatisticsGroupByStep {
@@ -581,7 +593,7 @@ func groups(cases []statisticsCase, by gen.StatisticsGroupBy) []gen.StatisticsGr
 	for key, own := range byKey {
 		n := numbers(own, by != gen.StatisticsGroupByStep)
 		out = append(out, gen.StatisticsGroup{
-			Key: key, Label: labels[key], Returns: n.Returns, FirstPass: n.FirstPass, Rounds: n.Rounds, Runs: n.Runs,
+			Key: key, Label: labels[key], AutomaticReturns: n.AutomaticReturns, Returns: n.Returns, FirstPass: n.FirstPass, Rounds: n.Rounds, Runs: n.Runs,
 			RunsWithUsage: n.RunsWithUsage, FailedRuns: n.FailedRuns, FailedShare: n.FailedShare, Repeated: n.Repeated,
 		})
 	}
