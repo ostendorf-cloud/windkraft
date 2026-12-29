@@ -3111,6 +3111,9 @@ export interface paths {
          *     `WINDKRAFT_RESULT_FILE` the file the agent writes its result to: JSON,
          *     UTF-8, an `AgentResult`.
          *
+         *     With feature `pre_review`, the server may send `RunnerPreReview` before a judge starts.
+         *     The runner answers with `RunnerPreReviewFinished`. Cancellation uses `RunnerCheckCancel`.
+         *     An indeterminate comparison allows ordinary review.
          *     Checks: the server sends `RunnerCheck` and gets `RunnerCheckFinished`.
          *     A check takes no slot and is idempotent. The server sends a pending
          *     check again when the hello does not list it, and `RunnerCheckCancel` to
@@ -6524,6 +6527,7 @@ export interface components {
          * @enum {string}
          */
         CommentKind: "comment" | "result" | "response" | "system";
+        /** @description A system comment with code `pre_review_return` records both tips and the automatic findings without a run or outcome. */
         Comment: {
             /** Format: uuid */
             id: string;
@@ -8133,6 +8137,8 @@ export interface components {
             after_failure: components["schemas"]["RepeatCost"];
         };
         StatisticsNumbers: {
+            /** @description Automatic pre-review returns separate from agent results. */
+            automatic_returns?: number;
             returns: components["schemas"]["ReturnCounts"];
             first_pass: components["schemas"]["StepFirstPass"];
             /** @description `null` in the groups of the split by `step`: a task has no single step. */
@@ -9453,6 +9459,39 @@ export interface components {
             type: "stop";
             /** Format: uuid */
             run_id: string;
+        };
+        RunnerPreReview: {
+            /** @enum {string} */
+            type: "pre_review";
+            /** Format: uuid */
+            check_id: string;
+            /** Format: uuid */
+            task_id: string;
+            /** Format: int64 */
+            lease: number;
+            repository_url: components["schemas"]["RepositoryUrl"];
+            branch: string;
+            target: string;
+            timeout_seconds: number;
+        };
+        NumberCollision: {
+            number: string;
+            path: string;
+            competing_path: string;
+        };
+        RunnerPreReviewFinished: {
+            /** @enum {string} */
+            type: "pre_review_finished";
+            /** Format: uuid */
+            check_id: string;
+            /** Format: int64 */
+            lease: number;
+            /** @enum {string} */
+            status: "clean" | "confirmed" | "indeterminate";
+            task_tip: string;
+            target_tip: string;
+            conflicts: string[];
+            collisions: components["schemas"]["NumberCollision"][];
         };
         RunnerCheck: {
             /** @enum {string} */

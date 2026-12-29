@@ -1353,6 +1353,9 @@ func runCommand(ctx context.Context, timeout time.Duration, name string, sandbox
 			if ctx.Err() != nil || !exit.Exited() {
 				return "", noAnswer{failed}
 			}
+			if name == "merge-tree" && exit.ExitCode() == 1 {
+				return stdout.String(), failed
+			}
 			return "", failed
 		}
 		return "", noAnswer{fmt.Errorf("git %s: %w", name, err)}

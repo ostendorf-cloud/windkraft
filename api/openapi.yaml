@@ -4189,6 +4189,9 @@ paths:
         `WINDKRAFT_RESULT_FILE` the file the agent writes its result to: JSON,
         UTF-8, an `AgentResult`.
 
+        With feature `pre_review`, the server may send `RunnerPreReview` before a judge starts.
+        The runner answers with `RunnerPreReviewFinished`. Cancellation uses `RunnerCheckCancel`.
+        An indeterminate comparison allows ordinary review.
         Checks: the server sends `RunnerCheck` and gets `RunnerCheckFinished`.
         A check takes no slot and is idempotent. The server sends a pending
         check again when the hello does not list it, and `RunnerCheckCancel` to
@@ -8461,6 +8464,7 @@ components:
         example a failed run.
       enum: [comment, result, response, system]
     Comment:
+      description: A system comment with code `pre_review_return` records both tips and the automatic findings without a run or outcome.
       type: object
       required: [id, task_id, kind, body, created_at, by_orchestrator]
       properties:
@@ -9821,6 +9825,7 @@ components:
       type: object
       required: [returns, first_pass, rounds, runs, runs_with_usage, failed_runs, failed_share, repeated]
       properties:
+        automatic_returns: { type: integer, description: Automatic pre-review returns separate from agent results. }
         returns: { $ref: "#/components/schemas/ReturnCounts" }
         first_pass: { $ref: "#/components/schemas/StepFirstPass" }
         rounds:
@@ -11329,6 +11334,41 @@ components:
       properties:
         type: { type: string, enum: [stop] }
         run_id: { type: string, format: uuid }
+    RunnerPreReview:
+      type: object
+      required: [type, check_id, task_id, lease, repository_url, branch, target, timeout_seconds]
+      properties:
+        type: { type: string, enum: [pre_review] }
+        check_id: { type: string, format: uuid }
+        task_id: { type: string, format: uuid }
+        lease: { type: integer, format: int64 }
+        repository_url: { $ref: "#/components/schemas/RepositoryUrl" }
+        branch: { type: string }
+        target: { type: string }
+        timeout_seconds: { type: integer }
+    NumberCollision:
+      type: object
+      required: [number, path, competing_path]
+      properties:
+        number: { type: string }
+        path: { type: string }
+        competing_path: { type: string }
+    RunnerPreReviewFinished:
+      type: object
+      required: [type, check_id, lease, status, task_tip, target_tip, conflicts, collisions]
+      properties:
+        type: { type: string, enum: [pre_review_finished] }
+        check_id: { type: string, format: uuid }
+        lease: { type: integer, format: int64 }
+        status: { type: string, enum: [clean, confirmed, indeterminate] }
+        task_tip: { type: string }
+        target_tip: { type: string }
+        conflicts:
+          type: array
+          items: { type: string }
+        collisions:
+          type: array
+          items: { $ref: "#/components/schemas/NumberCollision" }
     RunnerCheck:
       type: object
       required: [type, check_id, task_id, action, repository_url, pull_request_url, timeout_seconds]
