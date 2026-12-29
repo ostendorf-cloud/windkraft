@@ -157,7 +157,7 @@ func TestAConfirmedPushThatDidNotHappenIsForgotten(t *testing.T) {
 	e, project, runner := reportsEnv(t)
 	task, start := e.running(project.Id)
 	e.confirmPush(runner, start)
-	if err := e.run(engine.RunFinished{Error: ptr("push failed"), FailedPush: pushIntent(start).Commit, Pushed: new(false)}, start.RunID); err != nil {
+	if err := e.run(engine.RunFinished{Error: ptr("push failed"), FailedPushes: []string{pushIntent(start).Commit}, Pushed: new(false)}, start.RunID); err != nil {
 		t.Fatalf("RunFinished: %v", err)
 	}
 	if got := e.confirmedPush(task.Id); got != nil {
@@ -169,13 +169,38 @@ func TestAConfirmedPushThatDidNotHappenIsForgotten(t *testing.T) {
 	}
 }
 
+func TestFailedCorrectionSettlesTheEarlierConfirmation(t *testing.T) {
+	t.Parallel()
+	for _, verified := range []string{"", "cccccccccccccccccccccccccccccccccccccccc"} {
+		t.Run("verified-"+verified, func(t *testing.T) {
+			t.Parallel()
+			e, project, runner := reportsEnv(t)
+			task, start := e.running(project.Id)
+			fin := engine.RunFinished{Error: ptr("confirmation timed out"), VerifiedPush: verified, FailedPushes: []string{pushIntent(start).Commit, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+			if verified == "" {
+				e.exec("UPDATE tasks SET branch_pushed = true WHERE id = $1", task.Id)
+			} else {
+				fin.PushedCommit = &verified
+			}
+			e.confirmPush(runner, start)
+			if err := e.run(fin, start.RunID); err != nil {
+				t.Fatal(err)
+			}
+			e.tick()
+			if next := e.hub.lastStart(t); next.RunID == start.RunID || !next.BranchPushed || next.PendingPushCommit != "" {
+				t.Fatalf("next run after a refused correction: %+v", next)
+			}
+		})
+	}
+}
+
 func TestLostConfirmationAnswerKeepsTheOwnedBranchUsable(t *testing.T) {
 	t.Parallel()
 	e, project, runner := reportsEnv(t)
 	task, start := e.running(project.Id)
 	e.exec("UPDATE tasks SET branch_pushed = true WHERE id = $1", task.Id)
 	e.confirmPush(runner, start)
-	if err := e.run(engine.RunFinished{Error: ptr("confirmation timed out"), FailedPush: pushIntent(start).Commit}, start.RunID); err != nil {
+	if err := e.run(engine.RunFinished{Error: ptr("confirmation timed out"), FailedPushes: []string{pushIntent(start).Commit}}, start.RunID); err != nil {
 		t.Fatal(err)
 	}
 	e.tick()

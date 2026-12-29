@@ -9398,8 +9398,8 @@ export interface components {
             pushed?: boolean;
             /** @description Confirmed commit verified on origin. */
             verified_push?: string;
-            /** @description Commit of a failed push by this run. */
-            failed_push?: string;
+            /** @description Commits this run tried to push while the remote tip stayed unchanged. */
+            failed_pushes?: string[];
             /** @description The commit of the task branch on the remote, as the runner saw it when the run ended. Absent when the branch is not on the remote or the runner could not read it. An older runner does not send it, an older server ignores it. */
             pushed_commit?: string;
             /** @description The size of the brief, the loaded plugins and the names of the used skills. Absent when all are unknown. An older runner does not send it, an older server ignores it. The server stores a value outside its limits as unknown. */

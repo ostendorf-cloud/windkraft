@@ -264,8 +264,9 @@ type RunFinished struct {
 	Lease int64
 	// PushedCommit is the commit of the task branch on the remote, nil when the
 	// runner did not say.
-	PushedCommit             *string
-	VerifiedPush, FailedPush string
+	PushedCommit *string
+	VerifiedPush string
+	FailedPushes []string
 }
 
 // Refusal is what a runner says about a run it will not start.

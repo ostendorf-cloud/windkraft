@@ -578,10 +578,10 @@ type Finished struct {
 	// saw it when the run ended. It is left out when the branch is not on the
 	// remote. An older runner does not send it, an older server ignores it.
 	PushedCommit *string `json:"pushed_commit,omitempty"`
-	// VerifiedPush names a confirmed commit verified on origin. FailedPush
-	// can accompany it when a later attempt left that commit in place.
-	VerifiedPush string `json:"verified_push,omitempty"`
-	FailedPush   string `json:"failed_push,omitempty"`
+	// VerifiedPush names a confirmed commit verified on origin. FailedPushes
+	// can accompany it when later attempts left that commit in place.
+	VerifiedPush string   `json:"verified_push,omitempty"`
+	FailedPushes []string `json:"failed_pushes,omitempty"`
 }
 
 // Usage is the usage of one run: the sums and the single requests. It holds

@@ -213,7 +213,7 @@ func (r *Runner) pushStep(ctx context.Context, u *run, taskID uuid.UUID, branch 
 // can become the expected old value of a replacement.
 type pushState struct {
 	Expected string
-	Attempt  string
+	Attempts []string
 	Verified string
 }
 
@@ -223,8 +223,9 @@ func (r *Runner) authorizePush(ctx context.Context, u *run, branch, tip, old str
 		return err
 	}
 	state := *u.meta.PushState
-	if state.Attempt != "" {
-		if actual == state.Attempt {
+	if n := len(state.Attempts); n > 0 {
+		if actual == state.Attempts[n-1] {
+			state.Attempts = nil
 			state.Expected, state.Verified = actual, actual
 		} else if actual != state.Expected {
 			return errors.New("the previous push is unresolved")
@@ -234,7 +235,7 @@ func (r *Runner) authorizePush(ctx context.Context, u *run, branch, tip, old str
 		return errors.New("the task branch changed on origin before the push")
 	}
 	// The server may record the attempt even if its answer never arrives.
-	state.Attempt = tip
+	state.Attempts = append(state.Attempts, tip)
 	u.mu.Lock()
 	u.meta.PushState = &state
 	err = writeRunMeta(u.dir, u.meta)
@@ -248,7 +249,7 @@ func (r *Runner) authorizePush(ctx context.Context, u *run, branch, tip, old str
 // settlePush runs after the agent and its Git processes have exited.
 func (r *Runner) settlePush(ctx context.Context, u *run, branch string, fin *wire.Finished) {
 	state := u.meta.PushState
-	if state == nil || branch == "" || (state.Attempt == "" && state.Verified == "") {
+	if state == nil || branch == "" || (len(state.Attempts) == 0 && state.Verified == "") {
 		return
 	}
 	actual, err := r.o.Workspace.OriginTip(ctx, u.taskID, branch)
@@ -256,10 +257,10 @@ func (r *Runner) settlePush(ctx context.Context, u *run, branch string, fin *wir
 		return
 	}
 	switch {
-	case actual != "" && actual == state.Attempt:
+	case len(state.Attempts) > 0 && actual == state.Attempts[len(state.Attempts)-1]:
 		fin.VerifiedPush = actual
 	case actual == state.Expected:
-		fin.FailedPush = state.Attempt
+		fin.FailedPushes = state.Attempts
 		fin.VerifiedPush = state.Verified
 	}
 	if fin.VerifiedPush != "" {

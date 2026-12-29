@@ -9,6 +9,7 @@ package runner_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -148,7 +149,7 @@ func TestDirectPushesConfirmEachCommit(t *testing.T) {
 	g := newRig(t)
 	start, fin := runOne(t, g, "mode=direct_twice\n")
 	got := g.srv.confirmsOf(start.TaskID)
-	if fin.Error != nil || len(got) != 2 || got[0].Commit == got[1].Commit || fin.VerifiedPush != got[1].Commit || fin.FailedPush != "" {
+	if fin.Error != nil || len(got) != 2 || got[0].Commit == got[1].Commit || fin.VerifiedPush != got[1].Commit || len(fin.FailedPushes) != 0 {
 		t.Fatalf("confirmed %+v, verified %q, error %v", got, fin.VerifiedPush, fin.Error)
 	}
 	for _, c := range got {
@@ -223,8 +224,8 @@ func TestDirectPushTimeout(t *testing.T) {
 	g.git(g.remote, "branch", "windkraft/7", "main")
 	start, fin := runOne(t, g, "mode=direct_push\n", func(s *wire.Start) { s.BranchPushed = true })
 	got := g.srv.confirmsOf(start.TaskID)
-	if fin.Result != nil || len(got) != 1 || fin.FailedPush != got[0].Commit || fin.VerifiedPush != "" {
-		t.Fatalf("confirmation %+v, failed %q, verified %q", got, fin.FailedPush, fin.VerifiedPush)
+	if fin.Result != nil || len(got) != 1 || !slices.Equal(fin.FailedPushes, []string{got[0].Commit}) || fin.VerifiedPush != "" {
+		t.Fatalf("confirmation %+v, failed %q, verified %q", got, fin.FailedPushes, fin.VerifiedPush)
 	}
 	if out := g.srv.output(start.RunID); !strings.Contains(out, "server did not confirm") {
 		t.Fatalf("missing refusal reason: %s", out)
@@ -276,6 +277,25 @@ func TestRejectedPushCanBeRetried(t *testing.T) {
 	}
 }
 
+func TestRejectedPushThenRefusedCorrectionReportsBothAttempts(t *testing.T) {
+	g := newRig(t)
+	g.git(g.remote, "branch", "windkraft/7", "main")
+	writeReceiveHook(t, g, "exit 1")
+	g.srv.mu.Lock()
+	first := true
+	g.srv.confirmAnswer = func(wire.Confirm) bool {
+		ok := first
+		first = false
+		return ok
+	}
+	g.srv.mu.Unlock()
+	start, fin := runOne(t, g, "mode=correct_push\n", func(s *wire.Start) { s.BranchPushed = true })
+	got := g.srv.confirmsOf(start.TaskID)
+	if len(got) != 2 || got[0].Commit == got[1].Commit || !slices.Equal(fin.FailedPushes, []string{got[0].Commit, got[1].Commit}) || fin.VerifiedPush != "" {
+		t.Fatalf("confirmations %+v, failed %q, output %s", got, fin.FailedPushes, g.srv.output(start.RunID))
+	}
+}
+
 func TestRefusedSecondPushKeepsFirstTip(t *testing.T) {
 	g := newRig(t)
 	g.srv.mu.Lock()
@@ -288,8 +308,8 @@ func TestRefusedSecondPushKeepsFirstTip(t *testing.T) {
 	g.srv.mu.Unlock()
 	start, fin := runOne(t, g, "mode=direct_twice\n")
 	got := g.srv.confirmsOf(start.TaskID)
-	if len(got) != 2 || fin.VerifiedPush != got[0].Commit || fin.FailedPush != got[1].Commit {
-		t.Fatalf("confirmed %+v, verified %q, failed %q", got, fin.VerifiedPush, fin.FailedPush)
+	if len(got) != 2 || fin.VerifiedPush != got[0].Commit || !slices.Equal(fin.FailedPushes, []string{got[1].Commit}) {
+		t.Fatalf("confirmed %+v, verified %q, failed %q", got, fin.VerifiedPush, fin.FailedPushes)
 	}
 }
 
@@ -298,8 +318,8 @@ func TestFailedSecondDirectPushKeepsFirstTip(t *testing.T) {
 	writeReceiveHook(t, g, "read -r old new ref\ntest \"$old\" = "+strings.Repeat("0", 40))
 	start, fin := runOne(t, g, "mode=direct_twice\n")
 	got := g.srv.confirmsOf(start.TaskID)
-	if len(got) != 2 || fin.VerifiedPush != got[0].Commit || fin.FailedPush != got[1].Commit || fin.Pushed == nil || !*fin.Pushed || fin.PushedCommit == nil || *fin.PushedCommit != got[0].Commit {
-		t.Fatalf("confirmed %+v, verified %q, failed %q", got, fin.VerifiedPush, fin.FailedPush)
+	if len(got) != 2 || fin.VerifiedPush != got[0].Commit || !slices.Equal(fin.FailedPushes, []string{got[1].Commit}) || fin.Pushed == nil || !*fin.Pushed || fin.PushedCommit == nil || *fin.PushedCommit != got[0].Commit {
+		t.Fatalf("confirmed %+v, verified %q, failed %q", got, fin.VerifiedPush, fin.FailedPushes)
 	}
 	if actual := strings.TrimSpace(g.git(g.remote, "rev-parse", "refs/heads/"+start.Branch)); actual != got[0].Commit {
 		t.Fatalf("remote tip = %s", actual)

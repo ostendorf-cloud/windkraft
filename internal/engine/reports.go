@@ -427,7 +427,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 		if pending := row.PushConfirmedCommit; pending != nil {
 			live := current && fin.Lease == row.Lease
 			verified := live && fin.VerifiedPush == *pending
-			failed := live && row.PushConfirmedRun != nil && *row.PushConfirmedRun == runID && fin.FailedPush == *pending
+			failed := live && row.PushConfirmedRun != nil && *row.PushConfirmedRun == runID && slices.Contains(fin.FailedPushes, *pending)
 			if !verified && !failed {
 				fin.Pushed = new(false)
 				fin.PushedCommit = nil

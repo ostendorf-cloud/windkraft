@@ -11249,7 +11249,10 @@ components:
             The branch of the task is on the remote after the run. Absent counts as
             pushed, so the server never changes a name it cannot be sure about.
         verified_push: { type: string, description: Confirmed commit verified on origin. }
-        failed_push: { type: string, description: Commit of a failed push by this run. }
+        failed_pushes:
+          type: array
+          description: Commits this run tried to push while the remote tip stayed unchanged.
+          items: { type: string }
         pushed_commit:
           type: string
           pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$"

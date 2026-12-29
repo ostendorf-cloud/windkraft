@@ -7704,8 +7704,8 @@ type RunnerFinished struct {
 	// ExitCode `null` when the agent never started.
 	ExitCode *int `json:"exit_code"`
 
-	// FailedPush Commit of a failed push by this run.
-	FailedPush *string `json:"failed_push,omitempty"`
+	// FailedPushes Commits this run tried to push while the remote tip stayed unchanged.
+	FailedPushes *[]string `json:"failed_pushes,omitempty"`
 
 	// Interrupted The run ended because the runner shut down or restarted, and it left no valid result. The server ends the run as `lost` and counts an interruption instead of a failure.
 	Interrupted *bool `json:"interrupted,omitempty"`
