@@ -9,12 +9,13 @@ import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runHeader } from '../../app/e2e/own-server.ts'
 
-if (!process.env.E2E_LANDING_PORT)
+const [, , directory, portArgument] = process.argv
+if (!portArgument && !process.env.E2E_LANDING_PORT)
   throw new Error('E2E_LANDING_PORT is not set: playwright.config.ts picks it')
-const port = Number(process.env.E2E_LANDING_PORT)
+const port = Number(portArgument ?? process.env.E2E_LANDING_PORT)
 if (!process.env.E2E_RUN_ID) throw new Error('E2E_RUN_ID is not set: playwright.config.ts makes it')
 const run = process.env.E2E_RUN_ID
-const root = fileURLToPath(new URL('../.output/public', import.meta.url))
+const root = directory ?? fileURLToPath(new URL('../.output/public', import.meta.url))
 
 const types: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -50,5 +51,5 @@ createServer(async (request, response) => {
   response.writeHead(status, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' })
   response.end(await readFile(path))
 }).listen(port, '127.0.0.1', () => {
-  console.log(`Landing page on http://127.0.0.1:${port}`)
+  console.log(`Static site on http://127.0.0.1:${port}`)
 })

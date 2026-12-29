@@ -460,6 +460,7 @@ class Repository(unittest.TestCase):
             "docs/04.reference/6.errors.md": [
                 "go-test",
                 "docs-build",
+                "docs-e2e",
                 "landing-test",
                 "image-build",
             ],
@@ -468,6 +469,7 @@ class Repository(unittest.TestCase):
                 "generate",
                 "web-generate",
                 "docs-build",
+                "docs-e2e",
                 # The binaries embed the document.
                 "go-e2e",
                 "go-lint",
@@ -483,7 +485,11 @@ class Repository(unittest.TestCase):
                 "web-e2e-real",
                 "image-build",
             ],
+            "apps/docs/playwright.config.ts": ["docs-e2e"],
+            "apps/app/e2e/repeat-start.ts": ["docs-e2e", "landing-e2e"],
+            "apps/landing/e2e/static-server.ts": ["docs-e2e", "landing-e2e"],
             "scripts/run_with_limit.py": [
+                "docs-e2e",
                 "web-e2e",
                 "web-e2e-real",
                 "landing-e2e",
