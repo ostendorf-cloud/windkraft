@@ -4,7 +4,7 @@
 # not root and may use sudo. Only the test builds it, and it is never published. The stage with-curl
 # is the host on which a person runs the command of a host, which needs curl. git and gpg are left
 # out on purpose: the setup has to bring them.
-FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS bare
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd AS bare
 
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd systemd-sysv dbus openssh-server sudo \
