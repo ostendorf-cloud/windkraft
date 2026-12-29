@@ -24,6 +24,7 @@ func TestFinishedContextReachesTheAPI(t *testing.T) {
 		want []string
 	}{
 		{"no context", nil, []string{`"brief_bytes":null`, `"plugins":null`, `"skills":null`}},
+		{"invalid reading", &wire.RunContext{BriefBytes: &n, Reading: &wire.Reading{Sections: map[string]int64{"/private/path": 4096}}}, []string{`"brief_bytes":4096`}},
 		{"unknown", &wire.RunContext{BriefBytes: &n}, []string{`"brief_bytes":4096`, `"plugins":null`, `"skills":null`}},
 		{"none", &wire.RunContext{Plugins: []wire.RunPlugin{}, Skills: []string{}}, []string{`"brief_bytes":null`, `"plugins":[]`, `"skills":[]`}},
 		{

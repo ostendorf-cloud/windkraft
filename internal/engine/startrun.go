@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -232,7 +233,8 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		if step.Agent.TimeoutSeconds != nil {
 			timeout = *step.Agent.TimeoutSeconds
 		}
-		text, err := s.buildBrief(ctx, q, row, project.RepositoryUrl, project.DefaultBranch, readToken != "", readonly, rules, step, steps, resume, runnerID, timeout,
+		sections := map[string]int64{}
+		text, err := s.buildBrief(ctx, sections, q, row, project.RepositoryUrl, project.DefaultBranch, readToken != "", readonly, rules, step, steps, resume, runnerID, timeout,
 			reviewedChange(snap, step, row.PushedCommit))
 		if err != nil {
 			return err
@@ -245,7 +247,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		start = RunStart{
 			RunID: runID, Lease: change.Task.Lease, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, PendingPushCommit: deref(row.PushConfirmedCommit), StepKey: step.Key,
 			Resume: resume, Push: step.Agent.Push == nil || *step.Agent.Push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
-			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, TimeoutSeconds: timeout,
+			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, Sections: sections, TimeoutSeconds: timeout,
 			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
 			IndexRepositories: indexed,
 		}
@@ -488,7 +490,7 @@ func reviewedChange(snap Task, step gen.Step, pushed *string) *brief.ReviewedCha
 }
 
 // buildBrief writes the brief of a run from the task, its comments and the step.
-func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, repositoryURL, defaultBranch string, api bool, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool, runnerID uuid.UUID, timeout int, reviewed *brief.ReviewedChange) (string, error) {
+func (s *Service) buildBrief(ctx context.Context, sections map[string]int64, q *sqlcgen.Queries, task sqlcgen.Task, repositoryURL, defaultBranch string, api bool, readonly []ReadonlyRepository, rules string, step gen.Step, steps []gen.Step, resume bool, runnerID uuid.UUID, timeout int, reviewed *brief.ReviewedChange) (string, error) {
 	rows, err := q.ListRecentComments(ctx, task.ID)
 	if err != nil {
 		return "", fmt.Errorf("list comments: %w", err)
@@ -584,6 +586,7 @@ func (s *Service) buildBrief(ctx context.Context, q *sqlcgen.Queries, task sqlcg
 		return "", err
 	}
 	s.observeBrief(ctx, out)
+	maps.Copy(sections, out.Sections)
 	return out.Text, nil
 }
 

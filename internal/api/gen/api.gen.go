@@ -5060,6 +5060,22 @@ type Instance struct {
 // InstanceColor defines model for InstanceColor.
 type InstanceColor string
 
+// InventoryCount defines model for InventoryCount.
+type InventoryCount struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	Runs   int64  `json:"runs"`
+	Status string `json:"status"`
+}
+
+// LargeOutput defines model for LargeOutput.
+type LargeOutput struct {
+	Bytes     int64              `json:"bytes"`
+	Group     string             `json:"group"`
+	RunId     openapi_types.UUID `json:"run_id"`
+	SessionId openapi_types.UUID `json:"session_id"`
+}
+
 // LimitActivity defines model for LimitActivity.
 type LimitActivity struct {
 	Accounts []AccountLimits `json:"accounts"`
@@ -6285,6 +6301,24 @@ type Outcome struct {
 	To string `json:"to"`
 }
 
+// OutcomeCost defines model for OutcomeCost.
+type OutcomeCost struct {
+	Average    *float64 `json:"average"`
+	CacheRead  int64    `json:"cache_read"`
+	CacheWrite int64    `json:"cache_write"`
+	Eligible   int64    `json:"eligible"`
+	Input      int64    `json:"input"`
+	Measured   int64    `json:"measured"`
+	Output     int64    `json:"output"`
+}
+
+// OutcomeUsage defines model for OutcomeUsage.
+type OutcomeUsage struct {
+	ChangePercent *float64    `json:"change_percent"`
+	Current       OutcomeCost `json:"current"`
+	Previous      OutcomeCost `json:"previous"`
+}
+
 // PersonReason Why a waiting item needs a person. `passed_on`: it was passed on, see
 // `passed_on_reason`. `action`: only a person does the work of the step.
 // `person_only`: only a signed-in person approves the step. `limit`: the
@@ -6837,6 +6871,17 @@ type QuietHours struct {
 	//
 	// Example: 07:00
 	To string `json:"to"`
+}
+
+// ReadingGroup defines model for ReadingGroup.
+type ReadingGroup struct {
+	Bytes    int64  `json:"bytes"`
+	Commands int64  `json:"commands"`
+	Group    string `json:"group"`
+	Largest  int64  `json:"largest"`
+	Measured int64  `json:"measured"`
+	Partial  int64  `json:"partial"`
+	Runs     int64  `json:"runs"`
 }
 
 // RedCheck defines model for RedCheck.
@@ -9794,8 +9839,10 @@ type TimedOutRun struct {
 type UsageAverages struct {
 	CostUsdPerMergedPullRequest *float64 `json:"cost_usd_per_merged_pull_request"`
 	CostUsdPerRun               *float64 `json:"cost_usd_per_run"`
-	TokensPerMergedPullRequest  *float64 `json:"tokens_per_merged_pull_request"`
-	TokensPerRun                *float64 `json:"tokens_per_run"`
+
+	// TokensPerMergedPullRequest Period tokens divided by the period merge count.
+	TokensPerMergedPullRequest *float64 `json:"tokens_per_merged_pull_request"`
+	TokensPerRun               *float64 `json:"tokens_per_run"`
 }
 
 // UsageCostByKind The estimated cost split into the kinds of tokens. The five parts add up to the cost. What cannot be
@@ -9909,6 +9956,23 @@ type UsageMergedChanges struct {
 
 	// Tokens The tokens of all ended runs of those tasks.
 	Tokens int64 `json:"tokens"`
+}
+
+// UsageNotice defines model for UsageNotice.
+type UsageNotice struct {
+	Affected        int64     `json:"affected"`
+	Cause           string    `json:"cause"`
+	Current         float64   `json:"current"`
+	From            time.Time `json:"from"`
+	Name            string    `json:"name"`
+	Previous        *float64  `json:"previous"`
+	PreviousFrom    time.Time `json:"previous_from"`
+	PreviousSamples int64     `json:"previous_samples"`
+	Provider        string    `json:"provider"`
+	Samples         int64     `json:"samples"`
+	Step            string    `json:"step"`
+	To              time.Time `json:"to"`
+	Workflow        string    `json:"workflow"`
 }
 
 // UsagePreviousDays The days of the same length directly before the range, with the same filters.
@@ -10167,7 +10231,8 @@ type UsageReviewNumbers struct {
 	Skills *[]UsageReviewRow `json:"skills,omitempty"`
 
 	// Steps The 15 with the most tokens.
-	Steps []UsageReviewRow `json:"steps"`
+	Steps   []UsageReviewRow `json:"steps"`
+	Summary *UsageSummary    `json:"summary,omitempty"`
 
 	// Tasks The 10 with the most tokens.
 	Tasks []UsageReviewRow `json:"tasks"`
@@ -10331,7 +10396,9 @@ type UsageReviewRow struct {
 	TokensOfMergedTasks *int64 `json:"tokens_of_merged_tasks,omitempty"`
 
 	// TokensPerChangedLine `tokens_of_merged_tasks` divided by the added and removed lines. Absent without a changed line.
-	TokensPerChangedLine       *int64 `json:"tokens_per_changed_line,omitempty"`
+	TokensPerChangedLine *int64 `json:"tokens_per_changed_line,omitempty"`
+
+	// TokensPerMergedPullRequest Period tokens divided by the period merge count.
 	TokensPerMergedPullRequest *int64 `json:"tokens_per_merged_pull_request,omitempty"`
 
 	// TokensPerRun Of a plugin set or a skill row.
@@ -10522,6 +10589,21 @@ type UsageSeriesPoint struct {
 
 // UsageSessions defines model for UsageSessions.
 type UsageSessions string
+
+// UsageSummary defines model for UsageSummary.
+type UsageSummary struct {
+	From         time.Time        `json:"from"`
+	Inventory    []InventoryCount `json:"inventory"`
+	Largest      []LargeOutput    `json:"largest"`
+	Merges       OutcomeUsage     `json:"merges"`
+	Notices      []UsageNotice    `json:"notices"`
+	PreviousFrom time.Time        `json:"previous_from"`
+	Reading      []ReadingGroup   `json:"reading"`
+	Runs         int64            `json:"runs"`
+	Tasks        OutcomeUsage     `json:"tasks"`
+	To           time.Time        `json:"to"`
+	Unidentified int64            `json:"unidentified"`
+}
 
 // UsageSums defines model for UsageSums.
 type UsageSums struct {
@@ -11710,6 +11792,23 @@ type GetUsageSeriesParams struct {
 // GetUsageSeriesParamsBucket defines parameters for GetUsageSeries.
 type GetUsageSeriesParamsBucket string
 
+// GetUsageSummaryParams defines parameters for GetUsageSummary.
+type GetUsageSummaryParams struct {
+	From time.Time `form:"from" json:"from"`
+	To   time.Time `form:"to" json:"to"`
+
+	// Project Only the runs of tasks of this project.
+	Project *openapi_types.UUID `form:"project,omitempty" json:"project,omitempty"`
+
+	// Account Only the runs of this account.
+	Account *string `form:"account,omitempty" json:"account,omitempty"`
+
+	// Provider Account and agent type separated by a slash.
+	Provider *string             `form:"provider,omitempty" json:"provider,omitempty"`
+	Step     *string             `form:"step,omitempty" json:"step,omitempty"`
+	Workflow *openapi_types.UUID `form:"workflow,omitempty" json:"workflow,omitempty"`
+}
+
 // ListWorkflowsParams defines parameters for ListWorkflows.
 type ListWorkflowsParams struct {
 	// Limit Page size.
@@ -12649,6 +12748,9 @@ type ServerInterface interface {
 	// GetUsageSeries Report the usage of runs and external sessions over time
 	// (GET /usage/series)
 	GetUsageSeries(w http.ResponseWriter, r *http.Request, params GetUsageSeriesParams)
+	// GetUsageSummary Attribute run tokens to completed tasks and merged pull requests
+	// (GET /usage/summary)
+	GetUsageSummary(w http.ResponseWriter, r *http.Request, params GetUsageSummaryParams)
 	// ListWorkflows List workflows
 	// (GET /workflows)
 	ListWorkflows(w http.ResponseWriter, r *http.Request, params ListWorkflowsParams)
@@ -19267,6 +19369,117 @@ func (siw *ServerInterfaceWrapper) GetUsageSeries(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetUsageSummary operation middleware
+func (siw *ServerInterfaceWrapper) GetUsageSummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetUsageSummaryParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "account" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "account", r.URL.Query(), &params.Account, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "account"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "account", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "provider" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "provider", r.URL.Query(), &params.Provider, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "provider"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "step" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "step", r.URL.Query(), &params.Step, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "step"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "step", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "workflow" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "workflow", r.URL.Query(), &params.Workflow, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "workflow"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflow", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUsageSummary(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWorkflows operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkflows(w http.ResponseWriter, r *http.Request) {
 
@@ -19813,6 +20026,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/scheduler", wrapper.UpdateScheduler)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/run-blockers", wrapper.ListRunBlockers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage", wrapper.GetUsage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/summary", wrapper.GetUsageSummary)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/usage/reporters", wrapper.ListUsageReporters)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/usage/reporters", wrapper.CreateUsageReporter)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/usage/reporters/{reporter_id}", wrapper.RevokeUsageReporter)
@@ -26708,6 +26922,45 @@ func (response GetUsageSeriesdefaultApplicationProblemPlusJSONResponse) VisitGet
 	return err
 }
 
+type GetUsageSummaryRequestObject struct {
+	Params GetUsageSummaryParams
+}
+
+type GetUsageSummaryResponseObject interface {
+	VisitGetUsageSummaryResponse(w http.ResponseWriter) error
+}
+
+type GetUsageSummary200JSONResponse UsageSummary
+
+func (response GetUsageSummary200JSONResponse) VisitGetUsageSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUsageSummarydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetUsageSummarydefaultApplicationProblemPlusJSONResponse) VisitGetUsageSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListWorkflowsRequestObject struct {
 	Params ListWorkflowsParams
 }
@@ -27609,6 +27862,9 @@ type StrictServerInterface interface {
 	// GetUsageSeries Report the usage of runs and external sessions over time
 	// (GET /usage/series)
 	GetUsageSeries(ctx context.Context, request GetUsageSeriesRequestObject) (GetUsageSeriesResponseObject, error)
+	// GetUsageSummary Attribute run tokens to completed tasks and merged pull requests
+	// (GET /usage/summary)
+	GetUsageSummary(ctx context.Context, request GetUsageSummaryRequestObject) (GetUsageSummaryResponseObject, error)
 	// ListWorkflows List workflows
 	// (GET /workflows)
 	ListWorkflows(ctx context.Context, request ListWorkflowsRequestObject) (ListWorkflowsResponseObject, error)
@@ -32260,6 +32516,32 @@ func (sh *strictHandler) GetUsageSeries(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetUsageSeriesResponseObject); ok {
 		if err := validResponse.VisitGetUsageSeriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUsageSummary operation middleware
+func (sh *strictHandler) GetUsageSummary(w http.ResponseWriter, r *http.Request, params GetUsageSummaryParams) {
+	var request GetUsageSummaryRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUsageSummary(ctx, request.(GetUsageSummaryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUsageSummary")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUsageSummaryResponseObject); ok {
+		if err := validResponse.VisitGetUsageSummaryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

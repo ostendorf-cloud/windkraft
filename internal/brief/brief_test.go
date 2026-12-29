@@ -1043,3 +1043,25 @@ func TestSharedProjectLookup(t *testing.T) {
 		}
 	}
 }
+
+func TestMeasuredBriefPreservesBytes(t *testing.T) {
+	t.Parallel()
+	in := input()
+	in.Title = "Übung 💡\n# Earlier results"
+	out, err := brief.Render(in)
+	got, sections := out.Text, out.Sections
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := brief.Build(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var size int64
+	for _, n := range sections {
+		size += n
+	}
+	if got != want || size != int64(len(want)) || sections["task"] < int64(len(in.Title)) {
+		t.Errorf("sections %v, size %d", sections, len(want))
+	}
+}

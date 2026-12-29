@@ -2437,6 +2437,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/usage/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Attribute run tokens to completed tasks and merged pull requests
+         * @description Outcomes and ended runs in [from, to), up to 366 days. Attempts before from count through completion. Notices compare the last two complete seven-day UTC windows.
+         */
+        get: operations["getUsageSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/usage/reporters": {
         parameters: {
             query?: never;
@@ -6228,7 +6248,10 @@ export interface components {
             rounds?: number;
             /** Format: int64 */
             merged_pull_requests?: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description Period tokens divided by the period merge count.
+             */
             tokens_per_merged_pull_request?: number;
             /**
              * Format: int64
@@ -6284,6 +6307,100 @@ export interface components {
             backlog?: number;
             rejected?: components["schemas"]["UsageReviewRejected"];
         };
+        UsageSummary: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** Format: date-time */
+            previous_from: string;
+            tasks: components["schemas"]["OutcomeUsage"];
+            merges: components["schemas"]["OutcomeUsage"];
+            /** Format: int64 */
+            unidentified: number;
+            /** Format: int64 */
+            runs: number;
+            reading: components["schemas"]["ReadingGroup"][];
+            inventory: components["schemas"]["InventoryCount"][];
+            largest: components["schemas"]["LargeOutput"][];
+            notices: components["schemas"]["UsageNotice"][];
+        };
+        OutcomeUsage: {
+            current: components["schemas"]["OutcomeCost"];
+            previous: components["schemas"]["OutcomeCost"];
+            /** Format: double */
+            change_percent: number | null;
+        };
+        OutcomeCost: {
+            /** Format: int64 */
+            eligible: number;
+            /** Format: int64 */
+            measured: number;
+            /** Format: int64 */
+            input: number;
+            /** Format: int64 */
+            cache_read: number;
+            /** Format: int64 */
+            cache_write: number;
+            /** Format: int64 */
+            output: number;
+            /** Format: double */
+            average: number | null;
+        };
+        ReadingGroup: {
+            group: string;
+            /** Format: int64 */
+            runs: number;
+            /** Format: int64 */
+            commands: number;
+            /** Format: int64 */
+            measured: number;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: int64 */
+            largest: number;
+            /** Format: int64 */
+            partial: number;
+        };
+        InventoryCount: {
+            kind: string;
+            status: string;
+            name: string;
+            /** Format: int64 */
+            runs: number;
+        };
+        LargeOutput: {
+            /** Format: uuid */
+            run_id: string;
+            /** Format: uuid */
+            session_id: string;
+            group: string;
+            /** Format: int64 */
+            bytes: number;
+        };
+        UsageNotice: {
+            cause: string;
+            provider: string;
+            workflow: string;
+            step: string;
+            name: string;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            /** Format: date-time */
+            previous_from: string;
+            /** Format: double */
+            current: number;
+            /** Format: double */
+            previous: number | null;
+            /** Format: int64 */
+            samples: number;
+            /** Format: int64 */
+            previous_samples: number;
+            /** Format: int64 */
+            affected: number;
+        };
         /**
          * @description The input of a review, at most 60,000 bytes: aggregated numbers and names, never a transcript, a
          *     comment or a description of a task.
@@ -6293,6 +6410,7 @@ export interface components {
             from: string;
             /** Format: date-time */
             to: string;
+            summary?: components["schemas"]["UsageSummary"];
             totals: components["schemas"]["UsageReviewRow"];
             /** @description The 10 with the most tokens. */
             accounts: components["schemas"]["UsageReviewRow"][];
@@ -7450,7 +7568,10 @@ export interface components {
             tokens_per_run: number | null;
             /** Format: double */
             cost_usd_per_run: number | null;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description Period tokens divided by the period merge count.
+             */
             tokens_per_merged_pull_request: number | null;
             /** Format: double */
             cost_usd_per_merged_pull_request: number | null;
@@ -13323,6 +13444,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageReport"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getUsageSummary: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                /** @description Only the runs of tasks of this project. */
+                project?: string;
+                /** @description Only the runs of this account. */
+                account?: string;
+                /** @description Account and agent type separated by a slash. */
+                provider?: string;
+                step?: string;
+                workflow?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attributed tokens and observed reading. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageSummary"];
                 };
             };
             default: components["responses"]["Problem"];

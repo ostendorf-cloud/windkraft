@@ -34,6 +34,7 @@ func checkUsageSessions(v string) error {
 
 // UsageQuery narrows a usage report. An empty field does not narrow.
 type UsageQuery struct {
+	SummaryFilters
 	// From and To are UTC days as YYYY-MM-DD, both inclusive.
 	From, To string
 	// By is one of UsageGroups.
@@ -51,6 +52,7 @@ func UsageBuckets() []string { return []string{"1m", "5m", "15m", "1h", "6h", "1
 
 // UsageSeriesQuery narrows the usage over time. An empty field does not narrow.
 type UsageSeriesQuery struct {
+	SummaryFilters
 	// From and To are RFC 3339 times. To is exclusive.
 	From, To string
 	// Bucket is one of UsageBuckets.
@@ -219,5 +221,29 @@ func (c *Client) Budgets(ctx context.Context) ([]gen.Budget, error) {
 func (c *Client) Scheduler(ctx context.Context) (gen.Scheduler, error) {
 	var out gen.Scheduler
 	err := c.do(ctx, http.MethodGet, "/scheduler", nil, nil, &out)
+	return out, err
+}
+
+// SummaryFilters narrow only attribution, reading and notices.
+type SummaryFilters struct{ Step, Provider, Workflow string }
+
+// UsageSummary reads completion costs and run observations for the same range as a report.
+func (c *Client) UsageSummary(ctx context.Context, from, to time.Time, project, account, sessions string, filters SummaryFilters) (*gen.UsageSummary, error) {
+	if sessions == "external" {
+		return nil, nil
+	}
+	q, err := c.usageFilters(ctx, "", project, account)
+	if err != nil {
+		return nil, err
+	}
+	q.Set("from", from.UTC().Format(time.RFC3339Nano))
+	q.Set("to", to.UTC().Format(time.RFC3339Nano))
+	for k, v := range map[string]string{"step": filters.Step, "provider": filters.Provider, "workflow": filters.Workflow} {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	var out *gen.UsageSummary
+	err = c.do(ctx, http.MethodGet, "/usage/summary", q, nil, &out)
 	return out, err
 }

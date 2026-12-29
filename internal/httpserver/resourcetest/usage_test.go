@@ -511,3 +511,16 @@ func TestGetUsageCacheNumbers(t *testing.T) {
 		t.Errorf("series = %+v", ser)
 	}
 }
+
+func TestGetUsageSummary(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	path := "/usage/summary?from=2026-12-01T00:00:00Z&to=2026-12-02T00:00:00Z"
+	got := decode[gen.UsageSummary](t, e.do(http.MethodGet, path, nil), http.StatusOK)
+	if got.Tasks.Current.Average != nil || got.Notices == nil || got.Runs != 0 {
+		t.Errorf("empty summary %+v", got)
+	}
+	for _, bad := range []string{path + "&provider=bad", path + "&account=BAD", "/usage/summary?from=2024-01-01T00:00:00Z&to=2026-01-01T00:00:00Z"} {
+		expectProblem(t, e.do(http.MethodGet, bad, nil), http.StatusBadRequest, gen.ValidationFailed)
+	}
+}

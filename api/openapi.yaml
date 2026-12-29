@@ -3450,6 +3450,50 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/UsageReport" }
         default: { $ref: "#/components/responses/Problem" }
+  /usage/summary:
+    get:
+      tags: [usage]
+      operationId: getUsageSummary
+      summary: Attribute run tokens to completed tasks and merged pull requests
+      description: Outcomes and ended runs in [from, to), up to 366 days. Attempts before from count through completion. Notices compare the last two complete seven-day UTC windows.
+      security:
+        - session: []
+        - token: []
+        - orchestrator: []
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+        - name: project
+          in: query
+          description: Only the runs of tasks of this project.
+          schema: { type: string, format: uuid }
+        - name: account
+          in: query
+          description: Only the runs of this account.
+          schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$", example: claude-a }
+        - name: provider
+          in: query
+          description: Account and agent type separated by a slash.
+          schema: { type: string, maxLength: 128 }
+        - name: step
+          in: query
+          schema: { type: string, minLength: 1, maxLength: 200 }
+        - name: workflow
+          in: query
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Attributed tokens and observed reading.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UsageSummary" }
+        default: { $ref: "#/components/responses/Problem" }
   /usage/reporters:
     get:
       tags: [usage]
@@ -8262,7 +8306,7 @@ components:
         tokens_per_run: { type: integer, format: int64, description: "Of a plugin set or a skill row." }
         rounds: { type: integer, description: "Of a task: 1 plus its returns." }
         merged_pull_requests: { type: integer, format: int64 }
-        tokens_per_merged_pull_request: { type: integer, format: int64 }
+        tokens_per_merged_pull_request: { description: Period tokens divided by the period merge count., type: integer, format: int64 }
         merged_tasks_with_lines: { type: integer, format: int64, description: "Of the totals and a project: the merged tasks with line counts, see `UsageMergedChanges`. Absent in a review stored before the lines were counted, as the four fields after it." }
         lines_added: { type: integer, format: int64, description: "Added lines of those tasks. Absent without such a task." }
         lines_removed: { type: integer, format: int64, description: "Removed lines of those tasks. Absent without such a task." }
@@ -8276,6 +8320,83 @@ components:
         done: { type: integer, format: int64, description: Of the tasks filed by agents. }
         backlog: { type: integer, format: int64, description: Of the tasks filed by agents. }
         rejected: { $ref: "#/components/schemas/UsageReviewRejected" }
+    UsageSummary:
+      type: object
+      required: [from, to, previous_from, tasks, merges, unidentified, runs, reading, inventory, largest, notices]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        previous_from: { type: string, format: date-time }
+        tasks: { $ref: "#/components/schemas/OutcomeUsage" }
+        merges: { $ref: "#/components/schemas/OutcomeUsage" }
+        unidentified: { type: integer, format: int64 }
+        runs: { type: integer, format: int64 }
+        reading: { type: array, items: { $ref: "#/components/schemas/ReadingGroup" } }
+        inventory: { type: array, items: { $ref: "#/components/schemas/InventoryCount" } }
+        largest: { type: array, items: { $ref: "#/components/schemas/LargeOutput" } }
+        notices: { type: array, items: { $ref: "#/components/schemas/UsageNotice" } }
+    OutcomeUsage:
+      type: object
+      required: [current, previous, change_percent]
+      properties:
+        current: { $ref: "#/components/schemas/OutcomeCost" }
+        previous: { $ref: "#/components/schemas/OutcomeCost" }
+        change_percent: { type: number, format: double, nullable: true }
+    OutcomeCost:
+      type: object
+      required: [eligible, measured, input, cache_read, cache_write, output, average]
+      properties:
+        eligible: { type: integer, format: int64 }
+        measured: { type: integer, format: int64 }
+        input: { type: integer, format: int64 }
+        cache_read: { type: integer, format: int64 }
+        cache_write: { type: integer, format: int64 }
+        output: { type: integer, format: int64 }
+        average: { type: number, format: double, nullable: true }
+    ReadingGroup:
+      type: object
+      required: [group, runs, commands, measured, bytes, largest, partial]
+      properties:
+        group: { type: string }
+        runs: { type: integer, format: int64 }
+        commands: { type: integer, format: int64 }
+        measured: { type: integer, format: int64 }
+        bytes: { type: integer, format: int64 }
+        largest: { type: integer, format: int64 }
+        partial: { type: integer, format: int64 }
+    InventoryCount:
+      type: object
+      required: [kind, status, name, runs]
+      properties:
+        kind: { type: string }
+        status: { type: string }
+        name: { type: string }
+        runs: { type: integer, format: int64 }
+    LargeOutput:
+      type: object
+      required: [session_id, run_id, group, bytes]
+      properties:
+        run_id: { type: string, format: uuid }
+        session_id: { type: string, format: uuid }
+        group: { type: string }
+        bytes: { type: integer, format: int64 }
+    UsageNotice:
+      type: object
+      required: [cause, provider, workflow, step, name, from, to, previous_from, current, previous, samples, previous_samples, affected]
+      properties:
+        cause: { type: string }
+        provider: { type: string }
+        workflow: { type: string }
+        step: { type: string }
+        name: { type: string }
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        previous_from: { type: string, format: date-time }
+        current: { type: number, format: double }
+        previous: { type: number, format: double, nullable: true }
+        samples: { type: integer, format: int64 }
+        previous_samples: { type: integer, format: int64 }
+        affected: { type: integer, format: int64 }
     UsageReviewNumbers:
       type: object
       required: [from, to, totals, accounts, steps, projects, tasks, signals, counts, missing_signals]
@@ -8285,6 +8406,7 @@ components:
       properties:
         from: { type: string, format: date-time }
         to: { type: string, format: date-time }
+        summary: { $ref: "#/components/schemas/UsageSummary" }
         totals: { $ref: "#/components/schemas/UsageReviewRow" }
         accounts: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 10 with the most tokens. }
         steps: { type: array, items: { $ref: "#/components/schemas/UsageReviewRow" }, description: The 15 with the most tokens. }
@@ -9332,7 +9454,7 @@ components:
       properties:
         tokens_per_run: { type: number, format: double, nullable: true }
         cost_usd_per_run: { type: number, format: double, nullable: true }
-        tokens_per_merged_pull_request: { type: number, format: double, nullable: true }
+        tokens_per_merged_pull_request: { description: Period tokens divided by the period merge count., type: number, format: double, nullable: true }
         cost_usd_per_merged_pull_request: { type: number, format: double, nullable: true }
     UsageFailedRuns:
       type: object

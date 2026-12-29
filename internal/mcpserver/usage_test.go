@@ -17,6 +17,10 @@ func TestUsageTools(t *testing.T) {
 	var calls []string
 	lines := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage/summary" {
+			_, _ = io.WriteString(w, "null")
+			return
+		}
 		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -98,6 +102,10 @@ func TestUsageSeriesAndTaskUsageTools(t *testing.T) {
 	var calls []string
 	zero := `"run_seconds":0,"input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"cache_creation_tokens":0,"requests":0,"costed_requests":0`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage/summary" {
+			_, _ = io.WriteString(w, "null")
+			return
+		}
 		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {

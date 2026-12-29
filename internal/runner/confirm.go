@@ -54,6 +54,7 @@ type runMeta struct {
 	// under the mutex of the run, because the end of a run can read them from
 	// another goroutine. A nil list of plugins is unknown, an empty one is none.
 	BriefBytes *int64           `json:"brief_bytes,omitempty"`
+	Reading    *wire.Reading    `json:"reading,omitempty"`
 	Plugins    []wire.RunPlugin `json:"plugins"`
 	// SkillsCollected tells that the agent reports the skills it uses.
 	SkillsCollected bool `json:"skills_collected,omitempty"`

@@ -140,6 +140,7 @@ WHERE id = @id;
 -- name: FinishCheck :execrows
 UPDATE checks
 SET state = 'finished', outcome = @outcome, detail = @detail, finished_at = now(), updated_at = now(),
+    merge_url_without_lines = sqlc.narg('merge_url_without_lines'),
     merged_pull_request_url = sqlc.narg('merged_pull_request_url'),
     lines_added = sqlc.narg('lines_added'), lines_removed = sqlc.narg('lines_removed')
 WHERE id = @id AND state = 'pending';

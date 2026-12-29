@@ -87,6 +87,7 @@ type Check struct {
 	MergedPullRequestUrl *string
 	LinesAdded           *int32
 	LinesRemoved         *int32
+	MergeUrlWithoutLines *string
 }
 
 type Comment struct {
@@ -852,6 +853,7 @@ type Run struct {
 	UsageCacheReadCostMicros  *int64
 	UsageCacheWriteCostMicros *int64
 	UsageCacheSavedMicros     *int64
+	ReadingStats              []byte
 }
 
 type RunRecording struct {

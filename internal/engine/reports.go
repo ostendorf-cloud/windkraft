@@ -791,6 +791,8 @@ func (r *ReportsHandler) checkFinished(ctx context.Context, checkID uuid.UUID, l
 			// The pull request is the one the task has now, which the check saw.
 			if lines != nil && outcome == "ok" && isMergeAction(c.Action) && row.PullRequestUrl != nil && *row.PullRequestUrl != "" {
 				finish.MergedPullRequestUrl, finish.LinesAdded, finish.LinesRemoved = row.PullRequestUrl, &lines.Added, &lines.Removed
+			} else if lines == nil && outcome == "ok" && isMergeAction(c.Action) && strings.TrimSpace(deref(row.PullRequestUrl)) != "" {
+				finish.MergeUrlWithoutLines = row.PullRequestUrl
 			}
 			ended, err = q.FinishCheck(ctx, finish)
 		}

@@ -285,6 +285,81 @@ func (q *Queries) InsertUsageEvents(ctx context.Context, arg InsertUsageEventsPa
 	return result.RowsAffected(), nil
 }
 
+const largestOutputs = `-- name: LargestOutputs :many
+WITH attempts AS (
+    SELECT r.id, r.session_id, r.ended_at, COALESCE(s.task_id, rd.task_id) AS owner_id,
+        COALESCE(s.step_key, '')::text AS step, COALESCE(r.account || '/' || s.agent_type, '')::text AS provider,
+        r.usage_requests, r.usage_input_tokens, r.usage_output_tokens, r.usage_cache_read_tokens, r.usage_cache_creation_tokens,
+        r.brief_bytes, r.reading_stats, r.plugins, r.skills
+    FROM runs r JOIN sessions s ON s.id = r.session_id
+    LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
+    LEFT JOIN opinion_rounds rd ON rd.id = j.round_id
+    WHERE r.ended_at IS NOT NULL
+      AND ($5::text IS NULL OR r.account = $5)
+      AND ($6::text IS NULL OR s.step_key = $6)
+      AND ($7::text IS NULL OR r.account || '/' || s.agent_type = $7)
+)
+SELECT a.id AS run_id, g.key::text AS group_name, (g.value->>'largest')::bigint AS amount, a.session_id
+FROM attempts a LEFT JOIN tasks t ON t.id = a.owner_id
+LEFT JOIN workflow_revisions w ON w.id = t.workflow_revision_id
+CROSS JOIN LATERAL jsonb_each(NULLIF(a.reading_stats->'commands', 'null'::jsonb)) AS g
+WHERE a.ended_at >= $1::timestamptz AND a.ended_at < $2::timestamptz
+    AND ($3::uuid IS NULL OR t.project_id = $3)
+      AND ($4::uuid IS NULL OR w.workflow_id = $4)
+    AND (g.value->>'measured')::bigint > 0
+ORDER BY 3 DESC, 1, 2 LIMIT 10
+`
+
+type LargestOutputsParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Workflow   *uuid.UUID
+	Account    *string
+	Step       *string
+	Provider   *string
+}
+
+type LargestOutputsRow struct {
+	RunID     uuid.UUID
+	GroupName string
+	Amount    int64
+	SessionID uuid.UUID
+}
+
+func (q *Queries) LargestOutputs(ctx context.Context, arg LargestOutputsParams) ([]LargestOutputsRow, error) {
+	rows, err := q.db.Query(ctx, largestOutputs,
+		arg.RangeStart,
+		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Workflow,
+		arg.Account,
+		arg.Step,
+		arg.Provider,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LargestOutputsRow{}
+	for rows.Next() {
+		var i LargestOutputsRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.GroupName,
+			&i.Amount,
+			&i.SessionID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const limitReachedTasksByProject = `-- name: LimitReachedTasksByProject :many
 SELECT p.name AS project, count(*)::bigint AS tasks
 FROM tasks t
@@ -892,15 +967,17 @@ func (q *Queries) RunCountsForMetrics(ctx context.Context) ([]RunCountsForMetric
 
 const setRunContext = `-- name: SetRunContext :execrows
 UPDATE runs
-SET brief_bytes = $1, plugins = $2, skills = $3::text[]
-WHERE id = $4 AND brief_bytes IS NULL AND plugins IS NULL AND skills IS NULL
+SET brief_bytes = $1, plugins = $2, skills = $3::text[],
+    reading_stats = $4
+WHERE id = $5 AND brief_bytes IS NULL AND plugins IS NULL AND skills IS NULL AND reading_stats IS NULL
 `
 
 type SetRunContextParams struct {
-	BriefBytes *int64
-	Plugins    []byte
-	Skills     []string
-	ID         uuid.UUID
+	BriefBytes   *int64
+	Plugins      []byte
+	Skills       []string
+	ReadingStats []byte
+	ID           uuid.UUID
 }
 
 // Sets the size of the brief, the plugins and the skills of a run once. A
@@ -911,6 +988,7 @@ func (q *Queries) SetRunContext(ctx context.Context, arg SetRunContextParams) (i
 		arg.BriefBytes,
 		arg.Plugins,
 		arg.Skills,
+		arg.ReadingStats,
 		arg.ID,
 	)
 	if err != nil {
@@ -1087,6 +1165,96 @@ func (q *Queries) SumUsageByRun(ctx context.Context, runID uuid.UUID) (SumUsageB
 		&i.CostMicros,
 	)
 	return i, err
+}
+
+const summaryRuns = `-- name: SummaryRuns :many
+WITH attempts AS (
+    SELECT r.id, r.session_id, r.ended_at, COALESCE(s.task_id, rd.task_id) AS owner_id,
+        COALESCE(s.step_key, '')::text AS step, COALESCE(r.account || '/' || s.agent_type, '')::text AS provider,
+        r.usage_requests, r.usage_input_tokens, r.usage_output_tokens, r.usage_cache_read_tokens, r.usage_cache_creation_tokens,
+        r.brief_bytes, r.reading_stats, r.plugins, r.skills
+    FROM runs r JOIN sessions s ON s.id = r.session_id
+    LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
+    LEFT JOIN opinion_rounds rd ON rd.id = j.round_id
+    WHERE r.ended_at IS NOT NULL
+      AND ($5::text IS NULL OR r.account = $5)
+      AND ($6::text IS NULL OR s.step_key = $6)
+      AND ($7::text IS NULL OR r.account || '/' || s.agent_type = $7)
+)
+SELECT a.id, a.ended_at, a.step, a.provider, a.usage_input_tokens, a.usage_output_tokens, a.usage_cache_read_tokens, a.usage_cache_creation_tokens, a.brief_bytes, a.reading_stats, a.plugins, a.skills, COALESCE(w.workflow_id::text, '')::text AS workflow_key
+FROM attempts a LEFT JOIN tasks t ON t.id = a.owner_id
+LEFT JOIN workflow_revisions w ON w.id = t.workflow_revision_id
+WHERE a.ended_at >= $1::timestamptz AND a.ended_at < $2::timestamptz
+    AND ($3::uuid IS NULL OR t.project_id = $3)
+      AND ($4::uuid IS NULL OR w.workflow_id = $4)
+`
+
+type SummaryRunsParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Workflow   *uuid.UUID
+	Account    *string
+	Step       *string
+	Provider   *string
+}
+
+type SummaryRunsRow struct {
+	ID                       uuid.UUID
+	EndedAt                  *time.Time
+	Step                     string
+	Provider                 string
+	UsageInputTokens         *int64
+	UsageOutputTokens        *int64
+	UsageCacheReadTokens     *int64
+	UsageCacheCreationTokens *int64
+	BriefBytes               *int64
+	ReadingStats             []byte
+	Plugins                  []byte
+	Skills                   []string
+	WorkflowKey              string
+}
+
+func (q *Queries) SummaryRuns(ctx context.Context, arg SummaryRunsParams) ([]SummaryRunsRow, error) {
+	rows, err := q.db.Query(ctx, summaryRuns,
+		arg.RangeStart,
+		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Workflow,
+		arg.Account,
+		arg.Step,
+		arg.Provider,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SummaryRunsRow{}
+	for rows.Next() {
+		var i SummaryRunsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EndedAt,
+			&i.Step,
+			&i.Provider,
+			&i.UsageInputTokens,
+			&i.UsageOutputTokens,
+			&i.UsageCacheReadTokens,
+			&i.UsageCacheCreationTokens,
+			&i.BriefBytes,
+			&i.ReadingStats,
+			&i.Plugins,
+			&i.Skills,
+			&i.WorkflowKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const taskLimitSums = `-- name: TaskLimitSums :one
@@ -1316,6 +1484,117 @@ func (q *Queries) UsageMetrics(ctx context.Context) ([]UsageMetricsRow, error) {
 			&i.CacheCreationTokens,
 			&i.CostMicros,
 			&i.RunSeconds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const usageOutcomes = `-- name: UsageOutcomes :many
+WITH attempts AS (
+    SELECT r.id, r.session_id, r.ended_at, COALESCE(s.task_id, rd.task_id) AS owner_id,
+        COALESCE(s.step_key, '')::text AS step, COALESCE(r.account || '/' || s.agent_type, '')::text AS provider,
+        r.usage_requests, r.usage_input_tokens, r.usage_output_tokens, r.usage_cache_read_tokens, r.usage_cache_creation_tokens,
+        r.brief_bytes, r.reading_stats, r.plugins, r.skills
+    FROM runs r JOIN sessions s ON s.id = r.session_id
+    LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
+    LEFT JOIN opinion_rounds rd ON rd.id = j.round_id
+    WHERE r.ended_at IS NOT NULL
+      AND ($5::text IS NULL OR r.account = $5)
+      AND ($6::text IS NULL OR s.step_key = $6)
+      AND ($7::text IS NULL OR r.account || '/' || s.agent_type = $7)
+), pulls AS (
+    SELECT c.task_id, min(c.finished_at) AS cutoff,
+        COALESCE(c.merged_pull_request_url, c.merge_url_without_lines) AS identity_url
+    FROM checks c
+    WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_request', 'wait_for_merge')
+      AND c.finished_at IS NOT NULL
+    GROUP BY c.task_id, COALESCE(c.merged_pull_request_url, c.merge_url_without_lines),
+        CASE WHEN c.merged_pull_request_url IS NULL AND c.merge_url_without_lines IS NULL THEN c.id END
+), outcomes AS (
+    SELECT task_id, cutoff, CASE WHEN identity_url IS NULL THEN 'unknown' ELSE 'merge' END AS kind,
+        lag(cutoff) OVER history AS prior_merge,
+        lag(identity_url IS NULL, 1, false) OVER history OR count(*) OVER (PARTITION BY task_id, cutoff) > 1 AS ambiguous,
+        row_number() OVER history AS ordinal
+    FROM pulls WINDOW history AS (PARTITION BY task_id ORDER BY cutoff, identity_url NULLS LAST)
+    UNION ALL
+    SELECT d.id, d.state_changed_at, 'task', NULL, false, 0 FROM tasks d WHERE d.state = 'done'
+)
+SELECT o.kind::text AS kind, o.cutoff::timestamptz AS cutoff, COALESCE(w.workflow_id::text, '')::text AS workflow_key,
+    COALESCE(min(a.provider),'')::text AS provider_key, CASE WHEN min(a.step) = max(a.step) THEN min(a.step) ELSE '' END::text AS step_key,
+    (NOT o.ambiguous AND count(a.id) > 0 AND count(a.usage_input_tokens) = count(a.id) AND count(a.usage_output_tokens) = count(a.id)
+        AND count(a.usage_cache_read_tokens) = count(a.id) AND count(a.usage_cache_creation_tokens) = count(a.id)
+        AND count(DISTINCT a.provider) = 1)::boolean AS measured,
+    COALESCE(sum(a.usage_input_tokens),0)::bigint AS fresh,
+    COALESCE(sum(a.usage_output_tokens),0)::bigint AS generated_tokens,
+    COALESCE(sum(a.usage_cache_read_tokens),0)::bigint AS cached,
+    COALESCE(sum(a.usage_cache_creation_tokens),0)::bigint AS written
+FROM outcomes o JOIN tasks t ON t.id = o.task_id
+LEFT JOIN workflow_revisions w ON w.id = t.workflow_revision_id
+LEFT JOIN attempts a ON a.owner_id = t.id AND a.ended_at <= o.cutoff AND (o.prior_merge IS NULL OR a.ended_at > o.prior_merge)
+WHERE o.cutoff >= $1::timestamptz AND o.cutoff < $2::timestamptz
+  AND ($3::uuid IS NULL OR t.project_id = $3)
+      AND ($4::uuid IS NULL OR w.workflow_id = $4)
+  AND (a.id IS NOT NULL OR ($5::text IS NULL AND $6::text IS NULL AND $7::text IS NULL))
+GROUP BY t.id, o.kind, o.ordinal, o.cutoff, o.ambiguous, w.workflow_id
+`
+
+type UsageOutcomesParams struct {
+	RangeStart time.Time
+	RangeEnd   time.Time
+	ProjectID  *uuid.UUID
+	Workflow   *uuid.UUID
+	Account    *string
+	Step       *string
+	Provider   *string
+}
+
+type UsageOutcomesRow struct {
+	Kind            string
+	Cutoff          time.Time
+	WorkflowKey     string
+	ProviderKey     string
+	StepKey         string
+	Measured        bool
+	Fresh           int64
+	GeneratedTokens int64
+	Cached          int64
+	Written         int64
+}
+
+func (q *Queries) UsageOutcomes(ctx context.Context, arg UsageOutcomesParams) ([]UsageOutcomesRow, error) {
+	rows, err := q.db.Query(ctx, usageOutcomes,
+		arg.RangeStart,
+		arg.RangeEnd,
+		arg.ProjectID,
+		arg.Workflow,
+		arg.Account,
+		arg.Step,
+		arg.Provider,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []UsageOutcomesRow{}
+	for rows.Next() {
+		var i UsageOutcomesRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Cutoff,
+			&i.WorkflowKey,
+			&i.ProviderKey,
+			&i.StepKey,
+			&i.Measured,
+			&i.Fresh,
+			&i.GeneratedTokens,
+			&i.Cached,
+			&i.Written,
 		); err != nil {
 			return nil, err
 		}

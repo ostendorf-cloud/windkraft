@@ -22,6 +22,7 @@ const (
 // RunContext is what a run was started with and what of it the agent used. A
 // nil value is unknown, an empty list is none.
 type RunContext struct {
+	Reading *Reading `json:"reading,omitempty"`
 	// BriefBytes is the size of the brief file as the agent gets it.
 	BriefBytes *int64 `json:"brief_bytes"`
 	// Plugins are the plugins the session loads, without built-in ones.

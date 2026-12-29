@@ -48,6 +48,12 @@ func TestAUsageReviewFromTheRequestToATask(t *testing.T) {
 		review = get[gen.UsageReview](w, path)
 		return review.State == gen.ReviewDone || review.State == gen.ReviewFailed
 	})
+	if review.FailureDetail != nil {
+		t.Errorf("review failure: %s", *review.FailureDetail)
+	}
+	if review.Numbers == nil || review.Numbers.Summary == nil || review.Numbers.Summary.Runs != 2 {
+		t.Errorf("missing completion costs: %+v", review.Numbers)
+	}
 	if review.State != gen.ReviewDone || len(review.Findings) != 1 || review.Usage.Runs != 1 || review.SessionId == nil {
 		t.Fatalf("review = %+v", review)
 	}

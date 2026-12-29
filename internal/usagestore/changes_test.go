@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
@@ -28,8 +29,8 @@ func (w *world) opinionRun(task string, endedAt time.Time, tokens int64) {
 	job := w.insert(`INSERT INTO opinion_jobs (round_id, kind, number, state) VALUES ($1, 'opinion', 1, 'succeeded') RETURNING id`, round)
 	session := w.insert(`INSERT INTO sessions (opinion_job_id, step_key, step_name, runner_id, account, agent_type, model)
 		VALUES ($1, 'opinion', 'Opinion', $2, 'p', 'claude', 'm') RETURNING id`, job, w.runner)
-	w.insert(`INSERT INTO runs (session_id, attempt, state, ended_at, account, usage_input_tokens)
-		VALUES ($1, 1, 'succeeded', $2, 'acc1', $3) RETURNING id`, session, endedAt, tokens)
+	w.insert(`INSERT INTO runs (session_id, attempt, state, ended_at, account, usage_input_tokens,usage_requests,usage_output_tokens,usage_cache_read_tokens,usage_cache_creation_tokens)
+		VALUES ($1, 1, 'succeeded', $2, 'acc1', $3,1,0,0,0) RETURNING id`, session, endedAt, tokens)
 }
 
 func TestReportMergedChanges(t *testing.T) {
@@ -187,5 +188,35 @@ func TestGroupsAddUpTheMerges(t *testing.T) {
 				t.Errorf("%s by project (-want +got):\n%s", name, diff)
 			}
 		}
+	}
+}
+
+func TestSummaryThroughMerge(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	from := day(12, 1)
+	run := func(task, state string, when time.Time, n int64) {
+		w.run(runSpec{task: task, project: "p", state: state, account: "acc1", model: "m", endedAt: when, usage: u(1, n-30, 0, 1)})
+	}
+	run("one", "failed", from.Add(-time.Hour), 100)
+	run("one", "succeeded", from, 200)
+	w.opinionRun("one", from, 50)
+	run("other", "succeeded", from, 500)
+	run("one", "succeeded", from.Add(time.Hour), 800)
+	w.merge("one", "merge_pull_request", "first", 1, 2, from)
+	w.merge("one", "wait_for_merge", "first", 1, 2, from.Add(2*time.Hour))
+	p := gen.GetUsageSummaryParams{From: from, To: from.Add(24 * time.Hour)}
+	got, err := store.Summary(t.Context(), p, p.To)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := got.Merges.Current
+	if c.Eligible != 1 || c.Measured != 1 || c.Average == nil || *c.Average != 350 || got.Runs != 4 {
+		t.Fatalf("summary %+v", got)
+	}
+	rep, err := store.Report(t.Context(), from, p.To, usagestore.GroupNone, usagestore.Filter{})
+	if err != nil || rep.Merged != 1 || rep.Totals.InputTokens+rep.Totals.OutputTokens+rep.Totals.CacheReadTokens+rep.Totals.CacheCreationTokens != 1550 {
+		t.Fatalf("period %+v %v", rep, err)
 	}
 }

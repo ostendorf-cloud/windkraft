@@ -61,6 +61,7 @@ type ConnectedRunner struct {
 
 // RunStart mirrors the frame RunnerStart of the API contract.
 type RunStart struct {
+	Sections                 map[string]int64
 	RunID, SessionID, TaskID uuid.UUID
 	// Lease is the lease of the task for this run.
 	Lease      int64
