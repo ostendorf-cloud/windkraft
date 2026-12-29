@@ -152,6 +152,14 @@ FOR SHARE;
 -- The lock waits for a refusal that is committing, so the row is the newest one.
 SELECT takes_work, not_ready_since, refused_until FROM runners WHERE id = @id AND deleted_at IS NULL FOR SHARE;
 
+-- name: ShareRunnerCapacity :one
+SELECT c.slots, c.sign_in_state, c.sign_in_kind, a.billing
+FROM runner_capacities c
+JOIN provider_accounts a ON a.name = c.account
+WHERE c.runner_id = @runner_id AND c.agent_type = @agent_type
+  AND c.account = @account::text AND c.login = @login
+FOR SHARE OF c;
+
 -- name: LockRunnerDeletes :exec
 -- One delete at a time, so two of them cannot empty the list of a project together.
 SELECT pg_advisory_xact_lock(hashtext('runner_deletes'));

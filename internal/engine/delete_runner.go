@@ -216,6 +216,27 @@ func holdRunnerForRun(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, now
 	return err
 }
 
+// holdCapacity rechecks the login chosen by the tick and holds it through
+// commit. Lock the work item first, as completion does when it signs out
+// a rejected login.
+func holdCapacity(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID, choice startChoice) error {
+	c, err := q.ShareRunnerCapacity(ctx, sqlcgen.ShareRunnerCapacityParams{
+		RunnerID: runnerID, AgentType: choice.agentType, Account: choice.account, Login: choice.login,
+	})
+	if db.IsNoRows(err) {
+		return errSkip
+	}
+	if err != nil {
+		return fmt.Errorf("lock the runner capacity: %w", err)
+	}
+	if c.Slots <= 0 || c.SignInState == SignedOut ||
+		(c.Billing != BillingSubscription && c.Billing != BillingAPI) ||
+		signInKindMismatch(c.Billing, c.SignInState, deref(c.SignInKind)) {
+		return errSkip
+	}
+	return nil
+}
+
 // skipRefusedProject answers errSkip while the runner gets no run of the
 // project. It reads again: a tick may have loaded the runner before the refusal.
 func skipRefusedProject(ctx context.Context, q *sqlcgen.Queries, runnerID, projectID uuid.UUID, now time.Time) error {

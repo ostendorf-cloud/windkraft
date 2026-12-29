@@ -270,6 +270,9 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 		if plan.Stage != stage {
 			return errSkip
 		}
+		if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
+			return err
+		}
 		var since time.Time
 		if open == nil {
 			if len(plan.Take) == 0 {

@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
@@ -975,4 +976,50 @@ func TestChangingARunnerAsksForTheSignInOfANewCapacity(t *testing.T) {
 	if asked := e.hub.takeSignInAsked(); !slices.Equal(asked, []uuid.UUID{runner.Id}) {
 		t.Fatalf("asked = %v, want the runner once", asked)
 	}
+}
+
+func TestStartRechecksRejectedLogin(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(map[string]any{"provider": "codex", "model": "gpt-5.5"})
+	runner := e.runnerWith("r1", true, capacity{"codex", "codex-a", 2})
+	e.signIn(runner, "codex", "signed_in", "subscription")
+	_, first := e.running(project.Id)
+	second := e.started(project.Id)
+
+	// Stop the tick after it chose the login, before it can start the second task.
+	ctx := t.Context()
+	tx := e.holdTask(second.Id)
+	ticked := make(chan error, 1)
+	go func() {
+		defer close(ticked)
+		ticked <- e.svc.Tick(ctx)
+	}()
+	defer func() {
+		_ = tx.Rollback(ctx)
+		if err := <-ticked; err != nil {
+			t.Errorf("tick during cleanup: %v", err)
+		}
+	}()
+	dbtest.WaitForWaiter(t, tx)
+	e.end(first.RunID, engine.RunFinished{SignedOut: true})
+	if e.count(`SELECT count(*) FROM runner_capacities WHERE runner_id = $1
+		AND sign_in_state = 'signed_out' AND sign_in_reason = 'not_signed_in'`, runner) != 1 {
+		t.Fatal("the rejection did not sign out the login")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ticked; err != nil {
+		t.Fatal(err)
+	}
+	state, status := e.state(second.Id)
+	runs := e.count("SELECT count(*) FROM runs")
+	if state != "active" || status != "waiting" || runs != 1 || len(e.hub.started()) != 1 {
+		t.Fatalf("after rejection: second task %s/%s, %d runs, starts %v", state, status, runs, e.hub.started())
+	}
+
+	e.signIn(runner, "codex", "signed_in", "subscription")
+	e.tick()
+	e.hub.startOf(t, second.Id)
 }
