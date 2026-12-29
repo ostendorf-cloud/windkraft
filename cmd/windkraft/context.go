@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -15,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
@@ -151,42 +151,56 @@ func free(file cli.File, name string, force bool) error {
 
 // readToken reads the token from the standard input. On a terminal it asks for
 // it and does not show what is typed.
-func (a *app) readToken(ctx context.Context) (string, error) {
-	f, ok := a.stdin.(*os.File)
-	if !ok || !term.IsTerminal(int(f.Fd())) { //nolint:gosec // A file descriptor fits an int.
+func (a *app) readToken(ctx context.Context) (token string, err error) {
+	var restore func() error
+	if f, ok := a.stdin.(*os.File); ok {
+		restore, err = hideInput(f)
+		if err != nil {
+			return "", fmt.Errorf("prepare terminal for token input: %w", err)
+		}
+	}
+	if restore == nil {
 		data, err := io.ReadAll(io.LimitReader(a.stdin, maxTokenInput))
 		if err != nil {
 			return "", fmt.Errorf("read the token: %w", err)
 		}
 		return string(data), nil
 	}
-	fd := int(f.Fd()) //nolint:gosec // A file descriptor fits an int.
-	state, err := term.GetState(fd)
-	if err != nil {
-		return "", fmt.Errorf("read the token: %w", err)
+	stop := catchPromptSIGPIPE()
+	defer stop()
+	defer func() {
+		if restoreErr := restore(); restoreErr != nil {
+			token = ""
+			err = errors.Join(err, fmt.Errorf("restore the terminal: %w", restoreErr))
+		}
+		_, _ = fmt.Fprintln(a.stderr)
+	}()
+	if _, err := fmt.Fprint(a.stderr, "Token: "); err != nil {
+		return "", fmt.Errorf("write the token prompt: %w", err)
 	}
-	_, _ = fmt.Fprint(a.stderr, "Token: ")
-	defer func() { _, _ = fmt.Fprintln(a.stderr) }()
+	if ctx.Err() != nil {
+		return "", errors.New("canceled")
+	}
+	// A terminal read can outlive cancellation. Only the caller changes its mode.
 	type input struct {
-		data []byte
+		line string
 		err  error
 	}
 	read := make(chan input, 1)
 	go func() {
-		data, err := term.ReadPassword(fd)
-		read <- input{data, err}
+		line, err := bufio.NewReader(a.stdin).ReadString('\n')
+		read <- input{line, err}
 	}()
 	select {
 	case in := <-read:
-		if in.err != nil {
+		if ctx.Err() != nil {
+			return "", errors.New("canceled")
+		}
+		if in.err != nil && (!errors.Is(in.err, io.EOF) || in.line == "") {
 			return "", fmt.Errorf("read the token: %w", in.err)
 		}
-		return string(in.data), nil
+		return in.line, nil
 	case <-ctx.Done():
-		// Ctrl-C only cancels the context, and the read goes on: show typed text again and give up.
-		if err := term.Restore(fd, state); err != nil {
-			return "", fmt.Errorf("restore the terminal: %w", err)
-		}
 		return "", errors.New("canceled")
 	}
 }
