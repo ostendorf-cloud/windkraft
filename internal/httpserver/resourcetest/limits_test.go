@@ -293,3 +293,34 @@ func TestTokenStopAndLateUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestTokenGateAcrossProviders(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(map[string]any{"provider": "codex"})
+	runner := e.runnerWith("host", true, capacity{"codex", "codex-a", 1})
+	setDefaultLimits(t, e.env, map[string]any{"runs": nil, "cost_usd": nil, "run_seconds": nil, "tokens": 7})
+	task := e.newTask(project.Id, "token gate")
+	e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
+	e.endedRunOfTask(runner, task.Id, 10, 0)
+	e.tick()
+	e.tick()
+	path := "/tasks/" + task.Id.String()
+	expectProblem(t, e.do(http.MethodPost, path+"/retry", nil), http.StatusConflict, gen.InvalidState)
+	got := e.getTask(task.Id)
+	if len(e.hub.starts) != 0 || got.LimitsEffective == nil || *got.LimitsEffective.UsedTokens != 7 || *got.LimitsEffective.Reached != "tokens" {
+		t.Fatalf("limits %+v starts %d", got.LimitsEffective, len(e.hub.starts))
+	}
+	var notices int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM comments WHERE task_id=$1 AND code='needs_attention.limit_reached'", task.Id).Scan(&notices); err != nil || notices != 1 {
+		t.Fatalf("notices %d %v", notices, err)
+	}
+	l := limits(nil, nil)
+	l["tokens"] = 8
+	decode[gen.Task](t, e.do(http.MethodPatch, path, map[string]any{"limits": l}), http.StatusOK)
+	decode[gen.Task](t, e.do(http.MethodPost, path+"/retry", nil), http.StatusOK)
+	e.tick()
+	if start := e.hub.startOf(t, task.Id); start.TaskLimitTokens != 8 || start.AgentType != "codex" {
+		t.Fatal("retry did not use new limit")
+	}
+}

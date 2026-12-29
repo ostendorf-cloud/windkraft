@@ -279,3 +279,21 @@ func TestPreReviewReconnect(t *testing.T) {
 	}
 	t.Fatal("no fresh comparison")
 }
+
+func TestTokenWarningRejectsStaleLeaseAndKeepsFirstCrossing(t *testing.T) {
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	e.exec("UPDATE runs SET run_warning_tokens=20 WHERE id=$1", s.RunID)
+	e.exec("UPDATE tasks SET current_run_id=$1, lease=4 WHERE id=$2", s.RunID, s.TaskID)
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	for _, w := range []struct{ lease, used int64 }{{3, 25}, {4, 19}, {4, 26}, {4, 30}} {
+		c.sendJSON(wire.TokenWarning{Type: wire.TypeTokenWarning, RunID: s.RunID, Lease: w.lease, Used: w.used})
+	}
+	c.sendJSON(wire.Started{Type: wire.TypeStarted, RunID: s.RunID, Lease: 4})
+	recv(t, e.reports.startedLease, "after warnings")
+	got := e.sessionRun(s)
+	if got.WarningTokensUsed == nil || *got.WarningTokensUsed != 26 || got.WarningReached == nil || !*got.WarningReached {
+		t.Fatalf("missing first warning: %+v", got)
+	}
+}

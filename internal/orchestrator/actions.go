@@ -237,11 +237,12 @@ func (g *Gate) planComment(ctx context.Context, tx *engine.Tx, a Action) (plan, 
 // fieldValues are the fields of a task an update changes. A field that stays is
 // nil.
 type fieldValues struct {
-	Title       *string         `json:"title,omitempty"`
-	Description *string         `json:"description,omitempty"`
-	Priority    *gen.Priority   `json:"priority,omitempty"`
-	BlockedBy   *[]uuid.UUID    `json:"blocked_by,omitempty"`
-	Limits      *gen.TaskLimits `json:"limits,omitempty"`
+	Title           *string         `json:"title,omitempty"`
+	Description     *string         `json:"description,omitempty"`
+	Priority        *gen.Priority   `json:"priority,omitempty"`
+	BlockedBy       *[]uuid.UUID    `json:"blocked_by,omitempty"`
+	EffectiveTokens *int64          `json:"effective_tokens,omitempty"`
+	Limits          *gen.TaskLimits `json:"limits,omitempty"`
 }
 
 // valuesOf reads the current values of the fields the update names.
@@ -267,6 +268,17 @@ func valuesOf(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, b gen.T
 	}
 	if b.Limits != nil {
 		l := usagestore.LimitsToAPI(ownLimits(row))
+		defaults, err := q.GetSettings(ctx)
+		if err != nil {
+			return out, fmt.Errorf("read token defaults: %w", err)
+		}
+		out.EffectiveTokens, err = workflow.TaskAllowance(ctx, q, row, defaults)
+		if err != nil {
+			return out, err
+		}
+		if l.Tokens == nil {
+			l.Tokens = json.RawMessage("null")
+		}
 		out.Limits = &l
 	}
 	return out, nil

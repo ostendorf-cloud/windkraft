@@ -84,7 +84,9 @@ func (c Codex) HeadlessCommand(spec Spec) (Command, error) {
 		}
 	}
 	args = append(args, plugins.CodexConfig()...)
-if spec.CommandOutputChars>0{args=append(args,"-c",fmt.Sprintf("tool_output_token_limit=%d",spec.CommandOutputChars/4))}
+	if spec.CommandOutputChars > 0 {
+		args = append(args, "-c", fmt.Sprintf("tool_output_token_limit=%d", spec.CommandOutputChars/4))
+	}
 	args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	if spec.Resume {
 		args = append(args, spec.AgentSessionID)
