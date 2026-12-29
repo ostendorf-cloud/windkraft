@@ -39,9 +39,11 @@ distribution:
   - gcc
   - git
   - gpg
+  - jq
   - libc6-dev
   - make
   - python3
+  - ripgrep
   - unzip
   - xz-utils
   - zstd
