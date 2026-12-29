@@ -75,7 +75,7 @@ test('the cache share, its change, the saving and the cost by kind', async ({ pa
 })
 
 test('a change that cannot be computed is not shown, and a loss by the cache is named', async ({ page }) => {
-  await page.route(/\/v1\/usage/, async (route) => {
+  await page.route(/\/v1\/usage(?:\/series)?(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     const body = JSON.parse(await response.text()) as {
       previous: { totals: { cache_share: number | null } } | null
@@ -262,7 +262,7 @@ test('the limit charts follow the account filter', async ({ page }) => {
 })
 
 test('runs without an account or a project have their own names', async ({ page }) => {
-  await page.route(/\/v1\/usage/, async (route) => {
+  await page.route(/\/v1\/usage(?:\/series)?(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     const body = JSON.parse(await response.text()) as {
       group_by: string | null
@@ -356,7 +356,7 @@ test('on a phone the page is one column and does not scroll sideways', async ({ 
 test('long unbroken names stay inside their rows at phone width', async ({ page }) => {
   const long = (prefix: string) => `${prefix}${'x'.repeat(60 - prefix.length)}`
   // Every name of the usage answers and of the accounts is replaced by one that cannot break.
-  await page.route(/\/v1\/usage/, async (route) => {
+  await page.route(/\/v1\/usage(?:\/series)?(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     const body = JSON.parse(await response.text()) as {
       group_by: string | null
