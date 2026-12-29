@@ -287,3 +287,47 @@ func TestFlagIndexMatchesCommandDefaults(t *testing.T) {
 func runsItself(c *cobra.Command) bool {
 	return c.Runnable() && reflect.ValueOf(c.RunE).Pointer() != reflect.ValueOf(helpRun).Pointer()
 }
+
+func TestGlobalFlagSettings(t *testing.T) {
+	t.Parallel()
+	root := (&app{}).command()
+	root.InitDefaultHelpFlag()
+	root.InitDefaultVersionFlag()
+	want := make(map[string]string)
+	root.LocalFlags().VisitAll(func(f *pflag.Flag) {
+		if f.Hidden {
+			return
+		}
+		name := "--" + f.Name
+		if f.Shorthand != "" {
+			name += ", -" + f.Shorthand
+		}
+		want[name] = f.DefValue
+	})
+	for page, heading := range map[string]string{
+		"docs/04.reference/8.cli.md":    "## Settings",
+		"docs/de/04.reference/8.cli.md": "## Einstellungen",
+	} {
+		got := make(map[string]string)
+		for _, row := range rows(section(t, page, heading)) {
+			cells := strings.Split(strings.Trim(row, "| "), " | ")
+			if len(cells) != 6 || !strings.HasPrefix(cells[1], "`--") {
+				continue
+			}
+			name := strings.ReplaceAll(cells[1], "`", "")
+			flag, _, _ := strings.Cut(name, ",")
+			if cells[3] == "" || !hasWords(strings.Trim(cells[5], "`"), flag) {
+				t.Errorf("%s: missing type or example for %s", page, flag)
+			}
+			value := strings.Trim(cells[4], "`")
+			// An empty context flag leaves the choice to the environment or config.
+			if value == "none" || value == "keiner" || (flag == "--context" && (value == "current context" || value == "aktueller Kontext")) {
+				value = ""
+			}
+			got[name] = value
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s: global flag defaults (-command +settings):\n%s", page, diff)
+		}
+	}
+}
