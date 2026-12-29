@@ -419,6 +419,12 @@ func main() {
 				os.Exit(1)
 			}
 		}
+		for gate != "" {
+			if _, err := os.Stat(gate); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 		writeResult(resultPath, `{"outcome":"done","comment":"fresh session"}`)
 	case "bigresult":
 		writeResult(resultPath, `{"outcome":"done","comment":"`+strings.Repeat("a", 2<<20)+`"}`)

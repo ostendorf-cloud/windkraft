@@ -292,7 +292,7 @@ func TestCodexHomeIgnoresRunEnvironment(t *testing.T) {
 			start := &wire.Start{AgentType: "codex", RunID: uuid.New(), ReadToken: "synthetic"}
 			box := &runBox{sandbox: boundary.None{}, realHome: home, taskHome: t.TempDir()}
 			command := agent.Command{Path: "codex"}
-			boxed, closeBox, err := r.agentCommand(t.Context(), newTestRun(t, 10), start, adapter, prep, box, command, nil)
+			boxed, closeBox, _, err := r.agentCommand(t.Context(), newTestRun(t, 10), start, adapter, prep, box, command, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -302,7 +302,7 @@ func TestCodexHomeIgnoresRunEnvironment(t *testing.T) {
 			}
 
 			var cred launchCredential
-			cmd, done, err := r.agentCommand(t.Context(), newTestRun(t, 10), start, adapter, prep, nil, command, &cred)
+			cmd, done, _, err := r.agentCommand(t.Context(), newTestRun(t, 10), start, adapter, prep, nil, command, &cred)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -318,5 +318,16 @@ func TestCodexHomeIgnoresRunEnvironment(t *testing.T) {
 				t.Fatal("run environment redirected login preparation")
 			}
 		})
+	}
+}
+
+func TestFallbackKeepsFirstUsageFlag(t *testing.T) {
+	t.Parallel()
+	u := newTestRun(t, 10)
+	if !u.markStartedOnce(false) || u.markStartedOnce(true) {
+		t.Fatal("only the first launch should announce the start")
+	}
+	if report := u.report(); report.UsageEnabled == nil || *report.UsageEnabled {
+		t.Fatal("reconnect lost the disabled flag from the first launch")
 	}
 }

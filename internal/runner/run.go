@@ -66,7 +66,6 @@ const (
 // run is one run of an agent: its output, its state and its final frame.
 type run struct {
 	skillFiles            map[string]string
-	usageEnabled          bool
 	warning               atomic.Int64
 	pushURL               string
 	id, taskID, sessionID uuid.UUID
@@ -98,7 +97,7 @@ type run struct {
 	lastOutput time.Time
 	limit      int64  // the most output the spool keeps
 	failure    string // why the output could not be stored
-	startedOut bool   // the started frame was emitted
+	usageFlag  *bool  // usage flag from the first Started frame
 	startHead  string // the tip of the task branch after the workspace was prepared
 	// oomKills is the count before the agent started, when oomKnown is true. It is set once,
 	// before the agent starts.
@@ -232,12 +231,14 @@ func (u *run) failLocked(reason string) error {
 }
 
 // markStartedOnce is true for the first caller only.
-func (u *run) markStartedOnce() bool {
+func (u *run) markStartedOnce(enabled bool) bool {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	first := !u.startedOut
-	u.startedOut = true
-	return first
+	if u.usageFlag != nil {
+		return false
+	}
+	u.usageFlag = &enabled
+	return true
 }
 
 func (u *run) outputFailure() string {
@@ -291,9 +292,8 @@ func (u *run) report() wire.RunReport {
 	r := wire.RunReport{RunID: u.id, State: wire.RunRunning}
 	if u.finished != nil {
 		r.State = wire.RunFinished
-	} else if u.startedOut && u.taskID != uuid.Nil {
-		enabled := u.usageEnabled
-		r.Lease, r.UsageEnabled = u.lease, &enabled
+	} else if u.usageFlag != nil && u.taskID != uuid.Nil {
+		r.Lease, r.UsageEnabled = u.lease, u.usageFlag
 	}
 	return r
 }
@@ -1431,9 +1431,9 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 
 // agentCommand builds the process of a start for both ways: it removes the result
 // file of an earlier attempt, sets the directory and the environment, and starts
-// the receiver of the usage export when the runner collects usage. The returned
-// function ends the receiver.
-func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, command agent.Command, credential *launchCredential) (*boundary.Command, func(), error) {
+// the receiver of the usage export when the runner collects usage. The caller ends
+// the receiver with the returned cleanup function.
+func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adapter agent.Adapter, prep workspace.Prepared, box *runBox, command agent.Command, credential *launchCredential) (*boundary.Command, func(), bool, error) {
 	// A result file of an earlier attempt of this run must not count for the next.
 	_ = os.Remove(prep.ResultFile)
 
@@ -1451,6 +1451,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		}
 	}
 	var telemetry []string
+	enabled := false
 	done := func() {}
 	if r.o.Usage {
 		sink, err := startUsageSink(ctx, run.runDir(), run.log)
@@ -1458,7 +1459,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 			// The run goes on without the numbers.
 			run.log.Warn("the agent runs without usage collection", "error", err.Error())
 		} else {
-			run.usageEnabled = true
+			enabled = true
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
 			if f.AgentType == gen.Claude && f.TaskID != uuid.Nil {
 				sink.out.watchTokens(run.runDir(), f.RunWarningTokens, f.RunStopTokens, func(used int64, stop bool) {
@@ -1483,7 +1484,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		env, configErr = openCodeOutput(env, f.CommandOutputChars)
 		if configErr != nil {
 			done()
-			return nil, nil, configErr
+			return nil, nil, false, configErr
 		}
 	}
 	env = hookEnv(env, prep.HooksDir)
@@ -1498,7 +1499,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		program.addAgent(ctx, r.o.Workspace.BaseEnv(), command.Path)
 		if err = program.mountPoints(); err != nil {
 			done()
-			return nil, nil, fmt.Errorf("prepare the box of the agent: %w", err)
+			return nil, nil, false, fmt.Errorf("prepare the box of the agent: %w", err)
 		}
 		box = &program
 		cmd, err = box.command(ctx, prep.Worktree, env, command.Path, command.Args...)
@@ -1508,7 +1509,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 			home, finish, err = r.openCodexHome(home, false)
 			if err != nil {
 				done()
-				return nil, nil, err
+				return nil, nil, false, err
 			}
 			env = withCodexHome(env, home)
 			end := done
@@ -1518,19 +1519,18 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 	}
 	if err != nil {
 		done()
-		return nil, nil, fmt.Errorf("build the box of the agent: %w", err)
+		return nil, nil, false, fmt.Errorf("build the box of the agent: %w", err)
 	}
 	if credential != nil && f.AgentType == gen.Codex {
 		*credential = commandCredential(env, home, box)
 	}
-	return cmd, done, nil
+	return cmd, done, enabled, nil
 }
 
 // announceStart logs the start and sends the started frame once per run.
-func (r *Runner) announceStart(run *run, f *wire.Start, cmd *boundary.Command, spec agent.Spec) {
+func (r *Runner) announceStart(run *run, f *wire.Start, cmd *boundary.Command, spec agent.Spec, enabled bool) {
 	run.log.Info("agent started", "pid", cmd.Process.Pid, "step_key", f.StepKey, "resume", spec.Resume)
-	if run.markStartedOnce() {
-		enabled := run.usageEnabled
+	if run.markStartedOnce(enabled) {
 		r.emit(wire.Started{UsageEnabled: &enabled, Type: wire.TypeStarted, RunID: f.RunID, Lease: f.Lease}, uuid.Nil)
 	}
 }
@@ -1548,7 +1548,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 		withTTY.box.Terminal = true
 		box = &withTTY
 	}
-	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command, nil)
+	cmd, endUsage, usageEnabled, err := r.agentCommand(ctx, run, f, adapter, prep, box, command, nil)
 	if err != nil {
 		return outcome{}, nil, err
 	}
@@ -1559,7 +1559,7 @@ func (r *Runner) runAgent(ctx context.Context, run *run, f *wire.Start, adapter 
 	if err != nil {
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
 	}
-	r.announceStart(run, f, cmd, spec)
+	r.announceStart(run, f, cmd, spec, usageEnabled)
 
 	readerDone := make(chan struct{})
 	go func() {
