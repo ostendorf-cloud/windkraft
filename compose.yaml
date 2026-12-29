@@ -211,8 +211,8 @@ services:
       # The addresses of the page are settings of the running image. Locally they name the
       # published ports. Empty means no link.
       STATIC_SERVER_PUBLIC_URL: http://localhost:${LANDING_PORT:-3200}
-      STATIC_SERVER_VAR_DOCS_URL: ${LANDING_DOCS_URL:-http://localhost:${DOCS_PORT:-3100}}
-      STATIC_SERVER_VAR_REPOSITORY_URL: ${REPOSITORY_URL:-https://github.com/ostendorf-cloud/windkraft}
+      STATIC_SERVER_VAR_DOCS_URL: ${LANDING_DOCS_URL-http://localhost:${DOCS_PORT:-3100}}
+      STATIC_SERVER_VAR_REPOSITORY_URL: ${REPOSITORY_URL-https://github.com/ostendorf-cloud/windkraft}
       STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL:-}
       STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL:-}
       STATIC_SERVER_LOG_LEVEL: info

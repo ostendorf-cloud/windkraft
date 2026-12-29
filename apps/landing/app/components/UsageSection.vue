@@ -39,9 +39,14 @@ const parts = [
       </div>
     </div>
     <p class="mx-auto mt-12 max-w-3xl text-center text-muted-foreground">{{ t('usage.reviewText') }}</p>
-    <div v-if="links.usage" :data-ss-any="links.usage" class="mt-8 flex justify-center">
+    <div
+      v-for="url in links.usage ? [links.usage] : []"
+      :key="url"
+      :data-ss-any="url"
+      class="mt-8 flex justify-center"
+    >
       <UiButton as-child variant="outline">
-        <a :href="links.usage">{{ t('usage.link') }}<ArrowRight aria-hidden="true" /></a>
+        <a :href="url">{{ t('usage.link') }}<ArrowRight aria-hidden="true" /></a>
       </UiButton>
     </div>
   </section>

@@ -10,8 +10,9 @@ export function useSiteSettings(): Settings {
   return useRuntimeConfig().public as unknown as Settings
 }
 
-// A link is null when its address is not set. The component then renders nothing: the file server
-// leaves no element in the HTML for it either.
+// A link is null when its address is not set. Render optional links with v-for over one
+// address or none. When the file server removes the element, the list comments stay in the
+// HTML for Vue to hydrate. With v-if, Vue would expect a comment that the build never wrote.
 export function useSiteLinks() {
   const settings = useSiteSettings()
   const { locale } = useI18n()

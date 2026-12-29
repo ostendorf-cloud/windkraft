@@ -117,9 +117,9 @@ const selectedVariant = computed({
       <div class="flex flex-col gap-3">
         <h3 class="text-lg leading-snug font-semibold">{{ t('setup.securityTitle') }}</h3>
         <p class="max-w-3xl text-muted-foreground">{{ t('setup.securityText') }}</p>
-        <div v-if="links.security" :data-ss-any="links.security">
+        <div v-for="url in links.security ? [links.security] : []" :key="url" :data-ss-any="url">
           <UiButton as-child variant="outline" size="sm">
-            <a :href="links.security">{{ t('setup.securityLink') }}<ArrowRight aria-hidden="true" /></a>
+            <a :href="url">{{ t('setup.securityLink') }}<ArrowRight aria-hidden="true" /></a>
           </UiButton>
         </div>
       </div>

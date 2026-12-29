@@ -17,9 +17,14 @@ const links = useSiteLinks()
       :title="t('compare.title')"
       :intro="t('compare.intro')"
     />
-    <div v-if="links.comparison" :data-ss-any="links.comparison" class="mt-8 flex justify-center">
+    <div
+      v-for="url in links.comparison ? [links.comparison] : []"
+      :key="url"
+      :data-ss-any="url"
+      class="mt-8 flex justify-center"
+    >
       <UiButton as-child variant="outline" size="lg">
-        <a :href="links.comparison">{{ t('compare.link') }}<ArrowRight aria-hidden="true" /></a>
+        <a :href="url">{{ t('compare.link') }}<ArrowRight aria-hidden="true" /></a>
       </UiButton>
     </div>
   </section>

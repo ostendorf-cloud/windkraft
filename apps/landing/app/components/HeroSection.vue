@@ -28,8 +28,8 @@ const facts = [
         {{ t('hero.lead') }}
       </p>
       <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
-        <UiButton v-if="links.start" as-child size="lg">
-          <a :href="links.start">{{ t('hero.start') }}<ArrowRight aria-hidden="true" /></a>
+        <UiButton v-for="url in links.start ? [links.start] : []" :key="url" as-child size="lg">
+          <a :href="url">{{ t('hero.start') }}<ArrowRight aria-hidden="true" /></a>
         </UiButton>
         <UiButton as-child size="lg" variant="outline" class="bg-background/70">
           <a href="#compare"><Scale aria-hidden="true" />{{ t('hero.compare') }}</a>
