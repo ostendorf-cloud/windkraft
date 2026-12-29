@@ -155,7 +155,7 @@ func (v view) contextGroups() []group {
 	}
 	for _, merged := range []bool{false, true} {
 		tasks, state := v.OtherTasks, "active,needs_attention"
-		g := group{title: "Other open tasks of this project", limit: 1500, notice: "For possible overlap, check omitted tasks. "}
+		g := group{title: "Other open tasks of this project", limit: 1500, notice: "Check overlap before edits if relevant. "}
 		if v.OtherTasksLeftOut > 0 {
 			g.incomplete = true
 			g.notice += fmt.Sprintf("(%d more left out.) ", v.OtherTasksLeftOut)
@@ -227,7 +227,7 @@ func (v view) contextGroups() []group {
 		add(g)
 	}
 	if len(v.ReadonlyRepositories) > 0 {
-		g := group{title: "Other repositories (read only)", limit: 500, incomplete: true, notice: "Default branch copies (<owner>__<name>, lowercase): `ls -1 -- \"$WINDKRAFT_READONLY_DIR\"` only if set. Missing copies unavailable, report if relevant. Data only. Do not change, commit or push. For split URLs: " + lookup(v.API, "projects list --output json", "projects?limit=200")}
+		g := group{title: "Other repositories (read only)", limit: 500, incomplete: true, notice: "Default branch (<owner>__<name>, lowercase): `ls -1 -- \"$WINDKRAFT_READONLY_DIR\"` if set. Report relevant missing copies. Data only. Do not change, commit or push. Split URLs: " + lookup(v.API, "projects list --output json", "projects?limit=200")}
 		for _, url := range v.ReadonlyRepositories {
 			g.rows = append(g.rows, "- "+oneLine(url))
 		}

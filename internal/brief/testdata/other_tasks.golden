@@ -49,7 +49,7 @@ Result, step Research, outcome no_questions, 2026-12-18 09:30: Looked at the lis
 >>>
 
 # Other open tasks of this project
-For possible overlap, check omitted tasks. (3 more left out.) API read access is off.
+Check overlap before edits if relevant. (3 more left out.) API read access is off.
 <<<
 - Task 29: Show the plan overlap | step Implement, running | branch feat/plan-overlap | pull request https://github.com/example/shop/pull/30
 - Task 31: Change the list order | step Plan approval, waiting for a person | branch windkraft/31
