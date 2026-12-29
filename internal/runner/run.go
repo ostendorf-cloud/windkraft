@@ -1443,9 +1443,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		} else {
 			done = func() { sink.Close(ctx, r.o.UsageGrace) }
 			if f.AgentType == gen.Claude && f.TaskID != uuid.Nil {
-				sink.out.mu.Lock()
-				sink.out.warning, sink.out.stop = f.RunWarningTokens, f.RunStopTokens
-				sink.out.notify = func(used int64, stop bool) {
+				sink.out.watchTokens(run.runDir(), f.RunWarningTokens, f.RunStopTokens, func(used int64, stop bool) {
 					first := used > 0 && run.warning.CompareAndSwap(0, used)
 					if stop {
 						run.requestStop(stopTokens)
@@ -1453,8 +1451,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 					if first {
 						r.emit(wire.TokenWarning{Type: wire.TypeTokenWarning, RunID: f.RunID, Lease: f.Lease, Used: used}, uuid.Nil)
 					}
-				}
-				sink.out.mu.Unlock()
+				})
 			}
 			telemetry = adapter.TelemetryEnv(sink.Endpoint())
 			if len(telemetry) > 0 {

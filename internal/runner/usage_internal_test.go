@@ -402,3 +402,32 @@ func TestOpenCodeOutputPreservesSettings(t *testing.T) {
 		t.Fatalf("%v %v", env, err)
 	}
 }
+
+func TestTokenStopCountsPreviousStartInSameRun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	open := func() *usageLog {
+		l, err := openUsageLog(dir, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	first := open()
+	a := usage.Event{RequestID: "a", OutputTokens: 1}
+	first.add([]usage.Event{a})
+	first.close()
+
+	next := open()
+	t.Cleanup(next.close)
+	var stopped bool
+	next.watchTokens(dir, 0, 10, func(_ int64, stop bool) { stopped = stop })
+	next.add([]usage.Event{a})
+	if stopped {
+		t.Fatal("counted the replay of the first start")
+	}
+	next.add([]usage.Event{{RequestID: "b", OutputTokens: 1}})
+	if report, _ := readUsage(dir); !stopped || report == nil || report.WeightedTokens() != 10 {
+		t.Fatalf("stop %v, report %+v", stopped, report)
+	}
+}

@@ -89,6 +89,22 @@ func openUsageLog(dir string, log *slog.Logger) (*usageLog, error) {
 	return &usageLog{log: log, file: f, seen: map[string]struct{}{}, skills: map[string]struct{}{}}, nil
 }
 
+// watchTokens restores the same run's earlier requests when resuming the
+// agent failed or it needed another start. A new run has its own directory.
+func (l *usageLog) watchTokens(dir string, warning, stop int64, notify func(int64, bool)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if prior, skills := readUsageInto(dir, l.seen); prior != nil {
+		l.lines, l.events = len(l.seen), len(prior.Events)
+		prior.Events = nil
+		l.totals = *prior
+		for _, name := range skills {
+			l.skills[name] = struct{}{}
+		}
+	}
+	l.warning, l.stop, l.notify = warning, stop, notify
+}
+
 // add appends the requests. A request after close is dropped.
 func (l *usageLog) add(events []usage.Event) {
 	l.mu.Lock()
@@ -306,6 +322,10 @@ func (s *usageSink) take(contentType string, body []byte) {
 // used skills, sorted. The sums are nil when the run has no request. A line
 // that does not decode is skipped, a request that repeats counts once.
 func readUsage(dir string) (*wire.Usage, []string) {
+	return readUsageInto(dir, map[string]struct{}{})
+}
+
+func readUsageInto(dir string, seen map[string]struct{}) (*wire.Usage, []string) {
 	f, err := os.Open(filepath.Join(dir, usageName)) //nolint:gosec // the directory belongs to the run
 	if err != nil {
 		return nil, nil
@@ -313,7 +333,6 @@ func readUsage(dir string) (*wire.Usage, []string) {
 	defer func() { _ = f.Close() }()
 	rd := bufio.NewReader(f)
 	var rep wire.Usage
-	seen := map[string]struct{}{}
 	var skills []string
 	for {
 		data, err := rd.ReadBytes('\n')
