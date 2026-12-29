@@ -93,7 +93,7 @@ func pluginTree(dir, target string, enabled []string, all bool) error {
 		return err
 	}
 	defer func() { _ = out.Close() }()
-	return fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || path == "." {
 			return err
 		}
@@ -130,6 +130,66 @@ func pluginTree(dir, target string, enabled []string, all bool) error {
 		}
 		return out.WriteFile(dest, data, 0o600|st.Mode()&0o100)
 	})
+	if err != nil || filepath.Base(dir) != "config" {
+		return err
+	}
+	return filterAntigravityManifest(out)
+}
+
+// Antigravity prunes missing imports on startup. Do this before mounting
+// the copy read-only, even if the host itself had stale entries.
+func filterAntigravityManifest(out *os.Root) error {
+	const path = "import_manifest.json"
+	data, err := out.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	if fields["imports"] == nil {
+		return nil
+	}
+	var imports []json.RawMessage
+	if err := json.Unmarshal(fields["imports"], &imports); err != nil {
+		return fmt.Errorf("read imports: %w", err)
+	}
+	entries, err := fs.ReadDir(out.FS(), "plugins")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	folders := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		folders[entry.Name()] = entry.IsDir()
+	}
+	kept := imports[:0]
+	for _, entry := range imports {
+		var plugin struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(entry, &plugin); err != nil {
+			return fmt.Errorf("read import: %w", err)
+		}
+		if folders[plugin.Name] {
+			kept = append(kept, entry)
+		}
+	}
+	if len(kept) == len(imports) {
+		return nil
+	}
+	fields["imports"], err = json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	data, err = json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	return out.WriteFile(path, data, 0o600)
 }
 
 // Keep links within a single installed payload or marketplace. Rebuild the

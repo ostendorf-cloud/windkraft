@@ -5,6 +5,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -303,4 +304,48 @@ func TestScratchBoxKeepsHostPlugins(t *testing.T) {
 		return
 	}
 	t.Fatal("missing host plugins")
+}
+
+func TestAntigravityManifestMatchesCopiedFolders(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "config")
+	for _, name := range []string{"one", "two"} {
+		if err := os.MkdirAll(filepath.Join(dir, "plugins", name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const manifest = "import_manifest.json"
+	const data = `{"version":1,"imports":[{"name":"one","source":"claude-code"},{"name":"two"},{"name":"gone"}]}`
+	if err := os.WriteFile(filepath.Join(dir, manifest), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name    string
+		enabled []string
+		all     bool
+		want    string
+	}{
+		{"one", []string{"one@m"}, false, `{"imports":[{"name":"one","source":"claude-code"}],"version":1}`},
+		{"none", nil, false, `{"imports":[],"version":1}`},
+		{"without repository", nil, true, `{"imports":[{"name":"one","source":"claude-code"},{"name":"two"}],"version":1}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := t.TempDir()
+			if err := pluginTree(dir, out, tc.enabled, tc.all); err != nil {
+				t.Fatal(err)
+			}
+			got, err := fs.ReadFile(os.DirFS(out), manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fields map[string]any
+			if err := json.Unmarshal(got, &fields); err != nil {
+				t.Fatal(err)
+			}
+			normalized, err := json.Marshal(fields)
+			if err != nil || string(normalized) != tc.want {
+				t.Fatalf("manifest %s, want %s (%v)", got, tc.want, err)
+			}
+		})
+	}
 }
