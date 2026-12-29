@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -294,5 +295,60 @@ func TestContextListUseShowDelete(t *testing.T) {
 	mustRun(t, env, "", "context", "delete", "hand")
 	if !exists(t, own) {
 		t.Error("delete removed a token file set by hand")
+	}
+}
+
+func TestContextCreateFromFile(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []string{"pipe", "file", "closed"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+			env, dir := configHome(t)
+			var in *os.File
+			if kind == "pipe" {
+				r, w, err := os.Pipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				in = r
+				if _, err := w.WriteString(secret + "\n"); err != nil {
+					t.Fatal(err)
+				}
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				path := filepath.Join(t.TempDir(), "input")
+				put(t, path, secret+"\n", 0o600)
+				f, err := os.Open(path) //nolint:gosec // The input file belongs to this test.
+				if err != nil {
+					t.Fatal(err)
+				}
+				in = f
+			}
+			if kind == "closed" {
+				if err := in.Close(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				t.Cleanup(func() { _ = in.Close() })
+			}
+			var out, stderr bytes.Buffer
+			lookup := func(k string) (string, bool) { v, ok := env[k]; return v, ok }
+			code := execute(t.Context(), []string{"context", "create", "prod", "--server", "https://api.example.com"}, in, &out, &stderr, lookup)
+			if strings.Contains(stderr.String(), "Token: ") || strings.Contains(out.String()+stderr.String(), secret) {
+				t.Error("unexpected prompt or token in output")
+			}
+			path := filepath.Join(dir, "tokens", "prod")
+			if kind == "closed" {
+				if code != exitFailed || !strings.Contains(stderr.String(), "prepare terminal for token input") || exists(t, path) {
+					t.Error("expected terminal inspection to fail before reading")
+				}
+				return
+			}
+			if code != 0 || read(t, path) != secret+"\n" {
+				t.Errorf("exit %d, expected saved token", code)
+			}
+		})
 	}
 }

@@ -30,7 +30,6 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.61.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/term v0.49.0
 	google.golang.org/protobuf v1.36.12
 )
 
