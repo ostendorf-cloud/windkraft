@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package plugins compares the Claude Code plugins a repository enables with
+// Package plugins compares the plugins a repository enables with
 // the plugins that are installed on the host of the runner.
 package plugins
 
@@ -17,14 +17,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 )
 
-// Plugin is a plugin that is installed and enabled on the host.
+// Plugin is a plugin that is installed on the host.
 type Plugin struct {
-	// ID is name@marketplace.
-	ID      string
-	Version string
+	// ID is name@marketplace, or the bare name reported by Antigravity.
+	ID       string
+	Disabled bool
+	Version  string
 	// Skills are the names of the directories under skills/ of the plugin.
 	Skills []string
 }
@@ -101,30 +104,167 @@ func Enabled(dir string) ([]string, error) {
 // session loads the first entry of a plugin in list order that has no
 // projectPath or has the folder of the session as projectPath. The scope does
 // not decide. Verified with Claude Code 2.1.354, which does not document it.
+//
+// A plugin the session cannot load, for example without the manifest of its
+// marketplace, stays enabled and names the reason in errors. Broken hooks or
+// MCP servers of a loaded plugin are not in errors (2.1.354).
 type listEntry struct {
 	ID          string `json:"id"`
 	Version     string `json:"version"`
 	Enabled     bool   `json:"enabled"`
 	InstallPath string `json:"installPath"`
 	ProjectPath string `json:"projectPath"`
+
+	Errors []json.RawMessage `json:"errors"`
 }
 
 // Loaded runs `<binary> plugin list --json` and returns the enabled plugins
 // that are not built in, as a session in the folder dir loads them: one per id.
 // With an empty dir only installs for the whole host count.
 func Loaded(ctx context.Context, run checks.Exec, binary, dir string) ([]Plugin, error) {
+	return Inventory(ctx, run, "claude", binary, dir)
+}
+
+// CodexManifests reads only the catalogs of local marketplaces. Codex
+// validates them even for plugins already installed in its cache. Leave
+// missing or unreadable sources to the native inventory diagnostic.
+func CodexManifests(config string) map[string][]byte {
+	var cfg struct {
+		Marketplaces map[string]struct {
+			Type   string `toml:"source_type"`
+			Source string `toml:"source"`
+		} `toml:"marketplaces"`
+	}
+	data, err := os.ReadFile(config) //nolint:gosec // the account configuration mounted in the box
+	if err != nil || toml.Unmarshal(data, &cfg) != nil {
+		return nil
+	}
+	files := map[string][]byte{}
+	for _, market := range cfg.Marketplaces {
+		if market.Type != "local" || !filepath.IsAbs(market.Source) {
+			continue
+		}
+		for _, name := range []string{".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json"} {
+			if data, err := readInside(market.Source, name); err == nil {
+				files[filepath.Join(market.Source, name)] = data
+			}
+		}
+	}
+	return files
+}
+
+// CodexConfig applies the same per-command overrides to inventory and sessions.
+// Codex treats quotes around a plugin ID in a dotted override as literal characters.
+func CodexConfig() []string {
+	return []string{
+		"-c", "features.omit_skill_descriptions=false",
+		"-c", "plugins.pages@openai-curated-remote.enabled=false",
+		"-c", "plugins.work-pets@openai-curated-remote.enabled=false",
+		"-c", "plugins.plugin-management@openai-curated-remote.enabled=false",
+	}
+}
+
+// Inventory lists active plugins using the program's native format.
+func Inventory(ctx context.Context, run checks.Exec, program, binary, dir string) ([]Plugin, error) {
+	return InventoryIn(ctx, run, program, binary, dir, ClaudeTree{})
+}
+
+// ClaudeTree maps the plugin directories visible to Claude to their filtered
+// copy. The zero value reads installations on the host.
+type ClaudeTree struct {
+	Roots []string
+	Copy  string
+}
+
+// InventoryIn checks installations against the files of this session.
+func InventoryIn(ctx context.Context, run checks.Exec, program, binary, dir string, tree ClaudeTree) ([]Plugin, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := run(ctx, binary, "plugin", "list", "--json")
+	args := []string{"plugin", "list", "--json"}
+	if program == "codex" {
+		args = append(args, CodexConfig()...)
+		args = append(args, "--disable", "remote_plugin")
+	}
+	out, err := run(ctx, binary, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list plugins: %w", err)
 	}
 	if out.ExitCode != 0 {
 		return nil, fmt.Errorf("list plugins: %s exited with code %d: %s", binary, out.ExitCode, firstLine(out.Stderr))
 	}
+	if program == "claude" {
+		return tree.claudePlugins(out.Stdout, dir)
+	}
+	return Parse(program, out.Stdout, dir)
+}
+
+// Parse decodes a successful plugin list. Only Claude has project installs.
+func Parse(program, data, dir string) ([]Plugin, error) {
+	if program == "claude" {
+		return ClaudeTree{}.claudePlugins(data, dir)
+	}
+	installed, err := ParseInstalled(program, data)
+	return slices.DeleteFunc(installed, func(p Plugin) bool { return p.Disabled }), err
+}
+
+// ParseInstalled includes disabled native installations for host setup.
+func ParseInstalled(program, data string) ([]Plugin, error) {
+	switch program {
+	case "codex":
+		var list struct {
+			Installed []struct {
+				ID        string `json:"pluginId"`
+				Enabled   *bool
+				Installed *bool
+				Version   string
+			}
+		}
+		if err := json.Unmarshal([]byte(data), &list); err != nil || list.Installed == nil {
+			return nil, errors.New("invalid Codex plugin inventory")
+		}
+		var loaded []Plugin
+		for _, entry := range list.Installed {
+			if !strings.Contains(entry.ID, "@") || entry.Enabled == nil || entry.Installed == nil {
+				return nil, errors.New("incomplete Codex plugin entry")
+			}
+			if *entry.Installed && !strings.HasSuffix(entry.ID, "@builtin") {
+				loaded = append(loaded, Plugin{ID: entry.ID, Disabled: !*entry.Enabled, Version: entry.Version})
+			}
+		}
+		return loaded, nil
+	case "antigravity":
+		var entries []struct {
+			Name    string
+			Enabled *bool
+			Version string
+			Skills  []string
+			Source  string
+		}
+		if err := json.Unmarshal([]byte(data), &entries); err != nil || entries == nil {
+			return nil, errors.New("invalid Antigravity plugin inventory")
+		}
+		var loaded []Plugin
+		for _, entry := range entries {
+			if entry.Name == "" || entry.Enabled == nil {
+				return nil, errors.New("incomplete Antigravity plugin entry")
+			}
+			if entry.Source != "builtin" {
+				loaded = append(loaded, Plugin{ID: entry.Name, Disabled: !*entry.Enabled, Version: entry.Version, Skills: entry.Skills})
+			}
+		}
+		return loaded, nil
+	default:
+		return nil, fmt.Errorf("unknown plugin program %q", program)
+	}
+}
+
+func (tree ClaudeTree) claudePlugins(data, dir string) ([]Plugin, error) {
 	var entries []listEntry
-	if err := json.Unmarshal([]byte(out.Stdout), &entries); err != nil {
+	if err := json.Unmarshal([]byte(data), &entries); err != nil {
 		return nil, fmt.Errorf("parse the plugin list: %w", err)
+	}
+	if entries == nil {
+		return nil, errors.New("missing Claude plugin list")
 	}
 	session := resolve(dir)
 	var installed map[string]string // only read when an entry has no installPath
@@ -138,16 +278,56 @@ func Loaded(ctx context.Context, run checks.Exec, binary, dir string) ([]Plugin,
 			continue
 		}
 		seen[e.ID] = true
+		if len(e.Errors) > 0 {
+			continue
+		}
 		path := e.InstallPath
 		if path == "" {
 			if installed == nil {
-				installed = installPaths(session)
+				installed = installPaths(session, tree.Copy)
 			}
 			path = installed[e.ID]
+		}
+		if tree.Copy != "" {
+			path = tree.payload(path)
+			if path == "" {
+				continue
+			}
+		}
+		if path != "" && !validClaudePayload(path) {
+			continue
 		}
 		loaded = append(loaded, Plugin{ID: e.ID, Version: e.Version, Skills: skills(path)})
 	}
 	return loaded, nil
+}
+
+func (tree ClaudeTree) payload(path string) string {
+	for _, root := range tree.Roots {
+		if rel, err := filepath.Rel(root, path); err == nil && filepath.IsLocal(rel) {
+			return filepath.Join(tree.Copy, rel)
+		}
+	}
+	return ""
+}
+
+// A missing cache or malformed manifest can leave an enabled entry with no
+// errors. Claude also supports plugins defined entirely by the marketplace.
+func validClaudePayload(path string) bool {
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	name := filepath.Join(".claude-plugin", "plugin.json")
+	if _, err := root.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	data, err := root.ReadFile(name)
+	var manifest struct {
+		Name string `json:"name"`
+	}
+	return err == nil && json.Unmarshal(data, &manifest) == nil && strings.TrimSpace(manifest.Name) != ""
 }
 
 // applies reports whether a session in the folder session, as resolve returns
@@ -175,13 +355,16 @@ func resolve(dir string) string {
 // plugins maps an id to a list of installs, each with an installPath and, for
 // one folder only, a projectPath). It returns the path a session in the folder
 // session loads.
-func installPaths(session string) map[string]string {
+func installPaths(session, dir string) map[string]string {
 	paths := map[string]string{}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return paths
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return paths
+		}
+		dir = filepath.Join(home, ".claude", "plugins")
 	}
-	data, err := os.ReadFile(filepath.Join(home, ".claude", "plugins", "installed_plugins.json")) //nolint:gosec // a fixed path in the home directory
+	data, err := os.ReadFile(filepath.Join(dir, "installed_plugins.json")) //nolint:gosec // a fixed path in the home directory
 	if err != nil {
 		return paths
 	}
@@ -228,7 +411,7 @@ func skills(dir string) []string {
 func Missing(enabled []string, loaded []Plugin) []string {
 	var missing []string
 	for _, id := range enabled {
-		if !slices.ContainsFunc(loaded, func(p Plugin) bool { return p.ID == id }) {
+		if !slices.ContainsFunc(loaded, func(p Plugin) bool { return p.Matches(id) }) {
 			missing = append(missing, id)
 		}
 	}
@@ -252,7 +435,7 @@ func Line(loaded []Plugin) string {
 func Enabling(enabled []string, loaded []Plugin) []Plugin {
 	var out []Plugin
 	for _, p := range loaded {
-		if slices.Contains(enabled, p.ID) {
+		if slices.ContainsFunc(enabled, p.Matches) {
 			out = append(out, p)
 		}
 	}
@@ -265,4 +448,10 @@ func firstLine(s string) string {
 		s = s[:i]
 	}
 	return s
+}
+
+// Matches compares the full ID unless the program only reports a name.
+func (p Plugin) Matches(id string) bool {
+	name, _, _ := strings.Cut(id, "@")
+	return p.ID == id || p.ID == name
 }

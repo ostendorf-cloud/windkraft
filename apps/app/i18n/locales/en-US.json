@@ -908,7 +908,7 @@
       "signingHint": "Add this public key to GitHub as a signing key.",
       "plugins": "Plugins",
       "noPlugins": "None",
-      "pluginsHint": "Claude Code plugins for every host, one per line: owner/repository plugin{'@'}marketplace ref. The ref is optional.",
+      "pluginsHint": "Plugins for Claude Code, Codex and Antigravity on each host, one per line: owner/repository plugin{'@'}marketplace ref. The ref is optional.",
       "change": "Change",
       "clear": "Clear",
       "clearLabel": "Clear {field}",

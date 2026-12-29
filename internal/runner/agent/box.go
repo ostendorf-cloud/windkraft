@@ -13,6 +13,12 @@ import (
 type BoxFiles struct {
 	// Read is the configuration: it is read-only in the box.
 	Read []string
+	// Plugins are the configuration trees filtered for each run.
+	Plugins []string
+	// SharedPlugins are the corresponding paths in the default account.
+	SharedPlugins []string
+	// CodexConfig names the account configuration with local marketplace sources.
+	CodexConfig string
 	// Copy are files the program also writes: each run starts with a copy of the
 	// one of the host.
 	Copy []string
@@ -53,15 +59,18 @@ func (c Claude) BoxFiles(home string, env func(string) string) BoxFiles {
 	if c.Dir != "" || env("CLAUDE_CONFIG_DIR") != "" {
 		state = filepath.Join(dir, ".claude.json")
 	}
-	config := []string{"settings.json", "plugins", "CLAUDE.md", "skills", "agents", "commands", "output-styles"}
+	config := []string{"settings.json", "CLAUDE.md", "skills", "agents", "commands", "output-styles"}
 	read := below(dir, config...)
+	var shared []string
 	if c.Dir != "" {
 		// An account links what it shares with the default directory, and files
 		// there name each other by the paths of that directory.
+		shared = below(filepath.Join(home, ".claude"), "plugins")
 		read = append(read, below(filepath.Join(home, ".claude"), config...)...)
 	}
 	return BoxFiles{
-		Read:  read,
+		Read:    read,
+		Plugins: below(dir, "plugins"), SharedPlugins: shared,
 		Copy:  []string{state},
 		Login: below(dir, ".credentials.json"),
 		State: []string{dir},
@@ -85,11 +94,15 @@ func (c Codex) BoxFiles(home string, env func(string) string) BoxFiles {
 	dir := or(c.Dir, or(env("CODEX_HOME"), filepath.Join(home, ".codex")))
 	config := []string{"config.toml", "AGENTS.md", "rules", "skills", "prompts"}
 	read := below(dir, config...)
+	var shared []string
 	if c.Dir != "" {
+		shared = below(filepath.Join(home, ".codex"), "plugins", ".tmp/marketplaces")
 		read = append(read, below(filepath.Join(home, ".codex"), config...)...)
 	}
 	return BoxFiles{
-		Read:  read,
+		Read:        read,
+		CodexConfig: filepath.Join(dir, "config.toml"),
+		Plugins:     below(dir, "plugins", ".tmp/marketplaces"), SharedPlugins: shared,
 		Login: below(dir, "auth.json"),
 		State: []string{dir},
 	}
@@ -110,7 +123,8 @@ func (OpenCode) BoxFiles(home string, env func(string) string) BoxFiles {
 func (Antigravity) BoxFiles(home string, _ func(string) string) BoxFiles {
 	dir := filepath.Join(home, ".gemini")
 	return BoxFiles{
-		Read: below(dir, "config", "GEMINI.md", "antigravity-cli/settings.json"),
+		Plugins: below(dir, "config"),
+		Read:    below(dir, "GEMINI.md", "antigravity-cli/settings.json"),
 		// The empty -session file tells agy to use the -unified login: without
 		// it agy does not look at that file. It is not JSON, so it is no Login.
 		Copy:  below(dir, "antigravity-cli/installation_id", "antigravity-cli/antigravity-oauth-token-unified-session"),

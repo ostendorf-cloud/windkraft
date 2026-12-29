@@ -889,6 +889,7 @@ test.describe('what a run started with', () => {
     await page.goto(`/en-US/sessions/${doneSession}`)
     await page.getByTestId('run-context').getByRole('button').click()
     await expect(page.getByTestId('run-context').getByText('x'.repeat(200))).toBeVisible()
+    await expect(page.getByTestId('run-context').getByText(`${'p'.repeat(192)}@example`)).toBeVisible()
     expect(await overflow()).toBeLessThanOrEqual(0)
 
     await page.goto(`/en-US/tasks/${doneTask}`)

@@ -34,7 +34,7 @@ type layout struct {
 
 var layouts = map[gen.AgentType]layout{
 	gen.Claude: {dir: "claude", home: ".claude", shared: []string{"plugins", "settings.json", "CLAUDE.md", "skills", "agents", "commands"}},
-	gen.Codex:  {dir: "codex", home: ".codex", shared: []string{"config.toml", "AGENTS.md", "skills", "prompts"}},
+	gen.Codex:  {dir: "codex", home: ".codex", shared: []string{"plugins", ".tmp/marketplaces", "config.toml", "AGENTS.md", "skills", "prompts"}},
 }
 
 // Supported tells whether a program can use a login directory of its own.
@@ -81,6 +81,11 @@ func Prepare(home string, agentType gen.AgentType, login, workDir string) (dir s
 		}
 	}
 	l := layouts[agentType]
+	if agentType == gen.Codex {
+		if err := privateDir(filepath.Join(dir, ".tmp")); err != nil {
+			return "", nil, err
+		}
+	}
 	for _, name := range l.shared {
 		warning, err := link(filepath.Join(home, l.home, name), filepath.Join(dir, name))
 		if err != nil {

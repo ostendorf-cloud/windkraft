@@ -23,6 +23,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/signing"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
@@ -73,7 +74,9 @@ type runBox struct {
 	// agents is how the box starts an agent program, by the name the host uses.
 	agents map[string][]string
 	// cacheDir holds the caches of the repository, empty without them.
-	cacheDir string
+	cacheDir   string
+	pluginDir  string
+	claudeTree plugins.ClaudeTree
 	// runnerFrom and runnerAt differ when the runner lies elsewhere in the box.
 	runnerFrom, runnerAt string
 	// extState are the directories of the agent outside the home that the home
@@ -166,10 +169,14 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 	ready := false
 	defer func() {
 		if !ready {
+			b.removePlugins()
 			r.logins.remove(b.logins)
 		}
 	}()
 
+	if err := b.pluginFiles(adapter, getenv, prep.Worktree, f.InitiativeID == uuid.Nil); err != nil {
+		return nil, err
+	}
 	hg, err := readHostGit(ctx, base)
 	if err != nil {
 		return nil, err
@@ -406,6 +413,7 @@ func (r *Runner) closeBox(run *run, b *runBox) {
 	if b == nil {
 		return
 	}
+	b.removePlugins()
 	// The caches count as used until the end of the run.
 	if b.cacheDir != "" {
 		if err := os.Chtimes(b.cacheDir, time.Time{}, r.o.Now()); err != nil {

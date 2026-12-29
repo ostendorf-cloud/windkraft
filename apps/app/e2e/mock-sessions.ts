@@ -184,7 +184,7 @@ export function createSessions(seed: { cookieName: string }) {
         brief_bytes: 49152,
         plugins: [
           { id: 'conventions@example', version: '1.4.0' },
-          { id: 'notes@example', version: '' },
+          { id: `${'p'.repeat(192)}@example`, version: '' },
         ],
         skills: ['commit', longSkill, 'conventions:go'],
       }),

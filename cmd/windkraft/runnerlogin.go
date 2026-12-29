@@ -17,7 +17,7 @@ func (a *app) runnerLoginCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "runner-login",
 		Short: "Show, store and delete the GitHub login of the runner hosts",
-		Long: "windkraft can store one GitHub login, encrypted, for the hosts it sets up: git name, email, signing key and GitHub token, plus an optional list of Claude Code plugins. A change goes to every host windkraft wrote a login to.\n" +
+		Long: "windkraft can store one GitHub login, encrypted, for the hosts it sets up: git name, email, signing key and GitHub token, plus an optional list of plugins for Claude Code, Codex and Antigravity. A change goes to every host windkraft wrote a login to.\n" +
 			"A token and a signing key come only from files, never from a flag or the standard input, and are never printed. Logins of the agent programs are not stored.\n" +
 			"A server without WINDKRAFT_HOSTS_SECRET refuses these requests with 409: the commands show its text.",
 		Args: cobra.NoArgs,

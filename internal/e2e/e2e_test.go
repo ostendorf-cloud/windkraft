@@ -908,6 +908,10 @@ func TestAStepWithoutAChoiceRunsOnTheOnlyCodexAccount(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(caller, ".codex")); !os.IsNotExist(err) {
 		t.Errorf("expected no Codex home in the caller's directory, stat error = %v", err)
 	}
+	got := sessions[0].Runs[0].Plugins
+	if got == nil || len(*got) != 1 || (*got)[0].Id != "conventions@example" || (*got)[0].Version != "1.2.3" {
+		t.Fatalf("persisted Codex inventory %v", got)
+	}
 }
 
 // A default of "any account of codex" with a model: the run carries the model.

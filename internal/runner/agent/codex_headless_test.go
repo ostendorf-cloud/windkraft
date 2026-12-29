@@ -62,6 +62,8 @@ func TestCodexHeadlessCommand(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			tt.want = slices.Insert(tt.want, slices.Index(tt.want, bypass), "-c", "features.omit_skill_descriptions=false",
+				"-c", "plugins.pages@openai-curated-remote.enabled=false", "-c", "plugins.work-pets@openai-curated-remote.enabled=false", "-c", "plugins.plugin-management@openai-curated-remote.enabled=false")
 			if got.Path != "codex" || !slices.Equal(got.Args, tt.want) {
 				t.Fatalf("got %s %q, want %q", got.Path, got.Args, tt.want)
 			}

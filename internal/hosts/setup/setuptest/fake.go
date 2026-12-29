@@ -54,7 +54,11 @@ type Host struct {
 	SmokeExit               int
 	SmokeOutput, SmokeError string
 	// FailPlugin makes the install of a plugin fail with this output.
-	FailPlugin string
+	FailPlugin                                 string
+	CodexPlugin, AgyPlugin                     bool
+	NativeDisabled                             bool
+	checkout, marketRevision                   string
+	CodexRevision, SecondRevision, AgyRevision string
 	// Installed is the content of installed_plugins.json.
 	Installed string
 	// Marketplaces maps the name of a marketplace to the ref it is at.
@@ -305,6 +309,85 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return answer
 	}
 	switch {
+	case cmd == "codex plugin list --json --disable remote_plugin":
+		var entries []string
+		if f.CodexPlugin {
+			entries = append(entries, fmt.Sprintf(`{"pluginId":"one@skills","enabled":%t,"installed":true,"version":"local"}`, !f.NativeDisabled))
+		}
+		if f.SecondRevision != "" {
+			entries = append(entries, `{"pluginId":"two@skills","enabled":true,"installed":true,"version":"local"}`)
+		}
+		return hoststest.Answer{Out: `{"installed":[` + strings.Join(entries, ",") + `]}`}
+	case cmd == "agy plugin list --json":
+		if f.AgyPlugin {
+			return hoststest.Answer{Out: fmt.Sprintf(`[{"name":"one","enabled":%t}]`, !f.NativeDisabled)}
+		}
+		return hoststest.Answer{Out: "[]"}
+	case cmd == "codex plugin marketplace list --json":
+		if f.marketRevision == "" {
+			return hoststest.Answer{Out: `{"marketplaces":[]}`}
+		}
+		return hoststest.Answer{Out: `{"marketplaces":[{"name":"skills","root":"/var/lib/windkraft/.codex/.tmp/marketplaces/skills","marketplaceSource":{"sourceType":"git","source":"https://github.com/acme/skills.git"}}]}`}
+	case cmd == "git -C '/var/lib/windkraft/.codex/.tmp/marketplaces/skills' rev-parse HEAD":
+		return hoststest.Answer{Out: f.marketRevision}
+	case strings.Contains(cmd, "diff -qr --no-dereference --exclude=.git "):
+		// The checkout holds a link, which Codex leaves out of its cache.
+		if !strings.HasPrefix(cmd, "find '/tmp/windkraft-plugin.fixture") || !strings.Contains(cmd, " -type l -delete && diff ") {
+			return hoststest.Answer{Code: 1, Out: "Only in /tmp/windkraft-plugin.fixture: CLAUDE.md"}
+		}
+		if strings.HasSuffix(cmd, "/cache/skills/one/local'") && f.checkout == f.CodexRevision || strings.HasSuffix(cmd, "/cache/skills/two/local'") && f.checkout == f.SecondRevision {
+			return ok
+		}
+		return hoststest.Answer{Code: 1}
+	case strings.HasPrefix(cmd, "diff -qr --exclude=.git --exclude=plugin.json '/tmp/windkraft-plugin.fixture'"):
+		if f.checkout != f.AgyRevision {
+			return hoststest.Answer{Code: 1}
+		}
+		return ok
+	case cmd == "mktemp -d /tmp/windkraft-plugin.XXXXXXXXXX":
+		return hoststest.Answer{Out: "/tmp/windkraft-plugin.fixture"}
+	case strings.HasPrefix(cmd, "git -C '/tmp/windkraft-plugin.fixture' init -q") && strings.Contains(cmd, "acme/skills.git"):
+		f.checkout = strings.Repeat("a", 40)
+		if strings.Contains(cmd, "'v2'") {
+			f.checkout = strings.Repeat("c", 40)
+		}
+		return hoststest.Answer{Out: f.checkout}
+	case cmd == "cat '/tmp/windkraft-plugin.fixture/.claude-plugin/marketplace.json'":
+		return hoststest.Answer{Out: `{"name":"skills","plugins":[{"name":"one","source":"./"},{"name":"two","source":"./two"}]}`}
+	case strings.HasPrefix(cmd, "test \"$(realpath '/tmp/windkraft-plugin.fixture')"):
+		return hoststest.Answer{Out: `{"name":"one"}`}
+	case strings.HasPrefix(cmd, "test \"$(realpath '/tmp/windkraft-plugin.fixture/two')"):
+		return hoststest.Answer{Out: `{"name":"two"}`}
+	case cmd == "rm -rf -- '/tmp/windkraft-plugin.fixture'":
+		return ok
+	case strings.HasPrefix(cmd, "codex plugin marketplace add 'https://github.com/acme/skills.git' --ref '"):
+		if f.marketRevision != "" && f.marketRevision != f.checkout {
+			return hoststest.Answer{Code: 1, Out: "marketplace 'skills' is already added from a different source"}
+		}
+		f.marketRevision = f.checkout
+		mutate()
+		return ok
+	case cmd == "codex plugin marketplace remove 'skills'":
+		mutate()
+		f.marketRevision = ""
+		return ok
+	case cmd == "codex plugin add 'two@skills'":
+		if f.FailPlugin != "" {
+			return hoststest.Answer{Code: 1, Out: f.FailPlugin}
+		}
+		mutate()
+		f.SecondRevision = f.marketRevision
+		return ok
+	case cmd == "codex plugin add 'one@skills'", cmd == "codex plugin remove 'one@skills'":
+		mutate()
+		f.CodexRevision = f.marketRevision
+		f.CodexPlugin = strings.Contains(cmd, " add ")
+		return ok
+	case cmd == "agy plugin install '/tmp/windkraft-plugin.fixture'", cmd == "agy plugin uninstall 'one'":
+		mutate()
+		f.AgyRevision = f.checkout
+		f.AgyPlugin = strings.Contains(cmd, " install ")
+		return ok
 	case strings.Contains(cmd, "apt-get indextargets"):
 		if len(f.SourceConflicts) == 0 {
 			return ok

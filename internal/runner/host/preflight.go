@@ -100,30 +100,31 @@ func Preflight(ctx context.Context, run checks.Exec, in Input) Result {
 	return Result{Problems: problems, AgentOnly: agentOnly}
 }
 
-// requiredPlugins checks the plugins of the setting against the first agent
-// that loads plugins. It checks the host before there is a worktree, so an
-// install for one folder does not count.
+// requiredPlugins checks every configured program before a repository is available.
 func requiredPlugins(ctx context.Context, run checks.Exec, in Input) []string {
 	if len(in.Required) == 0 {
 		return nil
 	}
-	program := ""
+	var problems []string
 	for _, a := range in.Agents {
-		if a.PluginProgram != "" {
-			program = a.PluginProgram
-			break
+		if a.PluginProgram == "" {
+			continue
+		}
+		for _, problem := range programPlugins(ctx, run, a, in.Required) {
+			problems = append(problems, problem+" ("+a.Type+")")
 		}
 	}
-	if program == "" {
-		return nil
-	}
-	loaded, err := plugins.Loaded(ctx, run, program, "")
+	return problems
+}
+
+func programPlugins(ctx context.Context, run checks.Exec, a Agent, required []config.PluginRequirement) []string {
+	loaded, err := plugins.Inventory(ctx, run, a.Type, a.PluginProgram, "")
 	if err != nil {
 		return []string{"the loaded plugins cannot be listed: " + err.Error()}
 	}
 	var problems []string
-	for _, req := range in.Required {
-		i := slices.IndexFunc(loaded, func(p plugins.Plugin) bool { return p.ID == req.ID })
+	for _, req := range required {
+		i := slices.IndexFunc(loaded, func(p plugins.Plugin) bool { return p.Matches(req.ID) })
 		switch {
 		case i < 0:
 			problems = append(problems, fmt.Sprintf("the required plugin %s is not loaded", req.ID))

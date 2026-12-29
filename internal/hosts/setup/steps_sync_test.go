@@ -710,3 +710,214 @@ func TestAPluginOfASetupFileAtTheRefOfTheListIsNotMoved(t *testing.T) {
 	}
 	r.wantPlugins([]string{"one@skills"})
 }
+
+func TestNativePluginSync(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name               string
+		claude, codex, agy bool
+	}{
+		{"codex", false, true, false}, {"antigravity", false, false, true}, {"mixed", true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "0.7.1")
+			r.store = fullStore(t)
+			r.store.Plugins = listOf("one@skills")
+			body := baseBody()
+			body.Agents = gen.HostSetupAgents{Claude: &tc.claude, Codex: &tc.codex, Antigravity: &tc.agy}
+			r.mustSetUp(body)
+			if r.fake.CodexPlugin != tc.codex || r.fake.AgyPlugin != tc.agy || !slices.Equal(r.reg.loginPlugins, []string{"one@skills"}) {
+				t.Fatalf("codex %v agy %v recorded %v", r.fake.CodexPlugin, r.fake.AgyPlugin, r.reg.loginPlugins)
+			}
+			if got := r.changedBy(func() { r.mustLogin() }); len(got) != 0 {
+				t.Errorf("second sync changed %v", got)
+			}
+			r.fake.NativeDisabled = true
+			r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = nil })
+			r.mustLogin()
+			if r.fake.CodexPlugin || r.fake.AgyPlugin || len(r.reg.loginPlugins) != 0 {
+				t.Fatal("managed plugin remains")
+			}
+		})
+	}
+}
+
+func TestNativeSetupOverrideAndAddedProgram(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	r.store = fullStore(t)
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	list := pinned(strings.Repeat("a", 40), "one@skills")
+	body.Plugins = &list
+	r.mustSetUp(body)
+	if !r.fake.CodexPlugin || len(r.reg.loginPlugins) != 0 || !strings.Contains(r.fake.Content(configYAML), "one@skills") {
+		t.Fatal("setup override was not required separately from the list")
+	}
+	body.Agents.Antigravity = new(true)
+	r.mustSetUp(body)
+	if !r.fake.AgyPlugin {
+		t.Fatal("added program lacks plugin")
+	}
+	if got := r.changedBy(func() { r.mustSetUp(body) }); len(got) != 0 {
+		t.Errorf("unchanged setup changed %v", got)
+	}
+}
+
+func TestNativeSetupRefusesAnUnverifiedPin(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Antigravity: new(true)}
+	list := pinned(strings.Repeat("b", 40), "one@skills")
+	body.Plugins = &list
+	steps, ok := r.run(body)
+	if ok || r.fake.AgyPlugin || !strings.Contains(failedStep(steps).Message, "cannot verify acme/skills") {
+		t.Fatalf("pin mismatch: %+v", failedStep(steps))
+	}
+}
+
+func TestCodexRepinsEveryCachedPlugin(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	r.store = fullStore(t)
+	r.store.Plugins = listOf("one@skills", "two@skills")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	r.mustSetUp(body)
+	r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = pinned("v2", "one@skills", "two@skills") })
+	r.fake.FailPlugin = "cannot refresh with " + storedToken
+	steps, ok := r.login()
+	if ok || !strings.Contains(failedStep(steps).Message, "cannot refresh with") {
+		t.Fatalf("interrupted update: %+v", failedStep(steps))
+	}
+	noSecret(t, steps, storedToken)
+	want := strings.Repeat("c", 40)
+	if r.fake.CodexRevision != want || r.fake.SecondRevision != strings.Repeat("a", 40) {
+		t.Fatal("expected only the first plugin to be updated")
+	}
+	// HEAD already matches. Only the second plugin's files are stale.
+	r.fake.FailPlugin = ""
+	r.mustLogin()
+	if r.fake.CodexRevision != want || r.fake.SecondRevision != want {
+		t.Fatalf("cached revisions %q and %q", r.fake.CodexRevision, r.fake.SecondRevision)
+	}
+	if got := r.changedBy(func() { r.mustLogin() }); len(got) != 0 {
+		t.Errorf("unchanged sync changed %v", got)
+	}
+}
+
+func TestNativeSyncRestoresStoredSource(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	r.store = fullStore(t)
+	r.store.Plugins = listOf("one@skills")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
+	override := pinned("v2", "one@skills")
+	body.Plugins = &override
+	r.mustSetUp(body)
+	if want := strings.Repeat("c", 40); r.fake.CodexRevision != want || r.fake.AgyRevision != want {
+		t.Fatal("override missing")
+	}
+	r.mustLogin()
+	if want := strings.Repeat("a", 40); r.fake.CodexRevision != want || r.fake.AgyRevision != want {
+		t.Fatal("override remains")
+	}
+	if got := r.changedBy(func() { r.mustLogin() }); len(got) != 0 {
+		t.Errorf("unchanged sync changed %v", got)
+	}
+}
+
+func TestNativeDisabledPersonalPlugin(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"codex", "antigravity"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "0.7.1")
+			r.store = fullStore(t)
+			r.store.Plugins = listOf("one@skills")
+			body := baseBody()
+			body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(name == "codex"), Antigravity: new(name == "antigravity")}
+			r.fake.NativeDisabled = true
+			r.fake.CodexPlugin = name == "codex"
+			r.fake.AgyPlugin = name == "antigravity"
+			steps, ok := r.run(body)
+			if ok || !strings.Contains(failedStep(steps).Message, "disabled") || len(r.reg.loginPlugins) != 0 || r.fake.CodexRevision != "" || r.fake.AgyRevision != "" {
+				t.Fatalf("personal plugin: %+v, owned %v", failedStep(steps), r.reg.loginPlugins)
+			}
+		})
+	}
+}
+
+func TestCodexMarketplaceChanges(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		wanted []string
+	}{
+		{"replace", []string{"two@skills"}}, {"new first", []string{"two@skills", "one@skills"}}, {"relist", []string{"one@skills"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "0.7.1")
+			r.store = fullStore(t)
+			r.store.Plugins = listOf("one@skills")
+			body := baseBody()
+			body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+			r.mustSetUp(body)
+			if tc.name == "relist" {
+				r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = nil })
+				r.mustLogin()
+			}
+			r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = pinned("v2", tc.wanted...) })
+			r.mustLogin()
+			want := strings.Repeat("c", 40)
+			if r.fake.CodexPlugin != slices.Contains(tc.wanted, "one@skills") || r.fake.CodexPlugin && r.fake.CodexRevision != want || slices.Contains(tc.wanted, "two@skills") && r.fake.SecondRevision != want {
+				t.Fatalf("cached revisions %q and %q", r.fake.CodexRevision, r.fake.SecondRevision)
+			}
+		})
+	}
+}
+
+func TestCodexConflictingSources(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	list := append(listOf("one@skills"), pinned("v2", "two@skills")...)
+	body.Plugins = &list
+	steps, ok := r.run(body)
+	if ok || !strings.Contains(failedStep(steps).Message, "one@skills and two@skills") || r.fake.CodexPlugin {
+		t.Fatalf("conflict: %+v", failedStep(steps))
+	}
+}
+
+func TestCodexProtectsAnotherPlugin(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	list := listOf("one@skills")
+	body.Plugins = &list
+	r.mustSetUp(body)
+	list = pinned("v2", "two@skills")
+	steps, ok := r.run(body)
+	if ok || !strings.Contains(failedStep(steps).Message, "one@skills uses it") || r.fake.SecondRevision != "" {
+		t.Fatalf("foreign plugin: %+v", failedStep(steps))
+	}
+}
+
+func TestAntigravityConflictingNames(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
+	list := append(listOf("one@a"), pinned("v2", "one@b")...)
+	body.Plugins = &list
+	steps, ok := r.run(body)
+	if ok || !strings.Contains(failedStep(steps).Message, "antigravity plugins one@a and one@b") || r.fake.AgyPlugin || r.fake.CodexPlugin {
+		t.Fatalf("conflict: %+v", failedStep(steps))
+	}
+}

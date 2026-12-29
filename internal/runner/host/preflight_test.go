@@ -348,3 +348,17 @@ func TestPreflightLimitsFitInTheStartingTimeout(t *testing.T) {
 			host.HostTimeout, host.RepositoryTimeout, margin, total, engine.StartingTimeout)
 	}
 }
+
+func TestSecondProgramNeedsRequiredVersion(t *testing.T) {
+	t.Parallel()
+	s := hostScript()
+	s.answers["agy --version"] = checks.Output{Stdout: "1.6.1"}
+	s.answers["agy plugin list --json"] = checks.Output{Stdout: `[{"name":"skills","enabled":true,"version":"1.0"}]`}
+	in := hostInput(config.PluginRequirement{ID: "skills@market", Version: "1.2.0"})
+	in.Dir = t.TempDir()
+	in.Agents = append(in.Agents, host.Agent{Type: "antigravity", Program: "agy", PluginProgram: "agy"})
+	got := host.Preflight(t.Context(), s.exec, in).All()
+	if len(got) != 1 || !strings.Contains(got[0], "loaded: 1.0 (antigravity)") {
+		t.Fatalf("problems %v", got)
+	}
+}

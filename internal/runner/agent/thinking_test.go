@@ -4,6 +4,7 @@ package agent_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
@@ -63,7 +64,7 @@ func TestThinkingLevelReachesTheProgram(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, a := range cmd.Args {
-				if a == "--effort" || a == "-c" {
+				if a == "--effort" || strings.HasPrefix(a, "model_reasoning_effort=") {
 					t.Errorf("the default level passes %q: %v", a, cmd.Args)
 				}
 			}

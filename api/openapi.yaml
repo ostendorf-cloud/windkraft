@@ -8718,7 +8718,7 @@ components:
           items: { $ref: "#/components/schemas/RunPlugin" }
           description: >-
             The plugins the session loaded, without built-in ones, also those the repository does not enable.
-            An empty list is none. `null` is unknown: the agent program is not Claude Code, the plugins could
+            An empty list is none. `null` is unknown: the program has no plugin inventory, the plugins could
             not be listed, or the runner or the run is older.
         skills:
           type: array
@@ -8757,7 +8757,7 @@ components:
       description: One plugin a session loads. Built-in plugins are left out.
       required: [id, version]
       properties:
-        id: { type: string, maxLength: 200, description: "`name@marketplace`.", example: skills@example-market }
+        id: { type: string, maxLength: 200, description: "`name@marketplace`, or the name alone for Antigravity.", example: skills@example-market }
         version: { type: string, maxLength: 100, description: "The version, or empty when the plugin has none.", example: 1.4.0 }
     RunContext:
       type: object
@@ -10374,7 +10374,7 @@ components:
         signing_public_key: { type: string, nullable: true, description: "The public part of the signing key. Add it to GitHub as a signing key." }
         plugins:
           type: array
-          description: Claude Code plugins every host gets.
+          description: Plugins for Claude Code, Codex and Antigravity on each host.
           items: { $ref: "#/components/schemas/HostSetupPlugin" }
         updated_at: { type: string, format: date-time, nullable: true, description: "`null` while the store was never changed." }
     RunnerLoginUpdate:
@@ -10487,7 +10487,7 @@ components:
         claude_json: { type: string, maxLength: 65536, writeOnly: true, description: "JSON for ~/.claude.json." }
         plugins:
           type: array
-          description: Claude Code plugins to install instead of the stored list. Missing means the stored list, empty means none. The stored list decides again the next time the login is written to the host.
+          description: Plugins for Claude Code, Codex and Antigravity to install instead of the stored list. Missing means the stored list, empty means none. The stored list decides again the next time the login is written to the host.
           maxItems: 20
           items: { $ref: "#/components/schemas/HostSetupPlugin" }
     HostSignIn:

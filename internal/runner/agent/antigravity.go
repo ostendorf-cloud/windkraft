@@ -165,3 +165,6 @@ func (Antigravity) ReadEvent(line []byte, now time.Time) Event {
 
 // TelemetryEnv is nil: the runner collects no usage of agy.
 func (Antigravity) TelemetryEnv(string) []string { return nil }
+
+// PluginBinary lists the plugins of the current account.
+func (a Antigravity) PluginBinary() string { return a.Binary }

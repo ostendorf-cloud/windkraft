@@ -19,7 +19,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
@@ -102,7 +104,7 @@ func TestMissingPluginWarnsAndTheAgentStarts(t *testing.T) {
 		t.Fatalf("no warning in the log:\n%s", logs.String())
 	}
 	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
-	if err != nil || string(brief) != g.expectedBrief() {
+	if err != nil || string(brief) != g.expectedBrief()+"\n# Skills\n\nMissing plugins: skills@market.\n" {
 		t.Fatalf("brief %q %v", brief, err)
 	}
 }
@@ -298,13 +300,90 @@ func TestBriefSizeCountsTheSectionSkills(t *testing.T) {
 	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
 }
 
-func TestMissingRequiredPluginStillSaysWhatWasLoaded(t *testing.T) {
+func TestMissingRequiredPluginReportsEmptyInventory(t *testing.T) {
 	t.Parallel()
 	g, _, _ := pluginRig(t, `[]`, true)
 	enablePlugin(t, g)
 	_, fin := runOne(t, g, "mode=ok\n")
-	if fin.Error == nil {
+	if fin.Error == nil || !strings.Contains(*fin.Error, skillsID) {
 		t.Fatalf("frame %+v", fin)
 	}
-	wantContext(t, fin, len(g.expectedBrief()), []wire.RunPlugin{})
+	wantContext(t, fin, len(g.expectedBrief()+"\n# Skills\n\nMissing plugins: skills@market.\n"), []wire.RunPlugin{})
+}
+
+func TestMissingRequiredPluginStillSaysWhatWasLoaded(t *testing.T) {
+	t.Parallel()
+	g, _, _ := pluginRig(t, `[{"id":"skills@market","version":"abc","enabled":true}]`, true)
+	commitSettings(t, g, `{"enabledPlugins":{"skills@market":true,"other@market":true,"off@market":false}}`)
+	start, fin := runOne(t, g, "mode=ok\n")
+	if fin.Error == nil || !strings.Contains(*fin.Error, "other@market") {
+		t.Fatalf("frame %+v", fin)
+	}
+	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
+	if err != nil || !strings.Contains(string(brief), "skills@market@abc") ||
+		!strings.Contains(string(brief), "Missing plugins: other@market.") || strings.Contains(string(brief), "off@market") {
+		t.Fatalf("brief %q %v", brief, err)
+	}
+	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
+}
+
+func TestCodexMissingRequiredPluginKeepsInventory(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, func(o *runner.Options) {
+		o.Adapters = []agent.Adapter{agent.Codex{Binary: o.Adapters[0].Program()}}
+		o.RequireEnabledPlugins = true
+		o.PluginExec = func(string) checks.Exec {
+			return func(_ context.Context, _ string, args ...string) (checks.Output, error) {
+				if !strings.HasPrefix(strings.Join(args, " "), "plugin list --json -c features.omit_skill_descriptions=false") || !strings.HasSuffix(strings.Join(args, " "), " --disable remote_plugin") {
+					return checks.Output{}, errors.New("unexpected inventory command")
+				}
+				return checks.Output{Stdout: `{"installed":[{"pluginId":"skills@market","version":"abc","installed":true,"enabled":true}]}`}, nil
+			}
+		}
+	})
+	commitSettings(t, g, `{"enabledPlugins":{"skills@market":true,"other@market":true}}`)
+	start, fin := runOne(t, g, "mode=ok\n", func(s *wire.Start) { s.AgentType = gen.Codex })
+	if fin.Error == nil || !strings.Contains(*fin.Error, "other@market") {
+		t.Fatalf("frame %+v", fin)
+	}
+	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
+	if err != nil || !strings.Contains(string(brief), "skills@market@abc") || !strings.Contains(string(brief), "Missing plugins: other@market.") {
+		t.Fatalf("brief %q %v", brief, err)
+	}
+	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
+}
+
+func TestClaudeBrokenPayloadKeepsOtherPlugins(t *testing.T) {
+	t.Parallel()
+	for _, strict := range []bool{false, true} {
+		t.Run(map[bool]string{true: "strict", false: "warning"}[strict], func(t *testing.T) {
+			t.Parallel()
+			broken := t.TempDir()
+			if err := os.Mkdir(filepath.Join(broken, ".claude-plugin"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(broken, ".claude-plugin", "plugin.json"), []byte("{"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal([]map[string]any{
+				{"id": "broken@m", "enabled": true, "installPath": broken},
+				{"id": "gone@m", "enabled": true, "installPath": filepath.Join(t.TempDir(), "gone")},
+				{"id": skillsID, "version": "abc", "enabled": true, "installPath": t.TempDir()},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			g, logs, _ := pluginRig(t, string(data), strict)
+			commitSettings(t, g, `{"enabledPlugins":{"skills@market":true,"broken@m":true,"gone@m":true}}`)
+			start, fin := runOne(t, g, "mode=ok\n")
+			if strict && (fin.Error == nil || !strings.Contains(*fin.Error, "broken@m")) || !strict && (fin.Error != nil || fin.ExitCode == nil || *fin.ExitCode != 0) {
+				t.Fatalf("frame %+v", fin)
+			}
+			brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
+			if err != nil || !strings.Contains(string(brief), "Missing plugins: broken@m, gone@m.") || !strings.Contains(logs.String(), "enabled plugin is not loaded") {
+				t.Fatalf("brief %q: %v", brief, err)
+			}
+			wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
+		})
+	}
 }

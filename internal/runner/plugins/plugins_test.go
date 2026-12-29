@@ -73,8 +73,9 @@ func TestLoaded(t *testing.T) {
 	}
 	list := `[
 	 {"id":"cc-plugin-easel@builtin","version":"unknown","enabled":true},
+	 {"id":"broken@m","version":"1","enabled":true,"installPath":` + string(path) + `,"errors":["Marketplace m failed to load: cache-miss"]},
 	 {"id":"off@m","version":"1","enabled":false,"installPath":` + string(path) + `},
-	 {"id":"on@m","version":"abc","enabled":true,"installPath":` + string(path) + `}]`
+	 {"id":"on@m","version":"abc","enabled":true,"installPath":` + string(path) + `,"errors":[]}]`
 	got, err := plugins.Loaded(context.Background(), fake(checks.Output{Stdout: list}, nil), "claude", "")
 	want := []plugins.Plugin{{ID: "on@m", Version: "abc", Skills: []string{"api", "go"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -237,5 +238,42 @@ func TestLoadedReadsTheInstallPathOfTheSession(t *testing.T) {
 	want := []plugins.Plugin{{ID: "a@m", Version: "1", Skills: []string{"host"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestNativeInventory(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ program, data, id string }{
+		{"codex", `{"installed":[{"pluginId":"a@m","enabled":true,"installed":true,"version":"local"},{"pluginId":"b@m","installed":true,"enabled":false}]}`, "a@m"},
+		{"antigravity", `[{"name":"a","enabled":true,"version":"local","source":"claude-code"},{"name":"b","enabled":false}]`, "a"},
+	} {
+		t.Run(tc.program, func(t *testing.T) {
+			t.Parallel()
+			got, err := plugins.Parse(tc.program, tc.data, "")
+			if err != nil || len(got) != 1 || got[0].ID != tc.id || got[0].Version != "local" || !got[0].Matches("a@m") {
+				t.Fatalf("%v %v", got, err)
+			}
+			if _, err := plugins.Parse(tc.program, "null", ""); err == nil {
+				t.Fatal("accepted null inventory")
+			}
+		})
+	}
+}
+
+func TestInventoryDistinguishesNoneFromUnknown(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ program, empty, incomplete string }{
+		{"codex", `{"installed":[]}`, `{"installed":[{"pluginId":"one@market"}]}`},
+		{"antigravity", "[]", `[{"name":"one"}]`},
+	} {
+		t.Run(tc.program, func(t *testing.T) {
+			t.Parallel()
+			if got, err := plugins.Parse(tc.program, tc.empty, ""); err != nil || len(got) != 0 {
+				t.Fatalf("empty list %v, %v", got, err)
+			}
+			if _, err := plugins.Parse(tc.program, tc.incomplete, ""); err == nil || !strings.Contains(err.Error(), "incomplete") {
+				t.Fatalf("incomplete list: %v", err)
+			}
+		})
 	}
 }

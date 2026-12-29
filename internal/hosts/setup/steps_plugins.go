@@ -254,7 +254,7 @@ func (st *state) pluginProblems(ctx context.Context, f installedFile, markets ma
 	return out, nil
 }
 
-func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
+func (st *state) claudePluginsCheck(ctx context.Context) (bool, string, error) {
 	if st.sync.on && st.sync.fromList {
 		return st.listCheck(ctx)
 	}
@@ -282,7 +282,7 @@ func (st *state) pluginsCheck(ctx context.Context) (bool, string, error) {
 	return true, "Each plugin is installed once for the user windkraft, at its ref or on the default branch (already done)." + f.versions(st.plugins()), nil
 }
 
-func (st *state) pluginsApply(ctx context.Context) error {
+func (st *state) claudePluginsApply(ctx context.Context) error {
 	if st.sync.on && st.sync.fromList {
 		return st.listApply(ctx)
 	}
