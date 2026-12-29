@@ -1,6 +1,6 @@
 # windkraft
 
-The windkraft API server and web app. PostgreSQL is not part of the chart.
+The Windkraft API server and web app. PostgreSQL is not part of the chart.
 
 **Homepage:** <https://github.com/ostendorf-cloud/windkraft>
 

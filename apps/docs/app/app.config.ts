@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+const productName = 'Windkraft'
+
 // Everything the theme shows is data. The pages come from the docs folder at the root of the
 // repository, German pages from docs/de, the API reference from api/openapi.yaml. The files of the
 // logo are set in nuxt.config.ts, because their address carries the base path of the site.
 export default defineAppConfig({
   duxt: {
-    title: 'windkraft',
-    organization: { name: 'windkraft', url: 'https://windkraft.dev' },
-    logo: { alt: 'windkraft' },
+    title: productName,
+    organization: { name: productName, url: 'https://windkraft.dev' },
+    logo: { alt: productName },
     locales: ['en-US', 'de-DE'],
     sourceOptions: { defaultLocale: 'en-US' },
     sources: [

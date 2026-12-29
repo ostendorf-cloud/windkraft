@@ -1,6 +1,6 @@
 {
   "name": "windkraft",
-  "description": "Skills for windkraft: use the command windkraft, and plan, file and check tasks as an orchestrator",
+  "description": "Skills for Windkraft: use the command windkraft, and plan, file and check tasks as an orchestrator",
   "author": {
     "name": "ostendorf-cloud"
   },

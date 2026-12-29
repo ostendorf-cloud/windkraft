@@ -1,4 +1,4 @@
-windkraft {{ .Chart.AppVersion }} is installed as {{ .Release.Name }} in {{ .Release.Namespace }}.
+Windkraft {{ .Chart.AppVersion }} is installed as {{ .Release.Name }} in {{ .Release.Namespace }}.
 
 API: {{ include "windkraft.publicApiUrl" . }}
 App: {{ default (include "windkraft.allowedOrigins" .) (include "windkraft.appUrl" .) }}
