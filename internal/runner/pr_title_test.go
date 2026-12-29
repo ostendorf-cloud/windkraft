@@ -20,9 +20,9 @@ type titleAnswer struct {
 	movedTipPushed *bool
 }
 
-func titleRun(t *testing.T, result, title string) (fin titleAnswer, calls int) {
+func titleRun(t *testing.T, result string, script ghScript) (fin titleAnswer, calls int) {
 	t.Helper()
-	dir := testutil.FakeGH(t, titleScript(title), true)
+	dir := testutil.FakeGH(t, script, true)
 	agentDir := t.TempDir()
 	queue := mustJSON([]map[string]string{{"mode": "ok", "result": result}})
 	if err := os.WriteFile(filepath.Join(agentDir, "queue.json"), []byte(queue), 0o600); err != nil {
@@ -38,7 +38,7 @@ func titleRun(t *testing.T, result, title string) (fin titleAnswer, calls int) {
 const openedResult = `{"outcome":"opened","comment":"c","pull_request_url":"https://github.com/example/shop/pull/7"}`
 
 func TestPullRequestTitleWithATaskNumberDropsTheResult(t *testing.T) {
-	fin, _ := titleRun(t, openedResult, "feat: x (#584)")
+	fin, _ := titleRun(t, openedResult, titleScript("feat: x (#584)"))
 	if fin.result != nil || fin.err == nil || !strings.Contains(*fin.err, "the pull request title breaks the rule") || !strings.Contains(*fin.err, `never holds "#<digits>"`) {
 		t.Fatalf("got result %v, error %v", fin.result, fin.err)
 	}
@@ -49,15 +49,62 @@ func TestPullRequestTitleWithATaskNumberDropsTheResult(t *testing.T) {
 }
 
 func TestGoodPullRequestTitlePasses(t *testing.T) {
-	fin, calls := titleRun(t, openedResult, "feat: x")
+	fin, calls := titleRun(t, openedResult, titleScript("feat: x"))
 	if fin.result == nil || fin.err != nil || calls != 1 {
 		t.Fatalf("got result %v, error %v, calls %d", fin.result, fin.err, calls)
 	}
 }
 
 func TestResultWithoutPullRequestMakesNoGhCall(t *testing.T) {
-	fin, calls := titleRun(t, `{"outcome":"implemented","comment":"c"}`, "feat: x (#584)")
+	fin, calls := titleRun(t, `{"outcome":"implemented","comment":"c"}`, titleScript("feat: x (#584)"))
 	if fin.result == nil || fin.err != nil || calls != 0 {
 		t.Fatalf("got result %v, error %v, calls %d", fin.result, fin.err, calls)
+	}
+}
+
+const renamedResult = `{"comment":"<a>&","extra":{"id":9007199254740993},"outcome":"opened","pull_request_url":"https://github.com/example/store/pull/7"}`
+
+func renameScript(title string) ghScript {
+	s := titleScript(title)
+	s.Repo = []ghStep{{Stdout: "123"}}
+	return s
+}
+
+func TestResultAfterRename(t *testing.T) {
+	fin, calls := titleRun(t, renamedResult, renameScript("feat: x"))
+	if fin.err != nil {
+		t.Fatal(*fin.err)
+	}
+	if fin.result == nil || *fin.result != strings.Replace(renamedResult, "example/store", "example/shop", 1) || calls != 3 {
+		t.Fatalf("expected only the repository name to change, got %+v and %d calls", fin, calls)
+	}
+}
+
+func TestPullRequestResultErrors(t *testing.T) {
+	foreign := renameScript("feat: x")
+	foreign.Repo = append(foreign.Repo, ghStep{Stdout: "456"})
+	failed := renameScript("feat: x")
+	failed.Repo = []ghStep{{Exit: 1, Stderr: "unavailable"}}
+	unreadable := renameScript("feat: x")
+	unreadable.View = []ghStep{{Exit: 1, Stderr: "unavailable"}}
+	for _, tt := range []struct {
+		name          string
+		script        ghScript
+		want, exclude string
+	}{
+		{"foreign", foreign, "not in the repository", "title"},
+		{"lookup", failed, "could not check whether", "title"},
+		{"title rule", renameScript("feat: x (#584)"), "title breaks the rule", "could not be read"},
+		{"unreadable", unreadable, "title could not be read", "breaks the rule"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fin, _ := titleRun(t, renamedResult, tt.script)
+			if fin.result != nil || fin.err == nil {
+				t.Fatal("expected rejection")
+			}
+			if !strings.Contains(*fin.err, tt.want) || strings.Contains(*fin.err, tt.exclude) {
+				t.Fatal(*fin.err)
+			}
+		})
 	}
 }

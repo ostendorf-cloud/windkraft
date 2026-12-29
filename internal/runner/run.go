@@ -1794,7 +1794,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	run.finish(fin)
 }
 
-// deliver identifies the diff, pushes the branch and checks the title of the
+// deliver identifies the diff, pushes the branch and checks the repository and title of the
 // pull request of a run with a valid result. It fills DiffIdentity,
 // ChangeIdentity and Pushed of the final frame and returns why the result does not count, or "".
 func (r *Runner) deliver(ctx context.Context, run *run, taskID uuid.UUID, branch string, meta runMeta, result *string, fin *wire.Finished) string {
@@ -1809,14 +1809,12 @@ func (r *Runner) deliver(ctx context.Context, run *run, taskID uuid.UUID, branch
 	if err != nil {
 		return err.Error()
 	}
-	return r.pullRequestTitleProblem(ctx, meta.RepositoryURL, result)
+	return r.pullRequestProblem(ctx, meta.RepositoryURL, result)
 }
 
-// pullRequestTitleProblem reads the title of the pull request a valid result
-// names and returns what is wrong with it. It returns "" when the result is
-// blocked, names no pull request or names one with a good title. A title that
-// cannot be read is a problem too: no result goes on with a title nobody checked.
-func (r *Runner) pullRequestTitleProblem(ctx context.Context, repositoryURL string, result *string) string {
+// pullRequestProblem checks a non-blocked result's pull request and uses
+// the project address in the frame sent to the server after a rename.
+func (r *Runner) pullRequestProblem(ctx context.Context, repositoryURL string, result *string) string {
 	if result == nil || r.o.Checker == nil {
 		return ""
 	}
@@ -1829,12 +1827,35 @@ func (r *Runner) pullRequestTitleProblem(ctx context.Context, repositoryURL stri
 	}
 	titleCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	title, err := r.o.Checker.PullRequestTitle(titleCtx, head.PullRequestURL, repositoryURL)
+	const invalid = "the pull request of the result does not count: "
+	pr, err := r.o.Checker.ResolvePullRequest(titleCtx, head.PullRequestURL, repositoryURL)
 	if err != nil {
-		return fmt.Sprintf("the pull request title breaks the rule: it could not be read: %v", err)
+		return invalid + err.Error()
+	}
+	title, err := r.o.Checker.PullRequestTitle(titleCtx, pr)
+	if err != nil {
+		return fmt.Sprintf("the pull request title could not be read: %v", err)
 	}
 	if problem := checks.TitleProblem(title); problem != "" {
 		return "the pull request title breaks the rule: " + problem
+	}
+	if !strings.EqualFold(pr.URL(), head.PullRequestURL) {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(*result), &fields); err != nil {
+			return invalid + err.Error()
+		}
+		address, err := json.Marshal(pr.URL())
+		if err != nil {
+			return invalid + err.Error()
+		}
+		fields["pull_request_url"] = address
+		var buf strings.Builder
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(fields); err != nil {
+			return invalid + err.Error()
+		}
+		*result = strings.TrimSuffix(buf.String(), "\n")
 	}
 	return ""
 }

@@ -76,34 +76,46 @@ func TestARecoveredRunChecksThePullRequestTitle(t *testing.T) {
 	tests := []struct {
 		name      string
 		title     string
+		renamed   bool
 		change    func(meta map[string]any)
 		wantError string
 	}{
+		{name: "renamed repository", title: "feat: x", renamed: true},
 		{name: "a good title passes", title: "feat: x"},
 		{name: "a title with a task number drops the result", title: "feat: x (#584)", wantError: `never holds "#<digits>"`},
 		{
 			name: "no repository address drops a result that names a pull request", title: "feat: x",
 			change:    func(meta map[string]any) { delete(meta, "repository_url") },
-			wantError: "the pull request title breaks the rule",
+			wantError: "the pull request of the result does not count",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// The title is good during the run, so only the recovery can drop the result.
-			gh := testutil.FakeGH(t, titleScript("feat: x"), true)
+			result := openedResult
+			initial, recovery := titleScript("feat: x"), titleScript(tt.title)
+			if tt.renamed {
+				result = renamedResult
+				initial = renameScript("feat: x")
+				recovery = renameScript(tt.title)
+			}
+			gh := testutil.FakeGH(t, initial, true)
 			agentDir := t.TempDir()
-			queue := mustJSON([]map[string]string{{"mode": "ok", "result": openedResult}})
+			queue := mustJSON([]map[string]string{{"mode": "ok", "result": result}})
 			if err := os.WriteFile(filepath.Join(agentDir, "queue.json"), []byte(queue), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("FAKE_AGENT_DIR", agentDir)
 			_, fin := recovered(t, newRig(t), "mode=ok\n", func(meta map[string]any) {
-				testutil.WriteGHScript(t, gh, titleScript(tt.title))
+				testutil.WriteGHScript(t, gh, recovery)
 				if tt.change != nil {
 					tt.change(meta)
 				}
 			})
 			if tt.wantError == "" {
+				if tt.renamed && (fin.Result == nil || !strings.Contains(*fin.Result, "example/shop/pull/7")) {
+					t.Fatal("missing project address after recovery")
+				}
 				if fin.Result == nil || fin.Error != nil {
 					t.Fatalf("got result %v, error %v, want the result", fin.Result, fin.Error)
 				}
