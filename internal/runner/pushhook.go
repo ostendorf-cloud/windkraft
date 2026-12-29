@@ -53,6 +53,27 @@ func RunGitHook() {
 	os.Exit(0)
 }
 
+// shortSocketPath lets bind and connect reach the run directory even when
+// its absolute path exceeds sockaddr_un. Only the temporary alias lives
+// outside the run. The socket itself stays where crash cleanup can find it.
+func shortSocketPath(socket string) (string, func(), error) {
+	if len(socket) < len(syscall.RawSockaddrUnix{}.Path) {
+		return socket, func() {}, nil
+	}
+	// TMPDIR in the hook points to the same long directory.
+	dir, err := os.MkdirTemp("/tmp", "wk-")
+	if err != nil {
+		return "", nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	link := filepath.Join(dir, "r")
+	if err := os.Symlink(filepath.Dir(socket), link); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return filepath.Join(link, filepath.Base(socket)), cleanup, nil
+}
+
 func forwardPush(socket string, args []string) error {
 	cmd := exec.CommandContext(context.Background(), "git", "rev-parse", "--git-path", "hooks/pre-push")
 	cmd.Env = without(os.Environ(), []string{"GIT_CONFIG_COUNT"})
@@ -77,7 +98,12 @@ func forwardPush(socket string, args []string) error {
 	if len(data) == 0 {
 		return nil
 	}
-	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(context.Background(), "unix", socket) //nolint:gosec // Private Unix socket passed by the runner.
+	pathToSocket, release, err := shortSocketPath(socket)
+	if err != nil {
+		return err
+	}
+	conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(context.Background(), "unix", pathToSocket) //nolint:gosec // Private Unix socket passed by the runner.
+	release()
 	if err != nil {
 		return err
 	}
@@ -109,9 +135,18 @@ func (r *Runner) servePushes(ctx context.Context, u *run, f *wire.Start, box *ru
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", nil, err
 	}
-	cleanup := func() { _ = os.RemoveAll(dir) }
 	socket := filepath.Join(tmp, "push")
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "unix", socket)
+	cleanup := func() { _ = os.Remove(socket); _ = os.RemoveAll(dir) }
+	path, release, err := shortSocketPath(socket)
+	if err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "unix", path)
+	if unix, ok := listener.(*net.UnixListener); ok {
+		unix.SetUnlinkOnClose(false) // cleanup removes the socket at its real path.
+	}
+	release()
 	if err != nil {
 		cleanup()
 		return "", nil, err

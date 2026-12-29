@@ -491,7 +491,7 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := &rig{t: t, srv: newServer(t), ws: ws, remote: remote, env: env}
+	g := &rig{t: t, srv: newServer(t), remote: remote, env: env}
 	o := runner.Options{
 		Home:       t.TempDir(),
 		ConnectURL: g.srv.url(), Token: "", Version: "0.0.1-test", Workspace: ws,
@@ -511,6 +511,8 @@ func newRig(t *testing.T, opts ...rigOption) *rig {
 	for _, opt := range opts {
 		opt(&o)
 	}
+	ws = o.Workspace
+	g.ws = ws
 	// Read the environment on each call so serial tests can still set variables.
 	home := o.Home
 	ws.Environ = func() []string {
