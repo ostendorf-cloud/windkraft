@@ -61,7 +61,8 @@ const costs = computed(() => [
       >
       <p>{{ notice.workflow }}</p>
       <p>
-        {{ notice.from.slice(0, 10) }} – {{ notice.to.slice(0, 10) }} {{ t('attribution.utc') }} ·
+        {{ format.date(notice.from, 'UTC') }} – {{ format.date(notice.to, 'UTC') }}
+        {{ t('attribution.utc') }} ·
         {{
           t('attribution.samples', {
             value: notice.cause === 'missing' ? number(notice.affected) : number(notice.current),
@@ -70,7 +71,8 @@ const costs = computed(() => [
         }}
       </p>
       <p v-if="notice.previous !== null">
-        {{ notice.previous_from.slice(0, 10) }} – {{ notice.from.slice(0, 10) }} {{ t('attribution.utc') }} ·
+        {{ format.date(notice.previous_from, 'UTC') }} – {{ format.date(notice.from, 'UTC') }}
+        {{ t('attribution.utc') }} ·
         {{
           t('attribution.samples', {
             value:
@@ -86,14 +88,19 @@ const costs = computed(() => [
       <summary class="cursor-pointer font-medium">
         {{ t('attribution.reading', { runs: number(summary.runs) }) }}
       </summary>
-      <p v-if="!summary.reading.length">{{ t('attribution.empty') }}</p>
+      <ViewState
+        v-if="!summary.reading.length"
+        status="empty"
+        :empty-title="t('attribution.empty')"
+        :empty-text="t('attribution.expand')"
+      />
       <p v-for="g in summary.reading" :key="g.group" class="mt-2">
         <strong>{{ t(`attribution.codes.${g.group}`) }}</strong>
         {{
           t('attribution.bytes', {
-            n: number(g.bytes),
+            n: number(g.commands && !g.measured ? null : g.bytes),
             runs: number(g.runs),
-            max: number(g.largest),
+            max: number(g.commands && !g.measured ? null : g.largest),
             partial: number(g.partial),
           })
         }}

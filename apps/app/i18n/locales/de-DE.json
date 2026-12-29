@@ -3620,7 +3620,7 @@
     "utc": "UTC",
     "unit": "B",
     "title": "Tokens bis zum Abschluss",
-    "scope": "Frühere Versuche und Wiederholungen zählen mit. Nur Abschlüsse mit vollständigen Zahlen zählen für den Durchschnitt.",
+    "scope": "Frühere Versuche und Wiederholungen zählen mit. Nur Abschlüsse mit vollständigen Zahlen zählen für den Durchschnitt. Wähle für den Vergleich der Zeiträume einen einzelnen Anbieter.",
     "task": "Pro abgeschlossener Aufgabe",
     "merge": "Bis zum jeweiligen Merge",
     "coverage": "Für {n} von {total} gemessen",
@@ -3640,7 +3640,7 @@
     "provider": "Anbieter (Konto/Agententyp)",
     "workflow": "Workflow-ID",
     "unavailable": "Zusammenfassung nicht verfügbar. Prüfe die Filter.",
-    "retry": "Erneut versuchen",
+    "expand": "Wähle einen längeren Zeitraum oder entferne den Schrittfilter.",
     "codes": {
       "task": "Tokens pro Aufgabe",
       "merge": "Tokens pro Merge",

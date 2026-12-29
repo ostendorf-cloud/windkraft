@@ -404,6 +404,10 @@ func (a *app) printAttribution(s *gen.UsageSummary) {
 		_, _ = fmt.Fprintf(a.stdout, "Merge checks without a known pull request: %d.\n", s.Unidentified)
 	}
 	for _, g := range s.Reading {
+		if g.Commands > 0 && g.Measured == 0 {
+			_, _ = fmt.Fprintf(a.stdout, "%s: output unknown in %d runs (0 of %d commands measured).\n", oneLine(g.Group), g.Runs, g.Commands)
+			continue
+		}
 		_, _ = fmt.Fprintf(a.stdout, "%s: %d bytes in %d runs (%d partial).\n", oneLine(g.Group), g.Bytes, g.Runs, g.Partial)
 		if g.Commands > 0 {
 			_, _ = fmt.Fprintf(a.stdout, "  %d of %d commands measured, largest output %d bytes.\n", g.Measured, g.Commands, g.Largest)

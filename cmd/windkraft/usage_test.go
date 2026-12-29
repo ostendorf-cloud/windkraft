@@ -337,7 +337,7 @@ func TestUsageSummaryOutput(t *testing.T) {
 			if r.URL.Query().Get("provider") != "team/claude" {
 				t.Error("wrong provider")
 			}
-			_, _ = io.WriteString(w, `{"merges":{"current":{"average":350}},"tasks":{"current":{"average":0}}}`)
+			_, _ = io.WriteString(w, `{"reading":[{"group":"git","commands":1,"measured":0,"runs":1,"partial":1},{"group":"files","commands":1,"measured":1,"runs":1}],"merges":{"current":{"average":350}},"tasks":{"current":{"average":0}}}`)
 		case "/v1/budgets":
 			_, _ = io.WriteString(w, "[]")
 		default:
@@ -346,7 +346,7 @@ func TestUsageSummaryOutput(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	res := run(t, envFor(srv), "", "usage", "--provider", "team/claude")
-	if res.code != 0 || !strings.HasPrefix(res.out, "Through each completed task: 0 tokens") || !strings.Contains(res.out, "Through each merged pull request: 350 tokens") {
+	if !strings.Contains(res.out, "git: output unknown") || !strings.Contains(res.out, "files: 0 bytes") || res.code != 0 || !strings.HasPrefix(res.out, "Through each completed task: 0 tokens") || !strings.Contains(res.out, "Through each merged pull request: 350 tokens") {
 		t.Errorf("summary %s %s", res.out, res.errOut)
 	}
 }

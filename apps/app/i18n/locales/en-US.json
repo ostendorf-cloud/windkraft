@@ -3620,7 +3620,7 @@
     "utc": "UTC",
     "unit": "B",
     "title": "Tokens through completion",
-    "scope": "Includes earlier attempts and retries. Only outcomes with complete figures count toward the average.",
+    "scope": "Includes earlier attempts and retries. Only outcomes with complete figures count toward the average. Select one provider to compare results across periods.",
     "task": "Per completed task",
     "merge": "Through each merge",
     "coverage": "Measured for {n} of {total}",
@@ -3640,7 +3640,7 @@
     "provider": "Provider (account/agent type)",
     "workflow": "Workflow ID",
     "unavailable": "Summary unavailable. Check your filters.",
-    "retry": "Try again",
+    "expand": "Choose a wider date range or clear the step filter.",
     "codes": {
       "task": "Tokens per task",
       "merge": "Tokens per merge",

@@ -153,6 +153,7 @@ const status = computed<ViewStatus>(() => {
 function sectionState(section: ReturnType<typeof useUsageSection>) {
   return pickViewStatus(section.status.value, section.hasData.value ? 1 : 0)
 }
+const attributionStatus = useViewState(attribution, () => (attribution.data.value ? 1 : 0))
 const weekStatus = useViewState(weekLimits, () => (weekLimits.data.value ? 1 : 0))
 const fiveHourStatus = useViewState(fiveHourLimits, () => (fiveHourLimits.data.value ? 1 : 0))
 function retryLimit(window: LimitWindowName) {
@@ -233,12 +234,24 @@ function retry() {
             <TextField v-model="workflow" :label="t('attribution.workflow')" />
           </div>
         </details>
-        <UsageAttribution v-if="attribution.data.value" :summary="attribution.data.value" />
-        <div v-else-if="attribution.error.value" role="alert">
-          {{ t('attribution.unavailable') }}
-          <UiButton variant="outline" @click="attribution.refetch()">{{ t('attribution.retry') }}</UiButton>
-        </div>
-        <UiSkeleton v-else class="h-28 w-full" />
+        <ViewState
+          data-testid="attribution-state"
+          :status="attributionStatus"
+          :error="attribution.error.value"
+          :error-title="t('attribution.unavailable')"
+          @retry="attribution.refetch()"
+        >
+          <template #skeleton>
+            <LoadingSkeleton shape="tiles" class="grid gap-4 sm:grid-cols-2">
+              <div v-for="column in 2" :key="column" class="space-y-2">
+                <UiSkeleton class="h-5 w-1/2" />
+                <UiSkeleton class="h-8 w-1/3" />
+                <UiSkeleton class="h-4 w-full" />
+              </div>
+            </LoadingSkeleton>
+          </template>
+          <UsageAttribution v-if="attribution.data.value" :summary="attribution.data.value" />
+        </ViewState>
       </template>
       <p v-if="empty" class="text-sm text-muted-foreground" role="status">{{ t('usage.empty.range') }}</p>
 

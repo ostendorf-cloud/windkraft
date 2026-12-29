@@ -36,8 +36,8 @@ export function mockSummary(): Schemas['UsageSummary'] {
       {
         group: 'search',
         bytes: 9000,
-        run_id: '0192f0a0-0000-7000-8000-000000000033',
-        session_id: '0192f0a0-0000-7000-8000-000000000034',
+        run_id: '0192f0a0-0000-7000-8000-000000000700',
+        session_id: '0192f0a0-0000-7000-8000-000000000600',
       },
     ],
     notices: [
