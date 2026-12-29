@@ -85,7 +85,7 @@ jobs:
       # The token is the credential of the checkout and of release-me, so it is minted first.
       - name: Mint an app token
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_RELEASE_PRIVATE_KEY }}
@@ -103,7 +103,7 @@ jobs:
           fetch-depth: 0
       - name: Open the release pull request, tag and release
         id: release-me
-        uses: ostendorf-cloud/release-me/action@57ee03933d0564f6c094448ccff32ef97ff69f5d # v0.7.0
+        uses: ostendorf-cloud/release-me/action@2a683ddaad360e964727ca25edf0a9123dbeb007 # v0.8.0
         with:
           token: ${{ steps.app-token.outputs.token }}
 
@@ -126,7 +126,7 @@ jobs:
           # The history, to tell whether the commit is the head of main.
           fetch-depth: 0
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task
       - id: version
@@ -158,7 +158,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task
       - run: task release:verify
@@ -180,7 +180,7 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task gh
       - run: task release:verify-release
@@ -222,7 +222,7 @@ jobs:
       # An older tag carries older scripts, which move latest back. HEAD stays on the tag.
       - name: Take the release scripts from the commit of the run
         run: git checkout "$GITHUB_SHA" -- Taskfile.yaml scripts/release.py scripts/upgrade_notes.py
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task cosign gh
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
@@ -262,7 +262,7 @@ jobs:
         with:
           ref: ${{ needs.main-build.outputs.revision || format('refs/tags/{0}', env.RELEASE_TAG) }}
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task go cosign gh
       - name: Build and sign the archives
@@ -274,7 +274,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
       - name: Keep the archives of a main build as a workflow artifact
         if: needs.main-build.result == 'success'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windkraft-runner-${{ needs.main-build.outputs.version }}
           path: dist/windkraft-runner_*
@@ -302,7 +302,7 @@ jobs:
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task go cosign gh
       - name: Build and sign the archives
@@ -336,7 +336,7 @@ jobs:
         with:
           ref: ${{ needs.main-build.outputs.revision || format('refs/tags/{0}', env.RELEASE_TAG) }}
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task helm cosign gh
       # Helm and cosign read the login this step writes.
@@ -372,7 +372,7 @@ jobs:
         with:
           ref: ${{ needs.main-build.outputs.revision }}
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task gh
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -417,7 +417,7 @@ jobs:
       # An older tag carries older scripts, which move latest back. HEAD stays on the tag.
       - name: Take the release scripts from the commit of the run
         run: git checkout "$GITHUB_SHA" -- Taskfile.yaml scripts/release.py scripts/upgrade_notes.py
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task gh
       - run: task release:publish
@@ -453,7 +453,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           install_args: python task gh
       - name: Ask whether the tag is the highest release
@@ -464,7 +464,7 @@ jobs:
       - name: Mint a token for the tap
         id: tap-token
         if: steps.highest.outputs.highest == 'true'
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.GH_APP_RELEASE_CLIENT_ID }}
           private-key: ${{ secrets.GH_APP_RELEASE_PRIVATE_KEY }}

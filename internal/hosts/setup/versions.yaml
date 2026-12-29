@@ -146,7 +146,7 @@ gh:
 # it. The version is a tag of the project, with its v.
 cosign:
   # renovate: datasource=github-releases depName=sigstore/cosign
-  version: "v3.1.6"
+  version: "v3.1.7"
   binary: cosign
   hash: sha256
   archives:
