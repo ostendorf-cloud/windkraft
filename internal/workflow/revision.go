@@ -89,13 +89,13 @@ func splitSteps(steps []gen.Step, release map[string]int) ([]gen.Step, RunSettin
 		if s.Agent != nil {
 			a := *s.Agent
 			setting := RunSetting{Run: a.Run, Fallbacks: a.Fallbacks}
-			setting.CommandOutputChars = a.CommandOutputChars
+			setting.CommandOutputChars = override[int](a.CommandOutputChars)
 			a.CommandOutputChars = nil
-			setting.RunWarningTokens = a.RunWarningTokens
+			setting.RunWarningTokens = override[int64](a.RunWarningTokens)
 			a.RunWarningTokens = nil
-			setting.RunStopTokens = a.RunStopTokens
+			setting.RunStopTokens = override[int64](a.RunStopTokens)
 			a.RunStopTokens = nil
-			setting.TaskLimitTokens = a.TaskLimitTokens
+			setting.TaskLimitTokens = override[int64](a.TaskLimitTokens)
 			a.TaskLimitTokens = nil
 			limit := a.TimeoutSeconds
 			a.Run, a.Fallbacks, a.TimeoutSeconds = nil, nil, nil
@@ -130,10 +130,10 @@ func mergeSteps(text []gen.Step, settings RunSettings) []gen.Step {
 	for i, s := range text {
 		if v, ok := settings[s.Key]; ok && s.Agent != nil {
 			a := *s.Agent
-			a.CommandOutputChars = v.CommandOutputChars
-			a.RunWarningTokens = v.RunWarningTokens
-			a.RunStopTokens = v.RunStopTokens
-			a.TaskLimitTokens = v.TaskLimitTokens
+			a.CommandOutputChars = encoded(v.CommandOutputChars)
+			a.RunWarningTokens = encoded(v.RunWarningTokens)
+			a.RunStopTokens = encoded(v.RunStopTokens)
+			a.TaskLimitTokens = encoded(v.TaskLimitTokens)
 			a.Run, a.Fallbacks = v.Run, v.Fallbacks
 			if v.TimeoutSeconds != nil {
 				a.TimeoutSeconds = v.TimeoutSeconds

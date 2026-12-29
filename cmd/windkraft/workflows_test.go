@@ -417,7 +417,7 @@ func TestWorkflowsSetLimits(t *testing.T) {
 		t.Fatal(r.errOut)
 	}
 	a := lastPut(t, w).Steps[0].Agent
-	if a.TaskLimitTokens == nil || *a.TaskLimitTokens != 0 || a.RunStopTokens != nil || a.Run == nil || len(*a.Fallbacks) != 2 {
+	if string(a.TaskLimitTokens) != "0" || string(a.RunStopTokens) != "null" || a.Run == nil || len(*a.Fallbacks) != 2 {
 		t.Fatalf("step %+v", a)
 	}
 }

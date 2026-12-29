@@ -52,25 +52,18 @@ func (v TokenChange) apply(a *gen.AgentStep) error {
 	if v == (TokenChange{}) {
 		return fmt.Errorf("give at least one limit")
 	}
-	if v.Command != "" {
-		n, err := limitNumber(v.Command)
-		if err != nil || n != nil && *n != 0 && (*n < 4000 || *n > 128000) {
+	for dst, text := range map[*json.RawMessage]string{&a.CommandOutputChars: v.Command, &a.RunWarningTokens: v.Warning, &a.RunStopTokens: v.Stop, &a.TaskLimitTokens: v.Task} {
+		if text == "" {
+			continue
+		}
+		n, err := limitNumber(text)
+		if err != nil {
+			return err
+		}
+		if dst == &a.CommandOutputChars && n != nil && *n != 0 && (*n < 4000 || *n > 128000) {
 			return fmt.Errorf("give 4000 to 128000 characters, off or reset")
 		}
-		a.CommandOutputChars = nil
-		if n != nil {
-			i := int(*n)
-			a.CommandOutputChars = &i
-		}
-	}
-	for dst, text := range map[**int64]string{&a.RunWarningTokens: v.Warning, &a.RunStopTokens: v.Stop, &a.TaskLimitTokens: v.Task} {
-		if text != "" {
-			n, err := limitNumber(text)
-			if err != nil {
-				return err
-			}
-			*dst = n
-		}
+		*dst, _ = json.Marshal(n)
 	}
 	return nil
 }

@@ -1302,7 +1302,7 @@ func TestWorkflowChangeTools(t *testing.T) {
 	if res := callTool(t, cs, "workflow_set_limits", map[string]any{"workflow": "Default", "step": "review", "task_limit_tokens": "off"}); res.IsError {
 		t.Fatal(text(res))
 	}
-	if a := putOf(t, f).Steps[0].Agent; a.TaskLimitTokens == nil || *a.TaskLimitTokens != 0 {
+	if a := putOf(t, f).Steps[0].Agent; string(a.TaskLimitTokens) != "0" {
 		t.Errorf("step %+v", a)
 	}
 	if res := callTool(t, cs, "workflow_set_timeout", map[string]any{"workflow": "Default", "step": "review", "duration": "45m"}); res.IsError {

@@ -762,7 +762,8 @@ export interface paths {
         /**
          * Replace a workflow
          * @description Replaces name, rules and steps. A step keeps its identity through its `key`.
-         *     On a built-in workflow only `run`, `fallbacks` and `timeout_seconds` of
+         *     Omitted output and token limits stay unchanged. Null restores inheritance and zero disables a limit.
+         *     On a built-in workflow only the output and token limits, `run`, `fallbacks` and `timeout_seconds` of
          *     the agent steps may differ: any other change answers `built_in_workflow`.
          *     A task that has started keeps its revision. An active task that has not
          *     started and stands on a step whose key no longer exists moves to
@@ -4813,7 +4814,7 @@ export interface components {
             version: number;
             /**
              * @description The newest revision: the rules and steps as they are now. A change of the rules or steps adds one, a change
-             *     of only `run`, `fallbacks` or `timeout_seconds` does not.
+             *     of only output and token limits, `run`, `fallbacks` or `timeout_seconds` does not.
              * @example 2
              */
             revision: number;
@@ -4823,7 +4824,7 @@ export interface components {
             rules: string;
             /**
              * @description The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
-             *     `run`, `fallbacks` and `timeout_seconds` of its agent steps.
+             *     output and token limits, `run`, `fallbacks` and `timeout_seconds` of its agent steps.
              */
             built_in: boolean;
             /**
@@ -8549,7 +8550,7 @@ export interface components {
         /**
          * @description The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
          *     `limit_reached`. The cost is the estimate at list price and counts only runs that report usage.
-         *     On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
+         *     On a task, `null` means "use the default of the settings". In the settings, `null` means no limit except for tokens, which inherit 9000000. Zero disables a token limit.
          */
         TaskLimits: {
             /** Format: int64 */

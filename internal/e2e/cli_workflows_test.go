@@ -84,7 +84,7 @@ func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 	for _, s := range read.Steps {
 		if s.Key == key {
 			step = *s.Agent
-			if step.CommandOutputChars == nil || *step.CommandOutputChars != 8000 || step.TaskLimitTokens == nil || *step.TaskLimitTokens != 0 {
+			if string(step.CommandOutputChars) != "8000" || string(step.TaskLimitTokens) != "0" {
 				t.Fatal("step limits changed")
 			}
 		}

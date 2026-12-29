@@ -126,7 +126,7 @@ func check(ctx context.Context, q *sqlcgen.Queries, steps []gen.Step) error {
 	}
 	for i, step := range steps {
 		if step.Agent != nil {
-			if err := ResolveTokens(step.Key, step.Agent, defaults, nil).validate(fmt.Sprintf("steps.%d.agent.", i)); err != nil {
+			if err := ResolveTokens(step.Key, step.Agent, defaults, nil).validate(fmt.Sprintf("steps[%d].agent.", i)); err != nil {
 				return err
 			}
 		}
@@ -277,6 +277,7 @@ func (h *Handlers) replace(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID
 		rules = *body.Rules
 	}
 	steps := Normalize(body.Steps)
+	preserveLimits(steps, v.settings)
 	var limits map[string]int
 	if current.Builtin != nil {
 		limits = agentTimeouts(v.text)

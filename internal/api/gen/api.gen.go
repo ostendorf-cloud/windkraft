@@ -4026,7 +4026,7 @@ type AgentResultReturnReason string
 // AgentStep defines model for AgentStep.
 type AgentStep struct {
 	// CommandOutputChars Zero or 4000 through 128000 characters.
-	CommandOutputChars *int `json:"command_output_chars,omitempty"`
+	CommandOutputChars json.RawMessage `json:"command_output_chars,omitempty"`
 
 	// Fallbacks Choices the scheduler tries in this order when the account of `run` cannot take the run now: at its
 	// limit, below its reserve, paused, not signed in or not on a runner with a free slot. A fallback never
@@ -4056,11 +4056,11 @@ type AgentStep struct {
 
 	// Run What runs the step. Without it, the step takes `default_run` of the settings, and without that any
 	// signed-in account of any provider with the default model of the program.
-	Run              *RunChoice `json:"run,omitempty"`
-	RunStopTokens    *int64     `json:"run_stop_tokens,omitempty"`
-	RunWarningTokens *int64     `json:"run_warning_tokens,omitempty"`
-	TaskLimitTokens  *int64     `json:"task_limit_tokens,omitempty"`
-	TimeoutSeconds   *int       `json:"timeout_seconds,omitempty"`
+	Run              *RunChoice      `json:"run,omitempty"`
+	RunStopTokens    json.RawMessage `json:"run_stop_tokens,omitempty"`
+	RunWarningTokens json.RawMessage `json:"run_warning_tokens,omitempty"`
+	TaskLimitTokens  json.RawMessage `json:"task_limit_tokens,omitempty"`
+	TimeoutSeconds   *int            `json:"timeout_seconds,omitempty"`
 }
 
 // AgentType The agent program a runner starts.
@@ -9598,7 +9598,7 @@ type TaskLevelSet struct {
 
 // TaskLimits The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
 // `limit_reached`. The cost is the estimate at list price and counts only runs that report usage.
-// On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
+// On a task, `null` means "use the default of the settings". In the settings, `null` means no limit except for tokens, which inherit 9000000. Zero disables a token limit.
 type TaskLimits struct {
 	// CostUsd Example: 5
 	CostUsd *float64 `json:"cost_usd"`
@@ -10811,7 +10811,7 @@ type WebhookSecret struct {
 // Workflow defines model for Workflow.
 type Workflow struct {
 	// BuiltIn The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
-	// `run`, `fallbacks` and `timeout_seconds` of its agent steps.
+	// output and token limits, `run`, `fallbacks` and `timeout_seconds` of its agent steps.
 	BuiltIn   bool               `json:"built_in"`
 	CreatedAt time.Time          `json:"created_at"`
 	Id        openapi_types.UUID `json:"id"`
@@ -10828,7 +10828,7 @@ type Workflow struct {
 	Release *string `json:"release"`
 
 	// Revision The newest revision: the rules and steps as they are now. A change of the rules or steps adds one, a change
-	// of only `run`, `fallbacks` or `timeout_seconds` does not.
+	// of only output and token limits, `run`, `fallbacks` or `timeout_seconds` does not.
 	//
 	//
 	// Example: 2

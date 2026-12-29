@@ -4,7 +4,9 @@ package workflow
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
@@ -27,6 +29,50 @@ func inherited[T any](step, instance *T, shipped T) T {
 	return shipped
 }
 
+// An absent field survives a replacement by an older client. An explicit
+// null removes the override. Only validated nonnegative integers are stored.
+func override[T int | int64](raw json.RawMessage) *T {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	n, err := strconv.ParseInt(string(raw), 10, 64)
+	if err != nil {
+		n = -1
+	}
+	value := T(n)
+	return &value
+}
+
+func encoded[T int | int64](n *T) json.RawMessage {
+	if n == nil {
+		return nil
+	}
+	return json.RawMessage(strconv.FormatInt(int64(*n), 10))
+}
+
+func preserveLimits(steps []gen.Step, settings RunSettings) {
+	for _, step := range steps {
+		a := step.Agent
+		if a == nil {
+			continue
+		}
+		v := settings[step.Key]
+		if len(a.CommandOutputChars) == 0 {
+			a.CommandOutputChars = encoded(v.CommandOutputChars)
+		}
+		if len(a.RunWarningTokens) == 0 {
+			a.RunWarningTokens = encoded(v.RunWarningTokens)
+		}
+		if len(a.RunStopTokens) == 0 {
+			a.RunStopTokens = encoded(v.RunStopTokens)
+		}
+		if len(a.TaskLimitTokens) == 0 {
+			a.TaskLimitTokens = encoded(v.TaskLimitTokens)
+		}
+
+	}
+}
+
 // ResolveTokens applies the task, step, installation and shipped values in order.
 func ResolveTokens(key string, a *gen.AgentStep, s sqlcgen.Setting, task *int64) TokenLimits {
 	if a == nil {
@@ -43,11 +89,16 @@ func ResolveTokens(key string, a *gen.AgentStep, s sqlcgen.Setting, task *int64)
 	case "research":
 		warn, stop = 525000, 1050000
 	}
-	total := inherited(a.TaskLimitTokens, s.TaskLimitTokens, 9000000)
+	total := inherited(override[int64](a.TaskLimitTokens), s.TaskLimitTokens, 9000000)
 	if task != nil {
 		total = *task
 	}
-	return TokenLimits{inherited(a.CommandOutputChars, nil, int(inherited(nil, s.CommandOutputChars, 30000))), inherited(a.RunWarningTokens, s.RunWarningTokens, warn), inherited(a.RunStopTokens, s.RunStopTokens, stop), total}
+	return TokenLimits{
+		CommandOutputChars: inherited(override[int](a.CommandOutputChars), nil, int(inherited(nil, s.CommandOutputChars, 30000))),
+		RunWarningTokens:   inherited(override[int64](a.RunWarningTokens), s.RunWarningTokens, warn),
+		RunStopTokens:      inherited(override[int64](a.RunStopTokens), s.RunStopTokens, stop),
+		TaskLimitTokens:    total,
+	}
 }
 
 func (l TokenLimits) validate(prefix string) error {
@@ -87,7 +138,7 @@ func ValidateTokenDefaults(ctx context.Context, q *sqlcgen.Queries, s sqlcgen.Se
 			return err
 		}
 		for key, v := range settings {
-			a := gen.AgentStep{RunWarningTokens: v.RunWarningTokens, RunStopTokens: v.RunStopTokens}
+			a := gen.AgentStep{RunWarningTokens: encoded(v.RunWarningTokens), RunStopTokens: encoded(v.RunStopTokens)}
 			if err := ResolveTokens(key, &a, s, nil).validate(""); err != nil {
 				return err
 			}

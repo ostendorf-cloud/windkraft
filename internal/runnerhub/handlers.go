@@ -73,7 +73,7 @@ func NewHandlers(o HandlerOptions) *Handlers {
 	}
 }
 
-func runToAPI(r sqlcgen.Run, provider ...string) gen.Run {
+func runToAPI(r sqlcgen.Run, provider string) gen.Run {
 	var failure *gen.RunFailure
 	if r.Failure != nil {
 		f := gen.RunFailure(*r.Failure)
@@ -85,8 +85,8 @@ func runToAPI(r sqlcgen.Run, provider ...string) gen.Run {
 		exit = &e
 	}
 	timing := gen.RunTokenCheckUnavailable
-	if len(provider) > 0 && (r.EndedAt == nil || r.UsageRequests != nil) {
-		switch provider[0] {
+	if r.EndedAt == nil || r.UsageRequests != nil {
+		switch provider {
 		case "claude":
 			timing = gen.RunTokenCheckLive
 		case "codex", "antigravity":
