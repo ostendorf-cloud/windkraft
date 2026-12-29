@@ -315,6 +315,8 @@ def pod_steps(work: str) -> list[Step]:
                 "mise",
                 "uv",
                 "git",
+                "rg",
+                "jq",
                 "bzip2",
                 "xz",
                 "zstd",

@@ -123,6 +123,7 @@ func TestHostOfACommand(t *testing.T) {
 
 	// After the snapshots: mise writes into the home of the runner user.
 	host.findsPinnedPrograms(t)
+	host.runsBoxedTools(t)
 	host.installsFromPyPI(t, token)
 
 	// A changed unit makes the update write it again and restart the paused runner, which the

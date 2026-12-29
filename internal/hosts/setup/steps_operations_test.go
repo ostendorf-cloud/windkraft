@@ -334,6 +334,27 @@ func TestUpdateReadsTheInstalledAgents(t *testing.T) {
 	}
 }
 
+func TestUpdateInstallsMissingDistributionTools(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	r.setUp()
+	packages := []string{"jq", "ripgrep"}
+	for _, name := range packages {
+		r.fake.RemovePackage(name)
+	}
+	if steps, ok := r.update(t.Context()); !ok {
+		t.Fatalf("update failed: %+v", failedStep(steps))
+	}
+	for _, name := range packages {
+		if !r.fake.HasPackage(name) {
+			t.Errorf("update did not install %s", name)
+		}
+		if r.fake.Held(name) {
+			t.Errorf("update put %s on hold", name)
+		}
+	}
+}
+
 // A host that was set up before windkraft installed uv gets it with an update.
 func TestUpdateInstallsUVOnAHostWithoutIt(t *testing.T) {
 	r := newRig(t, "0.7.1")
