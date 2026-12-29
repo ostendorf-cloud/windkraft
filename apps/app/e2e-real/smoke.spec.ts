@@ -103,10 +103,14 @@ test.describe('with a session', () => {
     await page.getByRole('link', { name: new RegExp(second) }).click()
     await detail.getByRole('button', { name: 'Edit the task' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit task' })
+    const branch = `fix/export-${(await created.json()).number}`
+    await edit.getByLabel('Branch').fill(branch)
     await edit.getByRole('combobox', { name: 'Waits for' }).fill(title)
     await page.getByRole('option', { name: new RegExp(title) }).click()
     await edit.getByRole('button', { name: 'Save' }).click()
     await expect(edit).toBeHidden()
+    await page.reload()
+    await expect(detail.getByText(branch, { exact: true })).toBeVisible()
 
     // No runner is connected: the task stands on the queue step and the server holds it there.
     await expect(detail.getByText('Starts by itself when these tasks are done.')).toBeVisible()
