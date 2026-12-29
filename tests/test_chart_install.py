@@ -1,10 +1,15 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Tests of the chart install check, with every command replaced."""
 
+import io
+import os
 import sys
+import tempfile
 import unittest
 from collections.abc import Sequence
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -164,7 +169,60 @@ class InstallArgumentsTest(unittest.TestCase):
             self.assertIn(part, joined)
 
 
+@patch.dict(os.environ, clear=True)
 class RunInstallTest(unittest.TestCase):
+    def test_postgres_follows_compose(self) -> None:
+        digest = "a" * 64
+        target = "localhost/windkraft-ci-postgres:local"
+        with tempfile.TemporaryDirectory() as work, patch("chart_install.ROOT", Path(work)):
+            for engine in ("docker", "podman"):
+                for image in (
+                    f"postgres:18@sha256:{digest}",
+                    f"postgres:18@sha256:{'b' * 64}",
+                    f"postgres:19@sha256:{digest}",
+                    f"registry.example:5000/db/postgres:19@sha256:{digest}",
+                ):
+                    source = f"docker.io/{image}" if "/" not in image else image
+                    Path(work, "compose.yaml").write_text(
+                        f'services:\n  postgres:\n    image: "{image}" # pinned\n', encoding="utf-8"
+                    )
+                    run = Recorder()
+                    self.assertEqual(run.go(engine), 0)
+                    self.assertEqual(run.commands[0], [engine, "pull", source])
+                    self.assertIn([engine, "tag", source, target], run.commands)
+                    self.assertTrue(
+                        any(
+                            c.endswith("images import /tmp/windkraft-ci-postgres.tar")
+                            for c in run.flat()
+                        )
+                    )
+
+    def test_invalid_postgres_runs_no_commands(self) -> None:
+        pin = "postgres:18@sha256:" + "a" * 64
+        with tempfile.TemporaryDirectory() as work, patch("chart_install.ROOT", Path(work)):
+            for content in (
+                None,
+                f"services:\n  other:\n    image: {pin}",
+                f"services:\n  postgres:\n    # image: {pin}\n"
+                f"    build:\n      image: {pin}\n  other:\n    image: {pin}",
+                "services:\n  postgres:\n    image: postgres:18",
+                f"services:\n  postgres:\n    image: {pin}x",
+                f"services:\n  postgres:\n    image: {pin}#bad",
+                f"services:\n  postgres:\n    image: {pin[:-1]}",
+                f"services:\n  postgres:\n    image: r.local:5000/{pin.replace(':18', '')}",
+                f"services:\n  postgres:\n    image: {pin.removeprefix('postgres')}",
+            ):
+                if content is not None:
+                    Path(work, "compose.yaml").write_text(content, encoding="utf-8")
+                run = Recorder()
+                with redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(run.go(), 1)
+                self.assertIn("compose.yaml", error.getvalue())
+                if content and content.startswith("services:\n  postgres:\n    image:"):
+                    self.assertIn("compose.yaml:3:", error.getvalue())
+                self.assertIn("services.postgres.image", error.getvalue())
+                self.assertEqual(run.commands, [])
+
     def test_runs_every_step_and_removes_the_cluster(self) -> None:
         run = Recorder()
         self.assertEqual(run.go(), 0)

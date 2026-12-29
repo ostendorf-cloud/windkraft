@@ -66,12 +66,6 @@ CURL_IMAGE = "windkraft-ci-curl:local"
 IMAGES = tuple(f"localhost/{name}" for name in (*BUILT_IMAGES, POSTGRES_IMAGE, CURL_IMAGE))
 # A pull from a registry can fail for a moment, so it is tried again this often.
 PULL_RETRIES = 3
-# The image of the database fixture, as in compose.yaml. The check tags it with the name
-# the fixture uses, because pulling inside the cluster is slow and not reliable.
-POSTGRES_PINNED = (
-    "postgres:18.7-alpine3.25@sha256:"
-    "5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"
-)
 
 Runner = Callable[[Sequence[str]], int]
 Capture = Callable[[Sequence[str]], tuple[int, str]]
@@ -115,6 +109,48 @@ def engine_of(compose: str) -> str:
     return shlex.split(compose)[0]
 
 
+def qualified_repository(repository: str) -> str:
+    # Podman can refuse a short name without a terminal, so the registry is always named.
+    first, slash, _ = repository.partition("/")
+    if not (slash and ("." in first or ":" in first or first == "localhost")):
+        repository = f"docker.io/{repository}"
+    return repository
+
+
+def postgres_image() -> str:
+    """Read the direct service image in the two-space block layout of compose.yaml."""
+    error = "services.postgres.image needs a repository, tag and SHA-256 digest"
+    try:
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise ValueError(f"compose.yaml: {error} ({exc})") from exc
+
+    services = postgres = False
+    for number, line in enumerate(compose.splitlines(), start=1):
+        content = re.split(r"(?:^|\s)#", line, maxsplit=1)[0].rstrip()
+        if not content:
+            continue
+        if not content.startswith(" "):
+            services = content == "services:"
+            postgres = False
+        elif services and not content.startswith("    "):
+            postgres = content == "  postgres:"
+        elif postgres and content.startswith("    image:"):
+            image = content.split(":", 1)[1].strip()
+            if image.startswith(('"', "'")) and image.endswith(image[0]):
+                image = image[1:-1]
+            match = re.fullmatch(
+                r"((?:[\w.-]+(?::[0-9]+)?/)?(?:[\w.-]+/)*[\w.-]+)"
+                r"(:[\w][\w.-]{0,127}@sha256:[0-9a-fA-F]{64})",
+                image,
+                re.ASCII,
+            )
+            if not match:
+                raise ValueError(f"compose.yaml:{number}: {error}")
+            return qualified_repository(match[1]) + match[2]
+    raise ValueError(f"compose.yaml: {error}")
+
+
 def test_image_of(values: str) -> str:
     """Returns the image of `helm test` that the block `testImage` of the chart values names."""
     block = re.search(r"^testImage:[ \t]*\n((?:(?:[ \t#].*)?\n)*)", values, re.MULTILINE)
@@ -128,10 +164,7 @@ def test_image_of(values: str) -> str:
     repository, tag = fields.get("repository"), fields.get("tag")
     if not repository or not tag:
         raise ValueError("values.yaml: testImage needs a repository and a tag")
-    # Podman can refuse a short name without a terminal, so the registry is always named.
-    first, slash, _ = repository.partition("/")
-    if not (slash and ("." in first or ":" in first or first == "localhost")):
-        repository = f"docker.io/{repository}"
+    repository = qualified_repository(repository)
     digest = fields.get("digest")
     return f"{repository}:{tag}@{digest}" if digest else f"{repository}:{tag}"
 
@@ -220,9 +253,10 @@ def setup_steps(engine: str, name: str, archive_dir: str, port: int) -> list[Ste
     kubectl = ["kubectl", "--kubeconfig", kubeconfig]
     database = [*kubectl, "--namespace", DATABASE_NAMESPACE]
     namespaced = [*kubectl, "--namespace", NAMESPACE]
+    postgres = postgres_image()
     test_image = test_image_of((CHART / "values.yaml").read_text(encoding="utf-8"))
     plan = [
-        Step("pull the PostgreSQL image", [engine, "pull", POSTGRES_PINNED], retries=PULL_RETRIES),
+        Step("pull the PostgreSQL image", [engine, "pull", postgres], retries=PULL_RETRIES),
         Step("pull the image of helm test", [engine, "pull", test_image], retries=PULL_RETRIES),
         Step("start the cluster", cluster_command(engine, name, port)),
         Step(
@@ -238,7 +272,7 @@ def setup_steps(engine: str, name: str, archive_dir: str, port: int) -> list[Ste
             retries=30,
         ),
     ]
-    sources = (*BUILT_IMAGES, POSTGRES_PINNED, test_image)
+    sources = (*BUILT_IMAGES, postgres, test_image)
     for source, target in zip(sources, IMAGES, strict=True):
         plan.append(Step(f"tag {target}", [engine, "tag", source, target]))
     for image in IMAGES:
@@ -461,6 +495,10 @@ def run_install(
     """Runs the plan and always deletes the cluster. Returns the exit code."""
     try:
         plan = steps(engine, name, archive_dir, port)
+    except (OSError, ValueError) as exc:
+        print(f"chart_install: {exc}", file=sys.stderr)
+        return 1
+    try:
         diagnosis = diagnose_commands(engine, name, archive_dir)
         if not run_steps("chart_install", plan, diagnosis, run, capture, write, pause):
             return 1
