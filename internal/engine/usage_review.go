@@ -254,6 +254,9 @@ func (s *Service) startUsageReview(ctx context.Context, reviewID, runnerID uuid.
 		if review.State != string(gen.ReviewWaiting) || review.Numbers == nil {
 			return errSkip
 		}
+		if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
+			return err
+		}
 		var numbers gen.UsageReviewNumbers
 		if err := json.Unmarshal(review.Numbers, &numbers); err != nil {
 			return fmt.Errorf("read the numbers: %w", err)

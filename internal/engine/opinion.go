@@ -852,6 +852,9 @@ func (s *Service) startOpinion(ctx context.Context, jobID, projectID, runnerID u
 		if round.State != roundRunning || job.State != jobPending {
 			return errSkip
 		}
+		if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
+			return err
+		}
 		project, err := q.GetProjectOfTask(ctx, round.TaskID)
 		if err != nil {
 			return fmt.Errorf("look up the project of the round: %w", err)

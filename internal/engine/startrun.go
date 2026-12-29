@@ -118,6 +118,9 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		if i < 0 || !sameChoice(steps[i], step) {
 			return errSkip // The step left the workflow or got another choice while the tick ran.
 		}
+		if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
+			return err
+		}
 		step = steps[i]
 
 		startedAt := s.now()

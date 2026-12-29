@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
@@ -278,19 +279,7 @@ func TestLimitPauseRechecksHitAfterWaitingForLock(t *testing.T) {
 	}
 	sample := wire.Limit{Window: "five_hour", LeftPercent: ptr(100), ObservedAt: ptr(now.Add(-time.Second))}
 	c.sendJSON(wire.Heartbeat{Type: wire.TypeHeartbeat, Limits: map[string][]wire.Limit{"claude": {sample}}})
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		var blocked bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_stat_get_activity(NULL) WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid)))`).Scan(&blocked); err != nil {
-			t.Fatal(err)
-		}
-		if blocked {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("release never waited for pause lock")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	dbtest.WaitForWaiter(t, tx)
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

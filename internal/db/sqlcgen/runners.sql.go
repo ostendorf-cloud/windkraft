@@ -925,6 +925,46 @@ func (q *Queries) ShareRunner(ctx context.Context, id uuid.UUID) (ShareRunnerRow
 	return i, err
 }
 
+const shareRunnerCapacity = `-- name: ShareRunnerCapacity :one
+SELECT c.slots, c.sign_in_state, c.sign_in_kind, a.billing
+FROM runner_capacities c
+JOIN provider_accounts a ON a.name = c.account
+WHERE c.runner_id = $1 AND c.agent_type = $2
+  AND c.account = $3::text AND c.login = $4
+FOR SHARE OF c
+`
+
+type ShareRunnerCapacityParams struct {
+	RunnerID  uuid.UUID
+	AgentType string
+	Account   string
+	Login     string
+}
+
+type ShareRunnerCapacityRow struct {
+	Slots       int32
+	SignInState string
+	SignInKind  *string
+	Billing     string
+}
+
+func (q *Queries) ShareRunnerCapacity(ctx context.Context, arg ShareRunnerCapacityParams) (ShareRunnerCapacityRow, error) {
+	row := q.db.QueryRow(ctx, shareRunnerCapacity,
+		arg.RunnerID,
+		arg.AgentType,
+		arg.Account,
+		arg.Login,
+	)
+	var i ShareRunnerCapacityRow
+	err := row.Scan(
+		&i.Slots,
+		&i.SignInState,
+		&i.SignInKind,
+		&i.Billing,
+	)
+	return i, err
+}
+
 const shareRunnerIDs = `-- name: ShareRunnerIDs :many
 SELECT id
 FROM runners
