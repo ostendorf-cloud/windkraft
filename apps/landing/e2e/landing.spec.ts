@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { existsSync, readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test as base, type Page, type Route } from '@playwright/test'
 
@@ -32,10 +33,21 @@ const test = base.extend({
   },
 })
 
+const activityFile = new URL('../.tmp/activity.json', import.meta.url)
+const activity: { mergedPullRequests?: number; repositories?: number } = existsSync(activityFile)
+  ? JSON.parse(readFileSync(activityFile, 'utf8').trim() || '{}')
+  : {}
+const hasActivity = Boolean(activity.mergedPullRequests || activity.repositories)
+
 const pages = [
   {
     locale: 'en-US',
     heading: 'State an idea. Approve one concept. Get merged pull requests.',
+    activityHeading: 'What Windkraft has merged',
+    activityLabels: [
+      'Pull requests merged from windkraft/* branches in public repositories',
+      'Public repositories with those merges',
+    ],
     sections: [
       'From your idea to merged pull requests',
       'One server, several runners and accounts',
@@ -51,6 +63,11 @@ const pages = [
   {
     locale: 'de-DE',
     heading: 'Von der Idee zum gemergten Pull Request',
+    activityHeading: 'Was Windkraft gemergt hat',
+    activityLabels: [
+      'Gemergte Pull Requests aus windkraft/*-Branches in öffentlichen Repositories',
+      'Öffentliche Repositories mit diesen Merges',
+    ],
     sections: [
       'Was du entscheidest und was die Agenten übernehmen',
       'Ein Server, mehrere Runner und Konten',
@@ -85,7 +102,7 @@ async function readToTheEnd(page: Page) {
   await page.waitForLoadState('networkidle')
 }
 
-for (const { locale, heading, sections, estimate, links } of pages) {
+for (const { locale, heading, activityHeading, activityLabels, sections, estimate, links } of pages) {
   test.describe(locale, () => {
     test('renders one h1, the landmarks and the sections', async ({ page }) => {
       await page.goto(`/${locale}`)
@@ -97,10 +114,34 @@ for (const { locale, heading, sections, estimate, links } of pages) {
       await expect(page.getByRole('contentinfo')).toBeVisible()
       // How it works, the runners, the usage, the features, the setup, the comparison and the closing
       // call to action.
-      await expect(page.getByRole('heading', { level: 2 })).toHaveText(sections)
+      await expect(page.getByRole('heading', { level: 2 })).toHaveText(
+        hasActivity ? [activityHeading, ...sections] : sections,
+      )
       await expect(
         page.getByRole('listitem').filter({ has: page.getByRole('heading', { level: 3 }) }),
       ).not.toHaveCount(0)
+    })
+
+    test('prerenders available activity figures without a cross-origin request', async ({ page }) => {
+      const response = await page.goto(`/${locale}`)
+      const section = page.getByRole('region', { name: activityHeading })
+      if (!hasActivity) {
+        await expect(section).toHaveCount(0)
+        return
+      }
+      const html = await response!.text()
+      expect(html).toContain(activityHeading)
+      const values = [activity.mergedPullRequests, activity.repositories]
+      const labels = activityLabels.filter((_, index) => values[index])
+      await expect(section.locator('dt')).toHaveText(labels)
+      await expect(section.locator('dd')).toHaveText(
+        values
+          .filter((count): count is number => count !== undefined && count > 0)
+          .map((count) => {
+            const rounded = count >= 10 ? Math.floor(count / 10) * 10 : count
+            return new Intl.NumberFormat(locale).format(rounded) + (count >= 10 ? '+' : '')
+          }),
+      )
     })
 
     test('shows the five steps from an idea and says what is planned', async ({ page }) => {

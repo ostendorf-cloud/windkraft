@@ -27,6 +27,7 @@ useHead(() =>
 <template>
   <div>
     <HeroSection />
+    <ActivitySection />
     <FlowSection />
     <RunnersSection />
     <UsageSection />

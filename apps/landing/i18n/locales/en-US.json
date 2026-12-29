@@ -44,6 +44,11 @@
     "pictureAlt": "The inbox of the Windkraft web app. A concept for a CSV export of orders is open with its goal, its acceptance criteria and the buttons to approve or reject it.",
     "factApproval": "approval per concept"
   },
+  "activity": {
+    "title": "What Windkraft has merged",
+    "merged": "Pull requests merged from windkraft/* branches in public repositories",
+    "repositories": "Public repositories with those merges"
+  },
   "flow": {
     "eyebrow": "How it works",
     "title": "From your idea to merged pull requests",

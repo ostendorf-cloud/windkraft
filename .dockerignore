@@ -13,6 +13,7 @@
 !api/spec.go
 !build/*/static-server.yaml
 !packages
+!scripts/refresh_landing_activity.py
 **/.env*
 **/dist
 **/e2e
@@ -24,3 +25,6 @@
 **/.data
 **/.nitro
 **/node_modules
+
+# The landing image refreshes its own activity snapshot.
+apps/landing/.tmp

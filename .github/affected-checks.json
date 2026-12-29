@@ -32,7 +32,8 @@
     "compose.cache.yaml",
     ".dockerignore",
     "charts/**",
-    "scripts/chart_install.py"
+    "scripts/chart_install.py",
+    "scripts/refresh_landing_activity.py"
   ],
   "chart-kubeconform": [
     "charts/**"
@@ -246,7 +247,8 @@
     "compose.yaml",
     "compose.cache.yaml",
     ".dockerignore",
-    "compose.cache-write.yaml"
+    "compose.cache-write.yaml",
+    "scripts/refresh_landing_activity.py"
   ],
   "image-run": [
     "cmd/**",
@@ -267,7 +269,8 @@
     "compose.cache.yaml",
     ".dockerignore",
     "scripts/image_run.py",
-    "scripts/run_with_limit.py"
+    "scripts/run_with_limit.py",
+    "scripts/refresh_landing_activity.py"
   ],
   "landing-build": [
     "package.json",
