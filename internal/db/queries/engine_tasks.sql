@@ -737,3 +737,10 @@ JOIN sessions s ON s.id = r.session_id
 WHERE s.task_id = @task_id::uuid AND r.state = 'succeeded' AND r.ended_at IS NOT NULL
 ORDER BY r.ended_at DESC, r.id DESC
 LIMIT 1;
+
+-- name: HasPreReviewReturn :one
+SELECT EXISTS (
+    SELECT 1 FROM comments
+    WHERE task_id = @task_id AND kind = 'system' AND code = 'pre_review_return'
+      AND split_part(body, E'\n', 1) = @tips::text
+);

@@ -153,6 +153,8 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 	switch p := r.URL.Path; {
 	case strings.HasSuffix(p, "/opinions") && r.Method == http.MethodGet:
 		reply(200, gen.OpinionRoundList{Items: []gen.OpinionRound{{Id: uuid.New(), TaskId: taskID, CreatedAt: at, ForApproval: true, State: gen.OpinionRoundStateCanceled}}})
+	case p == "/v1/runs/statistics":
+		reply(200, map[string]any{"totals": map[string]int{"automatic_returns": 4}})
 	case p == "/v1/instance":
 		label, color := "stage", gen.InstanceColor("orange")
 		reply(200, gen.Instance{Label: &label, Color: &color})
@@ -1525,7 +1527,9 @@ func TestStatisticsAndCancelReasons(t *testing.T) {
 	if res := callTool(t, cs, "task_cancel", map[string]any{"ref": taskID.String(), "reason": "boring"}); !res.IsError {
 		t.Error("an unknown reason is refused")
 	}
-	callTool(t, cs, "runs_statistics", map[string]any{"range": "7d", "by": "model"})
+	if res := callTool(t, cs, "runs_statistics", map[string]any{"range": "7d", "by": "model"}); !strings.Contains(strings.ReplaceAll(text(res), " ", ""), `"automatic_returns":4`) {
+		t.Fatal("automatic return count missing")
+	}
 	if c := f.last(); c.path != "/v1/runs/statistics" || !strings.Contains(c.query, "group_by=model") || strings.Contains(c.query, "bucket") {
 		t.Errorf("statistics call = %+v", c)
 	}

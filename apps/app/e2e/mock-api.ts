@@ -1520,7 +1520,7 @@ function statisticsBody(url: URL): Schemas['RunStatistics'] {
     from: url.searchParams.get('from')!,
     to: url.searchParams.get('to')!,
     group_by: by,
-    totals: { ...numbers(15, 11), rounds },
+    totals: { ...numbers(15, 11), rounds, automatic_returns: zero(2) },
     groups: none ? [] : groups,
     failures: {
       by_reason: none ? [] : [{ reason: 'timeout', runs: 1 }],

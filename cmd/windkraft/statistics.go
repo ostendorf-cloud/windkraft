@@ -128,13 +128,16 @@ func (a *app) statistics(out gen.RunStatistics) error {
 	rows := make([]row, 0, len(out.Groups)+1)
 	for _, g := range out.Groups {
 		rows = append(rows, row{groupName(out.GroupBy, g), gen.StatisticsNumbers{
-			Returns: g.Returns, FirstPass: g.FirstPass, Rounds: g.Rounds, Runs: g.Runs, RunsWithUsage: g.RunsWithUsage,
+			AutomaticReturns: g.AutomaticReturns, Returns: g.Returns, FirstPass: g.FirstPass, Rounds: g.Rounds, Runs: g.Runs, RunsWithUsage: g.RunsWithUsage,
 			FailedRuns: g.FailedRuns, FailedShare: g.FailedShare, Repeated: g.Repeated,
 		}})
 	}
 	rows = append(rows, row{"TOTAL", out.Totals})
 	head := strings.ToUpper(string(out.GroupBy))
 
+	if n := out.Totals.AutomaticReturns; n != nil {
+		_, _ = fmt.Fprintf(a.stdout, "Automatic returns before review: %d\n", *n)
+	}
 	_, _ = fmt.Fprintln(a.stdout, "Returns")
 	w := a.table()
 	_, _ = fmt.Fprintf(w, "%s\tALL RETURNS\tFINDING\tRED CHECK\tCONFLICT\tOTHER\tNOT RECORDED\n", head)

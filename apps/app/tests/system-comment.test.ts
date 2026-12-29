@@ -137,3 +137,12 @@ describe('the system comments of repeated reports', () => {
     expect(systemCommentView({ ...note, body: 'octocat' }, () => true, 'Orchestrator').detail).toBe('octocat')
   })
 })
+
+it('keeps the automatic evidence separate from the translated heading', () => {
+  const key = 'task.systemComment.pre_review_return'
+  const body = 'a'.repeat(40) + ' ' + 'b'.repeat(40) + '\n' + 'x'.repeat(400)
+  expect(systemCommentView({ kind: 'system', code: 'pre_review_return', body }, has(key))).toEqual({
+    key,
+    detail: body,
+  })
+})

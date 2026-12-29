@@ -104,6 +104,7 @@ type Options struct {
 
 // Hub holds the connections of the runners.
 type Hub struct {
+	comparisons  sync.Map // task ID to *comparison, owned by one connection
 	pool         *pgxpool.Pool
 	q            *sqlcgen.Queries
 	reports      engine.Reports

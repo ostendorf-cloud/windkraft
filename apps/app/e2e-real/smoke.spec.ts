@@ -185,6 +185,7 @@ test.describe('with a session', () => {
   test('the view "Results" reads the statistics and lists tasks', async ({ page }) => {
     await page.goto('/en-US/activity?view=results')
     await expect(page.getByTestId('results-returns')).toContainText('All returns')
+    await expect(page.getByTestId('results-returns')).toContainText('Automatic returns before review · 0')
     await expect(page.getByTestId('results-findings')).toContainText('Filed')
     await page.goto('/en-US/activity/tasks?metric=returned')
     await expect(page.getByRole('heading', { name: 'Tasks behind the number', level: 1 })).toBeVisible()

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -160,4 +161,121 @@ func TestRunnerOfTheOldProtocolIsToldToUpdate(t *testing.T) {
 	if reason != want {
 		t.Errorf("reason = %q, want %q", reason, want)
 	}
+}
+
+func TestPreReviewRequiresTheSameLease(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.connect(wire.Hello{Version: "1", Features: []string{wire.TypePreReview}})
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	req := gen.RunnerPreReview{Type: wire.TypePreReview, CheckId: uuid.New(), TaskId: uuid.New(), Lease: 4, TimeoutSeconds: 60}
+	poll := func() (gen.RunnerPreReviewFinished, bool) { return e.hub.PreReview(e.runnerID, "entry", req) }
+	if _, ready := poll(); ready {
+		t.Fatal("unexpected comparison")
+	}
+	if got := expect[*gen.RunnerPreReview](c); *got != req {
+		t.Fatal(got)
+	}
+	c.sendJSON(gen.RunnerPreReviewFinished{Type: wire.TypePreReviewFinished, Lease: 3, CheckId: req.CheckId, Status: "clean"})
+	c.sendJSON(gen.RunnerPreReviewFinished{Type: wire.TypePreReviewFinished, Lease: 4, CheckId: req.CheckId, Status: "confirmed"})
+	for range 500 {
+		if result, ready := poll(); ready {
+			if result.Status != "confirmed" || result.Lease != 4 {
+				t.Fatal(result)
+			}
+			return
+		}
+		select {
+		case <-t.Context().Done():
+			t.Fatal("no reply")
+		case <-time.After(time.Millisecond):
+		}
+	}
+	t.Fatal("no comparison received")
+}
+
+func TestPreReviewTimeout(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.connect(wire.Hello{Version: "1", Features: []string{wire.TypePreReview}})
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	req := gen.RunnerPreReview{Type: wire.TypePreReview, CheckId: uuid.New(), TaskId: uuid.New(), TimeoutSeconds: 5}
+	e.hub.PreReview(e.runnerID, "entry", req)
+	expect[*gen.RunnerPreReview](c)
+	e.clock.Advance(6 * time.Second)
+	if r, ready := e.hub.PreReview(e.runnerID, "entry", req); !ready || r.Status != "indeterminate" {
+		t.Fatal(r, ready)
+	}
+	if cancel := expect[*wire.CheckCancel](c); cancel.CheckID != req.CheckId {
+		t.Fatal(cancel)
+	}
+}
+
+func TestPreReviewDiscardsAChangedEntry(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.connect(wire.Hello{Version: "1", Features: []string{wire.TypePreReview}})
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	req := gen.RunnerPreReview{Type: wire.TypePreReview, CheckId: uuid.New(), TaskId: uuid.New(), TimeoutSeconds: 60}
+	e.hub.PreReview(e.runnerID, "old", req)
+	first := expect[*gen.RunnerPreReview](c)
+	req.CheckId = uuid.New()
+	req.Branch = "another"
+	if _, ready := e.hub.PreReview(e.runnerID, "new", req); ready {
+		t.Fatal("old comparison reused")
+	}
+	if got := expect[*wire.CheckCancel](c); got.CheckID != first.CheckId {
+		t.Fatal(got)
+	}
+	if got := expect[*gen.RunnerPreReview](c); *got != req {
+		t.Fatal(got)
+	}
+}
+
+func TestPreReviewUnsupported(t *testing.T) {
+	e := newEnv(t)
+	e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	if r, ready := e.hub.PreReview(e.runnerID, "entry", gen.RunnerPreReview{TaskId: uuid.New()}); !ready || r.Status != "indeterminate" {
+		t.Fatal("older runner blocked")
+	}
+}
+
+func TestPreReviewReconnect(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	hello := wire.Hello{Version: "1", Features: []string{wire.TypePreReview}}
+	c, _ := e.connect(hello)
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	req := gen.RunnerPreReview{Type: wire.TypePreReview, CheckId: uuid.New(), TaskId: uuid.New(), TimeoutSeconds: 60}
+	poll := func() (gen.RunnerPreReviewFinished, bool) { return e.hub.PreReview(e.runnerID, "entry", req) }
+	poll()
+	old := expect[*gen.RunnerPreReview](c)
+	_ = c.ws.CloseNow()
+	recv(t, e.reports.disconnected, "disconnect")
+	c, _ = e.connect(hello)
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	req.CheckId = uuid.New()
+	if _, ready := poll(); ready {
+		t.Fatal("old comparison survived reconnect")
+	}
+	fresh := expect[*gen.RunnerPreReview](c)
+	if fresh.CheckId != req.CheckId {
+		t.Fatal(fresh)
+	}
+	c.sendJSON(gen.RunnerPreReviewFinished{Type: wire.TypePreReviewFinished, CheckId: old.CheckId, Status: "confirmed", Conflicts: []string{"stale"}})
+	c.sendJSON(gen.RunnerPreReviewFinished{Type: wire.TypePreReviewFinished, CheckId: fresh.CheckId, Status: "clean"})
+	for range 500 {
+		if r, ready := poll(); ready {
+			if r.Status != "clean" || r.CheckId != fresh.CheckId {
+				t.Fatal(r)
+			}
+			return
+		}
+		<-time.After(time.Millisecond)
+	}
+	t.Fatal("no fresh comparison")
 }

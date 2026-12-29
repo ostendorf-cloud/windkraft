@@ -20,6 +20,7 @@ import (
 
 // fakeHub is the runner hub of the tests. It records what the engine sends.
 type fakeHub struct {
+	compare   func(gen.RunnerPreReview) (gen.RunnerPreReviewFinished, bool)
 	mu        sync.Mutex
 	connected map[uuid.UUID][]string
 	// outdated holds the runners that cannot use further accounts.

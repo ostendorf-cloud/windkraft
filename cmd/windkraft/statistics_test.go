@@ -28,7 +28,7 @@ func (s *statisticsAPI) serve(w http.ResponseWriter, r *http.Request) {
 			"project_id":"`+task42.String()+`","project_name":"shop","count":3,"last_at":"2026-12-22T10:00:00Z"}]}`)
 		return
 	}
-	numbers := `"returns":{"total":2,"finding":1,"red_check":0,"conflict":1,"other":0,"not_recorded":0},
+	numbers := `"automatic_returns":4,"returns":{"total":2,"finding":1,"red_check":0,"conflict":1,"other":0,"not_recorded":0},
 		"first_pass":{"cases":12,"passed":9,"share":0.75},"runs":20,"runs_with_usage":4,"failed_runs":1,"failed_share":0.05,
 		"repeated":{"total":{"runs":2,"run_seconds":90,"run_seconds_share":null,"runs_with_usage":1,"cost_usd":1.5,"cost_share":null},
 		"another_round":{"runs":1,"run_seconds":30,"run_seconds_share":null,"runs_with_usage":1,"cost_usd":1.5,"cost_share":null},
@@ -50,7 +50,7 @@ func TestRunsStatistics(t *testing.T) {
 		t.Fatal(res.errOut)
 	}
 	for _, want := range []string{
-		"Default model", "ALL RETURNS", "CONFLICT", "75%", "SLOWEST TENTH", "1m30s", "1 of 2", "timeout", "alpha", "build",
+		"Automatic returns before review: 4", "Default model", "ALL RETURNS", "CONFLICT", "75%", "SLOWEST TENTH", "1m30s", "1 of 2", "timeout", "alpha", "build",
 		"Not shown with --account or --runner",
 	} {
 		if !strings.Contains(res.out, want) {

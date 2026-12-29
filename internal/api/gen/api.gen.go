@@ -2347,13 +2347,13 @@ func (e RunnerConfirm1Effect) Valid() bool {
 
 // Defines values for RunnerConfirmedType.
 const (
-	Confirmed RunnerConfirmedType = "confirmed"
+	RunnerConfirmedTypeConfirmed RunnerConfirmedType = "confirmed"
 )
 
 // Valid indicates whether the value is a known member of the RunnerConfirmedType enum.
 func (e RunnerConfirmedType) Valid() bool {
 	switch e {
-	case Confirmed:
+	case RunnerConfirmedTypeConfirmed:
 		return true
 	default:
 		return false
@@ -2546,6 +2546,57 @@ func (e RunnerPlatform) Valid() bool {
 	case RunnerPlatformLinux:
 		return true
 	case RunnerPlatformWSL:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerPreReviewType.
+const (
+	PreReview RunnerPreReviewType = "pre_review"
+)
+
+// Valid indicates whether the value is a known member of the RunnerPreReviewType enum.
+func (e RunnerPreReviewType) Valid() bool {
+	switch e {
+	case PreReview:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerPreReviewFinishedStatus.
+const (
+	RunnerPreReviewFinishedStatusClean         RunnerPreReviewFinishedStatus = "clean"
+	RunnerPreReviewFinishedStatusConfirmed     RunnerPreReviewFinishedStatus = "confirmed"
+	RunnerPreReviewFinishedStatusIndeterminate RunnerPreReviewFinishedStatus = "indeterminate"
+)
+
+// Valid indicates whether the value is a known member of the RunnerPreReviewFinishedStatus enum.
+func (e RunnerPreReviewFinishedStatus) Valid() bool {
+	switch e {
+	case RunnerPreReviewFinishedStatusClean:
+		return true
+	case RunnerPreReviewFinishedStatusConfirmed:
+		return true
+	case RunnerPreReviewFinishedStatusIndeterminate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerPreReviewFinishedType.
+const (
+	PreReviewFinished RunnerPreReviewFinishedType = "pre_review_finished"
+)
+
+// Valid indicates whether the value is a known member of the RunnerPreReviewFinishedType enum.
+func (e RunnerPreReviewFinishedType) Valid() bool {
+	switch e {
+	case PreReviewFinished:
 		return true
 	default:
 		return false
@@ -4246,7 +4297,7 @@ type CheckStep struct {
 	TimeoutSeconds *int        `json:"timeout_seconds,omitempty"`
 }
 
-// Comment defines model for Comment.
+// Comment A system comment with code `pre_review_return` records both tips and the automatic findings without a run or outcome.
 type Comment struct {
 	// Body Markdown.
 	Body string `json:"body"`
@@ -5203,6 +5254,13 @@ type NotificationWebhookPayloadLevel string
 
 // NotificationWebhookPayloadReason Why a person is needed. `null` for `task.done`. `secret_caught` comes with the event `task.needs_person`, also for a run without a task. `proposal` comes with the same event, also for an action without a task. `default_branch_red` comes with `task.needs_person` and the repair task. `orchestrator_not_reacting` comes with the same event and no task.
 type NotificationWebhookPayloadReason string
+
+// NumberCollision defines model for NumberCollision.
+type NumberCollision struct {
+	CompetingPath string `json:"competing_path"`
+	Number        string `json:"number"`
+	Path          string `json:"path"`
+}
 
 // Opinion One model of a round.
 type Opinion struct {
@@ -7782,6 +7840,7 @@ type RunnerHello struct {
 	// Features What the runner can do beyond the protocol version. `accounts`: it can use further accounts of one
 	// program, each with a login directory of its own. `repositories`: it reports its list of repositories
 	// in `allowed_repositories`. `checked_cleanup`: it understands `keep_unpushed` of `RunnerCleanup`.
+	// `pre_review`: it compares task and target tips before a judging step.
 	Features *[]string `json:"features,omitempty"`
 	Problems []string  `json:"problems"`
 
@@ -7981,6 +8040,46 @@ type RunnerNotReadyCause string
 // `KUBERNETES_SERVICE_HOST` is set, `wsl` when the kernel release names Microsoft, else `linux`.
 // It reports nothing when it cannot read the kernel release.
 type RunnerPlatform string
+
+// RunnerPreReview defines model for RunnerPreReview.
+type RunnerPreReview struct {
+	Branch  string             `json:"branch"`
+	CheckId openapi_types.UUID `json:"check_id"`
+	Lease   int64              `json:"lease"`
+
+	// RepositoryUrl A repository on GitHub, in the SSH or the HTTPS form.
+	//
+	// Example: git@github.com:example/shop-api.git
+	RepositoryUrl  RepositoryUrl       `json:"repository_url"`
+	Target         string              `json:"target"`
+	TaskId         openapi_types.UUID  `json:"task_id"`
+	TimeoutSeconds int                 `json:"timeout_seconds"`
+	Type           RunnerPreReviewType `json:"type"`
+}
+
+// RunnerPreReviewType defines model for RunnerPreReview.Type.
+type RunnerPreReviewType string
+
+// RunnerPreReviewFinished defines model for RunnerPreReviewFinished.
+type RunnerPreReviewFinished struct {
+	CheckId    openapi_types.UUID            `json:"check_id"`
+	Collisions []NumberCollision             `json:"collisions"`
+	Conflicts  []string                      `json:"conflicts"`
+	Lease      int64                         `json:"lease"`
+	Status     RunnerPreReviewFinishedStatus `json:"status"`
+	TargetTip  string                        `json:"target_tip"`
+	TaskTip    string                        `json:"task_tip"`
+
+	// Truncated True when the runner reports a sample of the findings.
+	Truncated *bool                       `json:"truncated,omitempty"`
+	Type      RunnerPreReviewFinishedType `json:"type"`
+}
+
+// RunnerPreReviewFinishedStatus defines model for RunnerPreReviewFinished.Status.
+type RunnerPreReviewFinishedStatus string
+
+// RunnerPreReviewFinishedType defines model for RunnerPreReviewFinished.Type.
+type RunnerPreReviewFinishedType string
 
 // RunnerProjectRefusal The check of the repository of a project failed on a runner. The scheduler gives the runner no run of the project until `until`, or until it connects again. Other projects go on.
 type RunnerProjectRefusal struct {
@@ -8697,6 +8796,9 @@ type SourceUpdate struct {
 
 // StatisticsGroup defines model for StatisticsGroup.
 type StatisticsGroup struct {
+	// AutomaticReturns Automatic pre-review returns separate from agent results.
+	AutomaticReturns *int `json:"automatic_returns,omitempty"`
+
 	// FailedRuns Ended as `failed`, `stopped` or `lost`.
 	FailedRuns  int64    `json:"failed_runs"`
 	FailedShare *float64 `json:"failed_share"`
@@ -8732,6 +8834,9 @@ type StatisticsMetric string
 
 // StatisticsNumbers defines model for StatisticsNumbers.
 type StatisticsNumbers struct {
+	// AutomaticReturns Automatic pre-review returns separate from agent results.
+	AutomaticReturns *int `json:"automatic_returns,omitempty"`
+
 	// FailedRuns Ended as `failed`, `stopped` or `lost`.
 	FailedRuns  int64    `json:"failed_runs"`
 	FailedShare *float64 `json:"failed_share"`

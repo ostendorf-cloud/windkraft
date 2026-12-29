@@ -197,6 +197,7 @@ test('the view "Results" has its own address, and only the open view reads', asy
   await page.goto('/en-US/activity?view=results')
   await expect(page.getByRole('button', { name: 'Results' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByTestId('results-returns')).toContainText('All returns')
+  await expect(page.getByTestId('results-returns')).toContainText('Automatic returns before review · 2')
   // The open of the event stream reads a second time, so only the paths count.
   expect([...new Set(requests)]).toEqual(['/v1/runs/statistics'])
   await page.getByRole('button', { name: 'Runs', exact: true }).click()
@@ -654,4 +655,24 @@ test.describe('the view Orchestrator', () => {
     expect(overflow).toBeLessThanOrEqual(0)
     expect(await accessibilityFindings(page)).toEqual([])
   })
+})
+
+test('automatic return evidence fits a phone in both languages', async ({ page }) => {
+  const path = 'folder/' + 'a'.repeat(400)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.route(/\/v1\/tasks\/[^/]+\/comments\?/, async (route) => {
+    const response = await route.fetch()
+    const { items } = JSON.parse(await response.text()) as { items: object[] }
+    const note = { ...items[0], kind: 'system', code: 'pre_review_return', body: path }
+    await route.fulfill({ response, json: { items: [note], next_cursor: null } })
+  })
+  for (const locale of ['en-US', 'de-DE']) {
+    await page.emulateMedia({ colorScheme: locale === 'en-US' ? 'light' : 'dark' })
+    await page.goto(`/${locale}/tasks/${taskId(1)}`)
+    await expect(page.getByText(path)).toBeVisible()
+    await expect(
+      page.getByText(locale === 'en-US' ? /automatically before review/ : /automatisch zurückgegeben/),
+    ).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  }
 })

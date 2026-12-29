@@ -74,9 +74,32 @@ func ReturnReasonOf(steps []gen.Step, stepKey, reason, body string) (gen.ReturnR
 // at stepKey: a target that stands later in the workflow is the forward path,
 // also when it names the step by its key.
 func returnOf(comments []brief.Comment, steps []gen.Step, stepKey string) (Return, bool) {
+	return returnForCreator(comments, steps, stepKey, CreatorAgent)
+}
+
+func returnForCreator(comments []brief.Comment, steps []gen.Step, stepKey, creator string) (Return, bool) {
 	last := -1
 	for i := len(comments) - 1; i >= 0; i-- {
 		c := comments[i]
+		if c.Kind == "system" && c.Code == CodePreReview {
+			from := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == c.StepKey })
+			dest, _ := repairRoute(steps, from, creator)
+			// Queues advance without leaving a result in the history.
+			for range steps {
+				if dest < 0 || steps[dest].Type != gen.StepTypeQueue || len(steps[dest].Outcomes) != 1 {
+					break
+				}
+				next, ok := EffectiveNext(steps, dest, steps[dest].Outcomes[0].To, creator)
+				if !ok {
+					return Return{}, false
+				}
+				dest = next
+			}
+			if dest >= 0 && steps[dest].Key == stepKey {
+				return Return{Comment: c, FromType: steps[from].Type, From: steps[from]}, true
+			}
+			return Return{}, false
+		}
 		if (c.Kind == "result" || c.Kind == "response") && c.StepKey != "" {
 			last = i
 			break

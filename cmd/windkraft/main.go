@@ -804,6 +804,9 @@ func (a *app) printComments(list []gen.Comment) {
 	_, _ = fmt.Fprintf(a.stdout, "\nComments (%d)\n", len(list))
 	for _, c := range list {
 		who := string(c.Kind)
+		if c.Code != nil && *c.Code == "pre_review_return" {
+			who = "automatic pre-review return"
+		}
 		if c.User != nil {
 			who = c.User.GithubLogin
 		}

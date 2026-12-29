@@ -117,8 +117,9 @@ type Option struct {
 
 // ReturnReason says why a step runs again: another step sent the task back.
 type ReturnReason struct {
-	StepName string
-	Outcome  string
+	Automatic bool
+	StepName  string
+	Outcome   string
 	// Body is the result or answer that sent the task back.
 	Body string
 	At   time.Time

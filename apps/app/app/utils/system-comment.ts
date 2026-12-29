@@ -33,6 +33,7 @@ export const codesWithDetail: readonly string[] = [
   'moved',
   'restored_as',
   'restored_from',
+  'pre_review_return',
   'conflict_return',
   'unchanged_return',
   'hold_task_canceled',

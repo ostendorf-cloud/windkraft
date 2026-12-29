@@ -135,7 +135,7 @@ func (s *Store) Review(ctx context.Context, from, to time.Time, extra []uuid.UUI
 			for _, id := range signalsOf(c, atLimit[c.task.id]) {
 				out.signal(id, c)
 			}
-		case caseFirstResult, caseRounds:
+		case caseAutomatic, caseFirstResult, caseRounds:
 		}
 	}
 	for step, ids := range onStep {

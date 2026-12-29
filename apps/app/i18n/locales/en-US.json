@@ -358,6 +358,7 @@
       "branch_kept": "The result proposed a branch name. The branch is on the remote already, so it keeps its name.",
       "approval_kept": "The step keeps its approval and does not run: the hand-written change of the branch is unchanged.",
       "approval_outdated": "The hand-written change of the branch or a line next to it changed after the approval, or it could not be compared. A changed line from the default branch is enough. It is reviewed again.",
+      "pre_review_return": "Windkraft sent the task back automatically before review.",
       "conflict_return": "The task went back for a conflict with the default branch. The steps that run again count no visit. Returns without visits so far:",
       "unchanged_return": "The change of the task is the same as at the last review. The steps that run again count no visit. Returns without visits so far:",
       "runner_deleted": "The runner of the task was deleted. The task continues on another runner.",
@@ -2465,6 +2466,7 @@
         "text": "How often an agent or check step sent a task back to an earlier step, and why. Conflict means that the return only asked for a rebase onto the default branch or for a conflict with it to be resolved.",
         "caption": "Returns by reason"
       },
+      "automaticReturns": "Automatic returns before review",
       "allReturns": "All returns",
       "returnReason": {
         "finding": "Finding",
