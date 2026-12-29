@@ -6,6 +6,10 @@ import (
 	"testing"
 	"time"
 
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/ostendorf-cloud/windkraft/internal/usagereview"
+
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 
@@ -217,9 +221,12 @@ func TestSummaryThroughMerge(t *testing.T) {
 	if c.Eligible != 1 || c.Measured != 1 || c.Average == nil || *c.Average != 350 || got.Runs != 4 {
 		t.Fatalf("summary %+v", got)
 	}
-	rep, err := store.Report(t.Context(), from, p.To, usagestore.GroupNone, usagestore.Filter{})
-	if err != nil || rep.Merged != 1 || rep.Totals.InputTokens+rep.Totals.OutputTokens+rep.Totals.CacheReadTokens+rep.Totals.CacheCreationTokens != 1550 {
-		t.Fatalf("period %+v %v", rep, err)
+	date := openapi_types.Date{Time: from}
+	h := usagestore.NewHandlers(store, func() time.Time { return p.To })
+	response, err := h.GetUsage(t.Context(), gen.GetUsageRequestObject{Params: gen.GetUsageParams{From: &date, To: &date}})
+	rep, ok := response.(gen.GetUsage200JSONResponse)
+	if err != nil || !ok || rep.Averages == nil || rep.Averages.TokensPerMergedPullRequest == nil || *rep.Averages.TokensPerMergedPullRequest != 1550 {
+		t.Fatalf("period %+v %v", response, err)
 	}
 }
 
@@ -309,5 +316,85 @@ func TestSummaryRanksOnceAndRejectsPaths(t *testing.T) {
 	}
 	if len(s.Largest) != 2 || s.Largest[0].RunId != id || s.Largest[0].Bytes != 120 || s.Largest[1].Bytes != 0 || s.Reading[0].Bytes != 200 || s.Reading[0].Commands != 3 {
 		t.Errorf("reading %+v", s)
+	}
+}
+
+func TestSummarySeparateProviders(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	from := day(12, 1)
+	p := gen.GetUsageSummaryParams{From: from, To: from.Add(24 * time.Hour)}
+	add := func(name, agent string, when time.Time, n int64) {
+		t.Helper()
+		w.run(runSpec{task: name, project: "p", agentType: agent, account: "acc1", model: "m", endedAt: when, usage: &usageSpec{requests: 1, in: n}})
+		if _, err := w.pool.Exec(t.Context(), "UPDATE tasks SET state='done',state_changed_at=$1 WHERE id=$2", when, w.tasks[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() gen.OutcomeUsage {
+		t.Helper()
+		got, err := store.Summary(t.Context(), p, p.To)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Tasks
+	}
+	add("old", "claude", from.Add(-time.Hour), 100)
+	add("first", "codex", from, 900)
+	if g := read(); g.ChangePercent != nil || g.Current.Input != 900 || g.Previous.Input != 100 {
+		t.Fatalf("provider switch %+v", g)
+	}
+	add("second", "claude", from, 100)
+	if g := read().Current; g.Eligible != 2 || g.Measured != 0 || g.Average != nil || g.Input != 0 {
+		t.Fatalf("mixed %+v", g)
+	}
+	for key, n := range map[string]int64{"acc1/claude": 100, "acc1/codex": 900} {
+		p.Provider = &key
+		if g := read(); g.Current.Eligible != 1 || g.Current.Measured != 1 || g.Current.Input != n || (g.ChangePercent != nil) != (n == 100) {
+			t.Fatalf("%s %+v", key, g)
+		}
+	}
+}
+
+func TestReviewAndSummaryNoticeHistory(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	end := day(12, 22)
+	from := end.AddDate(0, 0, -7)
+	p := gen.GetUsageSummaryParams{From: from, To: end}
+	for _, step := range []string{"z", "f", "e", "d", "c", "b", "a"} {
+		for i := range 10 {
+			if step == "a" && i == 9 {
+				continue
+			}
+			for at, n := range map[time.Time]int64{from.Add(-time.Hour): 10000, from: 30000} {
+				w.run(runSpec{project: "p", account: "acc1", model: "m", stepKey: step, endedAt: at, usage: &usageSpec{requests: 1, in: n}})
+			}
+		}
+	}
+	store := usagestore.New(w.pool)
+	input := usagereview.NewInput(w.pool, 90*24*time.Hour)
+	for _, want := range [][]string{{"b", "c", "d", "e", "f"}, {}} {
+		page, err := store.Summary(t.Context(), p, end)
+		if err != nil {
+			t.Fatal(err)
+		}
+		numbers, err := input.Numbers(t.Context(), p.From, p.To)
+		if err != nil || numbers.Summary == nil {
+			t.Fatalf("review %v", err)
+		}
+		if diff := cmp.Diff(page.Notices, numbers.Summary.Notices); diff != "" {
+			t.Fatal(diff)
+		}
+		got := []string{}
+		for _, notice := range page.Notices {
+			got = append(got, notice.Step)
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Fatal(diff)
+		}
+		end = end.AddDate(0, 0, 14)
+		p.From, p.To = end.AddDate(0, 0, -7), end
 	}
 }

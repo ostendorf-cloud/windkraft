@@ -146,6 +146,7 @@ func (s *Store) Summary(ctx context.Context, p gen.GetUsageSummaryParams, anchor
 	if err != nil {
 		return out, fmt.Errorf("read usage outcomes: %w", err)
 	}
+	providers := map[*gen.OutcomeCost]string{}
 	for _, a := range outcomes {
 		if a.Kind != "unknown" {
 			weeks.record(end, a.Cutoff, comparison{a.Kind, a.ProviderKey, a.WorkflowKey, a.StepKey, ""}, a.Fresh+a.GeneratedTokens+a.Cached+a.Written, a.Measured)
@@ -169,6 +170,12 @@ func (s *Store) Summary(ctx context.Context, p gen.GetUsageSummaryParams, anchor
 		}
 		c.Eligible++
 		if a.Measured {
+			if prior, seen := providers[c]; seen && prior != a.ProviderKey {
+				*c = gen.OutcomeCost{Eligible: c.Eligible}
+				providers[c] = ""
+				continue
+			}
+			providers[c] = a.ProviderKey
 			c.Measured++
 			c.Input += a.Fresh
 			c.Output += a.GeneratedTokens
@@ -183,7 +190,7 @@ func (s *Store) Summary(ctx context.Context, p gen.GetUsageSummaryParams, anchor
 				c.Average = &mean
 			}
 		}
-		if u.Previous.Average != nil && *u.Previous.Average > 0 && u.Current.Average != nil {
+		if providers[&u.Current] == providers[&u.Previous] && u.Previous.Average != nil && *u.Previous.Average > 0 && u.Current.Average != nil {
 			change := 100 * (*u.Current.Average / *u.Previous.Average - 1)
 			u.ChangePercent = &change
 		}
