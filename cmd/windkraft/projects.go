@@ -154,7 +154,7 @@ func (a *app) projectsLiftMergeHold() *cobra.Command {
 	return &cobra.Command{
 		Use:   "lift-merge-hold <id|name>",
 		Short: "Let the merges of a project go on while its default branch is red",
-		Long: "While a check of the default branch is red, windkraft holds the merges of the project. This command lifts the current hold. " +
+		Long: "While a check of the default branch is red, Windkraft holds the merges of the project. This command lifts the current hold. " +
 			"The lift covers the checks that are red now, until the branch is green. A check with another name that turns red holds the merges again.\n" +
 			"-o json prints the project as the API returns it.",
 		Example: "  windkraft projects lift-merge-hold shop-api",

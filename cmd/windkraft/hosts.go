@@ -45,7 +45,7 @@ func (a *app) hostsCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "hosts",
 		Short: "List, create, rename and delete hosts, run operations on them",
-		Long: "A host is a machine that windkraft sets up to run a runner, through a service that one command installs on the machine. These commands list the hosts, show one, create one, rename or delete one, make the command that adds its machine, and start an operation on it (check, setup, update, logins, remove) and follow it.\n" +
+		Long: "A host is a machine that Windkraft sets up to run a runner, through a service that one command installs on the machine. These commands list the hosts, show one, create one, rename or delete one, make the command that adds its machine, and start an operation on it (check, setup, update, logins, remove) and follow it.\n" +
 			"A host is named by its ID or its name. The secrets of a setup come only from a file, never from a flag or the standard input, and are never printed.\n" +
 			"A server without WINDKRAFT_HOSTS_SECRET refuses every host request with 409: the commands show its text.",
 		Args: cobra.NoArgs,

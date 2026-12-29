@@ -19,7 +19,7 @@ func (a *app) providersCommand() *cobra.Command {
 	providers := &cobra.Command{
 		Use:   "providers",
 		Short: "Work with the provider accounts of the agent programs",
-		Long:  "Lists, adds, changes and removes provider accounts and puts them on runners. An account is a login of one agent program: claude, codex, antigravity or opencode. A runner holds several accounts of Claude Code and of Codex, and one of every other program.\nA subscription login is made on the host of the runner: the commands print the command to run there. No code or token passes through windkraft.",
+		Long:  "Lists, adds, changes and removes provider accounts and puts them on runners. An account is a login of one agent program: claude, codex, antigravity or opencode. A runner holds several accounts of Claude Code and of Codex, and one of every other program.\nA subscription login is made on the host of the runner: the commands print the command to run there. No code or token passes through Windkraft.",
 		Args:  cobra.NoArgs,
 		RunE:  helpRun,
 	}
