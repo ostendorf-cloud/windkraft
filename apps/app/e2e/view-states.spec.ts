@@ -391,11 +391,9 @@ async function reach(page: Page, context: BrowserContext, state: string) {
 }
 
 const shown = (page: Page, state: string) =>
-  page
-    .getByRole('tabpanel')
-    .locator(
-      state === 'error' ? '[role="alert"]' : state === 'loading' ? '[data-shape]' : '[data-slot="empty"]',
-    )
+  main(page).locator(
+    state === 'error' ? '[role="alert"]' : state === 'loading' ? '[data-shape]' : '[data-slot="empty"]',
+  )
 
 test.describe('on a phone and in both color modes', () => {
   test.use({ allowStatuses: [500, 404] })
@@ -412,7 +410,7 @@ test.describe('on a phone and in both color modes', () => {
             await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
           ).toBeLessThanOrEqual(0)
           // Nothing of a title is cut off.
-          for (const title of await page.getByRole('tabpanel').locator('[data-slot="alert-title"]').all()) {
+          for (const title of await main(page).locator('[data-slot="alert-title"]').all()) {
             expect(
               await title.evaluate((e) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight]),
             ).toEqual([0, 0])
