@@ -1990,7 +1990,7 @@
     "crossed": "Bei {used} gewichteten Token gewarnt",
     "thresholds": "Warnung bei {warn}, Stopp bei {stop}",
     "off": "aus",
-    "stopped": "Das Token-Limit hat den Lauf gestoppt. Prüfe den Arbeitsstand und das Limitn vor dem nächsten Versuch.",
+    "stopped": "Das Token-Limit hat den Lauf gestoppt. Prüfe den Arbeitsstand und das Limit vor dem nächsten Versuch.",
     "completed": "Beim Abschluss war die Stoppschwelle erreicht. Ein gültiges Ergebnis zählt weiterhin.",
     "warning": "Die Warnschwelle für Token ist erreicht.",
     "unavailable": "Für diesen Lauf fehlen Verbrauchsdaten.",
