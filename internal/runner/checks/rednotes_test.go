@@ -222,3 +222,15 @@ func TestMergeRedNotes(t *testing.T) {
 		t.Error("merged a pull request with a red check")
 	}
 }
+
+func TestMergeRedNotesAfterRename(t *testing.T) {
+	link := strings.Replace(jobURL, "example/shop", "example/store", 1)
+	fakeGH(t, script{
+		View: []step{renamedView(baseSHA)}, Checks: []step{linked("go-test-windows", "fail", link)},
+		RunLog: []step{jobLog("--- FAIL: TestX (0.02s)")}, RunList: []step{runList(6)}, RunJobs: fiveOfSix(),
+	}, true)
+	res := run(t, newChecker(), gen.MergePullRequest, checkTimeout)
+	if res.Outcome != wire.OutcomeFailed || !strings.Contains(res.Detail, "--- FAIL: TestX") {
+		t.Fatalf("got %+v", res)
+	}
+}

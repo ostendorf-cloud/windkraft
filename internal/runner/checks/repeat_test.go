@@ -692,3 +692,33 @@ func TestMergeRepeatsFailedChecksDuringTheWait(t *testing.T) {
 		pinned(t, all)
 	})
 }
+
+func renamedView(sha string) step {
+	st := view("OPEN", sha, "")
+	st.Stdout = strings.Replace(st.Stdout, "{", `{"url":"https://github.com/example/store/pull/42",`, 1)
+	return st
+}
+
+func TestRepeatAfterRename(t *testing.T) {
+	for _, repo := range []string{"store", "third"} {
+		t.Run(repo, func(t *testing.T) {
+			s := scriptOf(false, firstRed, inRepeat, passedAgain)
+			s.View = []step{renamedView(headSHA)}
+			for i := range s.Checks {
+				s.Checks[i].Stdout = strings.ReplaceAll(s.Checks[i].Stdout, "example/shop/", "example/"+repo+"/")
+			}
+			dir := fakeGH(t, s, true)
+			res, _ := waitCI(t)
+			got := posts(calls(t, dir))
+			if repo == "third" {
+				if res.Outcome != wire.OutcomeFailed || len(got) != 0 {
+					t.Fatalf("foreign link: %+v, posts %v", res, got)
+				}
+				return
+			}
+			if res.Outcome != wire.OutcomeOK || !slices.Equal(got, []string{"repos/example/store/actions/runs/11/rerun-failed-jobs"}) {
+				t.Fatalf("got %+v, posts %v", res, got)
+			}
+		})
+	}
+}

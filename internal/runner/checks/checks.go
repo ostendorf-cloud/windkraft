@@ -303,6 +303,7 @@ func (c *Checker) Run(ctx context.Context, req Request) (Result, error) {
 }
 
 type prState struct {
+	URL     string `json:"url"`
 	State   string `json:"state"`
 	HeadSHA string `json:"headRefOid"`
 	Body    string `json:"body"`
@@ -317,11 +318,21 @@ type prState struct {
 	IsDraft bool `json:"isDraft"`
 }
 
+// current uses GitHub's name after a rename so Actions links and API
+// requests refer to the same repository.
+func (st prState) current(pr PullRequest) PullRequest {
+	current, err := parsePullRequestURL(st.URL)
+	if err != nil || current.Number != pr.Number || strings.Trim(current.Repo, ".") == "" {
+		return pr
+	}
+	return current
+}
+
 // seen is what a look at the pull request compares with the look before.
 func (st prState) seen() string { return st.State + " " + st.HeadSHA + " " + st.Mergeable }
 
 func (c *Checker) view(ctx context.Context, pr PullRequest) (prState, error) {
-	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName,headRefName,title,isDraft")
+	out, err := c.Exec(ctx, "gh", "pr", "view", pr.URL(), "--json", "state,headRefOid,body,mergeable,baseRefName,headRefName,title,isDraft,url")
 	if err != nil {
 		return prState{}, err
 	}
@@ -864,6 +875,7 @@ func (c *Checker) ciStep(ctx context.Context, pr PullRequest, period *grace, w *
 	if err != nil {
 		return Result{}, false, look, err
 	}
+	pr = st.current(pr)
 	switch st.State {
 	case "MERGED":
 		return Result{Outcome: wire.OutcomeOK, Detail: alreadyMergedDetail}, true, look, nil
@@ -1066,6 +1078,7 @@ func (c *Checker) mergePass(ctx context.Context, pr PullRequest, rebase Rebase, 
 		// Commits pushed to the draft belong to it: no earlier head counts.
 		st, before = ready, ""
 	}
+	pr = st.current(pr)
 	if c.kept.head != "" && st.HeadSHA != c.kept.head {
 		// Nothing was repeated or queued for this head yet.
 		c.kept.repeated, c.kept.second = "", false
