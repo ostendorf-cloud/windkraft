@@ -86,7 +86,7 @@ func (a *app) workflowsShow() *cobra.Command {
 				_, _ = fmt.Fprintf(a.stdout, "copied from %s, revision %d\n", oneLine(o.Name), o.Revision)
 			}
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "KEY\tNAME\tTYPE\tRUN\tFALLBACKS\tTIME LIMIT")
+			_, _ = fmt.Fprintln(w, "KEY\tNAME\tTYPE\tRUN\tFALLBACKS\tTIME LIMIT\tCHARS\tWARN\tSTOP\tTASK TOKENS")
 			for _, s := range wf.Steps {
 				run, fallbacks, limit := "-", "-", "-"
 				if s.Agent != nil {
@@ -105,7 +105,20 @@ func (a *app) workflowsShow() *cobra.Command {
 						fallbacks = strings.Join(parts, " > ")
 					}
 				}
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", oneLine(s.Key), oneLine(s.Name), s.Type, run, fallbacks, limit)
+				caps := "-\t-\t-\t-"
+				if a := s.Agent; a != nil {
+					show := func(n []byte) string {
+						if len(n) == 0 || string(n) == "null" {
+							return "inherit"
+						}
+						if string(n) == "0" {
+							return "off"
+						}
+						return oneLine(string(n))
+					}
+					caps = strings.Join([]string{show(a.CommandOutputChars), show(a.RunWarningTokens), show(a.RunStopTokens), show(a.TaskLimitTokens)}, "\t")
+				}
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", oneLine(s.Key), oneLine(s.Name), s.Type, run, fallbacks, limit, caps)
 			}
 			return w.Flush()
 		},

@@ -477,11 +477,16 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			used := usage.StoredWeight(run.UsageInputTokens, run.UsageCacheCreationTokens, run.UsageCacheReadTokens, run.UsageOutputTokens)
 			if used >= *run.RunStopTokens {
 				detail := fmt.Sprintf("Step %s used %d weighted tokens against a run limit of %d.", run.StepKey, used, *run.RunStopTokens)
-				if fin.StoppedByTokenLimit && run.AgentType == "claude" && forced == nil && fin.Error == nil && !fin.TimedOut {
+				if fin.StoppedByTokenLimit && run.AgentType == "claude" && forced == nil && !fin.TimedOut && !fin.Interrupted && !fin.UsageLimit {
 					if err := q.RecordTokenStop(ctx, runID); err != nil {
 						return fmt.Errorf("record token stop: %w", err)
 					}
-					if err := end("stopped", nil, nil); err != nil {
+					var delivery *failure
+					if fin.Error != nil && *fin.Error != "" {
+						delivery = &failure{kind: "runner_error", detail: bound(*fin.Error)}
+						detail += " " + delivery.detail
+					}
+					if err := end("stopped", nil, delivery); err != nil {
 						return err
 					}
 					if fin.Pushed != nil && *fin.Pushed {

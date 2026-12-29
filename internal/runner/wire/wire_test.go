@@ -205,6 +205,10 @@ func TestStartValidate(t *testing.T) {
 		ok     bool
 	}{
 		{"valid", func(*wire.Start) {}, true},
+		{"small cap", func(s *wire.Start) { s.CommandOutputChars = 3999 }, false},
+		{"warning at stop", func(s *wire.Start) { s.RunWarningTokens = 5; s.RunStopTokens = 5 }, false},
+		{"disabled stop", func(s *wire.Start) { s.RunWarningTokens = 5 }, true},
+		{"negative allowance", func(s *wire.Start) { s.TaskLimitTokens = -1 }, false},
 		{"https url", func(s *wire.Start) { s.RepositoryURL = "https://github.com/example/shop-api" }, true},
 		{"slash in step key", func(s *wire.Start) { s.StepKey = "../x" }, false},
 		{"upper step key", func(s *wire.Start) { s.StepKey = "Review" }, false},

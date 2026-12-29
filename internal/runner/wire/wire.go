@@ -889,6 +889,12 @@ func onlyDots(s string) bool { return strings.Trim(s, ".") == "" }
 // Validate checks a start frame. Its values end up in paths and command lines.
 func (s *Start) Validate(policy Policy) error {
 	var errs []error
+	if s.CommandOutputChars != 0 && (s.CommandOutputChars < 4000 || s.CommandOutputChars > 128000) {
+		errs = append(errs, errors.New("command_output_chars out of range"))
+	}
+	if s.RunWarningTokens < 0 || s.RunStopTokens < 0 || s.TaskLimitTokens < 0 || s.RunStopTokens > 0 && s.RunWarningTokens >= s.RunStopTokens {
+		errs = append(errs, errors.New("invalid token limits"))
+	}
 	if s.PendingPushCommit != "" && !ValidCommit(s.PendingPushCommit) {
 		errs = append(errs, errors.New("invalid pending push commit"))
 	}

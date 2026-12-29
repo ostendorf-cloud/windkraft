@@ -4,6 +4,7 @@ package resourcetest
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -262,7 +263,11 @@ func TestTaskLimitsUpdate(t *testing.T) {
 
 func TestTokenStopAndLateUsage(t *testing.T) {
 	t.Parallel()
-	for _, live := range []bool{true, false} {
+	for _, tc := range []struct {
+		live     bool
+		delivery *string
+	}{{true, nil}, {true, ptr("push refused")}, {false, nil}} {
+		live := tc.live
 		e, project, _ := reportsEnv(t)
 		settings := settingsBody(nil, nil, nil)
 		settings["run_warning_tokens"], settings["run_stop_tokens"] = 5, 10
@@ -273,7 +278,10 @@ func TestTokenStopAndLateUsage(t *testing.T) {
 		}
 		e.exec("UPDATE runs SET usage_requests=1, usage_input_tokens=10,usage_cache_creation_tokens=0,usage_cache_read_tokens=0,usage_output_tokens=0,usage_costed_requests=0,usage_cost_micros=0 WHERE id=$1", start.RunID)
 		result := `{"outcome":"questions","comment":"Who?","questions":[{"id":"q","title":"Who","body":"Who?"}]}`
-		fin := engine.RunFinished{StoppedByTokenLimit: live, Result: &result}
+		fin := engine.RunFinished{StoppedByTokenLimit: live, Result: &result, Error: tc.delivery}
+		if tc.delivery != nil {
+			fin.Result = nil
+		}
 		for range 2 {
 			if err := e.run(fin, start.RunID); err != nil {
 				t.Fatal(err)
@@ -283,6 +291,9 @@ func TestTokenStopAndLateUsage(t *testing.T) {
 		if live {
 			if got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReasonLimitReached {
 				t.Fatalf("expected limit, got %v %v", got.State, got.AttentionDetail)
+			}
+			if tc.delivery != nil && (got.AttentionDetail == nil || !strings.Contains(*got.AttentionDetail, *tc.delivery)) {
+				t.Fatal("lost push refusal")
 			}
 			var stopped bool
 			if err := e.pool.QueryRow(t.Context(), "SELECT state='stopped' AND failure IS NULL AND stopped_by_token_limit FROM runs WHERE id=$1", start.RunID).Scan(&stopped); err != nil || !stopped {

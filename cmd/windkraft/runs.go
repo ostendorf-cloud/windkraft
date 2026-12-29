@@ -259,6 +259,9 @@ func (a *app) printRun(s gen.Session, r gen.Run, runner string) {
 	row("brief", briefSize(r.BriefBytes))
 	row("plugins", oneLine(pluginNames(r.Plugins)))
 	row("skills used", oneLine(skillNames(r.Skills)))
+	if r.RunWarningTokens != nil && r.RunStopTokens != nil {
+		row("weighted thresholds", fmt.Sprintf("warn %d, stop %d (0 means off)", *r.RunWarningTokens, *r.RunStopTokens))
+	}
 	if r.TokenCheck != nil {
 		row("token check", string(*r.TokenCheck))
 	}
