@@ -213,6 +213,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
           {{ title }}
         </component>
       </div>
+      <h1 v-else class="sr-only xl:hidden" tabindex="-1">{{ t('task.detail.label') }}</h1>
       <div class="ml-auto flex shrink-0 gap-1">
         <UiButton
           v-if="task"
