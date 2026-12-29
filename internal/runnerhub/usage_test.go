@@ -265,9 +265,13 @@ func TestStartedReportsTokenTiming(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		enabled *bool
+		lease   int64
 		want    gen.RunTokenCheck
 	}{
-		{"legacy", nil, gen.RunTokenCheckCompletion}, {"off", &no, gen.RunTokenCheckUnavailable}, {"watching", &yes, gen.RunTokenCheckLive},
+		{"legacy", nil, 4, gen.RunTokenCheckCompletion},
+		{"off", &no, 4, gen.RunTokenCheckUnavailable},
+		{"watching", &yes, 4, gen.RunTokenCheckLive},
+		{"stale", &yes, 3, gen.RunTokenCheckCompletion},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -277,8 +281,20 @@ func TestStartedReportsTokenTiming(t *testing.T) {
 			e.exec("UPDATE tasks SET current_run_id=$1,lease=4 WHERE id=$2", s.RunID, s.TaskID)
 			c, _ := e.connect(wire.Hello{Version: "1"})
 			recv(t, e.reports.hellos, "hello")
+			if tc.enabled != nil {
+				e.exec("ALTER TABLE runs ADD CONSTRAINT unavailable CHECK (usage_enabled IS NULL)")
+			}
 			c.sendJSON(wire.Started{Type: wire.TypeStarted, RunID: s.RunID, Lease: 4, UsageEnabled: tc.enabled})
-			recv(t, e.reports.startedLease, "started")
+			if tc.enabled == nil {
+				recv(t, e.reports.startedLease, "legacy start")
+			} else {
+				recv(t, e.reports.disconnected, "failed timing write")
+				e.exec("ALTER TABLE runs DROP CONSTRAINT unavailable")
+				e.connect(wire.Hello{Version: "1", Runs: []wire.RunReport{{
+					RunID: s.RunID, State: wire.RunRunning, Lease: tc.lease, UsageEnabled: tc.enabled,
+				}}})
+				recv(t, e.reports.hellos, "reconnected")
+			}
 			if r := e.sessionRun(s); r.TokenCheck == nil || *r.TokenCheck != tc.want {
 				t.Fatalf("timing %v, want %v", r.TokenCheck, tc.want)
 			}

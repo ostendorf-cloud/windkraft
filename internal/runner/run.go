@@ -280,18 +280,22 @@ func (u *run) spoolPath() string {
 	return filepath.Join(u.dir, spoolName)
 }
 
-// reportState is the state of the hello, or "" for a run the server confirmed.
-func (u *run) reportState() string {
+// report repeats the timing from Started until the run ends. A successful
+// socket write does not mean the hub stored it.
+func (u *run) report() wire.RunReport {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	switch {
-	case u.acked:
-		return ""
-	case u.finished != nil:
-		return wire.RunFinished
-	default:
-		return wire.RunRunning
+	if u.acked {
+		return wire.RunReport{}
 	}
+	r := wire.RunReport{RunID: u.id, State: wire.RunRunning}
+	if u.finished != nil {
+		r.State = wire.RunFinished
+	} else if u.startedOut && u.taskID != uuid.Nil {
+		enabled := u.usageEnabled
+		r.Lease, r.UsageEnabled = u.lease, &enabled
+	}
+	return r
 }
 
 func (u *run) pendingAck() bool {

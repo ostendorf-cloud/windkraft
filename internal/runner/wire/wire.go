@@ -143,8 +143,10 @@ type Boundary struct {
 
 // RunReport is a run of the hello.
 type RunReport struct {
-	RunID uuid.UUID `json:"run_id"`
-	State string    `json:"state"`
+	Lease        int64     `json:"lease,omitempty"`
+	UsageEnabled *bool     `json:"usage_enabled,omitempty"`
+	RunID        uuid.UUID `json:"run_id"`
+	State        string    `json:"state"`
 }
 
 // Welcome answers the hello.

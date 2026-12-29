@@ -265,3 +265,31 @@ func TestReconnectSendsWarningBeforeFinish(t *testing.T) {
 		t.Fatal("missing or duplicate live warning")
 	}
 }
+
+func TestReconnectReportsUsageBeforeWarning(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		name := "disabled"
+		if enabled {
+			name = "live"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			g := newRig(t, func(o *runner.Options) { o.Usage = enabled })
+			g.start()
+			start := newStart("mode=hang\n")
+			start.Lease = 4
+			start.RunStopTokens = 500
+			g.srv.send(start)
+			g.srv.waitFor("start", func() bool { return g.srv.started[start.RunID] == 1 })
+			g.srv.dropCurrent()
+			g.srv.waitConns(2)
+			g.srv.mu.Lock()
+			defer g.srv.mu.Unlock()
+			runs := g.srv.conns[1].hello.Runs
+			if len(runs) != 1 || runs[0].RunID != start.RunID || runs[0].State != wire.RunRunning ||
+				runs[0].Lease != start.Lease || runs[0].UsageEnabled == nil || *runs[0].UsageEnabled != enabled {
+				t.Fatalf("reconnected runs = %+v, want lease 4 and usage enabled = %t", runs, enabled)
+			}
+		})
+	}
+}

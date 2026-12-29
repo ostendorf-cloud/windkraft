@@ -478,6 +478,9 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 	}
 	h.publish(events.KindRunner, c.runnerID, nil)
 
+	// A call that hangs must not block the next connection of this runner.
+	cctx, cancelConnect := context.WithTimeout(ctx, h.frameTimeout)
+	defer cancelConnect()
 	eh := engine.Hello{
 		Version: hello.Version, AgentTypes: hello.AgentTypes, Problems: hello.Problems,
 		Checks: hello.Checks, Workspaces: hello.Workspaces,
@@ -488,14 +491,17 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 			continue
 		}
 		if r.State == wire.RunRunning {
+			if r.UsageEnabled != nil {
+				if !c.recordUsageEnabled(cctx, r.RunID, r.Lease, *r.UsageEnabled) {
+					return false
+				}
+				h.publish(events.KindRun, r.RunID, nil)
+			}
 			eh.LiveRuns = append(eh.LiveRuns, r.RunID)
 		} else {
 			eh.FinishedRuns = append(eh.FinishedRuns, r.RunID)
 		}
 	}
-	// A call that hangs must not block the next connection of this runner.
-	cctx, cancelConnect := context.WithTimeout(ctx, h.frameTimeout)
-	defer cancelConnect()
 	rec, err := h.reports.RunnerConnected(cctx, c.runnerID, eh)
 	if err != nil {
 		h.log.ErrorContext(ctx, "the engine could not take the hello", "runner_id", c.runnerID, "error", err)
@@ -886,6 +892,16 @@ func (c *conn) takeMetrics(m *wire.Metrics) {
 	h.publish(events.KindRunner, c.runnerID, nil)
 }
 
+func (c *conn) recordUsageEnabled(ctx context.Context, runID uuid.UUID, lease int64, enabled bool) bool {
+	if err := c.h.q.RecordUsageEnabled(ctx, sqlcgen.RecordUsageEnabledParams{
+		Enabled: enabled, RunID: runID, RunnerID: c.runnerID, Lease: lease,
+	}); err != nil {
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	return true
+}
+
 func (c *conn) onStarted(f *wire.Started) bool {
 	o, err := c.ownedRun(f.RunID)
 	if err != nil {
@@ -896,11 +912,8 @@ func (c *conn) onStarted(f *wire.Started) bool {
 		c.h.log.WarnContext(c.hctx, "started frame for a run of no one", "runner_id", c.runnerID)
 		return true
 	}
-	if f.UsageEnabled != nil {
-		if err := c.h.q.RecordUsageEnabled(c.hctx, sqlcgen.RecordUsageEnabledParams{Enabled: *f.UsageEnabled, RunID: f.RunID, RunnerID: c.runnerID, Lease: f.Lease}); err != nil {
-			c.fail(websocket.StatusInternalError, "the server failed")
-			return false
-		}
+	if f.UsageEnabled != nil && !c.recordUsageEnabled(c.hctx, f.RunID, f.Lease, *f.UsageEnabled) {
+		return false
 	}
 	if err := c.h.reports.RunStarted(c.hctx, f.RunID, f.Lease); err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a started run", "run_id", f.RunID, "error", err)
