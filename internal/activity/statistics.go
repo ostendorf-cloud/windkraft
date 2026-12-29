@@ -417,7 +417,6 @@ func numbers(cases []statisticsCase, withRounds bool) gen.StatisticsNumbers {
 	for _, c := range cases {
 		switch c.kind {
 		case caseAutomatic:
-
 			*out.AutomaticReturns++
 		case caseReturn:
 			out.Returns.Total++
@@ -573,7 +572,12 @@ func groups(cases []statisticsCase, by gen.StatisticsGroupBy) []gen.StatisticsGr
 	labels, labeled := map[string]string{}, map[string]time.Time{}
 	for _, c := range cases {
 		switch c.kind {
-		case caseAutomatic, caseReturn, caseFirstResult, caseRun:
+		case caseAutomatic:
+			// No model or agent was involved.
+			if by != gen.StatisticsGroupByProject && by != gen.StatisticsGroupByStep {
+				continue
+			}
+		case caseReturn, caseFirstResult, caseRun:
 		case caseRounds:
 			// A task has no single step.
 			if by == gen.StatisticsGroupByStep {

@@ -210,3 +210,34 @@ func TestPreReviewTimeout(t *testing.T) {
 		t.Fatal(cancel)
 	}
 }
+
+func TestPreReviewDiscardsAChangedEntry(t *testing.T) {
+	e := newEnv(t)
+	c, _ := e.connect(wire.Hello{Version: "1", Features: []string{wire.TypePreReview}})
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	req := gen.RunnerPreReview{Type: wire.TypePreReview, CheckId: uuid.New(), TaskId: uuid.New(), TimeoutSeconds: 60}
+	e.hub.PreReview(e.runnerID, "old", req)
+	first := expect[*gen.RunnerPreReview](c)
+	req.CheckId = uuid.New()
+	req.Branch = "another"
+	if _, ready := e.hub.PreReview(e.runnerID, "new", req); ready {
+		t.Fatal("old comparison reused")
+	}
+	if got := expect[*wire.CheckCancel](c); got.CheckID != first.CheckId {
+		t.Fatal(got)
+	}
+	if got := expect[*gen.RunnerPreReview](c); *got != req {
+		t.Fatal(got)
+	}
+}
+
+func TestPreReviewUnsupported(t *testing.T) {
+	e := newEnv(t)
+	e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	e.waitReady()
+	if r, ready := e.hub.PreReview(e.runnerID, "entry", gen.RunnerPreReview{TaskId: uuid.New()}); !ready || r.Status != "indeterminate" {
+		t.Fatal("older runner blocked")
+	}
+}

@@ -53,14 +53,9 @@ func (w *Workspace) PreReview(ctx context.Context, req gen.RunnerPreReview) (gen
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 			return r, err
 		}
-		tree, rest, _ := strings.Cut(out, "\x00")
-		names, _, ok := strings.Cut(rest, "\x00\x00")
-		if !wire.ValidCommit(tree) || !ok || names == "" {
-			return r, errors.New("invalid merge conflict list")
-		}
-		var paths []change
-		for p := range strings.SplitSeq(names, "\x00") {
-			paths = append(paths, change{path: p})
+		paths, e := conflictPaths(out)
+		if e != nil {
+			return r, e
 		}
 		attrs, e := attributes(run, r.TargetTip, paths)
 		if e != nil {
@@ -80,6 +75,21 @@ func (w *Workspace) PreReview(ctx context.Context, req gen.RunnerPreReview) (gen
 		r.Status = "confirmed"
 	}
 	return r, nil
+}
+
+// conflictPaths skips the tree ID and stops at the empty field before
+// merge-tree's diagnostic records. A path can include spaces and newlines.
+func conflictPaths(out string) ([]change, error) {
+	tree, rest, _ := strings.Cut(out, "\x00")
+	names, _, ok := strings.Cut(rest, "\x00\x00")
+	if !wire.ValidCommit(tree) || !ok || names == "" || strings.HasPrefix(names, "\x00") {
+		return nil, errors.New("invalid merge conflict list")
+	}
+	var paths []change
+	for p := range strings.SplitSeq(names, "\x00") {
+		paths = append(paths, change{path: p})
+	}
+	return paths, nil
 }
 
 type series struct{ dir, separator, extension, number string }
@@ -106,6 +116,7 @@ func compareNumbers(run func(io.Reader, ...string) (string, error), base string,
 		return err
 	}
 	var candidates, live []change
+	wanted := map[series]bool{}
 	sources := map[string]string{}
 	fields := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
 	for len(fields) > 0 {
@@ -121,7 +132,8 @@ func compareNumbers(run func(io.Reader, ...string) (string, error), base string,
 			fields = fields[1:]
 		}
 		if strings.HasPrefix(meta[1], "100") {
-			if _, _, ok := numbered(fields[1]); ok {
+			if k, _, ok := numbered(fields[1]); ok {
+				wanted[k] = true
 				candidates = append(candidates, change{path: fields[1]})
 			}
 		}
@@ -137,7 +149,7 @@ func compareNumbers(run func(io.Reader, ...string) (string, error), base string,
 	for row := range strings.SplitSeq(tree, "\x00") {
 		_, p, ok := strings.Cut(row, "\t")
 		if ok && strings.HasPrefix(row, "100") {
-			if _, _, valid := numbered(p); valid {
+			if k, _, valid := numbered(p); valid && wanted[k] {
 				live = append(live, change{path: p})
 			}
 		}

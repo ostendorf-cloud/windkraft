@@ -90,7 +90,6 @@ type conn struct {
 	// set like accounts.
 	checksCleanup bool
 	preReview     bool
-	comparisons   sync.Map
 	// reportsRepositories and repositories are the list of the runner, set like accounts.
 	reportsRepositories bool
 	repositories        []string
