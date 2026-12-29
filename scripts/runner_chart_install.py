@@ -33,7 +33,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 from chart_install import (
-    POSTGRES_PINNED,
     PULL_RETRIES,
     ROOT,
     Capture,
@@ -43,6 +42,7 @@ from chart_install import (
     cluster_command,
     engine_of,
     free_port,
+    postgres_image,
     run_steps,
     save_command,
     shell_capture,
@@ -59,7 +59,6 @@ DEPLOYMENT = f"deployment/{RELEASE}"
 RUNNER_IMAGE = "localhost/windkraft-runner:local"
 # The pod the runner must not reach listens with PostgreSQL, the image the server check uses too.
 OTHER_IMAGE = "localhost/windkraft-ci-postgres:local"
-IMAGES = (("windkraft-runner:local", RUNNER_IMAGE), (POSTGRES_PINNED, OTHER_IMAGE))
 GH_TOKEN = "ci-only-gh-token"
 # The addresses a runner must not reach, by name and port.
 BLOCKED = (("kubernetes.default.svc", 443), (f"other.{OTHER_NAMESPACE}.svc", 5432))
@@ -146,8 +145,9 @@ def setup_steps(engine: str, name: str, work: str, port: int) -> list[Step]:
     mine = [*kubectl, "--namespace", NAMESPACE]
     other = [*kubectl, "--namespace", OTHER_NAMESPACE]
     key = str(Path(work) / "signing-key")
+    postgres = postgres_image()
     plan = [
-        Step("pull the PostgreSQL image", [engine, "pull", POSTGRES_PINNED], retries=PULL_RETRIES),
+        Step("pull the PostgreSQL image", [engine, "pull", postgres], retries=PULL_RETRIES),
         Step("start the cluster", cluster_command(engine, name, port)),
         Step(
             "read the kubeconfig",
@@ -162,7 +162,8 @@ def setup_steps(engine: str, name: str, work: str, port: int) -> list[Step]:
             retries=30,
         ),
     ]
-    for source, target in IMAGES:
+    images = (("windkraft-runner:local", RUNNER_IMAGE), (postgres, OTHER_IMAGE))
+    for source, target in images:
         stem = target.split("/")[-1].split(":")[0]
         archive = str(Path(work) / (stem + ".tar"))
         plan += [
@@ -419,6 +420,10 @@ def run_install(
     """Runs the plan and always deletes the cluster. Returns the exit code."""
     try:
         plan = steps(engine, name, work, port)
+    except (OSError, ValueError) as exc:
+        print(f"runner_chart_install: {exc}", file=sys.stderr)
+        return 1
+    try:
         diagnosis = diagnose_commands(engine, name, work)
         if not run_steps("runner_chart_install", plan, diagnosis, run, capture, write, pause):
             return 1
