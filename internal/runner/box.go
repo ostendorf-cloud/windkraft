@@ -35,6 +35,7 @@ const gpgInBox = "signing with GPG does not work in the box of an agent: set up 
 // outsideOnly are the variables of the runner an agent in a box never gets:
 // each leads to a login or a service of the host, or is set for the box.
 var outsideOnly = []string{
+	checks.PlaywrightSkipBrowserGC,
 	"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR", "GNUPGHOME", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN",
 	"GIT_SSH_COMMAND", "GIT_CONFIG_GLOBAL", "SSH_AUTH_SOCK",
 }
@@ -159,6 +160,7 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 		return nil, err
 	}
 	b.env = pnpmStore
+	b.env = append(b.env, checks.PlaywrightBrowserEnv)
 	b.cacheDir = cacheDir
 	// A box that is not returned keeps no login.
 	ready := false

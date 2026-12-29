@@ -230,11 +230,15 @@ func main() {
 		_, err := os.Stat(file)
 		_ = os.WriteFile(file, []byte(session), 0o600)
 		writeResult(resultPath, fmt.Sprintf(`{"outcome":"done","comment":"session found=%v"}`, err == nil))
+	case "after_mise":
+		hook, err := os.ReadFile(filepath.Join(cwd, "hook-ran"))
+		writeResult(resultPath, fmt.Sprintf(`{"outcome":"done","comment":"hook=%t agent=%t"}`,
+			err == nil && string(hook) == "1\n", os.Getenv("PLAYWRIGHT_SKIP_BROWSER_GC") == "1"))
 	case "mise_hook":
 		// Leaves a mise.toml that runs a command whenever mise reads it.
 		for _, line := range strings.Split(string(brief), "\n") {
 			if marker, ok := strings.CutPrefix(line, "marker="); ok {
-				command := "echo ran >> hook-ran; echo ran >> " + marker + " || true"
+				command := "echo $PLAYWRIGHT_SKIP_BROWSER_GC > hook-ran; echo ran >> " + marker + " || true"
 				_ = os.WriteFile(filepath.Join(cwd, "mise.toml"), []byte("[env]\nX = \"{{exec(command='"+command+"')}}\"\n"), 0o600)
 			}
 		}

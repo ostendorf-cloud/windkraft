@@ -235,3 +235,31 @@ func TestAnUnreadableLoginOfGhIsSaidOncePerChange(t *testing.T) {
 		t.Errorf("warned %d times, want 2:\n%s", n, log.String())
 	}
 }
+
+func TestAgentEnvKeepsPlaywrightBrowsers(t *testing.T) {
+	t.Parallel()
+	const name = "PLAYWRIGHT_SKIP_BROWSER_GC"
+	for _, tt := range []struct {
+		name  string
+		base  []string
+		allow envAllow
+	}{
+		{"absent", nil, claudeAllow},
+		{"enabled", []string{name + "=1"}, claudeAllow},
+		{"allowed conflict", []string{name + "=0"}, envAllow{extra: []string{name}}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			env := agentEnv(tt.base, tt.allow, workspace.Prepared{}, "", "", uuid.Nil)
+			var got []string
+			for _, entry := range env {
+				if strings.HasPrefix(entry, name+"=") {
+					got = append(got, entry)
+				}
+			}
+			if !slices.Equal(got, []string{"PLAYWRIGHT_SKIP_BROWSER_GC=1"}) {
+				t.Errorf("Playwright assignments = %q, want exactly one %s=1", got, name)
+			}
+		})
+	}
+}

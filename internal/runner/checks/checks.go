@@ -25,6 +25,12 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
+// Keep browser revisions other runs use even when their clones are invisible.
+const (
+	PlaywrightSkipBrowserGC = "PLAYWRIGHT_SKIP_BROWSER_GC"
+	PlaywrightBrowserEnv    = PlaywrightSkipBrowserGC + "=1"
+)
+
 // callTimeout limits every single call of gh or git.
 const callTimeout = 60 * time.Second
 
@@ -57,6 +63,9 @@ func OSExecTimeout(dir string, limit time.Duration) Exec {
 		cmd.Dir = dir
 		cmd.WaitDelay = 5 * time.Second
 		cmd.Env = config.ChildEnv(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1", "GH_PAGER=cat", "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
+		if name == "mise" {
+			cmd.Env = append(cmd.Env, PlaywrightBrowserEnv)
+		}
 		return run(ctx, callCtx, cmd, name, limit, func() {}, func() {})
 	}
 }
