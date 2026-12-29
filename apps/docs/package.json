@@ -16,7 +16,7 @@
     "@playwright/test": "1.66.0",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
-    "typescript": "5.9.3",
+    "typescript": "7.1.2",
     "vue-tsc": "3.4.3"
   }
 }
