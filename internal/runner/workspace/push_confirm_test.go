@@ -136,3 +136,27 @@ func TestPushThatFailedAndDidNotArriveIsAnError(t *testing.T) {
 		t.Fatalf("Push() = %v, want an error", got)
 	}
 }
+
+func TestPushUsesTheConfirmedObjectWhenTheMirrorRefMoves(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
+	id := uuid.New()
+	ctx := t.Context()
+	p, err := ws.Prepare(ctx, input(id, 55))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.git(t, p.Worktree, "commit", "--allow-empty", "-m", "fix: work")
+	tip := headOf(t, h, p.Worktree)
+	ok, err := ws.Push(ctx, id, branchOf(55), "main", nil, func(_ context.Context, commit, old string) error {
+		if commit != tip || old != "" {
+			t.Fatalf("confirm %s over %s", commit, old)
+		}
+		h.git(t, p.Mirror, "update-ref", p.Ref, "refs/remotes/origin/main")
+		return nil
+	})
+	if !ok || err != nil || strings.TrimSpace(h.git(t, h.remote, "rev-parse", p.Ref)) != tip {
+		t.Fatalf("push: %v, %v", ok, err)
+	}
+}

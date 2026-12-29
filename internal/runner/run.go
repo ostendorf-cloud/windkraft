@@ -63,6 +63,7 @@ const (
 
 // run is one run of an agent: its output, its state and its final frame.
 type run struct {
+	pushURL               string
 	id, taskID, sessionID uuid.UUID
 	// initiativeID is set instead of taskID for a turn of an initiative.
 	initiativeID uuid.UUID
@@ -635,6 +636,7 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 	}
 	fin.MovedTipPushed = r.movedTipPushed(ctx, run, ref.TaskID, fin.BranchMoved, branch, base)
 	fin.PushedCommit = r.pushedCommit(ctx, run, ref.TaskID, branch) // a turn has no branch
+	r.settlePush(ctx, run, branch, &fin)
 	if ref.InitiativeID == uuid.Nil && ctx.Err() != nil {
 		return // shut down, also in the middle of a check: the next start recovers the run again
 	}
@@ -906,7 +908,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		prep, err = r.o.Workspace.PrepareScratch(f.InitiativeID, f.RunID, f.Brief)
 	} else {
 		prep, err = r.o.Workspace.Prepare(prepCtx, workspace.PrepareInput{
-			TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber, Branch: f.Branch, BranchPushed: f.BranchPushed,
+			TaskID: f.TaskID, RunID: f.RunID, TaskNumber: f.TaskNumber, Branch: f.Branch, BranchPushed: f.BranchPushed, PendingPushCommit: f.PendingPushCommit,
 			RepositoryURL: f.RepositoryURL, DefaultBranch: f.DefaultBranch, Brief: f.Brief,
 			Readonly: r.allowedReadonly(run, f),
 		})
@@ -981,6 +983,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 			run.startHead = head
 		}
 		run.meta.StartHead = run.startHead
+		run.meta.PushState.Expected = prep.RemoteTip
+		run.pushURL = prep.PushURL
+		if prep.RemoteTip != "" && prep.RemoteTip == f.PendingPushCommit {
+			run.meta.PushState.Verified = prep.RemoteTip
+		}
 		if err := writeRunMeta(dir, run.meta); err != nil {
 			fail("keep the settings of the run: %v", err)
 			return
@@ -1099,6 +1106,7 @@ func (r *Runner) finishWithoutResult(ctx context.Context, run *run, fin wire.Fin
 		pushed := true
 		fin.Pushed = &pushed
 	}
+	r.settlePush(ctx, run, run.branch, &fin)
 	run.finish(fin)
 }
 
@@ -1296,6 +1304,14 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 	defer r.removeTemp(run)
 	defer r.endLeftovers(run.log, run.id)
 	defer run.flushOutput() // the agent ended, and with it its output
+	if f.InitiativeID == uuid.Nil {
+		dir, stop, err := r.servePushes(ctx, run, f, inBox)
+		if err != nil {
+			return outcome{}, nil, fmt.Errorf("prepare Git hooks: %w", err)
+		}
+		defer stop()
+		prep.HooksDir = dir
+	}
 	h, headless := adapter.(agent.Headless)
 	var turn *turnFiles
 	if reporter, ok := adapter.(agent.TurnReporter); ok && !headless {
@@ -1354,6 +1370,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 		}
 	}
 	env := loginEnv(adapter, agentEnv(base, allow, prep, r.o.ServerURL, f.ReadToken, f.RunID, telemetry...))
+	env = hookEnv(env, prep.HooksDir)
 	var cmd *boundary.Command
 	var err error
 	if box != nil {
@@ -1767,6 +1784,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 	fin.MovedTipPushed = r.movedTipPushed(ctx, run, f.TaskID, fin.BranchMoved, f.Branch, f.DefaultBranch)
 	if f.InitiativeID == uuid.Nil {
 		fin.PushedCommit = r.pushedCommit(ctx, run, f.TaskID, f.Branch)
+		r.settlePush(ctx, run, f.Branch, &fin)
 	}
 
 	// Only what the monitor saw while the agent ran counts. An agent that

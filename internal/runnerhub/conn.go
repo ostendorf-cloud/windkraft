@@ -1147,7 +1147,7 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 		SignedOut: f.SignedOut, UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
 		Lease: f.Lease, BranchMoved: f.BranchMoved, Pushed: f.Pushed, MovedTipPushed: f.MovedTipPushed, DiffIdentity: f.DiffIdentity,
 		ChangeIdentity: f.ChangeIdentity,
-		PushedCommit:   f.PushedCommit,
+		PushedCommit:   f.PushedCommit, VerifiedPush: f.VerifiedPush, FailedPush: f.FailedPush,
 	})
 	if err != nil {
 		// No acknowledgment: the runner keeps the frame and sends it after it reconnects.
@@ -1188,7 +1188,7 @@ func (c *conn) onConfirm(f *wire.Confirm) bool {
 	answer := wire.Confirmed{Type: wire.TypeConfirmed, ConfirmID: f.ConfirmID}
 	if err := f.Validate(); err != nil {
 		answer.Reason = clean("the confirm frame is not valid: "+err.Error(), wire.MaxConfirmReason)
-	} else if ok, reason, err := c.h.reports.Confirm(c.hctx, c.runnerID, f.TaskID, f.Lease, f.Effect); err != nil {
+	} else if ok, reason, err := c.h.reports.Confirm(c.hctx, c.runnerID, f.TaskID, f.Lease, f.Effect, engine.PushIntent{RunID: f.RunID, Branch: f.Branch, Commit: f.Commit}); err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not answer a confirm frame", "task_id", f.TaskID, "error", err)
 		answer.Reason = "the server could not check the lease"
 	} else {

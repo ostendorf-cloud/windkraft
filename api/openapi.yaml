@@ -4150,7 +4150,7 @@ paths:
            it has.
         2. The server answers `RunnerWelcome` with the heartbeat interval and,
            per run of the hello, the offset it has. A refused runner gets a close frame
-           with code 4001 (disabled), 4002 (protocol too old) or 4003 (replaced
+           with code 4001 (disabled), 4002 (protocol mismatch) or 4003 (replaced
            by a newer connection).
         3. The runner sends `RunnerHeartbeat` at the interval.
 
@@ -10916,7 +10916,7 @@ components:
       required: [type, protocol, version, agent_types, problems, runs, checks, workspaces]
       properties:
         type: { type: string, enum: [hello] }
-        protocol: { type: integer, example: 4, description: "The version of the runner protocol. Version 4 has the lease and the `confirm` frame. The server closes the connection of an older runner with code 4002." }
+        protocol: { type: integer, example: 5, description: "Version 5 binds push confirmation to the run, branch and commit. The server closes a connection with a different version with code 4002." }
         version: { type: string, maxLength: 40, example: 0.1.0 }
         agent_types:
           type: array
@@ -11059,7 +11059,10 @@ components:
           description: The branch of the task. The runner checks it out and deletes it with the workspace.
         branch_pushed:
           type: boolean
-          description: The branch is on the remote. While it is `false`, a branch of that name on the remote belongs to somebody else and the run fails.
+          description: The task reported a successful push.
+        pending_push_commit:
+          type: string
+          description: A remote task branch must match this unresolved push exactly.
         initiative_id:
           type: string
           format: uuid
@@ -11243,6 +11246,8 @@ components:
           description: >-
             The branch of the task is on the remote after the run. Absent counts as
             pushed, so the server never changes a name it cannot be sure about.
+        verified_push: { type: string, description: Confirmed commit verified on origin. }
+        failed_push: { type: string, description: Commit of a failed push by this run. }
         pushed_commit:
           type: string
           pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$"
@@ -11441,6 +11446,9 @@ components:
         task_id: { type: string, format: uuid }
         lease: { type: integer, format: int64 }
         effect: { type: string, enum: [push, merge] }
+        run_id: { type: string, format: uuid, description: Required for push. }
+        branch: { type: string, description: Required for push. }
+        commit: { type: string, description: Required for push. Full nonzero lowercase hexadecimal commit ID. }
     RunnerConfirmed:
       type: object
       required: [type, confirm_id, ok]

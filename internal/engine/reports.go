@@ -422,10 +422,27 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 			}
 			return tx.endRun(ctx, p)
 		}
-		// A confirmed push that the same run reports as not done left nothing on the remote.
-		if fin.Pushed != nil && !*fin.Pushed {
-			if err := q.ClearTaskPushConfirmed(ctx, sqlcgen.ClearTaskPushConfirmedParams{ID: row.ID, RunID: &runID}); err != nil {
-				return fmt.Errorf("clear the confirmed push: %w", err)
+		if !current || fin.Lease != row.Lease {
+			fin.Pushed = new(false)
+			fin.PushedCommit = nil
+			fin.VerifiedPush = ""
+			fin.FailedPush = ""
+		}
+		// Only a verified tip or the exact attempt that failed settles a pending push.
+		if pending := row.PushConfirmedCommit; pending != nil {
+			verified := fin.VerifiedPush == *pending
+			failed := row.PushConfirmedRun != nil && *row.PushConfirmedRun == runID && fin.FailedPush == *pending
+			if !verified && !failed {
+				fin.Pushed = new(false)
+				fin.PushedCommit = nil
+			} else {
+				fin.Pushed = new(verified || (failed && commitID.MatchString(fin.VerifiedPush)))
+				if !*fin.Pushed || deref(fin.PushedCommit) != fin.VerifiedPush {
+					fin.PushedCommit = nil
+				}
+				if err := q.ClearTaskPushConfirmed(ctx, sqlcgen.ClearTaskPushConfirmedParams{ID: row.ID, RunID: row.PushConfirmedRun, CommitID: pending}); err != nil {
+					return fmt.Errorf("clear the confirmed push: %w", err)
+				}
 			}
 		}
 		// The runner says whether the branch is on the remote. A run that pushed it
@@ -840,11 +857,11 @@ const (
 // task is bound to the runner, the lease is the one of the task and the run of
 // the task, or for a merge the open check that merges, is the runner's own. It
 // answers under the lock of the task, so the task cannot move in between.
-func (r *ReportsHandler) Confirm(ctx context.Context, runnerID, taskID uuid.UUID, lease int64, effect string) (bool, string, error) {
+func (r *ReportsHandler) Confirm(ctx context.Context, runnerID, taskID uuid.UUID, lease int64, effect string, intent PushIntent) (bool, string, error) {
 	var refusal string
 	err := r.s.Do(ctx, func(tx *Tx) error {
 		var err error
-		refusal, err = confirmRefusal(ctx, tx.Queries(), runnerID, taskID, lease, effect)
+		refusal, err = confirmRefusal(ctx, tx.Queries(), runnerID, taskID, lease, effect, intent)
 		return err
 	})
 	if err != nil {
@@ -855,7 +872,7 @@ func (r *ReportsHandler) Confirm(ctx context.Context, runnerID, taskID uuid.UUID
 
 // confirmRefusal locks the task and says why Confirm refuses, or "" when it
 // allows. A push it allows is noted on the task.
-func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uuid.UUID, lease int64, effect string) (string, error) {
+func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uuid.UUID, lease int64, effect string, intent PushIntent) (string, error) {
 	task, err := q.GetTaskForUpdate(ctx, taskID)
 	if db.IsNoRows(err) {
 		return "the task does not exist", nil
@@ -873,8 +890,11 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 	}
 	switch effect {
 	case EffectPush:
-		if task.CurrentRunID == nil {
-			return "the task has no live run", nil
+		if task.CurrentRunID == nil || intent.RunID == nil || *task.CurrentRunID != *intent.RunID {
+			return "the run is no longer current", nil
+		}
+		if task.Branch != intent.Branch || intent.Branch == "" || !commitID.MatchString(intent.Commit) || strings.Trim(intent.Commit, "0") == "" {
+			return "invalid push branch or commit", nil
 		}
 		run, err := q.GetRunRunner(ctx, *task.CurrentRunID)
 		if db.IsNoRows(err) {
@@ -886,7 +906,7 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		if run.RunnerID != runnerID || (run.State != "starting" && run.State != "running") {
 			return "the run of the task is not live on this runner", nil
 		}
-		if err := q.MarkTaskPushConfirmed(ctx, sqlcgen.MarkTaskPushConfirmedParams{ID: taskID, RunID: task.CurrentRunID}); err != nil {
+		if err := q.MarkTaskPushConfirmed(ctx, sqlcgen.MarkTaskPushConfirmedParams{ID: taskID, RunID: task.CurrentRunID, CommitID: &intent.Commit}); err != nil {
 			return "", fmt.Errorf("note the confirmed push: %w", err)
 		}
 		return "", nil

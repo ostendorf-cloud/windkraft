@@ -11,10 +11,13 @@ import (
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
 func TestMain(m *testing.M) {
+	runner.RunGitHook()
+
 	testutil.ClearEnvironment()
 	code := dbtest.Run(m)
 	testutil.Cleanup()

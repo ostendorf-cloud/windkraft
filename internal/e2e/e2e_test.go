@@ -1166,3 +1166,72 @@ func TestOldLeaseCannotSignOutCodex(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRecoverPushAfterRunnerLoss(t *testing.T) {
+	for _, mode := range []string{"double_commit", "direct_push"} {
+		for _, changed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/changed=%t", mode, changed), func(t *testing.T) {
+				w := newWorld(t, 1)
+				w.script(ok(result("no_questions", "Ready.")), ok(namedPlanResult), agentEntry{Mode: mode, Result: result("implemented", "Two commits.")}, agentEntry{Mode: "hang"})
+				task := w.newTask("Recover two commits")
+				planned := w.waitAt(task.Id, "plan_approval", "waiting_for_person")
+				hook := filepath.Join(w.bare, "hooks", "post-receive")
+				if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(hook, []byte("#!/bin/sh\ntouch pushed\ni=0\nwhile test ! -f release && test $i -lt 600; do sleep 0.1; i=$((i+1)); done\n"), 0o700); err != nil { //nolint:gosec // Git requires an executable hook.
+					t.Fatal(err)
+				}
+				release := func() {
+					if err := os.WriteFile(filepath.Join(w.bare, "release"), nil, 0o600); err != nil {
+						t.Error(err)
+					}
+				}
+				defer release()
+				w.respond(planned, map[string]any{"outcome": "approve"})
+				w.eventually("post-receive", func() bool { _, err := os.Stat(filepath.Join(w.bare, "pushed")); return err == nil })
+				git := func(args ...string) string { return strings.TrimSpace(testutil.Git(t, w.bare, args...)) }
+				tip := git("rev-parse", planned.Branch)
+				if git("rev-list", "--count", "main.."+tip) != "2" {
+					t.Fatal("expected two commits before loss")
+				}
+				if changed {
+					other := t.TempDir()
+					testutil.Git(t, other, "clone", "--branch", planned.Branch, w.bare, ".")
+					testutil.Git(t, other, "commit", "--allow-empty", "-m", "another author")
+					tip = strings.TrimSpace(testutil.Git(t, other, "rev-parse", "HEAD"))
+					git("fetch", other, "HEAD:refs/heads/"+planned.Branch)
+				}
+				w.replaceLostRunner(planned, release)
+				if changed {
+					w.waitBranchFailure(task.Id, tip)
+					if w.starts() != 3 {
+						t.Fatal("agent started on a changed tip")
+					}
+				} else {
+					w.eventually("replacement agent", func() bool { return w.starts() == 4 })
+					dir, err := w.run.ws.WorktreeDir(task.Id)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if got := strings.TrimSpace(testutil.Git(t, dir, "rev-parse", "HEAD")); got != tip {
+						t.Fatalf("started at %s, want %s", got, tip)
+					}
+				}
+				if git("rev-parse", planned.Branch) != tip {
+					t.Fatal("remote changed during recovery")
+				}
+			})
+		}
+	}
+}
+
+func TestForeignBranchBeforeFirstRun(t *testing.T) {
+	w := newWorld(t, 1)
+	testutil.Git(t, w.bare, "branch", "feat/taken", "main")
+	task := post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "title": "Collision", "description": "Example", "branch": "feat/taken"}, http.StatusCreated)
+	w.waitBranchFailure(task.Id, "open Edit task")
+	if w.starts() != 0 || testutil.Git(t, w.bare, "rev-parse", "feat/taken") != testutil.Git(t, w.bare, "rev-parse", "main") {
+		t.Fatal("the foreign branch was used")
+	}
+}

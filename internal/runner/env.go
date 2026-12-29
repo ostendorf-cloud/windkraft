@@ -95,3 +95,10 @@ func (r *Runner) logWithheld(environ []string) {
 		r.log.Info("variables of the runner that no agent gets: name one with --agent-env when a build needs it", "names", names)
 	}
 }
+
+func hookEnv(env []string, dir string) []string {
+	if dir == "" {
+		return env
+	}
+	return append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0="+dir)
+}

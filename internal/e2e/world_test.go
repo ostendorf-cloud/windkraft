@@ -29,6 +29,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
@@ -686,4 +687,46 @@ func (w *world) remoteBranches() []string {
 
 func (fakeAdapter) TelemetryEnv(endpoint string) []string {
 	return agent.Claude{}.TelemetryEnv(endpoint)
+}
+
+// replaceLostRunner disconnects the first runner while Git still waits for the
+// remote hook. Its finished frame can no longer reach the server.
+func (w *world) replaceLostRunner(task gen.Task, release func()) {
+	w.t.Helper()
+	first := w.task(task.Id)
+	if status, _ := w.do(http.MethodPut, "/runners/"+w.runner.Id.String(), map[string]any{"name": "local", "enabled": false, "read_access": true, "capacity": []map[string]any{{"agent_type": string(w.program), "slots": 1}}}); status != http.StatusOK {
+		w.t.Fatalf("pause: %d", status)
+	}
+	if first.CurrentRunId == nil {
+		w.t.Fatal("no live run at the push barrier")
+	}
+	post[gen.RunnerWithToken](w, "/runners/"+w.runner.Id.String()+"/rotate-token", nil, http.StatusOK)
+	w.waitConnected(false)
+	release()
+	w.stopRunner()
+	if err := w.srv.app.Engine.LoseRun(w.t.Context(), *first.CurrentRunId, "lost after push", engine.LossNotReported); err != nil {
+		w.t.Fatal(err)
+	}
+	other := post[gen.RunnerWithToken](w, "/runners", map[string]any{
+		"name": "replacement", "enabled": true, "read_access": true,
+		"capacity": []map[string]any{{"agent_type": string(w.program), "slots": 1}},
+	}, http.StatusCreated)
+	post[gen.Task](w, "/tasks/"+task.Id.String()+"/rebind", map[string]any{"runner_id": other.Runner.Id}, http.StatusOK)
+	w.runner, w.token = other.Runner, other.Token
+	w.workDir = w.t.TempDir()
+	w.t.Setenv("FAKE_AGENT_ROOT", w.workDir)
+	w.startRunner(w.token)
+	w.waitConnected(true)
+}
+
+func (w *world) waitBranchFailure(task uuid.UUID, detail string) {
+	w.t.Helper()
+	w.eventually("refusal with "+detail, func() bool {
+		var found bool
+		err := w.pool.QueryRow(w.t.Context(), "SELECT EXISTS(SELECT 1 FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1 AND r.failure_detail LIKE $2)", task, "%"+detail+"%").Scan(&found)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		return found
+	})
 }

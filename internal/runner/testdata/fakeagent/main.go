@@ -157,6 +157,22 @@ func main() {
 	time.Sleep(work)
 
 	switch mode {
+	case "direct_twice", "double_commit", "direct_push":
+		for i := 0; i < 2; i++ {
+			commit(cwd)
+			if mode == "direct_twice" || (mode == "direct_push" && i == 1) {
+				cmd := exec.Command("git", "push", "origin", "HEAD")
+				cmd.Dir = cwd
+				if out, err := cmd.CombinedOutput(); err != nil {
+					fmt.Printf("push failed: %v %s", err, out)
+					os.Exit(5)
+				}
+			}
+		}
+		if scripted == "" {
+			scripted = `{"outcome":"done","comment":"two commits"}`
+		}
+		writeResult(resultPath, scripted)
 	case "ok":
 		if !noCommit {
 			commit(cwd)
@@ -207,8 +223,13 @@ func main() {
 			for _, name := range []string{"post-checkout", "post-index-change", "pre-push", "pre-commit", "reference-transaction", "post-merge", "pre-auto-gc", "fsmonitor"} {
 				_ = os.WriteFile(filepath.Join(hooks, name), []byte(script), 0o700)
 			}
-			for _, kv := range [][2]string{{"core.fsmonitor", filepath.Join(hooks, "fsmonitor")}, {"core.sshCommand", filepath.Join(hooks, "fsmonitor")},
-				{"filter.x.clean", filepath.Join(hooks, "fsmonitor")}, {"filter.x.smudge", filepath.Join(hooks, "fsmonitor")}, {"core.hooksPath", hooks}} {
+			for _, kv := range [][2]string{
+				{"core.fsmonitor", filepath.Join(hooks, "fsmonitor")},
+				{"core.sshCommand", filepath.Join(hooks, "fsmonitor")},
+				{"filter.x.clean", filepath.Join(hooks, "fsmonitor")},
+				{"filter.x.smudge", filepath.Join(hooks, "fsmonitor")},
+				{"core.hooksPath", hooks},
+			} {
 				cmd := exec.Command("git", "config", kv[0], kv[1])
 				cmd.Dir = cwd
 				_ = cmd.Run()

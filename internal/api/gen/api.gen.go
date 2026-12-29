@@ -7607,11 +7607,19 @@ type RunnerCleanupFinishedType string
 
 // RunnerConfirm The runner asks whether it is still responsible before it changes something outside: a push or a merge. It does not push or merge without the answer `ok`, and waits at most 30 seconds.
 type RunnerConfirm struct {
+	// Branch Required for push.
+	Branch *string `json:"branch,omitempty"`
+
+	// Commit Required for push. Full nonzero lowercase hexadecimal commit ID.
+	Commit    *string             `json:"commit,omitempty"`
 	ConfirmId openapi_types.UUID  `json:"confirm_id"`
 	Effect    RunnerConfirmEffect `json:"effect"`
 	Lease     int64               `json:"lease"`
-	TaskId    openapi_types.UUID  `json:"task_id"`
-	Type      RunnerConfirmType   `json:"type"`
+
+	// RunId Required for push.
+	RunId  *openapi_types.UUID `json:"run_id,omitempty"`
+	TaskId openapi_types.UUID  `json:"task_id"`
+	Type   RunnerConfirmType   `json:"type"`
 }
 
 // RunnerConfirmEffect defines model for RunnerConfirm.Effect.
@@ -7646,6 +7654,9 @@ type RunnerFinished struct {
 	// ExitCode `null` when the agent never started.
 	ExitCode *int `json:"exit_code"`
 
+	// FailedPush Commit of a failed push by this run.
+	FailedPush *string `json:"failed_push,omitempty"`
+
 	// Interrupted The run ended because the runner shut down or restarted, and it left no valid result. The server ends the run as `lost` and counts an interruption instead of a failure.
 	Interrupted *bool `json:"interrupted,omitempty"`
 
@@ -7675,6 +7686,9 @@ type RunnerFinished struct {
 
 	// UsageLimitUntil The reset time when the agent told it. Without it the server pauses for one hour.
 	UsageLimitUntil *time.Time `json:"usage_limit_until"`
+
+	// VerifiedPush Confirmed commit verified on origin.
+	VerifiedPush *string `json:"verified_push,omitempty"`
 }
 
 // RunnerFinishedType defines model for RunnerFinished.Type.
@@ -7721,9 +7735,9 @@ type RunnerHello struct {
 	Features *[]string `json:"features,omitempty"`
 	Problems []string  `json:"problems"`
 
-	// Protocol The version of the runner protocol. Version 4 has the lease and the `confirm` frame. The server closes the connection of an older runner with code 4002.
+	// Protocol Version 5 binds push confirmation to the run, branch and commit. The server closes a connection with a different version with code 4002.
 	//
-	// Example: 4
+	// Example: 5
 	Protocol int `json:"protocol"`
 
 	// ReadyCheck This runner checks its host itself and sends `RunnerReady`. Without it the server clears `not_ready`.
@@ -8161,7 +8175,7 @@ type RunnerStart struct {
 	// Branch The branch of the task. The runner checks it out and deletes it with the workspace.
 	Branch *string `json:"branch,omitempty"`
 
-	// BranchPushed The branch is on the remote. While it is `false`, a branch of that name on the remote belongs to somebody else and the run fails.
+	// BranchPushed The task reported a successful push.
 	BranchPushed *bool `json:"branch_pushed,omitempty"`
 
 	// Brief The full text of the brief.
@@ -8195,6 +8209,9 @@ type RunnerStart struct {
 
 	// Model The model to start the program with. Empty for the default of the program.
 	Model string `json:"model"`
+
+	// PendingPushCommit A remote task branch must match this unresolved push exactly.
+	PendingPushCommit *string `json:"pending_push_commit,omitempty"`
 
 	// Push The runner pushes the branch after the step. Off for a step that only reads.
 	Push bool `json:"push"`

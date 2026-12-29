@@ -29,7 +29,10 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
-func TestMain(m *testing.M) { testutil.Main(m) }
+func TestMain(m *testing.M) {
+	runner.RunGitHook()
+	testutil.Main(m)
+}
 
 const (
 	testToken = "test-token-value"

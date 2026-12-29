@@ -155,6 +155,7 @@ type startedCall struct {
 
 // confirmCall is a call of Reports.Confirm.
 type confirmCall struct {
+	Intent           engine.PushIntent
 	RunnerID, TaskID uuid.UUID
 	Lease            int64
 	Effect           string
@@ -263,9 +264,9 @@ func (f *fakeReports) RunStarted(_ context.Context, id uuid.UUID, lease int64) e
 	return nil
 }
 
-func (f *fakeReports) Confirm(_ context.Context, runnerID, taskID uuid.UUID, lease int64, effect string) (bool, string, error) {
+func (f *fakeReports) Confirm(_ context.Context, runnerID, taskID uuid.UUID, lease int64, effect string, intent engine.PushIntent) (bool, string, error) {
 	select {
-	case f.confirms <- confirmCall{runnerID, taskID, lease, effect}:
+	case f.confirms <- confirmCall{intent, runnerID, taskID, lease, effect}:
 	default:
 	}
 	f.mu.Lock()
