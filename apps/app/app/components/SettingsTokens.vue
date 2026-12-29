@@ -55,56 +55,50 @@ async function revoke() {
 </script>
 
 <template>
-  <UiCard>
-    <UiCardHeader class="pr-16">
-      <h2 class="leading-none font-semibold">{{ t('settings.tokens.title') }}</h2>
-      <UiCardDescription>{{ t('settings.tokens.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent class="flex flex-col gap-4">
-      <ViewState :status="status" :error="tokens.error.value" shape="rows" @retry="tokens.refetch()">
-        <template v-if="tokens.data.value">
-          <ViewState
-            :status="tokens.data.value.length === 0 ? 'empty' : 'content'"
-            :empty-text="t('settings.tokens.empty')"
-          >
-            <ul :aria-label="t('settings.tokens.list')" class="flex flex-col gap-2">
-              <li v-for="item in tokens.data.value" :key="item.id" class="min-w-0">
-                <ListRow
-                  :title="item.name"
-                  :line="[
-                    t('settings.tokens.accessLine', { kind: t(`settings.tokens.kinds.${item.access}`) }),
-                    t('settings.tokens.created', { time: format.dateTime(item.created_at) }),
-                    t('settings.tokens.expires', { time: expires(item) }),
-                    t('settings.tokens.lastUsed', {
-                      time: item.last_used_at
-                        ? format.dateTime(item.last_used_at)
-                        : t('settings.tokens.neverUsed'),
-                    }),
-                  ]"
-                >
-                  <template #action>
-                    <UiButton
-                      variant="outline"
-                      size="sm"
-                      :aria-label="t('settings.tokens.revokeLabel', { name: item.name })"
-                      @click="revoking = item"
-                    >
-                      {{ t('settings.tokens.revoke') }}
-                    </UiButton>
-                  </template>
-                </ListRow>
-              </li>
-            </ul>
-          </ViewState>
-          <div>
-            <UiButton @click="creating = true">
-              <Plus />
-              {{ t('settings.tokens.new') }}
-            </UiButton>
-          </div>
-        </template>
-      </ViewState>
-    </UiCardContent>
+  <CustomSettingsCard :title="t('settings.tokens.title')" :description="t('settings.tokens.text')">
+    <ViewState :status="status" :error="tokens.error.value" shape="rows" @retry="tokens.refetch()">
+      <template v-if="tokens.data.value">
+        <ViewState
+          :status="tokens.data.value.length === 0 ? 'empty' : 'content'"
+          :empty-text="t('settings.tokens.empty')"
+        >
+          <ul :aria-label="t('settings.tokens.list')" class="flex flex-col gap-2">
+            <li v-for="item in tokens.data.value" :key="item.id" class="min-w-0">
+              <ListRow
+                :title="item.name"
+                :line="[
+                  t('settings.tokens.accessLine', { kind: t(`settings.tokens.kinds.${item.access}`) }),
+                  t('settings.tokens.created', { time: format.dateTime(item.created_at) }),
+                  t('settings.tokens.expires', { time: expires(item) }),
+                  t('settings.tokens.lastUsed', {
+                    time: item.last_used_at
+                      ? format.dateTime(item.last_used_at)
+                      : t('settings.tokens.neverUsed'),
+                  }),
+                ]"
+              >
+                <template #action>
+                  <UiButton
+                    variant="outline"
+                    size="sm"
+                    :aria-label="t('settings.tokens.revokeLabel', { name: item.name })"
+                    @click="revoking = item"
+                  >
+                    {{ t('settings.tokens.revoke') }}
+                  </UiButton>
+                </template>
+              </ListRow>
+            </li>
+          </ul>
+        </ViewState>
+        <div>
+          <UiButton @click="creating = true">
+            <Plus />
+            {{ t('settings.tokens.new') }}
+          </UiButton>
+        </div>
+      </template>
+    </ViewState>
     <ApiTokenDialog v-model:open="creating" @created="token = $event" />
     <TokenDialog
       v-model:open="tokenOpen"
@@ -121,5 +115,5 @@ async function revoke() {
       :busy="busy"
       @confirm="revoke"
     />
-  </UiCard>
+  </CustomSettingsCard>
 </template>

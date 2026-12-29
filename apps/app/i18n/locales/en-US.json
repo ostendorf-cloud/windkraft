@@ -2983,7 +2983,7 @@
       "slots": "Slots"
     },
     "settings": {
-      "text": "Choose who runs the orchestrator and what it may do. Every action is logged with its reason.",
+      "text": "Choose who runs the orchestrator. Every action is logged with its reason.",
       "mode": "Mode",
       "modeHint": "Choose \"Built in\" to let an agent of this installation answer the chat, or \"Outside session\" to let a session with the token work, which waits with windkraft orchestrator wait. With \"Off\" nothing runs, and a text on the start page becomes a task.",
       "saved": "Orchestrator saved",

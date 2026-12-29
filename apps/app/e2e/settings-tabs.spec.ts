@@ -206,6 +206,15 @@ test('typed input stays while another tab is open', async ({ page }) => {
   await expect(page.getByText('Limits saved')).toBeVisible()
 })
 
+test('opening Settings with the keyboard focuses the heading without outlining it', async ({ page }) => {
+  await page.goto('/en-US/projects')
+  await page.getByRole('button', { name: 'Account menu' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Settings' }).press('Enter')
+  const heading = page.getByRole('heading', { level: 1, name: 'Settings' })
+  await expect(heading).toBeFocused()
+  await expect(heading).toHaveCSS('outline-style', 'none')
+})
+
 test('the tabs work with the keyboard', async ({ page }) => {
   await page.goto('/en-US/settings')
   await loaded(page)

@@ -2983,7 +2983,7 @@
       "slots": "Slots"
     },
     "settings": {
-      "text": "Wähle, wer den Orchestrator ausführt und was er darf. Jede Aktion wird mit ihrem Grund protokolliert.",
+      "text": "Wähle, wer den Orchestrator ausführt. Jede Aktion wird mit ihrem Grund protokolliert.",
       "mode": "Modus",
       "modeHint": "Bei „Eingebaut“ beantwortet ein Agent dieser Installation den Chat. Bei „Externe Sitzung“ übernimmt das eine Sitzung, die das Token hat und mit windkraft orchestrator wait wartet. Bei „Aus“ läuft nichts, und ein Text auf der Startseite wird zu einer Aufgabe.",
       "saved": "Orchestrator gespeichert",

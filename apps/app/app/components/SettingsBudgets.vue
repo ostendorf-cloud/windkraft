@@ -91,92 +91,84 @@ async function save() {
 </script>
 
 <template>
-  <UiCard>
-    <UiCardHeader class="pr-16">
-      <h2 class="leading-none font-semibold">{{ t('settings.budgets.title') }}</h2>
-      <UiCardDescription>{{ t('settings.budgets.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent>
-      <ViewState :status="status" :error="budgets.error.value" shape="form" @retry="budgets.refetch()">
-        <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
-          <UiAlert v-if="failure" variant="destructive" role="alert">
-            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-          </UiAlert>
-          <ViewState
-            :status="drafts.length === 0 ? 'empty' : 'content'"
-            :empty-text="t('settings.budgets.none')"
-          >
-            <ul class="flex flex-col gap-4">
-              <li v-for="(draft, index) in drafts" :key="index" class="flex flex-wrap items-start gap-3">
-                <div class="min-w-48 flex-1">
-                  <TextField
-                    v-model="draft.account"
-                    :label="t('settings.budgets.account')"
-                    mono
-                    :maxlength="60"
-                    :error="
-                      problems[index] === 'account' || problems[index] === 'duplicate'
-                        ? `settings.budgets.problem.${problems[index]}`
-                        : undefined
-                    "
-                    @update:model-value="edit"
-                  />
-                </div>
-                <div class="w-40">
-                  <TextField
-                    v-model="draft.daily"
-                    :label="t('settings.budgets.daily')"
-                    type="text"
-                    :error="
-                      problems[index] === 'daily' || problems[index] === 'none'
-                        ? `settings.budgets.problem.${problems[index]}`
-                        : undefined
-                    "
-                    @update:model-value="edit"
-                  />
-                </div>
-                <div class="w-40">
-                  <TextField
-                    v-model="draft.monthly"
-                    :label="t('settings.budgets.monthly')"
-                    type="text"
-                    :error="problems[index] === 'monthly' ? 'settings.budgets.problem.monthly' : undefined"
-                    @update:model-value="edit"
-                  />
-                </div>
-                <div class="flex flex-col gap-2 pt-7">
-                  <UiButton
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    :aria-label="
-                      t('settings.budgets.remove', { account: draft.account || String(index + 1) })
-                    "
-                    @click="remove(index)"
-                  >
-                    <Trash2 />
-                  </UiButton>
-                </div>
-                <p
-                  v-for="line in spentLines(draft.account)"
-                  :key="line.key"
-                  class="basis-full text-sm"
-                  :class="line.over ? 'text-destructive' : 'text-muted-foreground'"
+  <CustomSettingsCard :title="t('settings.budgets.title')" :description="t('settings.budgets.text')">
+    <ViewState :status="status" :error="budgets.error.value" shape="form" @retry="budgets.refetch()">
+      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+        <UiAlert v-if="failure" variant="destructive" role="alert">
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+        </UiAlert>
+        <ViewState
+          :status="drafts.length === 0 ? 'empty' : 'content'"
+          :empty-text="t('settings.budgets.none')"
+        >
+          <ul class="flex flex-col gap-4">
+            <li v-for="(draft, index) in drafts" :key="index" class="flex flex-wrap items-start gap-3">
+              <div class="min-w-48 flex-1">
+                <TextField
+                  v-model="draft.account"
+                  :label="t('settings.budgets.account')"
+                  mono
+                  :maxlength="60"
+                  :error="
+                    problems[index] === 'account' || problems[index] === 'duplicate'
+                      ? `settings.budgets.problem.${problems[index]}`
+                      : undefined
+                  "
+                  @update:model-value="edit"
+                />
+              </div>
+              <div class="w-40">
+                <TextField
+                  v-model="draft.daily"
+                  :label="t('settings.budgets.daily')"
+                  type="text"
+                  :error="
+                    problems[index] === 'daily' || problems[index] === 'none'
+                      ? `settings.budgets.problem.${problems[index]}`
+                      : undefined
+                  "
+                  @update:model-value="edit"
+                />
+              </div>
+              <div class="w-40">
+                <TextField
+                  v-model="draft.monthly"
+                  :label="t('settings.budgets.monthly')"
+                  type="text"
+                  :error="problems[index] === 'monthly' ? 'settings.budgets.problem.monthly' : undefined"
+                  @update:model-value="edit"
+                />
+              </div>
+              <div class="flex flex-col gap-2 pt-7">
+                <UiButton
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  :aria-label="t('settings.budgets.remove', { account: draft.account || String(index + 1) })"
+                  @click="remove(index)"
                 >
-                  {{ line.text }}
-                </p>
-              </li>
-            </ul>
-          </ViewState>
-          <div class="flex flex-wrap gap-3">
-            <UiButton type="button" variant="outline" @click="add">
-              <Plus />
-              {{ t('settings.budgets.add') }}
-            </UiButton>
-            <UiButton type="submit" :disabled="busy">{{ t('settings.budgets.save') }}</UiButton>
-          </div>
-        </form>
-      </ViewState>
-    </UiCardContent>
-  </UiCard>
+                  <Trash2 />
+                </UiButton>
+              </div>
+              <p
+                v-for="line in spentLines(draft.account)"
+                :key="line.key"
+                class="basis-full text-sm"
+                :class="line.over ? 'text-destructive' : 'text-muted-foreground'"
+              >
+                {{ line.text }}
+              </p>
+            </li>
+          </ul>
+        </ViewState>
+        <div class="flex flex-wrap gap-3">
+          <UiButton type="button" variant="outline" @click="add">
+            <Plus />
+            {{ t('settings.budgets.add') }}
+          </UiButton>
+          <UiButton type="submit" :disabled="busy">{{ t('settings.budgets.save') }}</UiButton>
+        </div>
+      </form>
+    </ViewState>
+  </CustomSettingsCard>
 </template>

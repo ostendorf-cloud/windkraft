@@ -34,7 +34,7 @@ const cardLabels = computed(() => ({
 
 <template>
   <CustomSettingsPage
-    class="pt-1"
+    class="pt-1 [&_h1]:outline-none"
     data-testid="page-frame"
     :labels="labels"
     :groups="groups"

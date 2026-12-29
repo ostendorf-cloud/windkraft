@@ -69,32 +69,26 @@ async function save() {
 </script>
 
 <template>
-  <UiCard>
-    <UiCardHeader class="pr-16">
-      <h2 class="leading-none font-semibold">{{ t('settings.suggestions.title') }}</h2>
-      <UiCardDescription>{{ t('settings.suggestions.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent>
-      <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-        <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
-          <UiAlert v-if="failure" variant="destructive" role="alert">
-            <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
-          </UiAlert>
-          <SelectField
-            v-for="target in suggestionTargets"
-            :key="target"
-            v-model="choice[target]"
-            :label="t(`settings.suggestions.target.${target}.label`)"
-            :hint="t(`settings.suggestions.target.${target}.hint`)"
-            :options="optionsFor(target)"
-            :error="errors[`suggestion_projects.${target}`]"
-            @update:model-value="touched = true"
-          />
-          <div>
-            <UiButton type="submit" :disabled="busy">{{ t('settings.suggestions.save') }}</UiButton>
-          </div>
-        </form>
-      </ViewState>
-    </UiCardContent>
-  </UiCard>
+  <CustomSettingsCard :title="t('settings.suggestions.title')" :description="t('settings.suggestions.text')">
+    <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
+      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+        <UiAlert v-if="failure" variant="destructive" role="alert">
+          <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
+        </UiAlert>
+        <SelectField
+          v-for="target in suggestionTargets"
+          :key="target"
+          v-model="choice[target]"
+          :label="t(`settings.suggestions.target.${target}.label`)"
+          :hint="t(`settings.suggestions.target.${target}.hint`)"
+          :options="optionsFor(target)"
+          :error="errors[`suggestion_projects.${target}`]"
+          @update:model-value="touched = true"
+        />
+        <div>
+          <UiButton type="submit" :disabled="busy">{{ t('settings.suggestions.save') }}</UiButton>
+        </div>
+      </form>
+    </ViewState>
+  </CustomSettingsCard>
 </template>

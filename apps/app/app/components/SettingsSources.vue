@@ -88,70 +88,64 @@ async function remove() {
 </script>
 
 <template>
-  <UiCard>
-    <UiCardHeader class="pr-16">
-      <h2 class="leading-none font-semibold">{{ t('source.title') }}</h2>
-      <UiCardDescription>{{ t('source.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent class="flex flex-col gap-4">
+  <CustomSettingsCard :title="t('source.title')" :description="t('source.text')">
+    <ViewState
+      :status="status"
+      :error="sources.query.error.value"
+      shape="rows"
+      @retry="sources.query.refetch()"
+    >
       <ViewState
-        :status="status"
-        :error="sources.query.error.value"
-        shape="rows"
-        @retry="sources.query.refetch()"
+        :status="noKinds || sources.items.value.length === 0 ? 'empty' : 'content'"
+        :empty-text="t(noKinds ? 'source.noKinds' : 'source.empty')"
       >
-        <ViewState
-          :status="noKinds || sources.items.value.length === 0 ? 'empty' : 'content'"
-          :empty-text="t(noKinds ? 'source.noKinds' : 'source.empty')"
-        >
-          <ul :aria-label="t('source.list')" class="flex flex-col gap-2">
-            <li v-for="item in sources.items.value" :key="item.id" class="min-w-0">
-              <ListRow
-                :title="item.name"
-                :line="[
-                  `${t(`source.kind.${item.kind}`)} ${target(item)}`,
-                  `${t('source.field.project')}: ${projectNames.get(item.project_id) ?? item.project_id}`,
-                  `${t('source.rule.title')}: ${rule(item)}`,
-                ]"
-              >
-                <template v-if="!item.enabled" #badges>
-                  <UiBadge variant="outline">{{ t('source.off') }}</UiBadge>
-                </template>
-                <template #action>
-                  <UiButton
-                    variant="outline"
-                    size="sm"
-                    :aria-label="t('source.editLabel', { name: item.name })"
-                    @click="openEdit(item, $event.currentTarget as HTMLElement)"
+        <ul :aria-label="t('source.list')" class="flex flex-col gap-2">
+          <li v-for="item in sources.items.value" :key="item.id" class="min-w-0">
+            <ListRow
+              :title="item.name"
+              :line="[
+                `${t(`source.kind.${item.kind}`)} ${target(item)}`,
+                `${t('source.field.project')}: ${projectNames.get(item.project_id) ?? item.project_id}`,
+                `${t('source.rule.title')}: ${rule(item)}`,
+              ]"
+            >
+              <template v-if="!item.enabled" #badges>
+                <UiBadge variant="outline">{{ t('source.off') }}</UiBadge>
+              </template>
+              <template #action>
+                <UiButton
+                  variant="outline"
+                  size="sm"
+                  :aria-label="t('source.editLabel', { name: item.name })"
+                  @click="openEdit(item, $event.currentTarget as HTMLElement)"
+                >
+                  {{ t('source.edit.open') }}
+                </UiButton>
+              </template>
+              <template #menu>
+                <RowMenu v-slot="{ choose }" :name="item.name">
+                  <UiDropdownMenuItem @select="toggle(item)">
+                    {{ item.enabled ? t('source.switchOff') : t('source.switchOn') }}
+                  </UiDropdownMenuItem>
+                  <UiDropdownMenuItem
+                    variant="destructive"
+                    @select="choose((button) => askRemove(item, button))"
                   >
-                    {{ t('source.edit.open') }}
-                  </UiButton>
-                </template>
-                <template #menu>
-                  <RowMenu v-slot="{ choose }" :name="item.name">
-                    <UiDropdownMenuItem @select="toggle(item)">
-                      {{ item.enabled ? t('source.switchOff') : t('source.switchOn') }}
-                    </UiDropdownMenuItem>
-                    <UiDropdownMenuItem
-                      variant="destructive"
-                      @select="choose((button) => askRemove(item, button))"
-                    >
-                      {{ t('source.remove') }}
-                    </UiDropdownMenuItem>
-                  </RowMenu>
-                </template>
-              </ListRow>
-            </li>
-          </ul>
-        </ViewState>
-        <div v-if="sources.availableKinds.value.length > 0">
-          <UiButton @click="openCreate">
-            <Plus />
-            {{ t('source.new') }}
-          </UiButton>
-        </div>
+                    {{ t('source.remove') }}
+                  </UiDropdownMenuItem>
+                </RowMenu>
+              </template>
+            </ListRow>
+          </li>
+        </ul>
       </ViewState>
-    </UiCardContent>
+      <div v-if="sources.availableKinds.value.length > 0">
+        <UiButton @click="openCreate">
+          <Plus />
+          {{ t('source.new') }}
+        </UiButton>
+      </div>
+    </ViewState>
     <SourceDialog v-model:open="dialogOpen" :source="editing" :kinds="sources.availableKinds.value" />
     <ConfirmDialog
       v-model:open="removeOpen"
@@ -162,5 +156,5 @@ async function remove() {
       :busy="busy"
       @confirm="remove"
     />
-  </UiCard>
+  </CustomSettingsCard>
 </template>

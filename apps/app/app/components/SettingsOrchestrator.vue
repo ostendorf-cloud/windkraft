@@ -83,89 +83,83 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
 </script>
 
 <template>
-  <UiCard>
-    <UiCardHeader class="pr-16">
-      <h2 class="leading-none font-semibold">{{ t('orchestrator.name') }}</h2>
-      <UiCardDescription>{{ t('orchestrator.settings.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent class="flex flex-col gap-6">
-      <ViewState
-        :status="status"
-        :error="orchestrator.error.value"
-        shape="form"
-        @retry="orchestrator.refetch()"
-      >
-        <div v-if="orchestrator.data.value" class="flex flex-col gap-6">
-          <SelectField
-            v-model="mode"
-            :label="t('orchestrator.settings.mode')"
-            :hint="t('orchestrator.settings.modeHint')"
-            :options="modeOptions"
+  <CustomSettingsCard :title="t('orchestrator.name')" :description="t('orchestrator.settings.text')">
+    <ViewState
+      :status="status"
+      :error="orchestrator.error.value"
+      shape="form"
+      @retry="orchestrator.refetch()"
+    >
+      <div v-if="orchestrator.data.value" class="flex flex-col gap-6">
+        <SelectField
+          v-model="mode"
+          :label="t('orchestrator.settings.mode')"
+          :hint="t('orchestrator.settings.modeHint')"
+          :options="modeOptions"
+        />
+
+        <SettingsOrchestratorModels :orchestrator="orchestrator.data.value" />
+        <SettingsOrchestratorRules />
+
+        <form novalidate class="flex flex-col items-start gap-3" @submit.prevent="saveMinutes">
+          <TextField
+            v-model="minutes"
+            type="number"
+            :min="5"
+            :max="10080"
+            :label="t('orchestrator.settings.noReaction')"
+            :hint="t('orchestrator.settings.noReactionHint')"
+            :error="minutesError"
+            @update:model-value="touched = true"
           />
+          <UiButton type="submit" variant="outline" size="sm" :disabled="busy">
+            {{ t('orchestrator.settings.noReactionSave') }}
+          </UiButton>
+        </form>
 
-          <SettingsOrchestratorModels :orchestrator="orchestrator.data.value" />
-          <SettingsOrchestratorRules />
-
-          <form novalidate class="flex flex-col items-start gap-3" @submit.prevent="saveMinutes">
-            <TextField
-              v-model="minutes"
-              type="number"
-              :min="5"
-              :max="10080"
-              :label="t('orchestrator.settings.noReaction')"
-              :hint="t('orchestrator.settings.noReactionHint')"
-              :error="minutesError"
-              @update:model-value="touched = true"
-            />
-            <UiButton type="submit" variant="outline" size="sm" :disabled="busy">
-              {{ t('orchestrator.settings.noReactionSave') }}
-            </UiButton>
-          </form>
-
-          <section class="flex flex-col gap-3" :aria-label="t('orchestrator.settings.token.title')">
-            <h3 class="text-sm font-semibold">{{ t('orchestrator.settings.token.title') }}</h3>
-            <p class="text-sm text-muted-foreground">{{ t('orchestrator.settings.token.text') }}</p>
-            <dl
-              v-if="orchestrator.data.value.token"
-              class="grid grid-cols-[auto_1fr] gap-x-3 text-sm text-muted-foreground"
-            >
-              <dt>{{ t('settings.tokens.created') }}</dt>
-              <dd class="min-w-0 wrap-anywhere">
-                {{ format.dateTime(orchestrator.data.value.token.created_at) }} ·
-                {{ orchestrator.data.value.token.created_by }}
-              </dd>
-              <dt>{{ t('settings.tokens.lastUsed') }}</dt>
-              <dd>
-                {{
-                  orchestrator.data.value.token.last_used_at
-                    ? format.dateTime(orchestrator.data.value.token.last_used_at)
-                    : t('settings.tokens.neverUsed')
-                }}
-              </dd>
-            </dl>
-            <p v-else class="text-sm">{{ t('orchestrator.settings.token.none') }}</p>
-            <div class="flex flex-wrap gap-2">
-              <template v-if="orchestrator.data.value.token">
-                <UiButton variant="outline" :disabled="busy" @click="replacing = true">
-                  {{ t('orchestrator.settings.token.replace') }}
-                </UiButton>
-                <UiButton variant="outline" :disabled="busy" @click="revoking = true">
-                  {{ t('orchestrator.settings.token.revoke') }}
-                </UiButton>
-              </template>
-              <UiButton v-else :disabled="busy" @click="createToken">
-                {{ t('orchestrator.settings.token.create') }}
-              </UiButton>
-            </div>
-          </section>
-          <NuxtLink
-            :to="localePath('/orchestrator')"
-            class="text-sm text-primary underline underline-offset-4"
-            >{{ t('orchestrator.settings.log') }}</NuxtLink
+        <section class="flex flex-col gap-3" :aria-label="t('orchestrator.settings.token.title')">
+          <h3 class="text-sm font-semibold">{{ t('orchestrator.settings.token.title') }}</h3>
+          <p class="text-sm text-muted-foreground">{{ t('orchestrator.settings.token.text') }}</p>
+          <dl
+            v-if="orchestrator.data.value.token"
+            class="grid grid-cols-[auto_1fr] gap-x-3 text-sm text-muted-foreground"
           >
-        </div>
-      </ViewState>
-    </UiCardContent>
+            <dt>{{ t('settings.tokens.created') }}</dt>
+            <dd class="min-w-0 wrap-anywhere">
+              {{ format.dateTime(orchestrator.data.value.token.created_at) }} ·
+              {{ orchestrator.data.value.token.created_by }}
+            </dd>
+            <dt>{{ t('settings.tokens.lastUsed') }}</dt>
+            <dd>
+              {{
+                orchestrator.data.value.token.last_used_at
+                  ? format.dateTime(orchestrator.data.value.token.last_used_at)
+                  : t('settings.tokens.neverUsed')
+              }}
+            </dd>
+          </dl>
+          <p v-else class="text-sm">{{ t('orchestrator.settings.token.none') }}</p>
+          <div class="flex flex-wrap gap-2">
+            <template v-if="orchestrator.data.value.token">
+              <UiButton variant="outline" :disabled="busy" @click="replacing = true">
+                {{ t('orchestrator.settings.token.replace') }}
+              </UiButton>
+              <UiButton variant="outline" :disabled="busy" @click="revoking = true">
+                {{ t('orchestrator.settings.token.revoke') }}
+              </UiButton>
+            </template>
+            <UiButton v-else :disabled="busy" @click="createToken">
+              {{ t('orchestrator.settings.token.create') }}
+            </UiButton>
+          </div>
+        </section>
+        <NuxtLink
+          :to="localePath('/orchestrator')"
+          class="text-sm text-primary underline underline-offset-4"
+          >{{ t('orchestrator.settings.log') }}</NuxtLink
+        >
+      </div>
+    </ViewState>
     <TokenDialog
       v-model:open="tokenOpen"
       :token="token"
@@ -190,5 +184,5 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
       :busy="busy"
       @confirm="revoke"
     />
-  </UiCard>
+  </CustomSettingsCard>
 </template>

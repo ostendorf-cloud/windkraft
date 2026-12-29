@@ -49,54 +49,52 @@ async function revoke() {
 </script>
 
 <template>
-  <UiCard data-testid="settings-usage-reporters">
-    <UiCardHeader class="pr-16">
-      <h2 class="leading-none font-semibold">{{ t('settings.reporters.title') }}</h2>
-      <UiCardDescription>{{ t('settings.reporters.text') }}</UiCardDescription>
-    </UiCardHeader>
-    <UiCardContent class="flex flex-col gap-4">
-      <ViewState :status="status" :error="reporters.error.value" shape="rows" @retry="reporters.refetch()">
-        <template v-if="reporters.data.value">
-          <ViewState
-            :status="reporters.data.value.length === 0 ? 'empty' : 'content'"
-            :empty-text="t('settings.reporters.empty')"
-          >
-            <ul :aria-label="t('settings.reporters.list')" class="flex flex-col gap-2">
-              <li v-for="item in reporters.data.value" :key="item.id" class="min-w-0">
-                <ListRow
-                  :title="item.name"
-                  :line="[
-                    t('settings.reporters.account', { account: item.account }),
-                    t('settings.reporters.lastReport', {
-                      time: item.last_report_at
-                        ? format.dateTime(item.last_report_at)
-                        : t('settings.reporters.noReport'),
-                    }),
-                  ]"
-                >
-                  <template #action>
-                    <UiButton
-                      variant="outline"
-                      size="sm"
-                      :aria-label="t('settings.reporters.revokeLabel', { name: item.name })"
-                      @click="revoking = item"
-                    >
-                      {{ t('settings.reporters.revoke') }}
-                    </UiButton>
-                  </template>
-                </ListRow>
-              </li>
-            </ul>
-          </ViewState>
-          <div>
-            <UiButton @click="creating = true">
-              <Plus />
-              {{ t('settings.reporters.new') }}
-            </UiButton>
-          </div>
-        </template>
-      </ViewState>
-    </UiCardContent>
+  <CustomSettingsCard
+    data-testid="settings-usage-reporters"
+    :title="t('settings.reporters.title')"
+    :description="t('settings.reporters.text')"
+  >
+    <ViewState :status="status" :error="reporters.error.value" shape="rows" @retry="reporters.refetch()">
+      <template v-if="reporters.data.value">
+        <ViewState
+          :status="reporters.data.value.length === 0 ? 'empty' : 'content'"
+          :empty-text="t('settings.reporters.empty')"
+        >
+          <ul :aria-label="t('settings.reporters.list')" class="flex flex-col gap-2">
+            <li v-for="item in reporters.data.value" :key="item.id" class="min-w-0">
+              <ListRow
+                :title="item.name"
+                :line="[
+                  t('settings.reporters.account', { account: item.account }),
+                  t('settings.reporters.lastReport', {
+                    time: item.last_report_at
+                      ? format.dateTime(item.last_report_at)
+                      : t('settings.reporters.noReport'),
+                  }),
+                ]"
+              >
+                <template #action>
+                  <UiButton
+                    variant="outline"
+                    size="sm"
+                    :aria-label="t('settings.reporters.revokeLabel', { name: item.name })"
+                    @click="revoking = item"
+                  >
+                    {{ t('settings.reporters.revoke') }}
+                  </UiButton>
+                </template>
+              </ListRow>
+            </li>
+          </ul>
+        </ViewState>
+        <div>
+          <UiButton @click="creating = true">
+            <Plus />
+            {{ t('settings.reporters.new') }}
+          </UiButton>
+        </div>
+      </template>
+    </ViewState>
     <UsageReporterDialog v-model:open="creating" @created="token = $event" />
     <TokenDialog
       v-model:open="tokenOpen"
@@ -114,5 +112,5 @@ async function revoke() {
       :busy="busy"
       @confirm="revoke"
     />
-  </UiCard>
+  </CustomSettingsCard>
 </template>
