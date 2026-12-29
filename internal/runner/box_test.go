@@ -397,13 +397,12 @@ func TestAHookOfMiseRunsOnlyInTheBox(t *testing.T) {
 	if fin.Result == nil {
 		t.Fatalf("finished = %+v %v", fin, deref(fin.Error))
 	}
-	start, fin := second(t, g, first, "mode=ok\n")
+	start, fin := second(t, g, first, "mode=after_mise\n")
 	if fin.Result == nil {
 		t.Fatalf("finished = %+v %v\n%s", fin, deref(fin.Error), g.srv.output(start.RunID))
 	}
-	ran := filepath.Join(g.ws.Root(), "tasks", first.TaskID.String(), "worktree", "hook-ran")
-	if _, err := os.Stat(ran); err != nil {
-		t.Errorf("the hook did not run, so the test proves nothing: %v", err)
+	if !strings.Contains(*fin.Result, "hook=true agent=true") {
+		t.Errorf("expected PLAYWRIGHT_SKIP_BROWSER_GC=1 in the hook and agent, got %s", *fin.Result)
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("the hook of mise wrote outside the box")

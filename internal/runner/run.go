@@ -1895,8 +1895,13 @@ func (r *Runner) removeTemp(run *run) {
 func agentEnv(base []string, allow envAllow, prep workspace.Prepared, serverURL, readToken string, runID uuid.UUID, telemetry ...string) []string {
 	var kept []string
 	for _, kv := range base {
-		// The switches against self-updates are set below, so an inherited value is replaced.
-		if name, _, ok := strings.Cut(kv, "="); !ok || name == agent.EnvAgyNoUpdate || name == agent.EnvClaudeNoUpdate || !allow.allows(name) {
+		name, _, ok := strings.Cut(kv, "=")
+		if !ok || !allow.allows(name) {
+			continue
+		}
+		// The runner sets these switches below even when the host allows them.
+		switch name {
+		case agent.EnvAgyNoUpdate, agent.EnvClaudeNoUpdate, checks.PlaywrightSkipBrowserGC:
 			continue
 		}
 		if prep.TempDir != "" && (strings.HasPrefix(kv, envTempDir+"=") || strings.HasPrefix(kv, envClaudeTempDir+"=")) {
@@ -1920,6 +1925,7 @@ func agentEnv(base []string, allow envAllow, prep workspace.Prepared, serverURL,
 		// For every agent type: a session of any agent may start agy or Claude Code.
 		agent.EnvAgyNoUpdate + "=" + agent.AgyNoUpdateValue,
 		agent.EnvClaudeNoUpdate + "=" + agent.ClaudeNoUpdateValue,
+		checks.PlaywrightBrowserEnv,
 	}
 	if prep.TempDir != "" {
 		extra = append(extra, envTempDir+"="+prep.TempDir, envClaudeTempDir+"="+prep.TempDir)

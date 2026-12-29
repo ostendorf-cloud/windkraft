@@ -1880,3 +1880,15 @@ func TestMergeThatFailedButHappenedIsOKAfterALook(t *testing.T) {
 		t.Fatalf("got %+v after %d confirmations", res, asked)
 	}
 }
+
+func TestOSExecTimeoutKeepsPlaywrightBrowsersForMise(t *testing.T) {
+	dir := t.TempDir()
+	testutil.InstallTool(t, testutil.BuildTool(t, "fakemise"), dir, "mise")
+	t.Setenv("PATH", dir)
+	t.Setenv("PLAYWRIGHT_SKIP_BROWSER_GC", "0")
+	run := checks.OSExecTimeout(dir, time.Minute)
+	out, err := run(t.Context(), "mise", "-C", dir, "install")
+	if err != nil || out.ExitCode != 0 || out.Stdout != "1" {
+		t.Fatalf("mise install = %+v, %v, want 1 on stdout", out, err)
+	}
+}
