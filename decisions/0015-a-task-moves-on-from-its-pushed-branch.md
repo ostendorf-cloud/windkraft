@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 0027-recover-an-unreported-push
 date: 2026-12-22
 ---
 
