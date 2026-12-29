@@ -6,8 +6,10 @@ package e2e
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -41,6 +43,26 @@ func TestAUsageReviewFromTheRequestToATask(t *testing.T) {
 	w.exec(`UPDATE runs SET usage_requests = 1, usage_costed_requests = 1, usage_input_tokens = 1000, usage_output_tokens = 100,
 		usage_cache_read_tokens = 0, usage_cache_creation_tokens = 0, usage_cost_micros = 1000 WHERE ended_at IS NOT NULL`)
 
+	// A known missing plugin crosses the threshold on the tenth run.
+	now := w.clock.Now()
+	summaryPath := "/usage/summary?from=" + now.AddDate(0, 0, -7).UTC().Format(time.RFC3339) + "&to=" + now.UTC().Format(time.RFC3339)
+	seed := func(first, last int) {
+		t.Helper()
+		w.exec(`INSERT INTO runs (session_id,attempt,state,started_at,ended_at,account,plugins,reading_stats)
+ SELECT (SELECT id FROM sessions WHERE task_id=$1 ORDER BY id LIMIT 1),n,'succeeded',$2,$2,'personal','[]',
+ '{"expected":["example@market"],"available":[],"missing":["example@market"]}'
+ FROM generate_series($3::int,$4::int) n`, created.Id, now.AddDate(0, 0, -1), first, last)
+	}
+	seed(2, 10)
+	if got := get[gen.UsageSummary](w, summaryPath); len(got.Notices) != 0 {
+		t.Fatalf("sparse %+v", got.Notices)
+	}
+	seed(11, 11)
+	page := get[gen.UsageSummary](w, summaryPath)
+	if len(page.Notices) != 1 || page.Notices[0].Affected != 10 {
+		t.Fatalf("page %+v", page.Notices)
+	}
+
 	asked := post[gen.UsageReview](w, "/usage/reviews", map[string]any{}, http.StatusCreated)
 	path := "/usage/reviews/" + asked.Id.String()
 	var review gen.UsageReview
@@ -51,7 +73,7 @@ func TestAUsageReviewFromTheRequestToATask(t *testing.T) {
 	if review.FailureDetail != nil {
 		t.Errorf("review failure: %s", *review.FailureDetail)
 	}
-	if review.Numbers == nil || review.Numbers.Summary == nil || review.Numbers.Summary.Runs != 2 {
+	if review.Numbers == nil || review.Numbers.Summary == nil || review.Numbers.Summary.Runs != 12 || !reflect.DeepEqual(review.Numbers.Summary.Notices, page.Notices) {
 		t.Errorf("missing completion costs: %+v", review.Numbers)
 	}
 	if review.State != gen.ReviewDone || len(review.Findings) != 1 || review.Usage.Runs != 1 || review.SessionId == nil {
