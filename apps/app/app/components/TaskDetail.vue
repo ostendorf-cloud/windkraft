@@ -61,6 +61,9 @@ const terminalLink = computed(() => {
 
 const closeTo = computed(() => ({ path: route.path, query: { ...route.query, task: undefined } }))
 const editing = ref(false)
+watch(id, () => {
+  editing.value = false
+})
 // The comment a round links to.
 const revealed = ref<{ id: string } | null>(null)
 watch(id, () => (revealed.value = null))
@@ -512,7 +515,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         <UiSeparator />
         <TaskComments :task-id="task.id" :level="variant === 'page' ? 'h2' : 'h3'" :reveal="revealed" />
 
-        <EditTaskDialog v-model:open="editing" :task="task" @saved="edited" />
+        <EditTaskDialog :key="`edit-${task.id}`" v-model:open="editing" :task="task" @saved="edited" />
       </template>
     </ViewState>
   </section>

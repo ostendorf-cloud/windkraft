@@ -219,3 +219,82 @@ test.describe('a concept task', () => {
     expect(task.description_locked).toBe(false)
   })
 })
+
+for (const saving of [false, true]) {
+  test(`Back isolates the task editor with a ${saving ? 'pending save' : 'draft'}`, async ({ page }) => {
+    const project = unique('history')
+    const first = unique('First')
+    const second = unique('Second')
+    await createProject(page, project)
+    await createTask(page, project, first)
+    await createTask(page, project, second)
+    const select = async (title: string) => {
+      await page.getByRole('link', { name: new RegExp(title) }).click()
+      await expect(page.getByRole('heading', { name: title })).toBeVisible()
+      return new URL(page.url()).searchParams.get('task')
+    }
+    const a = await select(first)
+    const b = await select(second)
+    const edit = page.getByRole('button', { name: 'Edit the task' })
+    const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await edit.click()
+    const draft = unique('Changed')
+    await dialog.getByLabel('Title').fill(draft)
+    await dialog.getByLabel('Branch').fill('')
+    const url = (id: string | null) => `${process.env.E2E_API_URL}/v1/tasks/${id}`
+    const gate = Promise.withResolvers<boolean>()
+    if (saving) {
+      await page.route(url(b), async (route) => {
+        if (route.request().method() === 'PATCH') await gate.promise
+        await route.continue()
+      })
+      const patch = page.waitForRequest((r) => r.method() === 'PATCH')
+      await dialog.getByRole('button', { name: 'Save' }).click()
+      expect((await patch).url()).toBe(url(b))
+    }
+    await page.goBack()
+    await expect(page.getByRole('heading', { name: first })).toBeVisible()
+    await expect(dialog).toBeHidden()
+    await edit.click()
+    await expect(dialog.getByLabel('Title')).toHaveValue(first)
+    if (saving) {
+      const response = page.waitForResponse((r) => r.request().method() === 'PATCH')
+      gate.resolve(true)
+      expect((await response).ok()).toBe(true)
+    }
+    expect(await (await page.request.get(url(a))).json()).toMatchObject({ title: first })
+    expect(await (await page.request.get(url(b))).json()).toMatchObject({ title: saving ? draft : second })
+    await expect(dialog.getByLabel('Title')).toHaveValue(first)
+  })
+}
+
+test('two task editors preserve unrelated edits after reload', async ({ page, context }) => {
+  const project = unique('tabs')
+  const title = unique('Initial')
+  await createProject(page, project)
+  await createTask(page, project, title)
+  await page.getByRole('link', { name: new RegExp(title) }).click()
+  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  const other = await context.newPage()
+  await other.goto(page.url())
+  for (const tab of [page, other]) await tab.getByRole('button', { name: 'Edit the task' }).click()
+  const changed = unique('Revised')
+  const description = unique('Details')
+  for (const [tab, field, value] of [
+    [page, 'Title', changed],
+    [other, 'Description', description],
+  ] as const) {
+    const dialog = tab.getByRole('dialog', { name: 'Edit task' })
+    await dialog.getByLabel(field).fill(value)
+    await dialog.getByRole('button', { name: 'Save' }).click()
+    await expect(dialog).toBeHidden()
+  }
+  const id = new URL(page.url()).searchParams.get('task')
+  expect(await (await page.request.get(`${process.env.E2E_API_URL}/v1/tasks/${id}`)).json()).toMatchObject({
+    title: changed,
+    description,
+  })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: changed })).toBeVisible()
+  await expect(page.getByText(description, { exact: true })).toBeVisible()
+})
