@@ -15,12 +15,32 @@ const route = useRoute()
 const router = useRouter()
 
 // Without a project in the URL the board shows the first project.
-const projectId = computed(() => chosen.value ?? projects.items.value[0]?.id ?? null)
+const projectId = computed(() => {
+  const id = chosen.value
+  if (!id) return projects.items.value[0]?.id ?? null
+  return projects.items.value.some((project) => project.id === id) ? id : null
+})
 const projectModel = computed({
   get: () => projectId.value ?? '',
   // A release belongs to a project, so both change in one step.
   set: (value: string) =>
     void router.replace({ query: { ...route.query, project: value || undefined, release: undefined } }),
+})
+// A missing project may still turn up on a later page. Keep the board disabled
+// until the replacement URL also drops the old project's release.
+watchEffect(() => {
+  const { query, items } = projects
+  const first = items.value[0]
+  if (
+    chosen.value &&
+    !projectId.value &&
+    first &&
+    query.status.value === 'success' &&
+    query.asyncStatus.value === 'idle' &&
+    !query.hasNextPage.value
+  ) {
+    projectModel.value = first.id
+  }
 })
 const projectOptions = computed(() => projects.items.value.map((p) => ({ value: p.id, label: p.name })))
 
@@ -62,6 +82,7 @@ const emptyText = computed(() =>
 
 const status = computed<ViewStatus>(() => {
   if (projectStatus.value !== 'content') return projectStatus.value
+  if (!projectId.value) return projects.query.error.value ? 'error' : 'loading'
   return boardStatus.value === 'empty' ? 'empty' : boardStatus.value
 })
 const error = computed(() => projects.query.error.value ?? board.error.value)
@@ -73,7 +94,7 @@ function columnTitle(column: Schemas['BoardColumn']): string {
 
 function retry() {
   void projects.query.refetch()
-  void board.refetch()
+  if (projectId.value) void board.refetch()
 }
 </script>
 
