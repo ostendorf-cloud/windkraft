@@ -13,6 +13,7 @@
 !api/spec.go
 !build/*/static-server.yaml
 !packages
+!scripts/refresh_landing_activity.py
 **/.env*
 **/dist
 **/e2e

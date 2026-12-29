@@ -4,6 +4,7 @@
 # build platform and copied into the image of every target platform.
 FROM --platform=$BUILDPLATFORM node:26.15.0-alpine3.25@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS site
 
+RUN apk add --no-cache python3
 RUN npm install --global pnpm@12.29.0
 
 WORKDIR /src
@@ -15,6 +16,7 @@ COPY packages/api-client/package.json packages/api-client/package.json
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter @windkraft/landing...
 
 COPY apps/landing ./apps/landing
+COPY scripts/refresh_landing_activity.py ./scripts/
 # The site is built once. Every address and the base path are placeholders of static-server,
 # which writes the real values into the files when the container starts
 # (STATIC_SERVER_PUBLIC_URL and the variables of build/landing/static-server.yaml).
@@ -29,7 +31,8 @@ ENV WINDKRAFT_LANDING_URL=https://__ss_origin__.invalid/__ss_base__ \
 # Refresh the activity snapshot for each release build. Local image builds have no owner.
 ARG VERSION=dev
 ARG ACTIVITY_OWNER
-RUN node apps/landing/scripts/refresh-activity.ts "$ACTIVITY_OWNER"
+RUN python3 scripts/refresh_landing_activity.py --owner "$ACTIVITY_OWNER" \
+    --output apps/landing/.tmp/activity.json
 # The result is in apps/landing/.output/public.
 RUN pnpm --filter @windkraft/landing exec nuxt generate
 
