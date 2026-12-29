@@ -169,6 +169,21 @@ func TestAConfirmedPushThatDidNotHappenIsForgotten(t *testing.T) {
 	}
 }
 
+func TestLostConfirmationAnswerKeepsTheOwnedBranchUsable(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	task, start := e.running(project.Id)
+	e.exec("UPDATE tasks SET branch_pushed = true WHERE id = $1", task.Id)
+	e.confirmPush(runner, start)
+	if err := e.run(engine.RunFinished{Error: ptr("confirmation timed out"), FailedPush: pushIntent(start).Commit}, start.RunID); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if next := e.hub.lastStart(t); next.RunID == start.RunID || !next.BranchPushed || next.PendingPushCommit != "" {
+		t.Fatalf("next run after a lost reply: %+v", next)
+	}
+}
+
 func TestAConfirmedPushOfALostRunnerIsKeptUntilARename(t *testing.T) {
 	t.Parallel()
 	e, project, runner := reportsEnv(t)

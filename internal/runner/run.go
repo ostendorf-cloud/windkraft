@@ -586,6 +586,10 @@ func (r *Runner) finishRecovered(ctx context.Context, run *run, ref workspace.Ru
 		msg += "; " + rerr.Error()
 	}
 	meta, haveMeta := readRunMeta(run.log, ref.Dir)
+	if meta.PushState == nil {
+		// Earlier runners kept the prepared tip only in the task metadata.
+		meta.PushState = &pushState{Expected: r.o.Workspace.RecordedTip(ref.TaskID, run.branch)}
+	}
 	run.lease = meta.Lease
 	run.mu.Lock()
 	run.meta = meta // the final frame says what the run started with
@@ -983,7 +987,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 			run.startHead = head
 		}
 		run.meta.StartHead = run.startHead
-		run.meta.PushState.Expected = prep.RemoteTip
+		run.meta.PushState = &pushState{Expected: prep.RemoteTip}
 		run.pushURL = prep.PushURL
 		if prep.RemoteTip != "" && prep.RemoteTip == f.PendingPushCommit {
 			run.meta.PushState.Verified = prep.RemoteTip
@@ -1305,7 +1309,7 @@ func (r *Runner) launch(ctx context.Context, run *run, f *wire.Start, adapter ag
 	defer r.endLeftovers(run.log, run.id)
 	defer run.flushOutput() // the agent ended, and with it its output
 	if f.InitiativeID == uuid.Nil {
-		dir, stop, err := r.servePushes(ctx, run, f, inBox)
+		dir, stop, err := r.servePushes(ctx, run, f, inBox, tmp, prep.TempDir)
 		if err != nil {
 			return outcome{}, nil, fmt.Errorf("prepare Git hooks: %w", err)
 		}

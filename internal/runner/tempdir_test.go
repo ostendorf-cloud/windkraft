@@ -24,12 +24,12 @@ func tempDirOf(g *rig, runID uuid.UUID) string {
 	return filepath.Join(g.ws.Root(), "tmp", id[len(id)-12:])
 }
 
-// checkTempDir asserts that the agent saw its own empty folder and that the folder is gone.
+// checkTempDir asserts that the agent saw only its own hooks and socket and that the folder is gone.
 func checkTempDir(t *testing.T, g *rig, runID uuid.UUID) {
 	t.Helper()
 	dir := tempDirOf(g, runID)
 	out := g.srv.output(runID)
-	for _, want := range []string{"tmpdir=" + dir, "claude-tmpdir=" + dir, "tmpdir-exists=true", "tmpdir-entries=0"} {
+	for _, want := range []string{"tmpdir=" + dir, "claude-tmpdir=" + dir, "tmpdir-exists=true", "tmpdir-entries=hooks,push"} {
 		if !strings.Contains(out, want+"\r\n") {
 			t.Errorf("the output lacks %q:\n%s", want, out)
 		}

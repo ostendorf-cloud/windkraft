@@ -14,12 +14,32 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
-type proposal struct{ Destination, Updates string }
+type proposal struct {
+	Destination, Updates string
+	GitPID               int
+	PreviousActive       bool
+}
+
+// Git keeps running after pre-push exits. Check its PID here, in the same
+// PID namespace as the previous Git process, while the listener serializes hooks.
+func gitActive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return true
+	}
+	defer func() { _ = process.Release() }()
+	err = process.Signal(syscall.Signal(0))
+	return !errors.Is(err, os.ErrProcessDone) && !errors.Is(err, syscall.ESRCH)
+}
 
 // RunGitHook handles the private invocation of this executable inside the agent environment.
 func RunGitHook() {
@@ -65,23 +85,32 @@ func forwardPush(socket string, args []string) error {
 	if err := conn.SetDeadline(time.Now().Add(time.Minute)); err != nil {
 		return err
 	}
-	if err := json.NewEncoder(conn).Encode(proposal{args[1], string(data)}); err != nil {
+	decoder := json.NewDecoder(conn)
+	var previous int
+	if err := decoder.Decode(&previous); err != nil {
 		return err
 	}
-	var ok bool
-	if err := json.NewDecoder(conn).Decode(&ok); err != nil || !ok {
+	p := proposal{Destination: args[1], Updates: string(data), GitPID: os.Getppid(), PreviousActive: gitActive(previous)}
+	if err := json.NewEncoder(conn).Encode(p); err != nil {
+		return err
+	}
+	var reason string
+	if err := decoder.Decode(&reason); err != nil {
 		return errors.New("runner did not confirm the push")
+	}
+	if reason != "" {
+		return errors.New(reason)
 	}
 	return nil
 }
 
-func (r *Runner) servePushes(ctx context.Context, u *run, f *wire.Start, box *runBox) (string, func(), error) {
-	dir, err := os.MkdirTemp("", "wk-hook-")
-	if err != nil {
+func (r *Runner) servePushes(ctx context.Context, u *run, f *wire.Start, box *runBox, tmp, visible string) (string, func(), error) {
+	dir := filepath.Join(tmp, "hooks")
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		return "", nil, err
 	}
 	cleanup := func() { _ = os.RemoveAll(dir) }
-	socket := filepath.Join(dir, "push")
+	socket := filepath.Join(tmp, "push")
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "unix", socket)
 	if err != nil {
 		cleanup()
@@ -93,8 +122,8 @@ func (r *Runner) servePushes(ctx context.Context, u *run, f *wire.Start, box *ru
 		cleanup()
 		return "", nil, err
 	}
-	if box != nil {
-		exe = box.mountHooks(dir, exe)
+	if box != nil && box.runnerAt != "" {
+		exe = box.runnerAt
 	}
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 	for _, name := range strings.Fields("applypatch-msg pre-applypatch post-applypatch pre-commit pre-merge-commit prepare-commit-msg commit-msg post-commit pre-rebase post-checkout post-merge pre-push pre-receive update proc-receive post-receive post-update push-to-checkout pre-auto-gc post-rewrite sendemail-validate fsmonitor-watchman p4-changelist p4-prepare-changelist p4-post-changelist p4-pre-submit post-index-change reference-transaction") {
@@ -103,7 +132,7 @@ hook=$(GIT_CONFIG_COUNT=0 git rev-parse --git-path "hooks/${0##*/}") || exit 1
 if test -f "$hook" && test -x "$hook"; then exec "$hook" "$@"; fi
 `
 		if name == "pre-push" {
-			script = "#!/bin/sh\nexec " + quote(exe) + " --windkraft-git-hook " + quote(socket) + " \"$@\"\n"
+			script = "#!/bin/sh\nexec " + quote(exe) + " --windkraft-git-hook " + quote(filepath.Join(visible, "push")) + " \"$@\"\n"
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil { //nolint:gosec // Git requires executable hooks.
 			_ = listener.Close()
@@ -115,6 +144,7 @@ if test -f "$hook" && test -x "$hook"; then exec "$hook" "$@"; fi
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		var previous int
 		for {
 			c, err := listener.Accept()
 			if err != nil {
@@ -122,44 +152,55 @@ if test -f "$hook" && test -x "$hook"; then exec "$hook" "$@"; fi
 			}
 			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 			var p proposal
-			if json.NewDecoder(io.LimitReader(c, 2<<20)).Decode(&p) == nil {
+			if json.NewEncoder(c).Encode(previous) == nil && json.NewDecoder(io.LimitReader(c, 2<<20)).Decode(&p) == nil {
 				_ = c.SetDeadline(time.Now().Add(time.Minute))
-				_ = json.NewEncoder(c).Encode(r.allowPush(ctx, u, f, p))
+				var reason string
+				taskPush, err := r.allowPush(ctx, u, f, p)
+				if err != nil {
+					reason = u.redact(wire.PlaceError, err.Error())
+					u.log.WarnContext(ctx, "refused Git push", "reason", reason)
+				} else if taskPush {
+					previous = p.GitPID
+				}
+				_ = json.NewEncoder(c).Encode(reason)
 			}
 			_ = c.Close()
 		}
 	}()
-	return dir, func() { cancel(); _ = listener.Close(); <-done; cleanup() }, nil
+	return filepath.Join(visible, "hooks"), func() { cancel(); _ = listener.Close(); <-done; cleanup() }, nil
 }
 
-func (r *Runner) allowPush(ctx context.Context, u *run, f *wire.Start, p proposal) bool {
+func (r *Runner) allowPush(ctx context.Context, u *run, f *wire.Start, p proposal) (bool, error) {
 	if p.Destination == "" {
-		return false
+		return false, errors.New("invalid or forbidden Git push")
 	}
 	if p.Destination != f.RepositoryURL && p.Destination != u.pushURL {
-		return true
+		return false, nil
 	}
 	var tip, old string
 	for line := range strings.Lines(p.Updates) {
 		fields := strings.Fields(line)
 		if len(fields) != 4 {
-			return false
+			return false, errors.New("invalid or forbidden Git push")
 		}
 		if fields[2] != "refs/heads/"+f.Branch {
 			continue
 		}
 		if tip != "" || !f.Push || !wire.ValidCommit(fields[1]) || len(fields[1]) != len(fields[3]) || fields[1] == fields[3] {
-			return false
+			return false, errors.New("invalid or forbidden Git push")
 		}
 		tip, old = fields[1], fields[3]
 		if strings.Trim(old, "0") == "" {
 			old = ""
 		} else if !wire.ValidCommit(old) {
-			return false
+			return false, errors.New("invalid or forbidden Git push")
 		}
 	}
 	if tip == "" {
-		return true
+		return false, nil
 	}
-	return r.authorizePush(ctx, u, f.Branch, tip, old) == nil
+	if p.PreviousActive {
+		return false, errors.New("the previous Git push is still running")
+	}
+	return true, r.authorizePush(ctx, u, f.Branch, tip, old)
 }

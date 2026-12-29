@@ -1441,3 +1441,16 @@ func (w *Workspace) OriginTip(ctx context.Context, taskID uuid.UUID, branch stri
 	}
 	return fields[0], nil
 }
+
+// RecordedTip returns the remote tip saved at preparation, before any agent fetch.
+func (w *Workspace) RecordedTip(taskID uuid.UUID, branch string) string {
+	dir, err := w.TaskDir(taskID)
+	if err != nil || branch == "" {
+		return ""
+	}
+	m, ok := w.readMeta(dir)
+	if !ok || m.recordedBranch() != branch {
+		return ""
+	}
+	return m.RemoteTip
+}

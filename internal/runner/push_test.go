@@ -203,6 +203,10 @@ exit 1`,
 	if read("commits") != "commit\ncommit" || read("destination") != "origin" || !strings.Contains(read("updates"), "refs/heads/"+start.Branch+" ") {
 		t.Fatal("repository hooks lost arguments or input")
 	}
+	tmp, err := g.ws.TempDir(start.RunID)
+	if err != nil || filepath.Dir(read("hook-dir")) != tmp {
+		t.Fatalf("hook directory outside run temporary folder: %s (%v)", read("hook-dir"), err)
+	}
 	if _, err := os.Stat(read("hook-dir")); !os.IsNotExist(err) {
 		t.Fatalf("temporary hook directory remains: %v", err)
 	}
@@ -216,21 +220,82 @@ func TestDirectPushTimeout(t *testing.T) {
 	g.srv.mu.Lock()
 	g.srv.silence = true
 	g.srv.mu.Unlock()
-	start, fin := runOne(t, g, "mode=direct_push\n")
-	if fin.Result != nil || len(g.srv.confirmsOf(start.TaskID)) != 1 || strings.Contains(remoteBranches(g), start.Branch) {
+	g.git(g.remote, "branch", "windkraft/7", "main")
+	start, fin := runOne(t, g, "mode=direct_push\n", func(s *wire.Start) { s.BranchPushed = true })
+	got := g.srv.confirmsOf(start.TaskID)
+	if fin.Result != nil || len(got) != 1 || fin.FailedPush != got[0].Commit || fin.VerifiedPush != "" {
+		t.Fatalf("confirmation %+v, failed %q, verified %q", got, fin.FailedPush, fin.VerifiedPush)
+	}
+	if out := g.srv.output(start.RunID); !strings.Contains(out, "server did not confirm") {
+		t.Fatalf("missing refusal reason: %s", out)
+	}
+	if g.git(g.remote, "rev-parse", start.Branch) != g.git(g.remote, "rev-parse", "main") {
 		t.Fatal("push without a confirmation")
+	}
+}
+
+func TestConcurrentPushCannotReplaceAnActiveAttempt(t *testing.T) {
+	g := newRig(t)
+	gate := filepath.Join(g.remote, "receiving")
+	writeReceiveHook(t, g, `touch receiving
+i=0
+while test -e receiving; do
+  i=$((i+1))
+  test "$i" -lt 300 || exit 1
+  sleep 0.05
+done`)
+	start, fin := runOne(t, g, "mode=overlap_push\ngate="+gate+"\n")
+	out := g.srv.output(start.RunID)
+	if fin.Result == nil || !strings.Contains(out, "previous Git push is still running") || len(g.srv.confirmsOf(start.TaskID)) != 1 {
+		t.Fatalf("concurrent push: %s", out)
+	}
+}
+
+func writeReceiveHook(t *testing.T, g *rig, script string) {
+	t.Helper()
+	hook := filepath.Join(g.remote, "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // Git only runs executable hooks.
+		t.Fatal(err)
+	}
+}
+
+func TestRejectedPushCanBeRetried(t *testing.T) {
+	for _, mode := range []string{"retry_push", "correct_push", "runner_retry"} {
+		t.Run(mode, func(t *testing.T) {
+			g := newRig(t)
+			writeReceiveHook(t, g, "rm \"$0\"\nexit 1")
+			start, fin := runOne(t, g, "mode="+mode+"\n")
+			got := g.srv.confirmsOf(start.TaskID)
+			if fin.Error != nil || len(got) != 2 || fin.VerifiedPush != got[1].Commit || (got[0].Commit != got[1].Commit) != (mode == "correct_push") {
+				t.Fatalf("confirmations %+v, verified %q, output %s", got, fin.VerifiedPush, g.srv.output(start.RunID))
+			}
+		})
+	}
+}
+
+func TestRefusedSecondPushKeepsFirstTip(t *testing.T) {
+	g := newRig(t)
+	g.srv.mu.Lock()
+	first := true
+	g.srv.confirmAnswer = func(wire.Confirm) bool {
+		ok := first
+		first = false
+		return ok
+	}
+	g.srv.mu.Unlock()
+	start, fin := runOne(t, g, "mode=direct_twice\n")
+	got := g.srv.confirmsOf(start.TaskID)
+	if len(got) != 2 || fin.VerifiedPush != got[0].Commit || fin.FailedPush != got[1].Commit {
+		t.Fatalf("confirmed %+v, verified %q, failed %q", got, fin.VerifiedPush, fin.FailedPush)
 	}
 }
 
 func TestFailedSecondDirectPushKeepsFirstTip(t *testing.T) {
 	g := newRig(t)
-	hook := filepath.Join(g.remote, "hooks", "pre-receive")
-	if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(hook, []byte("#!/bin/sh\nread -r old new ref\ntest \"$old\" = "+strings.Repeat("0", 40)+"\n"), 0o700); err != nil { //nolint:gosec // Git only runs executable hooks.
-		t.Fatal(err)
-	}
+	writeReceiveHook(t, g, "read -r old new ref\ntest \"$old\" = "+strings.Repeat("0", 40))
 	start, fin := runOne(t, g, "mode=direct_twice\n")
 	got := g.srv.confirmsOf(start.TaskID)
 	if len(got) != 2 || fin.VerifiedPush != got[0].Commit || fin.FailedPush != got[1].Commit || fin.Pushed == nil || !*fin.Pushed || fin.PushedCommit == nil || *fin.PushedCommit != got[0].Commit {

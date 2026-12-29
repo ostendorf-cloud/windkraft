@@ -36,7 +36,7 @@ const metaName = "run.json"
 // run, so a restarted runner can still push the branch of a run it finds
 // finished. It holds no brief and no token.
 type runMeta struct {
-	PushState     pushState     `json:"push_state"`
+	PushState     *pushState    `json:"push_state"`
 	Lease         int64         `json:"lease"`
 	Push          bool          `json:"push"`
 	PushRule      wire.PushRule `json:"push_rule"`
@@ -222,30 +222,33 @@ func (r *Runner) authorizePush(ctx context.Context, u *run, branch, tip, old str
 	if err != nil {
 		return err
 	}
-	state := u.meta.PushState
+	state := *u.meta.PushState
 	if state.Attempt != "" {
-		if actual != state.Attempt {
+		if actual == state.Attempt {
+			state.Expected, state.Verified = actual, actual
+		} else if actual != state.Expected {
 			return errors.New("the previous push is unresolved")
 		}
-		state.Expected, state.Verified = actual, actual
 	}
 	if actual != old || actual != state.Expected || actual == tip {
 		return errors.New("the task branch changed on origin before the push")
 	}
-	if err := r.confirm(ctx, u.taskID, u.lease, wire.EffectPush, wire.Confirm{RunID: &u.id, Branch: branch, Commit: tip}); err != nil {
-		return err
-	}
+	// The server may record the attempt even if its answer never arrives.
 	state.Attempt = tip
 	u.mu.Lock()
-	defer u.mu.Unlock()
-	u.meta.PushState = state
-	return writeRunMeta(u.dir, u.meta)
+	u.meta.PushState = &state
+	err = writeRunMeta(u.dir, u.meta)
+	u.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("save the push attempt: %w", err)
+	}
+	return r.confirm(ctx, u.taskID, u.lease, wire.EffectPush, wire.Confirm{RunID: &u.id, Branch: branch, Commit: tip})
 }
 
 // settlePush runs after the agent and its Git processes have exited.
 func (r *Runner) settlePush(ctx context.Context, u *run, branch string, fin *wire.Finished) {
 	state := u.meta.PushState
-	if branch == "" || (state.Attempt == "" && state.Verified == "") {
+	if state == nil || branch == "" || (state.Attempt == "" && state.Verified == "") {
 		return
 	}
 	actual, err := r.o.Workspace.OriginTip(ctx, u.taskID, branch)

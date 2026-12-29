@@ -988,11 +988,20 @@ func TestResumeFallsBackToAFreshSession(t *testing.T) {
 }
 
 func TestRestartWithAValidResultReportsItAndPushesTheBranch(t *testing.T) {
+	t.Run("new", func(t *testing.T) { restartWithResult(t, false) })
+	t.Run("owned", func(t *testing.T) { restartWithResult(t, true) })
+}
+
+func restartWithResult(t *testing.T, owned bool) {
+	t.Helper()
 	t.Parallel()
 	g := newRig(t)
 	taskID, runID := uuid.New(), uuid.New()
+	if owned {
+		g.git(g.remote, "branch", "windkraft/11", "main")
+	}
 	prep, err := g.ws.Prepare(context.Background(), workspace.PrepareInput{
-		TaskID: taskID, RunID: runID, TaskNumber: 11, Branch: "windkraft/11", RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", Brief: "x",
+		TaskID: taskID, RunID: runID, TaskNumber: 11, Branch: "windkraft/11", BranchPushed: owned, RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", Brief: "x",
 	})
 	if err != nil {
 		t.Fatal(err)

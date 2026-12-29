@@ -683,12 +683,3 @@ func (r *Runner) probeBox(ctx context.Context, adapter agent.Adapter) []string {
 	}
 	return problems
 }
-
-// mountHooks makes only this run's hooks and socket visible to its agent.
-func (b *runBox) mountHooks(dir, exe string) string {
-	b.box.Mounts = append(b.box.Mounts, same(dir))
-	if b.runnerAt != "" {
-		return b.runnerAt
-	}
-	return exe
-}

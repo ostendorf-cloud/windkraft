@@ -165,6 +165,43 @@ func main() {
 			os.Exit(5)
 		}
 		writeResult(resultPath, `{"outcome":"done","comment":"pushed"}`)
+	case "overlap_push":
+		commit(cwd)
+		first := exec.Command("git", "push", "origin", "HEAD")
+		if err := first.Start(); err != nil {
+			os.Exit(5)
+		}
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			if _, err := os.Stat(gate); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				os.Exit(5)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		out, err := exec.Command("git", "push", "origin", "HEAD").CombinedOutput()
+		fmt.Printf("second push: %v %s", err, out)
+		if os.Remove(gate) != nil || first.Wait() != nil || err == nil {
+			os.Exit(5)
+		}
+		writeResult(resultPath, `{"outcome":"done","comment":"first push finished"}`)
+	case "retry_push", "correct_push", "runner_retry":
+		commit(cwd)
+		if err := exec.Command("git", "push", "origin", "HEAD").Run(); err == nil {
+			os.Exit(5)
+		}
+		if mode == "correct_push" {
+			commit(cwd)
+		}
+		if mode != "runner_retry" {
+			if out, err := exec.Command("git", "push", "origin", "HEAD").CombinedOutput(); err != nil {
+				fmt.Printf("retry failed: %v %s", err, out)
+				os.Exit(5)
+			}
+		}
+		writeResult(resultPath, `{"outcome":"done","comment":"retried"}`)
 	case "direct_twice", "double_commit", "direct_push":
 		for i := 0; i < 2; i++ {
 			commit(cwd)
@@ -556,7 +593,11 @@ func useTempDir(brief []byte) {
 	info, err := os.Stat(dir)
 	fmt.Printf("tmpdir=%s\nclaude-tmpdir=%s\ntmpdir-exists=%v\n", dir, os.Getenv("CLAUDE_CODE_TMPDIR"), err == nil && info.IsDir())
 	entries, _ := os.ReadDir(dir)
-	fmt.Printf("tmpdir-entries=%d\n", len(entries))
+	var names []string
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	fmt.Printf("tmpdir-entries=%s\n", strings.Join(names, ","))
 	for _, line := range strings.Split(string(brief), "\n") {
 		if strings.TrimSpace(line) == "tmp=write" {
 			locked := filepath.Join(dir, "cache", "mod")
