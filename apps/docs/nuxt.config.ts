@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { drawerStyle } from './build/drawer-style.ts'
 import { legalUrls, siteUrl } from './site.ts'
 
 // The base path of the site, without a trailing slash. The theme writes the address of the logo as
@@ -71,6 +72,9 @@ export default defineNuxtConfig({
 
   app: {
     head: {
+      // static-server hashes this inactive copy for the policy. Only the style that vaul-vue
+      // inserts in the browser applies. Remove the copy when it stops inserting the style.
+      style: [{ innerHTML: drawerStyle(), media: 'not all' }],
       link: [{ rel: 'icon', type: 'image/svg+xml', href: `${basePath}/favicon.svg` }],
     },
   },
