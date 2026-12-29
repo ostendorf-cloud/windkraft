@@ -241,14 +241,14 @@ type PrepareInput struct {
 	TaskID     uuid.UUID
 	RunID      uuid.UUID
 	TaskNumber int64
-	// Branch is the branch of the task. BranchPushed tells that it reached the
-	// remote: while it is false, a branch of that name on the remote belongs
-	// to somebody else.
-	Branch        string
-	BranchPushed  bool
-	RepositoryURL string
-	DefaultBranch string
-	Brief         string
+	// BranchPushed records ownership. An unresolved push still requires
+	// an exact match before checkout, even on an owned branch.
+	Branch            string
+	BranchPushed      bool
+	PendingPushCommit string
+	RepositoryURL     string
+	DefaultBranch     string
+	Brief             string
 	// Readonly are repositories the agent may read. The caller has removed
 	// those the policy of the runner does not allow.
 	Readonly []wire.ReadonlyRepository
@@ -256,7 +256,10 @@ type PrepareInput struct {
 
 // Prepared are the paths a run uses.
 type Prepared struct {
-	Worktree string
+	PushURL   string
+	RemoteTip string
+	HooksDir  string
+	Worktree  string
 	// ReadonlyDir holds one checkout for each read-only repository. It is
 	// empty when there is none.
 	ReadonlyDir string
@@ -369,6 +372,13 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	if err := w.ensureClone(ctx, repoDir, in.RepositoryURL); err != nil {
 		return Prepared{}, err
 	}
+	remoteTip, err := w.fetchedTip(ctx, repoDir, in.Branch)
+	if err != nil {
+		return Prepared{}, err
+	}
+	if remoteTip != "" && in.PendingPushCommit != "" && remoteTip != in.PendingPushCommit {
+		return Prepared{}, fmt.Errorf("branch %s expected %s but found %s. Inspect and preserve the remote work, then reconcile the branch before retrying", in.Branch, in.PendingPushCommit, remoteTip)
+	}
 	if err := os.MkdirAll(taskDir, 0o700); err != nil {
 		return Prepared{}, fmt.Errorf("create task directory: %w", err)
 	}
@@ -390,7 +400,7 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	}
 	// Asked before the meta file is written again: it must have named this branch already.
 	own := w.ownTip(ctx, ownRepo(repoDir, worktree), old, hadMeta, in.Branch)
-	if !in.BranchPushed && !own {
+	if remoteTip != "" && in.PendingPushCommit == "" && !in.BranchPushed && !own {
 		if err := w.refuseForeignBranch(ctx, repoDir, in.Branch); err != nil {
 			return Prepared{}, err
 		}
@@ -453,7 +463,11 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 	if err := os.WriteFile(brief, []byte(text), 0o600); err != nil {
 		return Prepared{}, fmt.Errorf("write brief: %w", err)
 	}
-	return Prepared{Mirror: repoDir, Ref: "refs/heads/" + in.Branch, Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, OutDir, ResultFile), staleReadonly: stale, StaleBase: staleBase}, nil
+	url, err := w.gitOutput(ctx, gitQuickTimeout, repoDir, "remote", "get-url", "origin")
+	if err != nil {
+		return Prepared{}, err
+	}
+	return Prepared{PushURL: strings.TrimSpace(url), RemoteTip: remoteTip, Mirror: repoDir, Ref: "refs/heads/" + in.Branch, Worktree: worktree, RunDir: runDir, BriefFile: brief, ResultFile: filepath.Join(runDir, OutDir, ResultFile), staleReadonly: stale, StaleBase: staleBase}, nil
 }
 
 // repositoryHooks is the directory a repository keeps its git hooks in.
@@ -541,14 +555,11 @@ func (w *Workspace) renameBranch(ctx context.Context, repoDir, clone string, old
 // server, and the branch is its own.
 func (w *Workspace) refuseForeignBranch(ctx context.Context, repoDir, branch string) error {
 	remote := "refs/remotes/origin/" + branch
-	if !w.refExists(ctx, repoDir, remote) {
-		return nil
-	}
 	local := "refs/heads/" + branch
 	if w.refExists(ctx, repoDir, local) && w.git(ctx, gitQuickTimeout, repoDir, "merge-base", "--is-ancestor", remote, local) == nil {
 		return nil
 	}
-	return fmt.Errorf("the branch %s exists on the remote and does not belong to this task; change the branch of the task", branch)
+	return fmt.Errorf("the branch %s exists on the remote and does not belong to this task; wait until the run ends, open Edit task, set Branch to an unused name, save and retry", branch)
 }
 
 // removeCheckout removes a checkout of a mirror, also one git lost track of.
@@ -613,7 +624,7 @@ func (w *Workspace) addWorktree(ctx context.Context, repoDir, worktree string, i
 		return fmt.Errorf("remove stale worktree: %w", err)
 	}
 	if id, ok := w.branchHolder(in); ok {
-		return fmt.Errorf("the branch %s is checked out by the task %s already: change the branch of the task", in.Branch, id)
+		return fmt.Errorf("the branch %s is checked out by the task %s already: wait until the run ends, open Edit task, set Branch to an unused name, save and retry", in.Branch, id)
 	}
 	if err := w.makeClone(ctx, repoDir, worktree, in.RepositoryURL); err != nil {
 		return err
@@ -641,6 +652,26 @@ func (w *Workspace) branchHolder(in PrepareInput) (uuid.UUID, bool) {
 		}
 	}
 	return uuid.Nil, false
+}
+
+// fetchedTip distinguishes a missing ref from a failed lookup. A prefix can
+// also match nested branches, so only use the exact ref.
+func (w *Workspace) fetchedTip(ctx context.Context, mirror, branch string) (string, error) {
+	ref := "refs/remotes/origin/" + branch
+	out, err := w.gitOutput(ctx, gitQuickTimeout, mirror, "for-each-ref", "--format=%(refname) %(objectname) %(symref)", ref)
+	if err != nil {
+		return "", err
+	}
+	for line := range strings.Lines(out) {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && fields[0] == ref {
+			if len(fields) != 2 || !wire.ValidCommit(fields[1]) {
+				return "", errors.New("invalid remote task ref")
+			}
+			return fields[1], nil
+		}
+	}
+	return "", nil
 }
 
 func (w *Workspace) refExists(ctx context.Context, dir, ref string) bool {
@@ -781,7 +812,7 @@ func (w *Workspace) startFromDefault(ctx context.Context, worktree string, in Pr
 // right before the push, and its error stops it. After an error or a timeout
 // the remote is asked before the push counts as failed, because the push may
 // have gone through and only its answer got lost.
-func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string, set *secrets.Set, beforePush func(context.Context) error) (bool, error) {
+func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultBranch string, set *secrets.Set, beforePush func(context.Context, string, string) error) (bool, error) {
 	if !wire.ValidTaskBranch(branch) || (defaultBranch != "" && !wire.ValidBranch(defaultBranch)) {
 		return false, errors.New("branch name is not valid")
 	}
@@ -821,11 +852,11 @@ func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultB
 		return true, w.recordPush(ctx, worktree, branch, tip)
 	}
 	if beforePush != nil {
-		if err := beforePush(ctx); err != nil {
+		if err := beforePush(ctx, tip, seen); err != nil {
 			return false, err
 		}
 	}
-	if err := w.git(ctx, gitPushTimeout, mirror, "push", "--quiet", "--force-with-lease="+ref+":"+seen, "--", "origin", ref+":"+ref); err != nil {
+	if err := w.git(ctx, gitPushTimeout, mirror, "push", "--quiet", "--force-with-lease="+ref+":"+seen, "--", "origin", tip+":"+ref); err != nil {
 		if !w.remoteIs(ctx, mirror, ref, tip) {
 			return false, err
 		}
@@ -1361,7 +1392,7 @@ var gitFlags = map[string]bool{
 
 // leasePattern is the lease of a push that names the commit the remote branch
 // must still be at.
-var leasePattern = regexp.MustCompile(`^--force-with-lease=refs/heads/[^:]+:([0-9a-f]{40})?$`)
+var leasePattern = regexp.MustCompile(`^--force-with-lease=refs/heads/[^:]+:([0-9a-f]{40}([0-9a-f]{24})?)?$`)
 
 // safeGitArg refuses a value that git would read as an option, unless it is one
 // of the options of this package, and refuses control characters.
@@ -1381,3 +1412,53 @@ func truncate(s string, n int) string {
 
 // IsNotExist reports whether an error says a file is missing.
 func IsNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+
+// OriginTip reads the actual task ref from the remote configured in the runner's mirror.
+func (w *Workspace) OriginTip(ctx context.Context, taskID uuid.UUID, branch string) (string, error) {
+	dir, err := w.TaskDir(taskID)
+	if err != nil {
+		return "", err
+	}
+	m, ok := w.readMeta(dir)
+	if !ok || m.recordedBranch() != branch || !wire.ValidTaskBranch(branch) {
+		return "", errors.New("unknown task branch")
+	}
+	mirror, err := SafeJoin(w.root, mirrorsDir, m.Repository)
+	if err != nil {
+		return "", err
+	}
+	ref := "refs/heads/" + branch
+	out, err := w.gitOutput(ctx, gitLsRemoteTimeout, mirror, "ls-remote", "--", "origin", ref)
+	if err != nil {
+		return "", err
+	}
+	if out == "" {
+		return "", nil
+	}
+	fields := strings.Fields(out)
+	if len(fields) != 2 || fields[1] != ref || !wire.ValidCommit(fields[0]) {
+		return "", errors.New("invalid origin ref")
+	}
+	return fields[0], nil
+}
+
+// RecordedTip recovers the prepared tip for runs from before push confirmation.
+// Only a push from the same clone can replace it. A fetch alone cannot.
+func (w *Workspace) RecordedTip(ctx context.Context, taskID uuid.UUID, branch string) string {
+	dir, err := w.TaskDir(taskID)
+	if err != nil || branch == "" {
+		return ""
+	}
+	m, ok := w.readMeta(dir)
+	if !ok || m.recordedBranch() != branch {
+		return ""
+	}
+	clone := filepath.Join(dir, "worktree")
+	remote := "refs/remotes/origin/" + branch
+	if isClone(clone) {
+		if tip, err := w.revParse(ctx, clone, remote); err == nil && w.updatedByPush(ctx, clone, remote, tip) {
+			return tip
+		}
+	}
+	return m.RemoteTip
+}

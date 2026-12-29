@@ -326,7 +326,7 @@ test.describe('what blocks runs', () => {
           socket.send(
             JSON.stringify({
               type: 'hello',
-              protocol: 4,
+              protocol: 5,
               version: '0.0.1',
               agent_types: ['codex'],
               runs: [],

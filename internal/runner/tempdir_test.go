@@ -24,12 +24,12 @@ func tempDirOf(g *rig, runID uuid.UUID) string {
 	return filepath.Join(g.ws.Root(), "tmp", id[len(id)-12:])
 }
 
-// checkTempDir asserts that the agent saw its own empty folder and that the folder is gone.
+// checkTempDir asserts that the agent saw only its own hooks and socket and that the folder is gone.
 func checkTempDir(t *testing.T, g *rig, runID uuid.UUID) {
 	t.Helper()
 	dir := tempDirOf(g, runID)
 	out := g.srv.output(runID)
-	for _, want := range []string{"tmpdir=" + dir, "claude-tmpdir=" + dir, "tmpdir-exists=true", "tmpdir-entries=0"} {
+	for _, want := range []string{"tmpdir=" + dir, "claude-tmpdir=" + dir, "tmpdir-exists=true", "tmpdir-entries=hooks,push"} {
 		if !strings.Contains(out, want+"\r\n") {
 			t.Errorf("the output lacks %q:\n%s", want, out)
 		}
@@ -143,4 +143,16 @@ func TestLeftoverTemporaryFoldersGoAtTheStartAndBeforeARun(t *testing.T) {
 	}
 	g.srv.send(wire.Stop{Type: wire.TypeStop, RunID: live.RunID})
 	g.srv.waitFinished(live.RunID, 1)
+}
+
+func TestDirectPushWithLongWorkDirectory(t *testing.T) {
+	g := newRigAt(t, filepath.Join(t.TempDir(), strings.Repeat("w", 125)))
+	start, fin := runOne(t, g, "mode=direct_push\n")
+	got := g.srv.confirmsOf(start.TaskID)
+	if fin.Error != nil || fin.Result == nil || len(got) != 1 || fin.VerifiedPush != got[0].Commit {
+		t.Fatalf("finished %+v, confirmations %+v, output %s", fin, got, g.srv.output(start.RunID))
+	}
+	if _, err := os.Stat(tempDirOf(g, start.RunID)); !os.IsNotExist(err) {
+		t.Fatalf("temporary directory remains: %v", err)
+	}
 }

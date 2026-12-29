@@ -7,6 +7,9 @@
 package runner_test
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -139,5 +142,194 @@ func TestRunOfATaskBoundBeforeTheLeaseExistedWorks(t *testing.T) {
 	}
 	if got := g.srv.confirmsOf(start.TaskID); len(got) != 1 || got[0].Lease != 0 {
 		t.Fatalf("confirm frames = %+v", got)
+	}
+}
+
+func TestDirectPushesConfirmEachCommit(t *testing.T) {
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=direct_twice\n")
+	got := g.srv.confirmsOf(start.TaskID)
+	if fin.Error != nil || len(got) != 2 || got[0].Commit == got[1].Commit || fin.VerifiedPush != got[1].Commit || len(fin.FailedPushes) != 0 {
+		t.Fatalf("confirmed %+v, verified %q, error %v", got, fin.VerifiedPush, fin.Error)
+	}
+	for _, c := range got {
+		if c.RunID == nil || *c.RunID != start.RunID || c.Branch != start.Branch || !wire.ValidCommit(c.Commit) {
+			t.Fatalf("confirm %+v", c)
+		}
+	}
+}
+
+func TestDirectPushRefused(t *testing.T) {
+	g := newRig(t)
+	g.srv.mu.Lock()
+	g.srv.confirmAnswer = func(wire.Confirm) bool { return false }
+	g.srv.mu.Unlock()
+	start, fin := runOne(t, g, "mode=direct_push\n")
+	if fin.Result != nil || len(g.srv.confirmsOf(start.TaskID)) != 1 || strings.Contains(remoteBranches(g), start.Branch) {
+		t.Fatalf("expected refusal, got error %v, result %v, confirms %v, branches %s", fin.Error, fin.Result, len(g.srv.confirmsOf(start.TaskID)), remoteBranches(g))
+	}
+}
+
+func TestDirectPushPreservesRepositoryHooksAndRemovesSocket(t *testing.T) {
+	g := newRig(t)
+	hooks := t.TempDir()
+	g.git(g.remote, "config", "--global", "core.hooksPath", hooks)
+	for name, script := range map[string]string{
+		"commit-msg": "echo commit >> commits",
+		"pre-push": `echo "$1" > destination
+cat > updates
+echo "$GIT_CONFIG_VALUE_0" > hook-dir
+exit 1`,
+	} {
+		if err := os.WriteFile(filepath.Join(hooks, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // Git only runs executable hooks.
+			t.Fatal(err)
+		}
+	}
+	start, fin := runOne(t, g, "mode=direct_push\n")
+	if fin.Result != nil || len(g.srv.confirmsOf(start.TaskID)) != 0 || strings.Contains(remoteBranches(g), start.Branch) {
+		t.Fatal("the repository veto must precede confirmation")
+	}
+	dir, err := g.ws.WorktreeDir(start.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // Fixed names in the temporary clone.
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(data))
+	}
+	if read("commits") != "commit\ncommit" || read("destination") != "origin" || !strings.Contains(read("updates"), "refs/heads/"+start.Branch+" ") {
+		t.Fatal("repository hooks lost arguments or input")
+	}
+	tmp, err := g.ws.TempDir(start.RunID)
+	if err != nil || filepath.Dir(read("hook-dir")) != tmp {
+		t.Fatalf("hook directory outside run temporary folder: %s (%v)", read("hook-dir"), err)
+	}
+	if _, err := os.Stat(read("hook-dir")); !os.IsNotExist(err) {
+		t.Fatalf("temporary hook directory remains: %v", err)
+	}
+	if got := strings.TrimSpace(g.git(dir, "config", "--get", "core.hooksPath")); got != hooks {
+		t.Fatalf("hooks path changed to %q", got)
+	}
+}
+
+func TestDirectPushTimeout(t *testing.T) {
+	g := newRig(t, func(o *runner.Options) { o.ConfirmTimeout = 200 * time.Millisecond })
+	g.srv.mu.Lock()
+	g.srv.silence = true
+	g.srv.mu.Unlock()
+	g.git(g.remote, "branch", "windkraft/7", "main")
+	start, fin := runOne(t, g, "mode=direct_push\n", func(s *wire.Start) { s.BranchPushed = true })
+	got := g.srv.confirmsOf(start.TaskID)
+	if fin.Result != nil || len(got) != 1 || !slices.Equal(fin.FailedPushes, []string{got[0].Commit}) || fin.VerifiedPush != "" {
+		t.Fatalf("confirmation %+v, failed %q, verified %q", got, fin.FailedPushes, fin.VerifiedPush)
+	}
+	if out := g.srv.output(start.RunID); !strings.Contains(out, "server did not confirm") {
+		t.Fatalf("missing refusal reason: %s", out)
+	}
+	if g.git(g.remote, "rev-parse", start.Branch) != g.git(g.remote, "rev-parse", "main") {
+		t.Fatal("push without a confirmation")
+	}
+}
+
+func TestConcurrentPushCannotReplaceAnActiveAttempt(t *testing.T) {
+	g := newRig(t)
+	gate := filepath.Join(g.remote, "receiving")
+	writeReceiveHook(t, g, `touch receiving
+i=0
+while test -e receiving; do
+  i=$((i+1))
+  test "$i" -lt 300 || exit 1
+  sleep 0.05
+done`)
+	start, fin := runOne(t, g, "mode=overlap_push\ngate="+gate+"\n")
+	out := g.srv.output(start.RunID)
+	if fin.Result == nil || !strings.Contains(out, "previous Git push is still running") || len(g.srv.confirmsOf(start.TaskID)) != 1 {
+		t.Fatalf("concurrent push: %s", out)
+	}
+}
+
+func writeReceiveHook(t *testing.T, g *rig, script string) {
+	t.Helper()
+	hook := filepath.Join(g.remote, "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // Git only runs executable hooks.
+		t.Fatal(err)
+	}
+}
+
+func TestRejectedPushCanBeRetried(t *testing.T) {
+	for _, mode := range []string{"retry_push", "correct_push", "runner_retry"} {
+		t.Run(mode, func(t *testing.T) {
+			g := newRig(t)
+			writeReceiveHook(t, g, "rm \"$0\"\nexit 1")
+			start, fin := runOne(t, g, "mode="+mode+"\n")
+			got := g.srv.confirmsOf(start.TaskID)
+			if fin.Error != nil || len(got) != 2 || fin.VerifiedPush != got[1].Commit || (got[0].Commit != got[1].Commit) != (mode == "correct_push") {
+				t.Fatalf("confirmations %+v, verified %q, output %s", got, fin.VerifiedPush, g.srv.output(start.RunID))
+			}
+		})
+	}
+}
+
+func TestRejectedPushThenRefusedCorrectionReportsBothAttempts(t *testing.T) {
+	g := newRig(t)
+	g.git(g.remote, "branch", "windkraft/7", "main")
+	writeReceiveHook(t, g, "exit 1")
+	g.srv.mu.Lock()
+	first := true
+	g.srv.confirmAnswer = func(wire.Confirm) bool {
+		ok := first
+		first = false
+		return ok
+	}
+	g.srv.mu.Unlock()
+	start, fin := runOne(t, g, "mode=correct_push\n", func(s *wire.Start) { s.BranchPushed = true })
+	got := g.srv.confirmsOf(start.TaskID)
+	if len(got) != 2 || got[0].Commit == got[1].Commit || !slices.Equal(fin.FailedPushes, []string{got[0].Commit, got[1].Commit}) || fin.VerifiedPush != "" {
+		t.Fatalf("confirmations %+v, failed %q, output %s", got, fin.FailedPushes, g.srv.output(start.RunID))
+	}
+}
+
+func TestRefusedSecondPushKeepsFirstTip(t *testing.T) {
+	g := newRig(t)
+	g.srv.mu.Lock()
+	first := true
+	g.srv.confirmAnswer = func(wire.Confirm) bool {
+		ok := first
+		first = false
+		return ok
+	}
+	g.srv.mu.Unlock()
+	start, fin := runOne(t, g, "mode=direct_twice\n")
+	got := g.srv.confirmsOf(start.TaskID)
+	if len(got) != 2 || fin.VerifiedPush != got[0].Commit || !slices.Equal(fin.FailedPushes, []string{got[1].Commit}) {
+		t.Fatalf("confirmed %+v, verified %q, failed %q", got, fin.VerifiedPush, fin.FailedPushes)
+	}
+}
+
+func TestFailedSecondDirectPushKeepsFirstTip(t *testing.T) {
+	g := newRig(t)
+	writeReceiveHook(t, g, "read -r old new ref\ntest \"$old\" = "+strings.Repeat("0", 40))
+	start, fin := runOne(t, g, "mode=direct_twice\n")
+	got := g.srv.confirmsOf(start.TaskID)
+	if len(got) != 2 || fin.VerifiedPush != got[0].Commit || !slices.Equal(fin.FailedPushes, []string{got[1].Commit}) || fin.Pushed == nil || !*fin.Pushed || fin.PushedCommit == nil || *fin.PushedCommit != got[0].Commit {
+		t.Fatalf("confirmed %+v, verified %q, failed %q", got, fin.VerifiedPush, fin.FailedPushes)
+	}
+	if actual := strings.TrimSpace(g.git(g.remote, "rev-parse", "refs/heads/"+start.Branch)); actual != got[0].Commit {
+		t.Fatalf("remote tip = %s", actual)
+	}
+}
+
+func TestDirectPushWithoutHookLeavesNoConfirmation(t *testing.T) {
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=push_without_hook\n")
+	if fin.Result == nil || fin.VerifiedPush != "" || len(g.srv.confirmsOf(start.TaskID)) != 0 || !strings.Contains(remoteBranches(g), start.Branch) {
+		t.Fatal("expected a direct push with no recovery evidence")
 	}
 }

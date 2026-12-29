@@ -12,13 +12,13 @@ VALUES (@project_id, @title, @description, @priority, @state, @entry_step_key, @
 RETURNING id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
           entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
           created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator;
+          current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit;
 
 -- name: GetTask :one
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit
 FROM tasks
 WHERE id = @id;
 
@@ -29,7 +29,7 @@ SELECT id, archived FROM projects WHERE id = @id FOR SHARE;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit
 FROM tasks
 WHERE id = @id
 -- NO KEY: a new dependency takes a key share lock on the other task.
@@ -72,7 +72,7 @@ WHERE id = @id;
 SELECT id, number, project_id, title, description, priority, state, step_key, step_status, step_entered_at,
        entry_step_key, pull_request_url, attention_reason, attention_detail, runner_id, created_by,
        created_by_user_id, parent_task_id, suggestion_target, deferred_state, deferred_step_status, priority_rank, attention_at, state_changed_at, created_at, updated_at,
-       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator
+       current_run_id, kept_questions, done_acknowledged_at, ask_level, initiative_id, limit_cost_micros, limit_runs, limit_run_seconds, attention_audience, passed_on_reason, branch, branch_pushed, target_release, released_in, workflow_revision_id, workflow_id, cancel_reason, lease, push_confirmed_run, person_reason, no_reaction_since, attention_level, pushed_commit, backlog_by_orchestrator, push_confirmed_commit
 FROM tasks
 WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
   AND (cardinality(@states::text[]) = 0 OR state = ANY(@states::text[]))
@@ -585,7 +585,7 @@ WHERE COALESCE(t.workflow_id, p.workflow_id) = @workflow_id::uuid AND t.state = 
 SELECT id FROM tasks WHERE project_id = @project_id AND state = 'active';
 
 -- name: SetTaskBranch :execrows
-UPDATE tasks SET branch = @branch, push_confirmed_run = NULL, pushed_commit = NULL, updated_at = now()
+UPDATE tasks SET branch = @branch, push_confirmed_run = NULL, push_confirmed_commit = NULL, pushed_commit = NULL, updated_at = now()
 WHERE id = @id AND NOT branch_pushed;
 
 -- name: MarkTaskBranchPushed :exec
@@ -598,7 +598,7 @@ SELECT EXISTS (
 
 -- A person changes the name only while no run uses it.
 -- name: SetTaskBranchIdle :execrows
-UPDATE tasks SET branch = @branch, push_confirmed_run = NULL, pushed_commit = NULL, updated_at = now()
+UPDATE tasks SET branch = @branch, push_confirmed_run = NULL, push_confirmed_commit = NULL, pushed_commit = NULL, updated_at = now()
 WHERE tasks.id = @id AND NOT branch_pushed AND current_run_id IS NULL
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
                   WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'));
@@ -693,10 +693,10 @@ WHERE t.id = @id AND t.state = 'active' AND t.step_status = 'waiting';
 -- The server confirmed a push of the branch. The push may arrive although its
 -- report never does.
 -- name: MarkTaskPushConfirmed :exec
-UPDATE tasks SET push_confirmed_run = @run_id WHERE id = @id;
+UPDATE tasks SET push_confirmed_run = @run_id, push_confirmed_commit = @commit_id WHERE id = @id;
 
 -- name: ClearTaskPushConfirmed :exec
-UPDATE tasks SET push_confirmed_run = NULL WHERE id = @id AND push_confirmed_run = @run_id;
+UPDATE tasks SET push_confirmed_run = NULL, push_confirmed_commit = NULL WHERE id = @id AND push_confirmed_run = @run_id AND push_confirmed_commit = @commit_id;
 
 -- The keys of the steps that finished with a result for a task.
 -- name: ListSucceededStepKeysOfTask :many

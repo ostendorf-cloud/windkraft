@@ -66,8 +66,9 @@ type RunStart struct {
 	Lease      int64
 	TaskNumber int64
 	// Branch is the branch of the task. BranchPushed tells that it is on the remote.
-	Branch       string
-	BranchPushed bool
+	Branch            string
+	BranchPushed      bool
+	PendingPushCommit string
 	// InitiativeID is set instead of TaskID for a run without a task: it has no
 	// repository and no branch. It is the key of the scratch directory of the
 	// run. The name is from the chats of earlier releases.
@@ -178,7 +179,7 @@ type Reports interface {
 	// runner, its lease is the lease asked about and its live run, or for a
 	// merge its open merge_pull_request check, is on that runner. Every run and
 	// check has its own lease, so that is the one that asks. reason says why not.
-	Confirm(ctx context.Context, runnerID, taskID uuid.UUID, lease int64, effect string) (ok bool, reason string, err error)
+	Confirm(ctx context.Context, runnerID, taskID uuid.UUID, lease int64, effect string, intent PushIntent) (ok bool, reason string, err error)
 	// CheckRepeating is called for a check_repeat frame: the failed checks of
 	// a pending check run again, or with no name none does any more.
 	CheckRepeating(ctx context.Context, checkID uuid.UUID, names []string) error
@@ -264,6 +265,8 @@ type RunFinished struct {
 	// PushedCommit is the commit of the task branch on the remote, nil when the
 	// runner did not say.
 	PushedCommit *string
+	VerifiedPush string
+	FailedPushes []string
 }
 
 // Refusal is what a runner says about a run it will not start.
@@ -293,3 +296,9 @@ type HostFailure struct {
 
 // ErrRunnerGone is returned when the runner has no live connection.
 var ErrRunnerGone = errors.New("the runner has no live connection")
+
+// PushIntent identifies the update a live run asks to make.
+type PushIntent struct {
+	RunID          *uuid.UUID
+	Branch, Commit string
+}

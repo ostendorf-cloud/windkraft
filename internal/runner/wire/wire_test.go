@@ -650,11 +650,15 @@ func TestPushRuleActive(t *testing.T) {
 
 func TestConfirmFrames(t *testing.T) {
 	t.Parallel()
-	ok := wire.Confirm{Type: wire.TypeConfirm, ConfirmID: uuid.New(), TaskID: uuid.New(), Lease: 2, Effect: wire.EffectPush}
+	ok := wire.Confirm{Type: wire.TypeConfirm, ConfirmID: uuid.New(), TaskID: uuid.New(), Lease: 2, Effect: wire.EffectPush, RunID: new(uuid.New()), Branch: "fix/test", Commit: strings.Repeat("a", 40)}
 	if err := ok.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*wire.Confirm){
+		"no run":        func(c *wire.Confirm) { c.RunID = nil },
+		"no branch":     func(c *wire.Confirm) { c.Branch = "" },
+		"zero":          func(c *wire.Confirm) { c.Commit = strings.Repeat("0", 64) },
+		"short":         func(c *wire.Confirm) { c.Commit = "1234567" },
 		"no confirm id": func(c *wire.Confirm) { c.ConfirmID = uuid.Nil },
 		"no task id":    func(c *wire.Confirm) { c.TaskID = uuid.Nil },
 		"negative":      func(c *wire.Confirm) { c.Lease = -1 },
@@ -687,9 +691,9 @@ func TestConfirmFrames(t *testing.T) {
 	}
 }
 
-func TestProtocolHasTheLease(t *testing.T) {
+func TestProtocolBindsPushToCommit(t *testing.T) {
 	t.Parallel()
-	if wire.Protocol != 4 {
+	if wire.Protocol != 5 {
 		t.Errorf("protocol = %d", wire.Protocol)
 	}
 }

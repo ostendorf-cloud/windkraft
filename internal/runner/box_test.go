@@ -179,6 +179,9 @@ func TestAnAgentInABoxReachesItsWorkAndNothingElse(t *testing.T) {
 			t.Errorf("the agent read %s", path)
 		}
 	}
+	if got := g.srv.confirmsOf(start.TaskID); len(got) != 1 || got[0].Commit != fin.VerifiedPush {
+		t.Errorf("boxed push confirmations: %+v", got)
+	}
 	if !strings.Contains(*fin.Result, `signed commit ok`) || !strings.Contains(*fin.Result, `push ok`) {
 		t.Errorf("comment = %s", *fin.Result)
 	}

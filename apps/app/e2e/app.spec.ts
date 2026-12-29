@@ -217,6 +217,40 @@ test.describe('with a session', () => {
     await expect(dialog.getByText('The branch is in use by a run.')).toBeVisible()
   })
 
+  for (const locale of ['en-US', 'de-DE']) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      test(`branch collision on a phone (${locale}, ${colorScheme})`, async ({ page }) => {
+        await page.setViewportSize({ width: 375, height: 780 })
+        await page.emulateMedia({ colorScheme })
+        const session = '0192f0a0-0000-7000-8000-000000000600'
+        const guidance =
+          'The branch feat/export exists on the remote and does not belong to this task; wait until the run ends, open Edit task, set Branch to an unused name, save and retry'
+        await page.route(`**/v1/sessions/${session}`, async (route) => {
+          const response = await route.fetch()
+          const json = await response.json()
+          json.runs[0].failure_detail = guidance
+          await route.fulfill({ response, json })
+        })
+        await page.goto(`/${locale}/sessions/${session}`)
+        await expect(page.getByText(guidance)).toBeVisible()
+        const german = locale === 'de-DE'
+        for (const n of [1, 2, 3]) {
+          await page.goto(`/${locale}/tasks/${taskId(n)}`)
+          await page.getByRole('button', { name: german ? 'Aufgabe bearbeiten' : 'Edit the task' }).click()
+          const dialog = page.getByRole('dialog', { name: german ? 'Aufgabe bearbeiten' : 'Edit task' })
+          const field = dialog.getByLabel('Branch')
+          if (n !== 3) {
+            await expect(field).toBeDisabled()
+            continue
+          }
+          await field.fill('fix/free-name')
+          await dialog.getByRole('button', { name: german ? 'Speichern' : 'Save' }).click()
+          await expect(page.getByText('fix/free-name', { exact: true })).toBeVisible()
+        }
+      })
+    }
+  }
+
   test('the branch can change in the edit dialog until it is pushed', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(3)}`)
     await page.getByRole('button', { name: 'Edit the task' }).click()

@@ -3072,7 +3072,7 @@ export interface paths {
          *        it has.
          *     2. The server answers `RunnerWelcome` with the heartbeat interval and,
          *        per run of the hello, the offset it has. A refused runner gets a close frame
-         *        with code 4001 (disabled), 4002 (protocol too old) or 4003 (replaced
+         *        with code 4001 (disabled), 4002 (protocol mismatch) or 4003 (replaced
          *        by a newer connection).
          *     3. The runner sends `RunnerHeartbeat` at the interval.
          *
@@ -9108,8 +9108,8 @@ export interface components {
             /** @enum {string} */
             type: "hello";
             /**
-             * @description The version of the runner protocol. Version 4 has the lease and the `confirm` frame. The server closes the connection of an older runner with code 4002.
-             * @example 4
+             * @description Version 5 binds push confirmation to the run, branch and commit. The server closes a connection with a different version with code 4002.
+             * @example 5
              */
             protocol: number;
             /** @example 0.1.0 */
@@ -9231,8 +9231,10 @@ export interface components {
             task_number?: number;
             /** @description The branch of the task. The runner checks it out and deletes it with the workspace. */
             branch?: string;
-            /** @description The branch is on the remote. While it is `false`, a branch of that name on the remote belongs to somebody else and the run fails. */
+            /** @description The task reported a successful push. */
             branch_pushed?: boolean;
+            /** @description A remote task branch must match this unresolved push exactly. */
+            pending_push_commit?: string;
             /**
              * Format: uuid
              * @description The key of the scratch directory of a run without a task. The name is from the chats of earlier releases, and runners of those releases read it.
@@ -9394,6 +9396,10 @@ export interface components {
             result?: string | null;
             /** @description The branch of the task is on the remote after the run. Absent counts as pushed, so the server never changes a name it cannot be sure about. */
             pushed?: boolean;
+            /** @description Confirmed commit verified on origin. */
+            verified_push?: string;
+            /** @description Commits this run tried to push while the remote tip stayed unchanged. */
+            failed_pushes?: string[];
             /** @description The commit of the task branch on the remote, as the runner saw it when the run ended. Absent when the branch is not on the remote or the runner could not read it. An older runner does not send it, an older server ignores it. */
             pushed_commit?: string;
             /** @description The size of the brief, the loaded plugins and the names of the used skills. Absent when all are unknown. An older runner does not send it, an older server ignores it. The server stores a value outside its limits as unknown. */
@@ -9577,7 +9583,25 @@ export interface components {
             lease: number;
             /** @enum {string} */
             effect: "push" | "merge";
-        };
+            /**
+             * Format: uuid
+             * @description Required for push.
+             */
+            run_id?: string;
+            /** @description Required for push. */
+            branch?: string;
+            /**
+             * @description The full commit ID the run intends to push.
+             * @example 0123456789abcdef0123456789abcdef01234567
+             */
+            commit?: string;
+        } & ({
+            /** @enum {string} */
+            effect?: "push";
+        } | {
+            /** @enum {string} */
+            effect?: "merge";
+        });
         RunnerConfirmed: {
             /** @enum {string} */
             type: "confirmed";

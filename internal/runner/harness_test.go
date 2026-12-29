@@ -29,7 +29,10 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
-func TestMain(m *testing.M) { testutil.Main(m) }
+func TestMain(m *testing.M) {
+	runner.RunGitHook()
+	testutil.Main(m)
+}
 
 const (
 	testToken = "test-token-value"
@@ -480,11 +483,16 @@ var setRunnerToken = sync.OnceValue(func() error {
 
 func newRig(t *testing.T, opts ...rigOption) *rig {
 	t.Helper()
+	return newRigAt(t, shortDir(t), opts...)
+}
+
+func newRigAt(t *testing.T, root string, opts ...rigOption) *rig {
+	t.Helper()
 	remote, env := testutil.GitRemoteEnv(t, "example", "shop")
 	if err := setRunnerToken(); err != nil {
 		t.Fatal(err)
 	}
-	ws, err := workspace.New(shortDir(t))
+	ws, err := workspace.New(root)
 	if err != nil {
 		t.Fatal(err)
 	}

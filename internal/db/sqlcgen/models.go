@@ -1114,6 +1114,7 @@ type Task struct {
 	PushedCommit       *string
 	// The orchestrator put the task into the backlog, so it may start it.
 	BacklogByOrchestrator bool
+	PushConfirmedCommit   *string
 }
 
 type TaskDependency struct {

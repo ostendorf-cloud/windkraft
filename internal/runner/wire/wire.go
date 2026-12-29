@@ -25,10 +25,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
-// Protocol is the protocol version the runner speaks. Version 4 adds the lease
-// and the confirm frames: the server cannot confirm a lease for a runner of an
-// older version and refuses it.
-const Protocol = 4
+// Protocol version 5 binds push confirmation to a run, branch and commit.
+const Protocol = 5
 
 // Limits of the protocol.
 const (
@@ -243,12 +241,13 @@ type Start struct {
 	// Lease is the lease of the task for this run. A turn of an initiative and
 	// the sorting of a message have 0.
 	Lease int64 `json:"lease"`
-	// Branch is the branch of the task. BranchPushed tells that it reached the
-	// remote, so it must exist there.
-	Branch       string `json:"branch"`
-	BranchPushed bool   `json:"branch_pushed"`
-	StepKey      string `json:"step_key"`
-	Resume       bool   `json:"resume"`
+	// Branch is the branch of the task. BranchPushed means the task reported the
+	// branch on the remote. PendingPushCommit must match any existing tip.
+	Branch            string `json:"branch"`
+	PendingPushCommit string `json:"pending_push_commit,omitempty"`
+	BranchPushed      bool   `json:"branch_pushed"`
+	StepKey           string `json:"step_key"`
+	Resume            bool   `json:"resume"`
 	// Push says the runner pushes the branch after the step. A step that only
 	// reads has it off, and a commit it leaves fails the run.
 	Push bool `json:"push"`
@@ -579,6 +578,10 @@ type Finished struct {
 	// saw it when the run ended. It is left out when the branch is not on the
 	// remote. An older runner does not send it, an older server ignores it.
 	PushedCommit *string `json:"pushed_commit,omitempty"`
+	// VerifiedPush names a confirmed commit verified on origin. FailedPushes
+	// can accompany it when later attempts left that commit in place.
+	VerifiedPush string   `json:"verified_push,omitempty"`
+	FailedPushes []string `json:"failed_pushes,omitempty"`
 }
 
 // Usage is the usage of one run: the sums and the single requests. It holds
@@ -654,11 +657,14 @@ type CheckCancel struct {
 // Confirm asks the server whether the runner is still responsible for a task,
 // before the runner pushes or merges.
 type Confirm struct {
-	Type      string    `json:"type"`
-	ConfirmID uuid.UUID `json:"confirm_id"`
-	TaskID    uuid.UUID `json:"task_id"`
-	Lease     int64     `json:"lease"`
-	Effect    string    `json:"effect"`
+	Type      string     `json:"type"`
+	RunID     *uuid.UUID `json:"run_id,omitempty"`
+	Branch    string     `json:"branch,omitempty"`
+	Commit    string     `json:"commit,omitempty"`
+	ConfirmID uuid.UUID  `json:"confirm_id"`
+	TaskID    uuid.UUID  `json:"task_id"`
+	Lease     int64      `json:"lease"`
+	Effect    string     `json:"effect"`
 }
 
 // Confirmed answers a confirm frame.
@@ -672,6 +678,11 @@ type Confirmed struct {
 // MaxConfirmReason is the longest reason of a confirmed frame, in characters.
 const MaxConfirmReason = 500
 
+var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// ValidCommit accepts full object IDs except the deletion marker.
+func ValidCommit(id string) bool { return fullCommit.MatchString(id) && strings.Trim(id, "0") != "" }
+
 // Validate checks a confirm frame.
 func (c *Confirm) Validate() error {
 	var errs []error
@@ -680,6 +691,9 @@ func (c *Confirm) Validate() error {
 	}
 	if c.Lease < 0 {
 		errs = append(errs, errors.New("lease is negative"))
+	}
+	if c.Effect == EffectPush && (c.RunID == nil || *c.RunID == uuid.Nil || !ValidTaskBranch(c.Branch) || !ValidCommit(c.Commit)) {
+		errs = append(errs, errors.New("push requires run_id, branch and commit"))
 	}
 	if c.Effect != EffectPush && c.Effect != EffectMerge {
 		errs = append(errs, fmt.Errorf("unknown effect %q", c.Effect))
@@ -862,6 +876,9 @@ func onlyDots(s string) bool { return strings.Trim(s, ".") == "" }
 // Validate checks a start frame. Its values end up in paths and command lines.
 func (s *Start) Validate(policy Policy) error {
 	var errs []error
+	if s.PendingPushCommit != "" && !ValidCommit(s.PendingPushCommit) {
+		errs = append(errs, errors.New("invalid pending push commit"))
+	}
 	if s.RunID == uuid.Nil || s.SessionID == uuid.Nil {
 		errs = append(errs, errors.New("run_id and session_id are required"))
 	}

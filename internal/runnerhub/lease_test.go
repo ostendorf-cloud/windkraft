@@ -105,12 +105,12 @@ func TestConfirmIsAnsweredByTheEngine(t *testing.T) {
 	recv(t, e.reports.hellos, "hello")
 
 	id := uuid.New()
-	ask := wire.Confirm{Type: wire.TypeConfirm, ConfirmID: id, TaskID: s.TaskID, Lease: 5, Effect: wire.EffectPush}
+	ask := wire.Confirm{Type: wire.TypeConfirm, ConfirmID: id, TaskID: s.TaskID, Lease: 5, Effect: wire.EffectPush, RunID: &s.RunID, Branch: "fix/test", Commit: strings.Repeat("a", 40)}
 
 	// The engine says no: the runner gets the reason.
 	c.sendJSON(ask)
 	call := recv(t, e.reports.confirms, "Confirm")
-	if call.RunnerID != e.runnerID || call.TaskID != s.TaskID || call.Lease != 5 || call.Effect != wire.EffectPush {
+	if call.Intent.RunID == nil || *call.Intent.RunID != s.RunID || call.Intent.Branch != ask.Branch || call.Intent.Commit != ask.Commit || call.RunnerID != e.runnerID || call.TaskID != s.TaskID || call.Lease != 5 || call.Effect != wire.EffectPush {
 		t.Errorf("Confirm = %+v", call)
 	}
 	no := expect[*wire.Confirmed](c)
@@ -150,13 +150,13 @@ func TestRunnerOfTheOldProtocolIsToldToUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
-	c.sendJSON(wire.Hello{Type: wire.TypeHello, Protocol: 2, Version: "0.5.0"})
+	c.sendJSON(wire.Hello{Type: wire.TypeHello, Protocol: 4, Version: "0.5.0"})
 	code, reason := c.closeFrame()
 	if code != wire.CloseProtocol {
 		t.Errorf("close code = %d, want %d", code, wire.CloseProtocol)
 	}
 	// The upgrade page quotes this reason.
-	want := fmt.Sprintf("protocol 2 is not supported, this server needs %d: update the runner", wire.Protocol)
+	want := fmt.Sprintf("protocol 4 is not supported, this server needs %d: update the runner", wire.Protocol)
 	if reason != want {
 		t.Errorf("reason = %q, want %q", reason, want)
 	}

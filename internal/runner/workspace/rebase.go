@@ -23,7 +23,7 @@ import (
 // ErrConflict is returned when a branch cannot be rebased without resolving a conflict.
 var ErrConflict = errors.New("the rebase has conflicts")
 
-var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // rebaseOptions switch off the hooks and the settings of the host that change
 // what a rebase does. The hooks ran when the commits were made.

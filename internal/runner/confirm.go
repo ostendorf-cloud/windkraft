@@ -36,6 +36,7 @@ const metaName = "run.json"
 // run, so a restarted runner can still push the branch of a run it finds
 // finished. It holds no brief and no token.
 type runMeta struct {
+	PushState     *pushState    `json:"push_state"`
 	Lease         int64         `json:"lease"`
 	Push          bool          `json:"push"`
 	PushRule      wire.PushRule `json:"push_rule"`
@@ -88,7 +89,7 @@ func writeRunMeta(dir string, m runMeta) error {
 // Options.ConfirmTimeout, a connection that is not there yet included. The
 // frame goes out on the live connection only: an answer that comes after a
 // reconnect would be too late to act on.
-func (r *Runner) confirm(ctx context.Context, taskID uuid.UUID, lease int64, effect string) error {
+func (r *Runner) confirm(ctx context.Context, taskID uuid.UUID, lease int64, effect string, request wire.Confirm) error {
 	id := uuid.New()
 	answer := make(chan wire.Confirmed, 1)
 	r.mu.Lock()
@@ -99,7 +100,8 @@ func (r *Runner) confirm(ctx context.Context, taskID uuid.UUID, lease int64, eff
 		delete(r.confirms, id)
 		r.mu.Unlock()
 	}()
-	frame, err := wire.Marshal(wire.Confirm{Type: wire.TypeConfirm, ConfirmID: id, TaskID: taskID, Lease: lease, Effect: effect})
+	request.Type, request.ConfirmID, request.TaskID, request.Lease, request.Effect = wire.TypeConfirm, id, taskID, lease, effect
+	frame, err := wire.Marshal(request)
 	if err != nil {
 		return fmt.Errorf("encode the confirm frame: %w", err)
 	}
@@ -146,7 +148,7 @@ func (r *Runner) confirm(ctx context.Context, taskID uuid.UUID, lease int64, eff
 
 // confirmMerge confirms a change of a merge check: the push of a rebase or the merge.
 func (r *Runner) confirmMerge(ctx context.Context, taskID uuid.UUID, lease int64) error {
-	if err := r.confirm(ctx, taskID, lease, wire.EffectMerge); err != nil {
+	if err := r.confirm(ctx, taskID, lease, wire.EffectMerge, wire.Confirm{}); err != nil {
 		return errMergeNotConfirmed
 	}
 	return nil
@@ -194,8 +196,8 @@ func (r *Runner) pushStep(ctx context.Context, u *run, taskID uuid.UUID, branch 
 	}
 	pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	pushed, err := ws.Push(pushCtx, taskID, branch, m.DefaultBranch, u.secretSet(), func(ctx context.Context) error {
-		return r.confirm(ctx, taskID, m.Lease, wire.EffectPush)
+	pushed, err := ws.Push(pushCtx, taskID, branch, m.DefaultBranch, u.secretSet(), func(ctx context.Context, tip, seen string) error {
+		return r.authorizePush(ctx, u, branch, tip, seen)
 	})
 	if errors.Is(err, errNotConfirmed) {
 		return false, err
@@ -205,4 +207,64 @@ func (r *Runner) pushStep(ctx context.Context, u *run, taskID uuid.UUID, branch 
 		return false, fmt.Errorf("push the branch %s: %w", branch, err)
 	}
 	return pushed, nil
+}
+
+// pushState survives a restart. Only the fetched tip and verified updates
+// can become the expected old value of a replacement.
+type pushState struct {
+	Expected string
+	Attempts []string
+	Verified string
+}
+
+func (r *Runner) authorizePush(ctx context.Context, u *run, branch, tip, old string) error {
+	actual, err := r.o.Workspace.OriginTip(ctx, u.taskID, branch)
+	if err != nil {
+		return err
+	}
+	state := *u.meta.PushState
+	if n := len(state.Attempts); n > 0 {
+		if actual == state.Attempts[n-1] {
+			state.Attempts = nil
+			state.Expected, state.Verified = actual, actual
+		} else if actual != state.Expected {
+			return errors.New("the previous push is unresolved")
+		}
+	}
+	if actual != old || actual != state.Expected || actual == tip {
+		return errors.New("the task branch changed on origin before the push")
+	}
+	// The server may record the attempt even if its answer never arrives.
+	state.Attempts = append(state.Attempts, tip)
+	u.mu.Lock()
+	u.meta.PushState = &state
+	err = writeRunMeta(u.dir, u.meta)
+	u.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("save the push attempt: %w", err)
+	}
+	return r.confirm(ctx, u.taskID, u.lease, wire.EffectPush, wire.Confirm{RunID: &u.id, Branch: branch, Commit: tip})
+}
+
+// settlePush runs after the agent and its Git processes have exited.
+func (r *Runner) settlePush(ctx context.Context, u *run, branch string, fin *wire.Finished) {
+	state := u.meta.PushState
+	if state == nil || branch == "" || (len(state.Attempts) == 0 && state.Verified == "") {
+		return
+	}
+	actual, err := r.o.Workspace.OriginTip(ctx, u.taskID, branch)
+	if err != nil {
+		return
+	}
+	switch {
+	case len(state.Attempts) > 0 && actual == state.Attempts[len(state.Attempts)-1]:
+		fin.VerifiedPush = actual
+	case actual == state.Expected:
+		fin.FailedPushes = state.Attempts
+		fin.VerifiedPush = state.Verified
+	}
+	if fin.VerifiedPush != "" {
+		fin.Pushed = new(true)
+		fin.PushedCommit = &fin.VerifiedPush
+	}
 }

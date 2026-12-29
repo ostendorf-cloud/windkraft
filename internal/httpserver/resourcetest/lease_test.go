@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -139,9 +140,13 @@ func (e *schedEnv) confirmedPush(task uuid.UUID) *uuid.UUID {
 	return run
 }
 
+func pushIntent(start engine.RunStart) engine.PushIntent {
+	return engine.PushIntent{RunID: &start.RunID, Branch: start.Branch, Commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+}
+
 func (e *schedEnv) confirmPush(runner uuid.UUID, start engine.RunStart) {
 	e.t.Helper()
-	ok, reason, err := e.svc.Reports().Confirm(e.t.Context(), runner, start.TaskID, start.Lease, engine.EffectPush)
+	ok, reason, err := e.svc.Reports().Confirm(e.t.Context(), runner, start.TaskID, start.Lease, engine.EffectPush, pushIntent(start))
 	if err != nil || !ok {
 		e.t.Fatalf("Confirm: %v %q %v", ok, reason, err)
 	}
@@ -152,7 +157,7 @@ func TestAConfirmedPushThatDidNotHappenIsForgotten(t *testing.T) {
 	e, project, runner := reportsEnv(t)
 	task, start := e.running(project.Id)
 	e.confirmPush(runner, start)
-	if err := e.run(engine.RunFinished{Error: ptr("push failed"), Pushed: new(false)}, start.RunID); err != nil {
+	if err := e.run(engine.RunFinished{Error: ptr("push failed"), FailedPushes: []string{pushIntent(start).Commit}, Pushed: new(false)}, start.RunID); err != nil {
 		t.Fatalf("RunFinished: %v", err)
 	}
 	if got := e.confirmedPush(task.Id); got != nil {
@@ -161,6 +166,46 @@ func TestAConfirmedPushThatDidNotHappenIsForgotten(t *testing.T) {
 	e.tick()
 	if next := e.hub.lastStart(t); next.RunID == start.RunID || next.BranchPushed {
 		t.Errorf("the next run takes the branch for pushed: %+v", next)
+	}
+}
+
+func TestFailedCorrectionSettlesTheEarlierConfirmation(t *testing.T) {
+	t.Parallel()
+	for _, verified := range []string{"", "cccccccccccccccccccccccccccccccccccccccc"} {
+		t.Run("verified-"+verified, func(t *testing.T) {
+			t.Parallel()
+			e, project, runner := reportsEnv(t)
+			task, start := e.running(project.Id)
+			fin := engine.RunFinished{Error: ptr("confirmation timed out"), VerifiedPush: verified, FailedPushes: []string{pushIntent(start).Commit, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}
+			if verified == "" {
+				e.exec("UPDATE tasks SET branch_pushed = true WHERE id = $1", task.Id)
+			} else {
+				fin.PushedCommit = &verified
+			}
+			e.confirmPush(runner, start)
+			if err := e.run(fin, start.RunID); err != nil {
+				t.Fatal(err)
+			}
+			e.tick()
+			if next := e.hub.lastStart(t); next.RunID == start.RunID || !next.BranchPushed || next.PendingPushCommit != "" {
+				t.Fatalf("next run after a refused correction: %+v", next)
+			}
+		})
+	}
+}
+
+func TestLostConfirmationAnswerKeepsTheOwnedBranchUsable(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	task, start := e.running(project.Id)
+	e.exec("UPDATE tasks SET branch_pushed = true WHERE id = $1", task.Id)
+	e.confirmPush(runner, start)
+	if err := e.run(engine.RunFinished{Error: ptr("confirmation timed out"), FailedPushes: []string{pushIntent(start).Commit}}, start.RunID); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	if next := e.hub.lastStart(t); next.RunID == start.RunID || !next.BranchPushed || next.PendingPushCommit != "" {
+		t.Fatalf("next run after a lost reply: %+v", next)
 	}
 }
 
@@ -178,7 +223,7 @@ func TestAConfirmedPushOfALostRunnerIsKeptUntilARename(t *testing.T) {
 	lose(first.RunID)
 	e.tick()
 	second := e.hub.lastStart(t)
-	if second.RunID == first.RunID || !second.BranchPushed {
+	if second.RunID == first.RunID || second.BranchPushed || second.PendingPushCommit != pushIntent(first).Commit {
 		t.Fatalf("the next run does not take the branch: %+v", second)
 	}
 	// Another run that did not push, such as a review, says nothing about the push of the first.
@@ -204,7 +249,7 @@ func TestConfirm(t *testing.T) {
 	reports := e.svc.Reports()
 	ask := func(runnerID uuid.UUID, taskID uuid.UUID, lease int64, effect string) (bool, string) {
 		t.Helper()
-		ok, reason, err := reports.Confirm(t.Context(), runnerID, taskID, lease, effect)
+		ok, reason, err := reports.Confirm(t.Context(), runnerID, taskID, lease, effect, pushIntent(start))
 		if err != nil {
 			t.Fatalf("Confirm: %v", err)
 		}
@@ -242,7 +287,7 @@ func TestConfirm(t *testing.T) {
 
 func (e *schedEnv) ask(runner, task uuid.UUID, lease int64, effect string) (bool, string) {
 	e.t.Helper()
-	ok, reason, err := e.svc.Reports().Confirm(e.t.Context(), runner, task, lease, effect)
+	ok, reason, err := e.svc.Reports().Confirm(e.t.Context(), runner, task, lease, effect, engine.PushIntent{})
 	if err != nil {
 		e.t.Fatalf("Confirm: %v", err)
 	}
@@ -344,7 +389,7 @@ func TestConfirmAnswersUnderTheLockOfTheTask(t *testing.T) {
 	}
 	done := make(chan answer, 1)
 	go func() {
-		ok, _, err := e.svc.Reports().Confirm(ctx, runner, task.Id, start.Lease, engine.EffectPush)
+		ok, _, err := e.svc.Reports().Confirm(ctx, runner, task.Id, start.Lease, engine.EffectPush, pushIntent(start))
 		done <- answer{ok, err}
 	}()
 	// Confirm now waits for the lock of the task.
@@ -408,6 +453,61 @@ func TestFinishedFrameOfAReplacedRunOnTheSameRunner(t *testing.T) {
 			var pushed bool
 			if err := e.pool.QueryRow(t.Context(), "SELECT branch_pushed FROM tasks WHERE id = $1", first.TaskID).Scan(&pushed); err != nil || !pushed {
 				t.Errorf("branch pushed = %v, %v", pushed, err)
+			}
+		})
+	}
+}
+
+func TestPushConfirmationIsBoundToCurrentRunBranchAndCommit(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	task, start := e.running(project.Id)
+	e.confirmPush(runner, start)
+	for _, mutate := range []func(*engine.PushIntent){
+		func(p *engine.PushIntent) { p.RunID = new(uuid.New()) },
+		func(p *engine.PushIntent) { p.Branch = "another" },
+		func(p *engine.PushIntent) { p.Commit = "0000000000000000000000000000000000000000" },
+	} {
+		p := pushIntent(start)
+		p.Commit = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+		mutate(&p)
+		ok, reason, err := e.svc.Reports().Confirm(t.Context(), runner, task.Id, start.Lease, engine.EffectPush, p)
+		if err != nil || ok || reason == "" {
+			t.Fatalf("confirm %+v: %v %q %v", p, ok, reason, err)
+		}
+	}
+	var pending string
+	var pushed *string
+	if err := e.pool.QueryRow(t.Context(), "SELECT push_confirmed_commit,pushed_commit FROM tasks WHERE id=$1", task.Id).Scan(&pending, &pushed); err != nil || pending != pushIntent(start).Commit || pushed != nil || e.getTask(task.Id).BranchPushed {
+		t.Fatalf("pending %s, pushed %v, %v", pending, pushed, err)
+	}
+	if err := e.run(engine.RunFinished{Error: ptr("interrupted"), Pushed: new(true), VerifiedPush: pending, PushedCommit: &pending}, start.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if e.confirmedPush(task.Id) != nil || !e.getTask(task.Id).BranchPushed {
+		t.Fatal("verified push did not settle the confirmation")
+	}
+}
+
+func TestGenericAndStaleReportsLeaveTheConfirmedCommitUnresolved(t *testing.T) {
+	t.Parallel()
+	for _, stale := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stale=%t", stale), func(t *testing.T) {
+			e, project, runner := reportsEnv(t)
+			task, start := e.running(project.Id)
+			e.confirmPush(runner, start)
+			commit := pushIntent(start).Commit
+			fin := engine.RunFinished{Error: ptr("interrupted"), Pushed: new(false), PushedCommit: &commit, Lease: start.Lease}
+			if stale {
+				fin.Lease--
+				fin.VerifiedPush = commit
+				fin.Pushed = new(true)
+			}
+			if err := e.svc.Reports().RunFinished(t.Context(), start.RunID, fin); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.confirmedPush(task.Id); got == nil || *got != start.RunID || e.getTask(task.Id).BranchPushed {
+				t.Fatal("unresolved push changed")
 			}
 		})
 	}

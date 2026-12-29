@@ -497,3 +497,43 @@ func TestPrepareTakesACommitPushedToTheOldRemoteBranchOfAMovedEmptyBranch(t *tes
 		})
 	}
 }
+
+func TestPendingPushRequiresTheExactTipBeforeCheckout(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	a, b := h.workspace(t), h.workspace(t)
+	ctx := t.Context()
+	id := uuid.New()
+	const branch = "fix/resume"
+	in := named(id, 53, branch, false)
+	in.PendingPushCommit = strings.Repeat("a", 40)
+	p, err := a.Prepare(ctx, in)
+	if err != nil || p.RemoteTip != "" {
+		t.Fatalf("missing ref: %q, %v", p.RemoteTip, err)
+	}
+	for range 2 {
+		h.git(t, p.Worktree, "commit", "--allow-empty", "-m", "fix: work")
+	}
+	h.git(t, p.Worktree, "push", "origin", branch)
+	tip := headOf(t, h, p.Worktree)
+	next := named(id, 53, branch, false)
+	next.PendingPushCommit = tip
+	resumed, err := b.Prepare(ctx, next)
+	if err != nil || headOf(t, h, resumed.Worktree) != tip {
+		t.Fatalf("exact tip: %v", err)
+	}
+	h.git(t, p.Worktree, "commit", "--allow-empty", "-m", "fix: later")
+	h.git(t, p.Worktree, "push", "origin", branch)
+	later := headOf(t, h, p.Worktree)
+	for _, owned := range []bool{false, true} {
+		retry := named(id, 53, branch, owned)
+		retry.PendingPushCommit = tip
+		_, err = b.Prepare(ctx, retry)
+		if err == nil || !strings.Contains(err.Error(), tip) || !strings.Contains(err.Error(), later) || !strings.Contains(err.Error(), "preserve") {
+			t.Fatalf("changed tip: %v", err)
+		}
+		if headOf(t, h, resumed.Worktree) != tip || strings.TrimSpace(h.git(t, h.remote, "rev-parse", branch)) != later {
+			t.Fatal("the refusal moved a branch")
+		}
+	}
+}
