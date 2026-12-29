@@ -166,7 +166,7 @@ Kubernetes: `>=1.30.0-0`
 | landing.affinity | object | `{}` | Affinity of the landing pods. |
 | landing.behindTlsProxy | bool | `true` | Tell the server that a proxy ends TLS in front of it, so it sends `Strict-Transport-Security` (`STATIC_SERVER_BEHIND_TLS_PROXY`). |
 | landing.docsUrl | string | `""` | Address of the documentation the page links (`STATIC_SERVER_VAR_DOCS_URL`). Empty means the same address as for the app: `app.docsUrl`, else the host of `docs`, else the address the image was built with. |
-| landing.enabled | bool | `false` | Deploy the landing page. It is the landing image, built on static-server. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The address of the site itself, which the canonical links, the sitemap and `robots.txt` carry, is written at build time. |
+| landing.enabled | bool | `false` | Deploy the landing page. It is the landing image, built on static-server. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The server writes the public URL (`STATIC_SERVER_PUBLIC_URL`) into canonical links, the sitemap and `robots.txt` at startup. |
 | landing.extraEnv | list | `[]` | More environment variables of the landing server, in the form of a container `env` list. An entry may use `valueFrom`. |
 | landing.extraVolumeMounts | list | `[]` | More volume mounts of the landing container. |
 | landing.extraVolumes | list | `[]` | More volumes of the landing pod. |

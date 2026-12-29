@@ -283,7 +283,7 @@ docs:
   affinity: {}
 
 landing:
-  # -- Deploy the landing page. It is the landing image, built on static-server. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The address of the site itself, which the canonical links, the sitemap and `robots.txt` carry, is written at build time.
+  # -- Deploy the landing page. It is the landing image, built on static-server. The links on the page are settings of the running image: `landing.docsUrl`, `landing.repositoryUrl` and `legal`. The server writes the public URL (`STATIC_SERVER_PUBLIC_URL`) into canonical links, the sitemap and `robots.txt` at startup.
   enabled: false
   # -- Address of the documentation the page links (`STATIC_SERVER_VAR_DOCS_URL`). Empty means the same address as for the app: `app.docsUrl`, else the host of `docs`, else the address the image was built with.
   docsUrl: ""

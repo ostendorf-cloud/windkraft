@@ -32,6 +32,7 @@ Change all of them in the same pull request, or say in the pull request why one 
 
 ## Where the rest is
 
+- [`CONCEPT.md`](CONCEPT.md) describes the product and the scope of the Default workflow.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): setup, checks, commits, pull requests, releases.
 - [`decisions/`](decisions/): read a record before you change what it covers.
 - [`internal/workflow/builtin/`](internal/workflow/builtin/): the built-in workflows with the rules and instructions of the agent steps.
