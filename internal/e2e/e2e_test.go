@@ -1241,9 +1241,31 @@ func TestForeignBranchBeforeFirstRun(t *testing.T) {
 }
 
 func TestPushWithoutPlanUsesNamedBranch(t *testing.T) {
-	for _, research := range []bool{false, true} {
-		t.Run(fmt.Sprintf("research=%t", research), func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		research bool
+		foreign  bool
+	}{
+		{"direct", false, false},
+		{"shortcut", true, false},
+		{"equal", true, true},
+		{"behind", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const name = "fix/save-draft"
+			research := tc.research
 			w := newWorldOf(t, 1, gen.Codex)
+			var original string
+			if tc.foreign {
+				testutil.Git(t, w.bare, "branch", name, "main")
+				original = testutil.Git(t, w.bare, "rev-parse", name)
+				if tc.name == "behind" {
+					dir := t.TempDir()
+					testutil.Git(t, ".", "clone", "--quiet", w.bare, dir)
+					testutil.Git(t, dir, "commit", "--allow-empty", "-m", "docs: advance main")
+					testutil.Git(t, dir, "push", "origin", "HEAD:main")
+				}
+			}
 			var steps []any
 			var entries []agentEntry
 			if research {
@@ -1265,8 +1287,14 @@ func TestPushWithoutPlanUsesNamedBranch(t *testing.T) {
 			}
 			w.script(append(entries, ok(result("implemented", "Built it.")))...)
 			task := w.newTask("fix(app): Save draft")
+			if tc.foreign {
+				w.waitBranchFailure(task.Id, "does not belong to this task")
+				if w.starts() != 1 || testutil.Git(t, w.bare, "rev-parse", name) != original {
+					t.Fatal("Implement started or the foreign branch moved")
+				}
+				return
+			}
 			got := w.waitState(task.Id, "done")
-			const name = "fix/save-draft"
 			if research && !strings.Contains(w.brief(1), "Task branch: "+task.Branch+".") {
 				t.Error("Research lost the temporary branch")
 			}
