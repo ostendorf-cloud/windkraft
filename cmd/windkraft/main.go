@@ -280,7 +280,7 @@ func (a *app) tasksCreate() *cobra.Command {
 	f.StringVar(&descriptionFile, "description-file", "", "file with the description, or - for the standard input")
 	f.StringVar(&priority, "priority", "", "urgent, high, normal or low (the server's default is normal)")
 	f.StringVar(&askLevel, "ask-level", "", "everything or owner_decisions: how much the agent asks (the server uses the default of the project)")
-	f.StringVar(&branch, "branch", "", "branch of the task as <type>/<slug>, for example feat/cursor-pagination (without it the Plan step names the branch)")
+	f.StringVar(&branch, "branch", "", "branch of the task as <type>/<slug>, for example feat/cursor-pagination (otherwise the server names it before a push-enabled run)")
 	f.StringVar(&release, "release", "", "release the task is planned for: next or a version such as 0.9.0")
 	f.StringVar(&workflow, "workflow", "", "name or ID of the workflow of the task, for example Concept (without it the workflow of the project)")
 	f.BoolVar(&backlog, "backlog", false, "park the task in the backlog instead of starting it")

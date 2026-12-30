@@ -24,6 +24,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // instructions is the one sentence of rules the server hands to the client.
@@ -212,7 +213,7 @@ type (
 		Description string `json:"description,omitempty" jsonschema:"Markdown"`
 		Priority    string `json:"priority,omitempty" jsonschema:"urgent, high, normal or low"`
 		AskLevel    string `json:"ask_level,omitempty" jsonschema:"everything or owner_decisions"`
-		Branch      string `json:"branch,omitempty" jsonschema:"branch of the task as type/slug, such as feat/cursor-pagination; without it the Plan step names the branch"`
+		Branch      string `json:"branch,omitempty" jsonschema:"branch of the task as type/slug, such as feat/cursor-pagination; otherwise the server names it before a push-enabled run"`
 		Backlog     bool   `json:"backlog,omitempty" jsonschema:"park the task in the backlog instead of starting it"`
 		Release     string `json:"release,omitempty" jsonschema:"release the task is planned for: next or a version such as 0.9.0"`
 		Workflow    string `json:"workflow,omitempty" jsonschema:"name or ID of the workflow of the task, such as Concept; without it the workflow of the project"`
@@ -463,7 +464,8 @@ type (
 		runChoiceIn
 	}
 	taskUpdateIn struct {
-		Tokens string `json:"tokens,omitempty" jsonschema:"weighted task tokens as an integer string or off or reset"`
+		Tokens string  `json:"tokens,omitempty" jsonschema:"weighted task tokens as an integer string or off or reset"`
+		Branch *string `json:"branch,omitempty" jsonschema:"new branch before push, for example fix/save-draft"`
 		why
 		Ref         string  `json:"ref" jsonschema:"the ID or the number of the task"`
 		Title       *string `json:"title,omitempty"`
@@ -562,7 +564,7 @@ func (s *Server) addTools() {
 	add(s, "task_retry", "Run the step of a task that needs attention again.", writes, s.taskRetry)
 	add(s, "task_cancel", "Cancel a task, optionally with the reason duplicate or not_wanted. The token of the orchestrator cannot cancel a task that a person holds.", destructive, s.taskCancel)
 	add(s, "task_rounds", "How often a task was sent back to an earlier step, and each return with its reason.", readOnly, s.taskRounds)
-	add(s, "task_update", "Change the title, the description, the priority or the dependencies of a task.", writes, s.taskUpdate)
+	add(s, "task_update", "Change the title, the branch, the description, the priority or the dependencies of a task.", writes, s.taskUpdate)
 	add(s, "task_reopen", "Start a canceled task again. A task of an agent waits for the triage approval, a task of a person goes to the backlog. Ask the person first.", writes, s.taskReopen)
 	add(s, "task_start_anyway", "Start a task although its dependencies are open. It waives them, so ask the person first.", writes, s.taskStartAnyway)
 	add(s, "task_park", "Move a task into the backlog. The token of the orchestrator cannot park a task that waits for a person or that a person holds.", writes, s.taskPark)
@@ -1280,8 +1282,14 @@ func (s *Server) taskStartAnyway(ctx context.Context, in actionIn) (any, error) 
 func (s *Server) taskUpdate(ctx context.Context, in taskUpdateIn) (any, error) {
 	var body gen.TaskUpdate
 	links := len(in.AddBlockedBy) > 0 || len(in.RemoveBlockedBy) > 0
-	if in.Title == nil && in.Description == nil && in.Priority == nil && !links && in.Tokens == "" {
-		return nil, errors.New("give title, description, priority, add_blocked_by or remove_blocked_by")
+	if in.Branch != nil {
+		if !wire.NamedTaskBranch(*in.Branch) {
+			return nil, errors.New("branch needs a name like fix/save-draft")
+		}
+		body.Branch = in.Branch
+	}
+	if in.Branch == nil && in.Title == nil && in.Description == nil && in.Priority == nil && !links && in.Tokens == "" {
+		return nil, errors.New("give title, branch, description, priority, add_blocked_by or remove_blocked_by")
 	}
 	if in.Title != nil {
 		t := strings.TrimSpace(*in.Title)

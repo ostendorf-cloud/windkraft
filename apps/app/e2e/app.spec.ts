@@ -243,6 +243,7 @@ test.describe('with a session', () => {
             await expect(field).toBeDisabled()
             continue
           }
+          await expect(dialog.getByText(german ? /nimmt der Server den Aufgabentitel/ : /server uses the task title/)).toBeVisible()
           await field.fill('fix/free-name')
           await dialog.getByRole('button', { name: german ? 'Speichern' : 'Save' }).click()
           await expect(page.getByText('fix/free-name', { exact: true })).toBeVisible()

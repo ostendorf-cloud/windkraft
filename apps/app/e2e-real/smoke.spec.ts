@@ -141,6 +141,7 @@ test.describe('with a session', () => {
     await detail.getByRole('button', { name: 'Edit the task' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit task' })
     const branch = `fix/export-${(await created.json()).number}`
+    await expect(edit.getByText(/server uses the task title/)).toBeVisible()
     await edit.getByLabel('Branch').fill(branch)
     await edit.getByRole('combobox', { name: 'Waits for' }).fill(title)
     await page.getByRole('option', { name: new RegExp(title) }).click()

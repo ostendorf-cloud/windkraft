@@ -18,6 +18,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // printResult prints the task after a command that changed it: its JSON, or a
@@ -789,13 +790,13 @@ func (a *app) tasksStartAnyway() *cobra.Command {
 
 func (a *app) tasksUpdate() *cobra.Command {
 	var tokens string
-	var title, description, descriptionFile, priority string
+	var title, description, descriptionFile, priority, branch string
 	var blockedBy, unblock []string
 	cmd := &cobra.Command{
 		Use:   "update <id|number>...",
-		Short: "Change the priority, the title, the description or the dependencies of tasks",
+		Short: "Change the priority, the title, the branch, the description or the dependencies of tasks",
 		Long: "Changes the fields of one or more tasks and prints each task after the change.\n" +
-			"--priority, --blocked-by and --remove-blocked-by can change several tasks at once. The title and the description change one task at a time.\n" +
+			"--priority, --blocked-by and --remove-blocked-by can change several tasks at once. The title, branch and description change one task at a time.\n" +
 			"--blocked-by adds a task to wait for and --remove-blocked-by takes one away, both by ID or number.\n" +
 			"The description is Markdown. --description-file reads it from a file, or from the standard input with -. --description \"\" clears it.\n" +
 			"Finished tasks (done, canceled) cannot change.",
@@ -805,13 +806,14 @@ func (a *app) tasksUpdate() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			fl := cmd.Flags()
 			setTitle, setDescription := fl.Changed("title"), fl.Changed("description") || fl.Changed("description-file")
+			setBranch := fl.Changed("branch")
 			setPriority := fl.Changed("priority")
 			setDependencies := len(blockedBy) > 0 || len(unblock) > 0
-			if !setTitle && !setDescription && !setPriority && !setDependencies && tokens == "" {
-				return usagef("give --priority, --title, --description, --description-file, --blocked-by or --remove-blocked-by")
+			if !setBranch && !setTitle && !setDescription && !setPriority && !setDependencies && tokens == "" {
+				return usagef("give --priority, --title, --branch, --description, --description-file, --blocked-by or --remove-blocked-by")
 			}
-			if (setTitle || setDescription) && len(args) > 1 {
-				return usagef("--title and the description change one task at a time")
+			if (setTitle || setDescription || setBranch) && len(args) > 1 {
+				return usagef("--title, --branch and the description change one task at a time")
 			}
 			if fl.Changed("description-file") && descriptionFile == "" {
 				return usagef("--description-file is empty: name a file, or - for the standard input (--description \"\" clears the description)")
@@ -820,6 +822,12 @@ func (a *app) tasksUpdate() *cobra.Command {
 				return usagef("use --description or --description-file, not both")
 			}
 			var in gen.TaskUpdate
+			if setBranch {
+				if !wire.NamedTaskBranch(branch) {
+					return usagef("--branch needs a name like fix/save-draft")
+				}
+				in.Branch = &branch
+			}
 			if setPriority {
 				p, err := cli.ParsePriority(priority)
 				if err != nil {
@@ -876,6 +884,7 @@ func (a *app) tasksUpdate() *cobra.Command {
 	f.StringVar(&tokens, "tokens", "", "weighted tokens per task (number, off or reset)")
 	f.StringArrayVar(&blockedBy, "blocked-by", nil, "add a task to wait for, by ID or number (repeatable)")
 	f.StringArrayVar(&unblock, "remove-blocked-by", nil, "stop waiting for a task, by ID or number (repeatable)")
+	f.StringVar(&branch, "branch", "", "new branch before push, for example fix/save-draft (one task only)")
 	f.StringVar(&title, "title", "", "the new title (one task only)")
 	f.StringVar(&description, "description", "", "the new description in Markdown (one task only)")
 	f.StringVar(&descriptionFile, "description-file", "", "file with the new description, or - for the standard input (one task only)")

@@ -598,8 +598,15 @@ func TestTaskActionsHitTheirPaths(t *testing.T) {
 			t.Errorf("%s: call = %+v", tool, c)
 		}
 	}
-	callTool(t, cs, "task_update", map[string]any{"ref": taskID.String(), "priority": "high"})
-	if c := f.last(); c.method != http.MethodPatch || !strings.Contains(c.body, `"priority":"high"`) {
+	if res := callTool(t, cs, "task_update", map[string]any{"ref": taskID.String(), "branch": ""}); !res.IsError {
+		t.Error("empty branch accepted")
+	}
+	callTool(t, cs, "task_update", map[string]any{"ref": taskID.String(), "branch": "fix/save"})
+	if c := f.last(); c.method != http.MethodPatch || c.body != `{"branch":"fix/save"}` {
+		t.Errorf("branch update = %+v", c)
+	}
+	callTool(t, cs, "task_update", map[string]any{"ref": taskID.String(), "priority": "high", "branch": "fix/save"})
+	if c := f.last(); c.method != http.MethodPatch || !strings.Contains(c.body, `"branch":"fix/save"`) || !strings.Contains(c.body, `"priority":"high"`) {
 		t.Errorf("update call = %+v", c)
 	}
 	if res := callTool(t, cs, "task_update", map[string]any{"ref": taskID.String(), "priority": "huge"}); !res.IsError {
