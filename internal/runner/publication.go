@@ -179,10 +179,6 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 	ws := r.o.Workspace
 	title, err := ws.PublicationSubject(ctx, f, in)
 	behind := errors.Is(err, workspace.ErrBehind)
-	if behind && !in.GitOnly {
-		finish("agent_required", "rebase and run the project checks.", "")
-		return
-	}
 	if err != nil && !behind {
 		block("The checkout or remote differs from the reviewed work.")
 		return
@@ -218,6 +214,10 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 	}
 	body := fmt.Sprintf("## Summary\n\n%s\n\n%s\n\n## Tests\n\n%s\n\n%s", in.Summary, in.Why, in.Tests, in.URL)
 	text := title + "\n" + body + "\n" + strings.Join(in.Labels, "\n")
+	if _, matches := u.secretSet().Redact(pr.Title); len(matches) > 0 {
+		block("The existing title failed the privacy check.")
+		return
+	}
 	if _, matches := u.secretSet().Redact(text); len(matches) > 0 || privateText.MatchString(text) {
 		block("The publication text failed the privacy check.")
 		return
@@ -236,6 +236,10 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 				block("Could not mark the draft ready for review.")
 				return
 			}
+		}
+		if !in.GitOnly {
+			finish("agent_required", "rebase and run the project checks.", "")
+			return
 		}
 		u.keepMeta(func(m *runMeta) { m.PushState = &pushState{Expected: in.Head} })
 		head, err := ws.RebaseBranch(ctx, workspace.RebaseInput{TaskID: f.TaskID, RepositoryURL: f.RepositoryURL, Branch: f.Branch, Base: f.DefaultBranch, Head: in.Head, Secrets: u.secretSet(), Rule: f.PushRule, Authorize: func(ctx context.Context, tip string) error {

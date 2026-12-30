@@ -570,7 +570,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 				return err
 			}
 			if v.Builtin != nil {
-				perr = &errInvalidResult{"An agent must return the URL of the opened pull request."}
+				perr = checkPublicationURL(snap, steps, step, deref(identity))
 			}
 		}
 		internalOutcome := run.AgentType == wire.Publication && step.Key == "open_pr" && publicationStep(steps) && slices.Contains([]string{"verified_empty", "agent_required", "rebased"}, result.Outcome) && result.PullRequestUrl == nil

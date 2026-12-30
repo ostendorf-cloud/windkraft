@@ -38,3 +38,17 @@ func TestPublicationOnlyReadsFinalPublicLine(t *testing.T) {
 		t.Fatal("missing public text")
 	}
 }
+
+func TestPublicationURLRequiredBeforeCI(t *testing.T) {
+	t.Parallel()
+	key := "open_pr"
+	step := gen.Step{Key: key, Type: gen.StepTypeAgent, Outcomes: []gen.Outcome{{Key: "opened", To: "next"}}}
+	task := Task{StepKey: &key, Approvals: map[string]Approval{"review": {Identity: "approved"}}}
+	steps := []gen.Step{{Key: "review", Type: gen.StepTypeAgent, Agent: &gen.AgentStep{Independent: new(true)}}, step, {Key: "ci", Type: gen.StepTypeCheck}}
+	if err := checkPublicationURL(task, steps, step, "approved"); err == nil {
+		t.Fatal("missing URL accepted before CI")
+	}
+	if err := checkPublicationURL(task, steps, step, "changed"); err != nil {
+		t.Fatal(err)
+	}
+}

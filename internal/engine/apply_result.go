@@ -463,3 +463,15 @@ func (r *ReportsHandler) createAgentTask(ctx context.Context, tx *Tx, project, p
 	tx.TaskCreated(row)
 	return row, nil
 }
+
+// checkPublicationURL handles an agent's opened result without a URL. An
+// invalidated approval returns to review before a pull request is needed.
+func checkPublicationURL(task Task, steps []gen.Step, step gen.Step, identity string) error {
+	d := decision{t: task, steps: steps, c: Command{DiffIdentity: identity}}
+	if i, ok := d.currentStep(); ok {
+		if _, again := d.outdatedApproval(i, outcomeTo(step, "opened")); again {
+			return nil
+		}
+	}
+	return &errInvalidResult{"An agent must return the URL of the opened pull request."}
+}
