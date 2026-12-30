@@ -747,10 +747,10 @@ SELECT EXISTS (
 );
 
 -- name: ListTemporaryBranches :many
-SELECT id FROM tasks
-WHERE branch LIKE 'windkraft/%' AND NOT branch_pushed AND current_run_id IS NULL
+SELECT id, number FROM tasks
+WHERE number > sqlc.arg(after_number)::bigint AND branch LIKE 'windkraft/%' AND NOT branch_pushed AND current_run_id IS NULL
   AND push_confirmed_run IS NULL AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
   AND state NOT IN ('done', 'canceled')
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
                   WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'))
-ORDER BY number;
+ORDER BY number LIMIT 100;

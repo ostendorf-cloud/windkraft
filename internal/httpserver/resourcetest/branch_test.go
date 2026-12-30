@@ -444,7 +444,12 @@ func TestIdleBranchUpgrade(t *testing.T) {
 	legacy := e.newTask(project.Id, "pending without a commit")
 	e.exec("UPDATE tasks SET push_confirmed_run=$2 WHERE id=$1", legacy.Id, run.RunID)
 	first := e.started(project.Id)
+	for i := range 100 {
+		e.newTask(project.Id, fmt.Sprintf("page task %d", i))
+	}
 	second := e.newTask(project.Id, "fix(app)!: Save draft")
+	e.apply(second.Id, engine.Command{Kind: engine.CmdStart})
+	e.exec("UPDATE tasks SET step_status='waiting_for_person' WHERE id=$1", second.Id)
 	pushed := e.newTask(project.Id, "already pushed")
 	e.exec("UPDATE tasks SET branch_pushed=true WHERE id=$1", pushed.Id)
 	var assigned string

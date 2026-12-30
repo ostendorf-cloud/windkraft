@@ -66,27 +66,34 @@ func (tx *Tx) assignBranch(ctx context.Context, row *sqlcgen.Task) error {
 
 // NameIdleBranches upgrades tasks that can safely change branch before scheduling.
 func (s *Service) NameIdleBranches(ctx context.Context) error {
-	ids, err := sqlcgen.New(s.pool).ListTemporaryBranches(ctx)
-	if err != nil {
-		return fmt.Errorf("list temporary branches: %w", err)
-	}
-	for _, id := range ids {
-		err = s.withBranchRetry(ctx, func(tx *Tx) error {
-			row, err := tx.q.GetTaskForUpdate(ctx, id)
-			if db.IsNoRows(err) {
-				return nil
+	q := sqlcgen.New(s.pool)
+	var after int64
+	for {
+		page, err := q.ListTemporaryBranches(ctx, after)
+		if err != nil {
+			return fmt.Errorf("list temporary branches: %w", err)
+		}
+		if len(page) == 0 {
+			return nil
+		}
+		for _, task := range page {
+			after = task.Number
+			err = s.withBranchRetry(ctx, func(tx *Tx) error {
+				row, err := tx.q.GetTaskForUpdate(ctx, task.ID)
+				if db.IsNoRows(err) {
+					return nil
+				}
+				if err != nil {
+					return fmt.Errorf("lock task: %w", err)
+				}
+				if !strings.HasPrefix(row.Branch, "windkraft/") || row.State == StateDone || row.State == StateCanceled {
+					return nil
+				}
+				return tx.assignBranch(ctx, &row)
+			})
+			if err != nil && !errors.Is(err, errSkip) {
+				return err
 			}
-			if err != nil {
-				return fmt.Errorf("lock task: %w", err)
-			}
-			if !strings.HasPrefix(row.Branch, "windkraft/") || row.State == StateDone || row.State == StateCanceled {
-				return nil
-			}
-			return tx.assignBranch(ctx, &row)
-		})
-		if err != nil && !errors.Is(err, errSkip) {
-			return err
 		}
 	}
-	return nil
 }

@@ -2224,28 +2224,33 @@ func (q *Queries) ListTasksOfWorkflow(ctx context.Context, workflowID uuid.UUID)
 }
 
 const listTemporaryBranches = `-- name: ListTemporaryBranches :many
-SELECT id FROM tasks
-WHERE branch LIKE 'windkraft/%' AND NOT branch_pushed AND current_run_id IS NULL
+SELECT id, number FROM tasks
+WHERE number > $1::bigint AND branch LIKE 'windkraft/%' AND NOT branch_pushed AND current_run_id IS NULL
   AND push_confirmed_run IS NULL AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
   AND state NOT IN ('done', 'canceled')
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
                   WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'))
-ORDER BY number
+ORDER BY number LIMIT 100
 `
 
-func (q *Queries) ListTemporaryBranches(ctx context.Context) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listTemporaryBranches)
+type ListTemporaryBranchesRow struct {
+	ID     uuid.UUID
+	Number int64
+}
+
+func (q *Queries) ListTemporaryBranches(ctx context.Context, afterNumber int64) ([]ListTemporaryBranchesRow, error) {
+	rows, err := q.db.Query(ctx, listTemporaryBranches, afterNumber)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []ListTemporaryBranchesRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListTemporaryBranchesRow
+		if err := rows.Scan(&i.ID, &i.Number); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
