@@ -1499,7 +1499,7 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 	if f.PublicationHelper {
 		env = without(env, []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "SSH_AUTH_SOCK"})
 	}
-	env = hookEnv(env, prep.HooksDir)
+	env = hookEnv(env, prep, f.RepositoryURL)
 	var cmd *boundary.Command
 	var err error
 	if box != nil {

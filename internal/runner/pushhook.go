@@ -137,6 +137,11 @@ func (r *Runner) servePushes(ctx context.Context, u *run, f *wire.Start, box *ru
 	}
 	socket := filepath.Join(tmp, "push")
 	cleanup := func() { _ = os.Remove(socket); _ = os.RemoveAll(dir) }
+	config := "[core]\n\thooksPath = " + quoteGitConfig(filepath.Join(visible, "hooks")) + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "config"), []byte(config), 0o600); err != nil {
+		cleanup()
+		return "", nil, fmt.Errorf("write Git hook configuration: %w", err)
+	}
 	path, release, err := shortSocketPath(socket)
 	if err != nil {
 		cleanup()

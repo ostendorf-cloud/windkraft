@@ -3,12 +3,15 @@
 package runner
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 // commonEnv are the variables of the runner every agent gets: the shell, the
@@ -96,9 +99,22 @@ func (r *Runner) logWithheld(environ []string) {
 	}
 }
 
-func hookEnv(env []string, dir string) []string {
-	if dir == "" {
+func hookEnv(env []string, prep workspace.Prepared, repository string) []string {
+	if prep.HooksDir == "" {
 		return env
 	}
-	return append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0="+dir)
+	escape := strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`)
+	gitDir := escape.Replace(filepath.Join(prep.Worktree, ".git"))
+	config := filepath.Join(prep.HooksDir, "config")
+	// A second clone has a different Git directory but still pushes to the project.
+	env = append(env,
+		"GIT_CONFIG_KEY_0=includeIf.gitdir:"+gitDir+".path", "GIT_CONFIG_VALUE_0="+config,
+		"GIT_CONFIG_KEY_1=includeIf.gitdir:"+gitDir+"/worktrees/*.path", "GIT_CONFIG_VALUE_1="+config,
+		"GIT_CONFIG_KEY_2=includeIf.hasconfig:remote.*.url:"+repository+".path", "GIT_CONFIG_VALUE_2="+config)
+	// A host URL rewrite can contain credentials. Only pass local paths and validated GitHub URLs.
+	if _, err := wire.ParseRepository(prep.PushURL); prep.PushURL != repository && (err == nil || filepath.IsAbs(prep.PushURL)) {
+		return append(env, "GIT_CONFIG_COUNT=4",
+			"GIT_CONFIG_KEY_3=includeIf.hasconfig:remote.*.url:"+escape.Replace(prep.PushURL)+".path", "GIT_CONFIG_VALUE_3="+config)
+	}
+	return append(env, "GIT_CONFIG_COUNT=3")
 }
