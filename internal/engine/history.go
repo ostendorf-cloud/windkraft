@@ -63,7 +63,7 @@ func (t *tick) waitReason(p *placement, runners []*runnerState) Reason {
 				if c.agentType != ref.agentType || c.account == "" || !ref.takes(c.account) || (c.login != "" && !r.further) {
 					continue
 				}
-				reason := t.reasonFor(p, c)
+				reason := t.reasonFor(p, c, ref.model)
 				switch {
 				case reason != "":
 					// The refs stand in the order of the choices, so the first choice decides.

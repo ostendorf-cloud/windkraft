@@ -66,6 +66,22 @@ func TestEligible(t *testing.T) {
 		{"a model window below the reserve blocks", with(func(c *Candidate) {
 			c.Account.Limits = []LimitReading{reading("five_hour", 80, time.Minute), reading("week", 70, time.Minute), reading("model:opus", 5, time.Minute)}
 		}), ReasonBelowReserve},
+		{"the spent Gemini week does not stop a Claude model of Antigravity", with(func(c *Candidate) {
+			c.Account.Family, c.Model = "google", "claude-sonnet-5-5-medium"
+			c.Account.Limits = []LimitReading{reading("week", 0, time.Minute), reading("model:Claude and GPT models weekly", 100, time.Minute)}
+		}), ""},
+		{"the spent Gemini week stops the default model of Antigravity", with(func(c *Candidate) {
+			c.Account.Family = "google"
+			c.Account.Limits = []LimitReading{reading("week", 0, time.Minute), reading("model:Claude and GPT models weekly", 100, time.Minute)}
+		}), ReasonBelowReserve},
+		{"the spent Claude quota of Antigravity stops only its models", with(func(c *Candidate) {
+			c.Account.Family, c.Model = "google", "gemini-4-argon"
+			c.Account.Limits = []LimitReading{reading("week", 60, time.Minute), reading("model:Claude and GPT models 5h", 0, time.Minute)}
+		}), ""},
+		{"the spent Claude quota of Antigravity stops a Claude model", with(func(c *Candidate) {
+			c.Account.Family, c.Model = "google", "claude-opus-5-5-high"
+			c.Account.Limits = []LimitReading{reading("week", 60, time.Minute), reading("model:Claude and GPT models 5h", 0, time.Minute)}
+		}), ReasonBelowReserve},
 		{"an unavailable window is not zero", with(func(c *Candidate) {
 			c.Account.Limits = []LimitReading{unreadable("five_hour"), reading("week", 70, time.Minute)}
 		}), ""},

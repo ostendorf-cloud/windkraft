@@ -541,7 +541,7 @@ func (t *tick) leftOutReason(p *placement, runners []*runnerState) string {
 				if r.connected && ((c.login != "" && !r.further) || (!r.notReady && !r.types[c.agentType])) {
 					continue
 				}
-				switch t.reasonFor(p, c) {
+				switch t.reasonFor(p, c, ref.model) {
 				case "":
 					return ""
 				case ReasonLimitPause, ReasonBudgetSpent, ReasonBelowReserve:
