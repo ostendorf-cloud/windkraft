@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -413,7 +414,7 @@ func publicationMovement(t *testing.T, mode string) {
 	}
 	const slug = "example/shop"
 	const address = "https://github.com/example/shop/pull/7"
-	g = newRig(t, func(o *runner.Options) {
+	configure := func(o *runner.Options) {
 		o.Checker.Exec = func(_ context.Context, name string, args ...string) (checks.Output, error) {
 			if name != "gh" {
 				t.Fatal(name)
@@ -441,8 +442,13 @@ func publicationMovement(t *testing.T, mode string) {
 			}
 			return checks.Output{}, nil
 		}
-	})
-	testutil.SignWithEnv(t, g.env, testutil.SigningKey(t, t.TempDir()))
+	}
+	if mode == "automatic" {
+		g = newRig(t, configure)
+		testutil.SignWithEnv(t, g.env, testutil.SigningKey(t, t.TempDir()))
+	} else {
+		g, _ = boxedRig(t, configure)
+	}
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.PushedCommit == nil || fin.DiffIdentity == nil {
 		t.Fatalf("no reviewed work: %+v", fin)
@@ -503,12 +509,18 @@ func publicationMovement(t *testing.T, mode string) {
 }
 
 func TestPublicationHelperCannotPushAnAccidentalCommit(t *testing.T) {
-	g := newRig(t)
+	dir := t.TempDir()
+	g, _ := boxedRig(t, func(o *runner.Options) {
+		extra := o.BoxExtra
+		o.BoxExtra = func(b *boundary.Box) {
+			extra(b)
+			b.Write = append(b.Write, dir)
+		}
+	})
 	start, fin := runOne(t, g, "mode=ok\n")
 	if fin.PushedCommit == nil {
 		t.Fatal("missing initial push")
 	}
-	dir := t.TempDir()
 	t.Setenv("FAKE_AGENT_DIR", dir)
 	for _, outcome := range []string{"needs_work", "prepared"} {
 		entry := map[string]string{"mode": "ok", "result": mustJSON(map[string]string{"outcome": outcome, "comment": "Compile failed."})}

@@ -1380,6 +1380,7 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var draft, waiting atomic.Bool
 			w := newWorldWithClock(t, 2, gen.Claude, nil, func(w *world) {
+				w.boxed = tc.help != ""
 				other := w.ghExec
 				var pr string
 				var advances int

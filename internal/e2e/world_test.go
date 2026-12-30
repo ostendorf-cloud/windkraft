@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -177,6 +178,7 @@ type world struct {
 	ghExec     checks.Exec
 	bare       string
 	workDir    string
+	boxed      bool
 	runnerHome string
 	fakeBin    string
 	program    gen.AgentType
@@ -453,10 +455,23 @@ func (w *world) startWithAdapter(token string, a agent.Adapter) {
 		w.t.Fatal(err)
 	}
 	ws.Environ = func() []string { return testutil.RunnerEnv(w.runnerHome) }
+	var sandbox boundary.Boundary = boundary.None{}
+	if w.boxed {
+		sandbox = boundary.New()
+		if err := sandbox.Probe(w.t.Context()); err != nil {
+			if os.Getenv("CI") != "" && runtime.GOOS == "linux" {
+				w.t.Fatal(err)
+			}
+			w.t.Skipf("publication assistance needs a sandbox: %v", err)
+		}
+	}
 	r, err := runner.New(runner.Options{
 		Home:       w.runnerHome,
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
-		Boundary: boundary.None{},
+		Boundary: sandbox,
+		BoxExtra: func(b *boundary.Box) {
+			b.Write = append(b.Write, w.agentDir, filepath.Dir(filepath.Dir(w.bare)))
+		},
 		// The disk of the host never decides about a test.
 		DiskSpace: func(string) (uint64, uint64, error) { return 1 << 40, 1 << 40, nil },
 		Adapters:  []agent.Adapter{a},

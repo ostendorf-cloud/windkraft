@@ -937,6 +937,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		r.refuse(run, problems, failure{cause: gen.Preflight, agent: f.AgentType})
 		return
 	}
+	// An unboxed process can read the host login even with a clean environment.
+	if f.PublicationHelper && !r.sandbox.Boxed() {
+		fail("Open PR assistance requires a sandbox to isolate the GitHub login")
+		return
+	}
 	if r.o.HostPreflight != nil {
 		found := r.o.HostPreflight(prepCtx, adapter, dir)
 		if r.finishStopped(run) {

@@ -238,6 +238,11 @@ func main() {
 			}
 		}
 		writeResult(resultPath, `{"outcome":"prepared","comment":"Checks: git diff passed"}`)
+	case "edit_pr":
+		if err := exec.Command("gh", "pr", "edit").Run(); err != nil {
+			os.Exit(1)
+		}
+		writeResult(resultPath, `{"outcome":"opened","comment":"Edited."}`)
 	case "publication_probe":
 		report := "no login"
 		if os.Getenv("GH_TOKEN") != "" || os.Getenv("GITHUB_TOKEN") != "" {

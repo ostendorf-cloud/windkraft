@@ -83,7 +83,7 @@ The Go tests run in four jobs side by side in CI. `go-test-runner` covers `cmd/r
 
 `check:runner-chart-install` builds the runner image, installs `charts/windkraft-runner` into k3s and looks inside the pod. It needs a container engine that may run a privileged container and downloads the agent programs from their vendors.
 
-`check:go-e2e` runs the real server, the real runner and a fake agent from a new task to done in one test binary (`internal/e2e`, build tag `e2e`). It needs PostgreSQL and `git`. The agent and `gh` are fakes. Run it alone with `task check:go-e2e`.
+`check:go-e2e` runs the real server, the real runner and a fake agent from a new task to done in one test binary (`internal/e2e`, build tag `e2e`). It needs PostgreSQL and `git`. The agent and `gh` are fakes. The cases where an agent helps the runner publish a pull request need bubblewrap on Linux. Run it alone with `task check:go-e2e`.
 
 The tests of the box around an agent need Linux, bubblewrap and user namespaces. A host without them skips these tests, CI fails on them.
 
