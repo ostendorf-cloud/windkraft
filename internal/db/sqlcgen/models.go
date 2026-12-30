@@ -853,6 +853,7 @@ type Run struct {
 	UsageCacheReadCostMicros  *int64
 	UsageCacheWriteCostMicros *int64
 	UsageCacheSavedMicros     *int64
+	ReadingStats              []byte
 	CommandOutputChars        *int32
 	RunWarningTokens          *int64
 	RunStopTokens             *int64
@@ -860,7 +861,6 @@ type Run struct {
 	UsageEnabled              *bool
 	WarningTokensUsed         *int64
 	StoppedByTokenLimit       bool
-	ReadingStats              []byte
 }
 
 type RunRecording struct {

@@ -24,7 +24,7 @@ func TestTokenLimitsMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.UpTo(t.Context(), 20261229011454); err != nil {
+	if _, err := provider.UpTo(t.Context(), 20261229221913); err != nil {
 		t.Fatalf("migrate to before token limits: %v", err)
 	}
 	exec := func(q string) {
@@ -39,7 +39,7 @@ func TestTokenLimitsMigration(t *testing.T) {
  INSERT INTO tasks (project_id,title,state,created_by,push_confirmed_run)
  SELECT id,'old','new','agent',uuidv7() FROM projects;`)
 	for pass := 0; pass < 2; pass++ {
-		if _, err := provider.UpTo(t.Context(), 20261229220116); err != nil {
+		if _, err := provider.UpTo(t.Context(), 20261230004419); err != nil {
 			t.Fatal(err)
 		}
 		var kept bool
