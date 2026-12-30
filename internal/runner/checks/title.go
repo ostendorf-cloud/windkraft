@@ -6,18 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
-)
 
-// titleRule matches a text that holds "#<digits>" or ends with a number in
-// brackets. The same expression is used in scripts/commit_msg.py.
-var titleRule = regexp.MustCompile(`#\d+|\(\s*#?\d+\s*\)\s*$`)
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+)
 
 // TitleProblem returns "" for a pull request title that follows the rule, and
 // a sentence that names the rule otherwise.
 func TitleProblem(title string) string {
-	if !titleRule.MatchString(title) {
+	if !wire.HasTaskNumber(title) {
 		return ""
 	}
 	return fmt.Sprintf("the title %q holds a task number: a pull request title never holds \"#<digits>\" or ends with a number in brackets; the merge adds the number of the pull request", strings.TrimSpace(title))

@@ -210,6 +210,8 @@ func (w *Workspace) allSigned(ctx context.Context, repoDir, base, head string) (
 
 // RebaseInput names the branch of a task and the base it is rebased onto.
 type RebaseInput struct {
+	TitlePattern  string
+	TitleLimit    int
 	TaskID        uuid.UUID
 	RepositoryURL string
 	Branch        string

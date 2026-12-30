@@ -43,9 +43,16 @@ func (w *Workspace) PublicationSubject(ctx context.Context, f *wire.Start, in wi
 	if err != nil || status != "" {
 		return "", invalid
 	}
+	expected := in.Head
+	if in.PreparedHead != "" {
+		if !wire.ValidCommit(in.PreparedHead) || in.Reason != "" {
+			return "", invalid
+		}
+		expected = in.PreparedHead
+	}
 	for _, dir := range []string{mirror, clone} {
 		tip, err := w.revParse(ctx, dir, ref)
-		if err != nil || tip != in.Head {
+		if err != nil || tip != expected {
 			return "", invalid
 		}
 	}
@@ -59,8 +66,11 @@ func (w *Workspace) PublicationSubject(ctx context.Context, f *wire.Start, in wi
 	if err != nil || !f.BranchPushed || tip != in.Head || w.isAncestor(ctx, mirror, in.Head, target) {
 		return "", invalid
 	}
-	subject, err := w.gitOutput(ctx, gitQuickTimeout, mirror, "log", "--max-count=1", "--format=%s", in.Head)
-	if err == nil && !w.isAncestor(ctx, mirror, target, in.Head) {
+	if in.PreparedHead != "" && !w.isAncestor(ctx, mirror, target, expected) {
+		return "", ErrBehind
+	}
+	subject, err := w.gitOutput(ctx, gitQuickTimeout, mirror, "log", "--max-count=1", "--format=%s", expected)
+	if err == nil && !w.isAncestor(ctx, mirror, target, expected) {
 		err = ErrBehind
 	}
 	return strings.TrimSpace(subject), err
@@ -93,6 +103,11 @@ func (w *Workspace) checkRewrite(ctx context.Context, mirror, base, head string,
 	if err != nil || after != before {
 		return invalid
 	}
+	for _, subject := range strings.Split(after, "\n") {
+		if !wire.PublicationTitle(subject, in.TitlePattern, in.TitleLimit) {
+			return invalid
+		}
+	}
 	name, err := git("config", "--get", "user.name")
 	if err != nil || name == "" {
 		return invalid
@@ -116,4 +131,48 @@ func (w *Workspace) checkRewrite(ctx context.Context, mirror, base, head string,
 		}
 	}
 	return nil
+}
+
+// PushPrepared checks the exact candidate left by the helper, under the same
+// mirror lock as the push. The lease still names the previously reviewed tip.
+func (w *Workspace) PushPrepared(ctx context.Context, in RebaseInput, candidate string) error {
+	mirror, clone, release, err := w.taskClone(ctx, in.TaskID)
+	defer release()
+	if err != nil {
+		return err
+	}
+	ref := "refs/heads/" + in.Branch
+	base := "refs/remotes/origin/" + in.Base
+	if in.Authorize == nil || !wire.ValidTaskBranch(in.Branch) || !wire.ValidBranch(in.Base) || in.Branch == in.Base || !wire.ValidCommit(candidate) || !wire.ValidCommit(in.Head) || candidate == in.Head {
+		return errors.New("invalid prepared publication")
+	}
+	if err := w.git(ctx, gitFetchTimeout, mirror, "fetch", "--prune", "--quiet", "--", "origin"); err != nil {
+		return err
+	}
+	for _, dir := range []string{mirror, clone} {
+		tip, err := w.revParse(ctx, dir, ref)
+		if err != nil || tip != candidate {
+			return errors.New("prepared branch changed")
+		}
+	}
+	remote, err := w.revParse(ctx, mirror, "refs/remotes/origin/"+in.Branch)
+	if err != nil || remote != in.Head {
+		return errors.New("reviewed remote changed")
+	}
+	if !w.isAncestor(ctx, mirror, base, candidate) {
+		return ErrBehind
+	}
+	if err := w.checkRewrite(ctx, mirror, base, candidate, in); err != nil {
+		return err
+	}
+	if err := in.Authorize(ctx, candidate); err != nil {
+		return err
+	}
+	if err := w.git(ctx, gitPushTimeout, mirror, "push", "--quiet", "--force-with-lease="+ref+":"+in.Head, "--", "origin", candidate+":"+ref); err != nil {
+		if !w.remoteIs(ctx, mirror, ref, candidate) {
+			return err
+		}
+		ctx = context.WithoutCancel(ctx)
+	}
+	return w.recordPush(ctx, clone, in.Branch, candidate)
 }

@@ -957,7 +957,7 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		if !wire.NamedTaskBranch(task.Branch) {
 			return "a temporary branch cannot be pushed", nil
 		}
-		run, err := q.GetRunRunner(ctx, *task.CurrentRunID)
+		run, err := q.GetRunForUpdate(ctx, *task.CurrentRunID)
 		if db.IsNoRows(err) {
 			return "the run does not exist", nil
 		}
@@ -967,7 +967,7 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		if run.RunnerID != runnerID || (run.State != "starting" && run.State != "running") {
 			return "the run of the task is not live on this runner", nil
 		}
-		if effect == wire.EffectPublish {
+		if run.AgentType == wire.Publication || effect == wire.EffectPublish {
 			current, err := q.PublicationCurrent(ctx, sqlcgen.PublicationCurrentParams{RunID: *task.CurrentRunID, TaskID: &taskID})
 			if err != nil {
 				return "", err
@@ -975,10 +975,28 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 			if !current || task.PushConfirmedCommit != nil {
 				return "publication is no longer current", nil
 			}
-			if deref(task.StepKey) != "open_pr" || deref(task.PushedCommit) != intent.Commit {
+			if effect == EffectPush {
+				p, err := evidence(ctx, q, taskID)
+				if err != nil {
+					return "", err
+				}
+				if p.Input.Head != deref(task.PushedCommit) || !p.Secure || p.Input.Reason != "" || p.Input.PreparedHead != "" && p.Input.PreparedHead != intent.Commit {
+					return "the prepared branch is no longer current", nil
+				}
+			} else if deref(task.StepKey) != "open_pr" || deref(task.PushedCommit) != intent.Commit {
 				return "the reviewed commit changed", nil
 			}
-			return "", nil
+			if effect == wire.EffectPublish {
+				return "", nil
+			}
+		} else if run.StepKey == "open_pr" {
+			p, err := evidence(ctx, q, taskID)
+			if err != nil {
+				return "", err
+			}
+			if p.Missing != "" {
+				return "the publication helper cannot push", nil
+			}
 		}
 		if err := q.MarkTaskPushConfirmed(ctx, sqlcgen.MarkTaskPushConfirmedParams{ID: taskID, RunID: task.CurrentRunID, CommitID: &intent.Commit}); err != nil {
 			return "", fmt.Errorf("note the confirmed push: %w", err)

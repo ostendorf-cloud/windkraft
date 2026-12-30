@@ -18,6 +18,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -385,6 +386,134 @@ func TestPublishReviewedBranch(t *testing.T) {
 			confirms := g.srv.confirmsOf(start.TaskID)
 			if len(confirms) != 2 || confirms[1].Effect != wire.EffectPublish || confirms[1].Commit != head {
 				t.Fatalf("confirmations %+v", confirms)
+			}
+		})
+	}
+}
+
+func TestPublicationRetriesMovementBeforeCreate(t *testing.T) {
+	t.Parallel()
+	var g *rig
+	var head, created string
+	var moved bool
+	const slug = "example/shop"
+	const address = "https://github.com/example/shop/pull/7"
+	g = newRig(t, func(o *runner.Options) {
+		o.Checker.Exec = func(_ context.Context, name string, args ...string) (checks.Output, error) {
+			if name != "gh" {
+				t.Fatal(name)
+			}
+			switch {
+			case slices.Equal(args, []string{"api", "repos/example/shop/pulls?state=open&head=example%3Awindkraft%2F7"}):
+				if created != "" {
+					return checks.Output{Stdout: created}, nil
+				}
+				if !moved {
+					moved = true
+					dir := t.TempDir()
+					g.git(dir, "clone", g.remote, "other")
+					other := filepath.Join(dir, "other")
+					g.git(other, "commit", "--allow-empty", "-m", "fix: advance main")
+					g.git(other, "push", "origin", "main")
+				}
+				return checks.Output{Stdout: "[]"}, nil
+			case len(args) == 12 && args[1] == "create":
+				if created != "" || head == "" {
+					t.Fatal("duplicate or premature creation")
+				}
+				created = fmt.Sprintf(`[{"html_url":%q,"number":7,"state":"open","title":%q,"body":%q,"head":{"ref":"windkraft/7","sha":%q,"repo":{"full_name":%q}},"base":{"ref":"main","repo":{"full_name":%q}}}]`, address, args[9], args[11], head, slug, slug)
+				return checks.Output{Stdout: address}, nil
+			case slices.Equal(args, []string{"pr", "view", address, "--json", "title"}):
+				return checks.Output{Stdout: `{"title":"feat: work of the fake agent"}`}, nil
+			default:
+				t.Fatalf("unexpected command %q", args)
+			}
+			return checks.Output{}, nil
+		}
+	})
+	testutil.SignWithEnv(t, g.env, testutil.SigningKey(t, t.TempDir()))
+	start, fin := runOne(t, g, "mode=ok\n")
+	if fin.PushedCommit == nil || fin.DiffIdentity == nil {
+		t.Fatalf("no reviewed work: %+v", fin)
+	}
+	in := wire.PublicationInput{Head: *fin.PushedCommit, Diff: *fin.DiffIdentity, GitOnly: true, Summary: "A change", Why: "Requested", Tests: "Passed", URL: "https://app.test/tasks/7"}
+	publish := func() wire.Finished {
+		next := newStart(mustJSON(in))
+		next.TaskID, next.BranchPushed, next.AgentType, next.StepKey = start.TaskID, true, wire.Publication, "open_pr"
+		g.srv.send(next)
+		return g.srv.waitFinished(next.RunID, 1)
+	}
+	retry := publish()
+	if retry.Result == nil || !strings.Contains(*retry.Result, "rebased") || retry.VerifiedPush == "" || retry.VerifiedPush == in.Head || created != "" {
+		t.Fatalf("failed retry: %+v", retry)
+	}
+	head = retry.VerifiedPush
+	in.Head, in.Retried = head, true
+	for range 2 {
+		got := publish()
+		if got.Result == nil || !strings.Contains(*got.Result, address) {
+			t.Fatalf("failed publication: %+v", got)
+		}
+	}
+}
+
+func TestPublicationHelperCannotPushAnAccidentalCommit(t *testing.T) {
+	g := newRig(t)
+	start, fin := runOne(t, g, "mode=ok\n")
+	if fin.PushedCommit == nil {
+		t.Fatal("missing initial push")
+	}
+	dir := t.TempDir()
+	t.Setenv("FAKE_AGENT_DIR", dir)
+	for _, outcome := range []string{"needs_work", "prepared"} {
+		entry := map[string]string{"mode": "ok", "result": mustJSON(map[string]string{"outcome": outcome, "comment": "Compile failed."})}
+		if err := os.WriteFile(filepath.Join(dir, "queue.json"), []byte(mustJSON([]map[string]string{entry})), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		helper := newStart("mode=ok\n")
+		helper.TaskID, helper.StepKey, helper.Push, helper.BranchPushed = start.TaskID, "open_pr", false, true
+		helper.PrepareRebase = outcome == "needs_work"
+		g.srv.send(helper)
+		got := g.srv.waitFinished(helper.RunID, 1)
+		if helper.PrepareRebase && (got.Result == nil || !strings.Contains(*got.Result, "needs_work")) {
+			t.Fatalf("did not return the compile failure: %+v", got)
+		}
+		if !helper.PrepareRebase && (got.Error == nil || !strings.Contains(*got.Error, "may not push")) {
+			t.Fatalf("read-only helper left a commit: %+v", got)
+		}
+		if strings.TrimSpace(g.git(g.remote, "rev-parse", start.Branch)) != *fin.PushedCommit {
+			t.Fatalf("unexpected helper result %+v", got)
+		}
+	}
+}
+
+func TestPublicationRejectsUnsafeInputBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
+	g := newRig(t, func(o *runner.Options) {
+		o.Checker.Exec = func(_ context.Context, name string, args ...string) (checks.Output, error) {
+			if name != "gh" || !slices.Equal(args, []string{"api", "repos/example/shop/pulls?state=open&head=example%3Awindkraft%2F7"}) {
+				t.Fatalf("unexpected operation %q", args)
+			}
+			return checks.Output{Stdout: "[]"}, nil
+		}
+	})
+	start, fin := runOne(t, g, "mode=ok\n")
+	if fin.PushedCommit == nil || fin.DiffIdentity == nil {
+		t.Fatal("missing initial push")
+	}
+	for _, tc := range []struct{ name, title, why string }{
+		{"bad helper title", "Update", "Requested"},
+		{"secret", "", "Login " + ghLogin},
+		{"private attribution", "", "Generated by Codex"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := wire.PublicationInput{Head: *fin.PushedCommit, Diff: *fin.DiffIdentity, Summary: "A change", Why: tc.why, Tests: "Passed", URL: "https://app.test/tasks/7", Title: tc.title}
+			next := newStart(mustJSON(in))
+			next.TaskID, next.BranchPushed, next.AgentType, next.StepKey = start.TaskID, true, wire.Publication, "open_pr"
+			g.srv.send(next)
+			got := g.srv.waitFinished(next.RunID, 1)
+			if got.Result == nil || !strings.Contains(*got.Result, "blocked") || strings.Contains(*got.Result, ghLogin) || len(g.srv.confirmsOf(start.TaskID)) != 1 {
+				t.Fatalf("unsafe publication %+v", got)
 			}
 		})
 	}

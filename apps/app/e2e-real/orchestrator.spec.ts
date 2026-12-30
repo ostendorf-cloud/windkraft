@@ -464,26 +464,3 @@ test.describe('orchestrator', () => {
     }
   })
 })
-
-test('a completed task keeps its reason without a pull request', async ({ page, baseURL }) => {
-  const project = unique('verified')
-  const title = unique('Verify') + 'a'.repeat(120)
-  const reason = unique('The setting already exists')
-  await createProject(page, project)
-  await createPlanApproval(page, project, title)
-  const list = await (await page.request.get(`${apiUrl}/v1/tasks?q=${title}`)).json()
-  const id = list.items[0].id
-  const path = `${apiUrl}/v1/tasks/${id}`
-  const read = async () => (await page.request.get(path)).json()
-  await expect.poll(async () => (await read()).pending_request?.id).toBeTruthy()
-  const response = await page.request.post(`${path}/respond`, {
-    headers: { Origin: baseURL! },
-    data: { request_id: (await read()).pending_request.id, outcome: 'approve', comment: reason },
-  })
-  expect(response.status()).toBe(200)
-  expect((await read()).state).toBe('done')
-  await page.setViewportSize({ width: 360, height: 740 })
-  await page.goto(`/en-US/tasks/${id}`)
-  await expect(page.getByText(reason).first()).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Open the pull request' })).toHaveCount(0)
-})

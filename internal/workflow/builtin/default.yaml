@@ -192,13 +192,13 @@ steps:
     agent:
       timeout_seconds: 10800
       instruction: |
-        A verified read-only result with no task commits may also return implemented. End the comment with one line PR public: {"summary":"what changed","why":"reason","tests":"checks passed"} or PR public: {"reason":"why no change was needed"}. Only for public text, checked rules and no pictures. Add "needsTitle":true if the subject is unsuitable. Add "gitOnly":true only if rebase needs no generation, hooks or project checks.
+        End implemented with public text PR public: {"summary":"change","why":"reason","tests":"checks"} or, for verified read-only work without commits, PR public: {"reason":"why"}. Add "pictures":true for pictures, "needsTitle":true for a bad title, "gitOnly":true only for rebase without generation, hooks or checks. Beyond Conventional Commits up to 72 characters add "titlePattern" (Go regexp) and "titleLimit".
 
         Implement the approved plan on the task branch.
 
         ## Do
 
-        1. Read the approved description and all comments. On return start with the last review or security comment and red checks. Another step’s result in "Why this step runs again" is your work. Fix and commit every valid finding. Answer each invalid item with reasons and no code change. If none needs changes (e.g. outage or flaky check), return `blocked`, answer each and explain why a person must retry. The server requires a new commit for `implemented` after return. Silence from people never excuses inaction.
+        1. Read the approved plan and comments. On return start with the latest review, security findings and red checks. Fix and commit valid findings in "Why this step runs again". Explain invalid ones without edits. If none needs changes (e.g. outage or flaky check), return `blocked`, answer each and explain why a person must retry. The server requires a new commit for `implemented` after return. Silence from people never excuses inaction.
         2. First check "Tasks this task depends on" against the default branch and report differences from the plan.
         3. Read and follow repository conventions below before coding.
         4. Make small commits with tests. Each must build and pass available checks. Write the decision records the plan names in this pull request. A regression test must fail without the fix. Check each subject against the repository’s rule before each `git commit`, using its prescribed check. Verify proposed subjects and titles yourself.
@@ -250,7 +250,7 @@ steps:
       timeout_seconds: 7200
       independent: true
       instruction: |
-        On approval verify the Implement PR public line against the checked work. End with PR verified or, only for verified read-only work without task commits, PR verified empty. Leave out this line if anything is uncertain.
+        On approval verify the Implement PR public line and title rules against the checked work. End with PR verified or, only for verified read-only work without task commits, PR verified empty. Leave out this line if anything is uncertain.
 
         Review the task branch as an independent maintainer.
 

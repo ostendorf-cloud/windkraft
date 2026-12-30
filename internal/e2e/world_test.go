@@ -590,6 +590,20 @@ func (w *world) newTask(title string) gen.Task {
 	return post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "title": title, "description": "Please."}, http.StatusCreated)
 }
 
+// These scenarios script the entire Open PR agent. Pin them to a revision
+// from before runner publication, the same way a task survives an upgrade.
+func (w *world) useLegacyPublication() {
+	w.t.Helper()
+	w.exec(`WITH previous AS (
+ INSERT INTO workflow_revisions (workflow_id, number, document, release)
+ SELECT workflow_id, number + 1, replace(r.document::text, 'Publication v1.', '')::jsonb, '0.17.0'
+ FROM workflow_revisions r JOIN workflows w ON w.revision_id=r.id
+ WHERE w.builtin IS NOT NULL AND r.document::text LIKE '%Publication v1.%'
+ RETURNING workflow_id, id
+ )
+ UPDATE workflows w SET revision_id=previous.id FROM previous WHERE previous.workflow_id=w.id`)
+}
+
 // script puts the results of the next starts of the agent into the queue.
 func (w *world) script(entries ...agentEntry) {
 	w.t.Helper()

@@ -840,7 +840,7 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		}
 	}
 	run.lease = f.Lease
-	run.meta = runMeta{Lease: f.Lease, Push: f.Push, PushRule: f.PushRule, DefaultBranch: f.DefaultBranch, RepositoryURL: f.RepositoryURL}
+	run.meta = runMeta{Lease: f.Lease, PrepareRebase: f.PrepareRebase, Push: f.Push, PushRule: f.PushRule, DefaultBranch: f.DefaultBranch, RepositoryURL: f.RepositoryURL}
 	r.runs[f.RunID] = run
 	r.jobs.Add(1)
 	if s := r.cur; s != nil {

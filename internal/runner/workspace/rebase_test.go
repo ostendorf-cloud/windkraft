@@ -588,3 +588,40 @@ func TestPublicationRefusedPushKeepsReviewedTip(t *testing.T) {
 		t.Fatal("checkout moved after refusal")
 	}
 }
+
+func TestPreparedPublicationChecksEveryCommitBeforePush(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		args  []string
+		valid bool
+	}{
+		{"wrong identity", []string{"-c", "user.name=Other", "commit", "-S", "-s"}, false},
+		{"wrong signoff", []string{"commit", "-S", "-m", "Signed-off-by: Other <other@example.com>"}, false},
+		{"unsigned", []string{"commit", "--no-gpg-sign", "-s"}, false},
+		{"checked retry", []string{"commit", "-S", "-s"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRebaseRig(t)
+			r.moveBase("base.txt", "base\n")
+			r.host.git(t, r.worktree, "fetch", "origin", "main")
+			r.host.git(t, r.worktree, "rebase", "--signoff", "--gpg-sign", "origin/main")
+			r.host.git(t, r.worktree, append(tc.args, "--amend", "-m", "feat: feature.txt")...)
+			candidate := r.rev(r.worktree, "HEAD")
+			var confirmed string
+			in := workspace.RebaseInput{TaskID: r.taskID, Branch: branchOf(7), Base: "main", Head: r.head, Authorize: func(_ context.Context, tip string) error {
+				confirmed = tip
+				return nil
+			}}
+			err := r.ws.PushPrepared(t.Context(), in, candidate)
+			remote := r.rev(r.remote, branchOf(7))
+			if tc.valid {
+				if err != nil || confirmed != candidate || remote != candidate {
+					t.Fatalf("checked push failed: %v", err)
+				}
+			} else if err == nil || confirmed != "" || remote != r.head {
+				t.Fatalf("unchecked push: %v", err)
+			}
+		})
+	}
+}

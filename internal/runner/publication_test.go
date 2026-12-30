@@ -4,13 +4,20 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 func TestPublicationKeepsDraftAndAddsOnlyExactLabels(t *testing.T) {
@@ -54,7 +61,7 @@ func TestPublicationKeepsDraftAndAddsOnlyExactLabels(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, note := p.open(t.Context(), existing, "feat: commit", "reviewed")
+		got, note, _ := p.open(t.Context(), existing, "feat: commit", "reviewed")
 		if got != address || !strings.Contains(note, "missing") || !strings.Contains(note, "different") || writes != 1 || confirmations != 1 {
 			t.Fatalf("address %s, comment %s, writes %d", got, note, writes)
 		}
@@ -72,8 +79,152 @@ func TestPublicationKeepsDraftAndAddsOnlyExactLabels(t *testing.T) {
 
 func TestPublicationDeniedBeforePromotion(t *testing.T) {
 	t.Parallel()
-	p := publisher{confirm: func(context.Context) error { return errNotConfirmed }}
-	if address, _ := p.open(t.Context(), publicationPR{Number: 1, Draft: true}, "title", "body"); address != "" {
+	const slug = "example/shop"
+	pr := publicationPR{Number: 1, Draft: true, State: "open", URL: "https://github.com/example/shop/pull/1"}
+	pr.Head.Ref, pr.Head.SHA, pr.Head.Repo.FullName = "feat/example", strings.Repeat("a", 40), slug
+	pr.Base.Ref, pr.Base.Repo.FullName = "main", slug
+	p := publisher{input: wire.PublicationInput{Head: pr.Head.SHA}, repo: wire.Repository{Owner: "example", Name: "shop"}, start: &wire.Start{RepositoryURL: "https://github.com/" + slug, Branch: pr.Head.Ref, DefaultBranch: "main"}, confirm: func(context.Context) error { return errNotConfirmed }}
+	p.exec = func(_ context.Context, _ string, args ...string) (checks.Output, error) {
+		if len(args) != 2 || args[0] != "api" {
+			t.Fatal("write lost its lease")
+		}
+		raw, err := json.Marshal([]publicationPR{pr})
+		return checks.Output{Stdout: string(raw)}, err
+	}
+	if address, _, _ := p.open(t.Context(), pr, "fix: title", "body"); address != "" {
 		t.Fatal("published despite losing the lease")
+	}
+}
+
+func TestPublicationRechecksBeforeEditing(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, title string
+		retarget    bool
+	}{
+		{"retargeted", "Update", true},
+		{"bad type", "update: change", false},
+		{"bad scope", "fix(Bad Scope): change", false},
+		{"long", "feat: " + strings.Repeat("x", 80), false},
+		{"human", "feat(ui): preserve the human title", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const slug = "example/shop"
+			const address = "https://github.com/example/shop/pull/12"
+			p := publisher{input: wire.PublicationInput{Head: strings.Repeat("a", 40)}, repo: wire.Repository{Owner: "example", Name: "shop"}, start: &wire.Start{RepositoryURL: "https://github.com/" + slug, Branch: "feat/example", DefaultBranch: "main"}}
+			pr := publicationPR{URL: address, Number: 12, Title: tc.title, Body: "old", Draft: true, State: "open"}
+			pr.Head.Ref, pr.Head.SHA, pr.Head.Repo.FullName = p.start.Branch, p.input.Head, slug
+			pr.Base.Ref, pr.Base.Repo.FullName = "main", slug
+			p.confirm = func(context.Context) error { return nil }
+			p.exec = func(_ context.Context, name string, args ...string) (checks.Output, error) {
+				if name != "gh" {
+					t.Fatal(name)
+				}
+				switch {
+				case slices.Equal(args, []string{"api", "repos/example/shop/pulls?state=open&head=example%3Afeat%2Fexample"}):
+					raw, err := json.Marshal([]publicationPR{pr})
+					return checks.Output{Stdout: string(raw)}, err
+				case slices.Equal(args, []string{"pr", "ready", address}):
+					pr.Draft = false
+					if tc.retarget {
+						pr.Base.Ref = "other"
+					}
+				case slices.Equal(args, []string{"api", "--method", "PATCH", "repos/example/shop/pulls/12", "-f", "body=reviewed", "-f", "title=fix: correct title"}):
+					if pr.Body == "reviewed" {
+						t.Fatal("replayed a successful update")
+					}
+					pr.Title, pr.Body = "fix: correct title", "reviewed"
+					return checks.Output{ExitCode: 1}, nil
+				case slices.Equal(args, []string{"api", "--method", "PATCH", "repos/example/shop/pulls/12", "-f", "body=reviewed"}):
+					pr.Body = "reviewed"
+				default:
+					t.Fatalf("unexpected command %q", args)
+				}
+				return checks.Output{}, nil
+			}
+			got, _, _ := p.open(t.Context(), pr, "fix: correct title", "reviewed")
+			if tc.retarget {
+				if got != "" || pr.Body != "old" || pr.Title != tc.title {
+					t.Fatal("edited a retargeted pull request")
+				}
+				return
+			}
+			want := "fix: correct title"
+			if tc.name == "human" {
+				want = tc.title
+			}
+			if got != address || pr.Title != want || pr.Body != "reviewed" || pr.Draft {
+				t.Fatalf("unexpected result %+v", pr)
+			}
+			got, _, _ = p.open(t.Context(), pr, "fix: correct title", "reviewed")
+			if got != address {
+				t.Fatal("could not resume after a write")
+			}
+		})
+	}
+}
+
+func TestPublicationPicturesRequireInspectedBytesAndAvoidDuplicates(t *testing.T) {
+	t.Parallel()
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	task, err := ws.TaskDir(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(task, "pictures")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	png := []byte("\x89PNG\r\n\x1a\npublic")
+	file := filepath.Join(dir, "view.png")
+	if err := os.WriteFile(file, png, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pic := wire.PublicationPicture{Name: "view.png", Caption: "Test data", SHA256: fmt.Sprintf("%x", sha256.Sum256(png))}
+	const slug = "example/shop"
+	pr := publicationPR{Number: 7, URL: "https://github.com/example/shop/pull/7", State: "open"}
+	pr.Head.Ref, pr.Head.SHA, pr.Head.Repo.FullName = "fix/example", strings.Repeat("a", 40), slug
+	pr.Base.Ref, pr.Base.Repo.FullName = "main", slug
+	p := publisher{start: &wire.Start{TaskID: id, Branch: pr.Head.Ref, DefaultBranch: "main", RepositoryURL: "https://github.com/" + slug}, repo: wire.Repository{Owner: "example", Name: "shop"}, input: wire.PublicationInput{Head: pr.Head.SHA, Attachments: []wire.PublicationPicture{pic}}, confirm: func(context.Context) error { return nil }}
+	var body string
+	p.exec = func(_ context.Context, name string, args ...string) (checks.Output, error) {
+		if name != "gh" {
+			t.Fatal(name)
+		}
+		switch {
+		case slices.Equal(args, []string{"api", "repos/example/shop/issues/7/comments?per_page=100"}):
+			return checks.Output{Stdout: fmt.Sprintf(`[{"body":%q}]`, body)}, nil
+		case slices.Equal(args, []string{"api", "repos/example/shop/pulls?state=open&head=example%3Afix%2Fexample"}):
+			raw, err := json.Marshal([]publicationPR{pr})
+			return checks.Output{Stdout: string(raw)}, err
+		case len(args) == 7 && args[1] == "comment" && args[2] == pr.URL && args[5] == "--attach":
+			if body != "" || !strings.HasSuffix(args[6], "view.png#Test data") {
+				t.Fatal("unexpected picture upload")
+			}
+			body = args[4]
+			return checks.Output{ExitCode: 1}, nil
+		default:
+			t.Fatalf("unexpected call %q", args)
+		}
+		return checks.Output{}, nil
+	}
+	if err := os.WriteFile(file, []byte("private"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if note := p.attachPictures(t.Context(), ws, pr); !strings.Contains(note, "omitted") || body != "" {
+		t.Fatal("uploaded changed bytes")
+	}
+	if err := os.WriteFile(file, png, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if note := p.attachPictures(t.Context(), ws, pr); !strings.Contains(note, "Posted") || !strings.Contains(body, pic.SHA256) {
+		t.Fatal("lost the published comment")
+	}
+	if note := p.attachPictures(t.Context(), ws, pr); !strings.Contains(note, "already posted") {
+		t.Fatal("failed to recognize the earlier picture")
 	}
 }

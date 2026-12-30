@@ -20,6 +20,7 @@ import (
 // approves nothing, with the one after it the task goes on.
 func TestTheCommandApprovesOnlyThePlanThatWasRead(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	w.script(
 		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"no_questions","comment":"Nothing to ask."}`},
 		agentEntry{Mode: "ok_no_commit", Result: `{"outcome":"planned","comment":"Plan ready.","description":"## Plan","branch":"feat/some-change"}`},

@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -240,6 +241,7 @@ type Metrics struct {
 // initiative, exactly one: a turn of an initiative has no repository, no task
 // number and no default branch.
 type Start struct {
+	PrepareRebase      bool  `json:"prepare_rebase,omitempty"`
 	CommandOutputChars int   `json:"command_output_chars,omitempty"`
 	RunWarningTokens   int64 `json:"run_warning_tokens,omitempty"`
 	RunStopTokens      int64 `json:"run_stop_tokens,omitempty"`
@@ -541,8 +543,47 @@ const (
 // MaxRefusedReason is the longest reason of a refused frame, in characters.
 const MaxRefusedReason = 2000
 
+var titleRule = regexp.MustCompile(`#\d+|\(\s*#?\d+\s*\)\s*$`)
+
+// HasTaskNumber reports a task number or a trailing squash number.
+func HasTaskNumber(title string) bool { return titleRule.MatchString(title) }
+
+var conventionalTitle = regexp.MustCompile(`^(feat|fix|docs|test|refactor|perf|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: \S.*$`)
+
+// PublicationTitle checks the reviewed project's title format. The default
+// follows the same subject rules as scripts/commit_msg.py.
+func PublicationTitle(title, pattern string, limit int) bool {
+	if limit == 0 {
+		limit = 72
+	}
+	if limit < 1 || limit > 256 || utf8.RuneCountInString(title) > limit || strings.TrimSpace(title) != title || strings.ContainsAny(title, "\r\n") || titleRule.MatchString(title) {
+		return false
+	}
+	if pattern == "" {
+		return conventionalTitle.MatchString(title) && !strings.HasSuffix(title, ".")
+	}
+	if len(pattern) > 512 {
+		return false
+	}
+	rule, err := regexp.Compile("^(?:" + pattern + ")$")
+	return err == nil && rule.MatchString(title) && strings.Contains(title, " ")
+}
+
+// PublicationPicture binds a public caption to the exact PNG inspected by the helper.
+type PublicationPicture struct {
+	Name, SHA256, Caption string
+}
+
 // PublicationInput contains only the reviewed text and approved settings.
 type PublicationInput struct {
+	Attachments                 []PublicationPicture
+	TitlePattern                string
+	TitleLimit                  int
+	PreparedHead                string
+	Missing                     string
+	Pictures                    bool
+	PictureNote                 string
+	Retried                     bool
 	NeedsTitle                  bool
 	Title                       string
 	GitOnly                     bool

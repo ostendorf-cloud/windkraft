@@ -36,6 +36,7 @@ const metaName = "run.json"
 // run, so a restarted runner can still push the branch of a run it finds
 // finished. It holds no brief and no token.
 type runMeta struct {
+	PrepareRebase       bool          `json:"prepare_rebase,omitempty"`
 	StoppedByTokenLimit bool          `json:"stopped_by_token_limit,omitempty"`
 	WarningTokensUsed   int64         `json:"warning_tokens_used,omitempty"`
 	PushState           *pushState    `json:"push_state"`
@@ -175,6 +176,9 @@ func (r *Runner) handleConfirmed(f *wire.Confirmed) {
 // is still responsible. It reports whether the branch is on the remote.
 func (r *Runner) pushStep(ctx context.Context, u *run, taskID uuid.UUID, branch string, m runMeta) (bool, error) {
 	ws := r.o.Workspace
+	if m.PrepareRebase {
+		return false, nil
+	}
 	if !m.Push {
 		if m.StartHead == "" {
 			return false, nil

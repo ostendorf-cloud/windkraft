@@ -986,11 +986,35 @@ func TestPublicationIsOptional(t *testing.T) {
 		if enabled {
 			hello.Features = []string{wire.FeaturePublication}
 		}
-		e.connect(hello)
+		c, _ := e.connect(hello)
 		recv(t, e.reports.hellos, "hello")
 		e.waitReady()
 		if e.hub.CanPublish(e.runnerID) != enabled {
 			t.Fatal("unexpected publication capability")
 		}
+		start := engine.RunStart{RunID: uuid.New(), Lease: 4, SessionID: uuid.New(), TaskID: uuid.New(), TaskNumber: 7, Branch: "feat/example", StepKey: "open_pr", AgentType: wire.Publication, RepositoryURL: "https://github.com/example/shop", DefaultBranch: "main", Brief: "{}", TimeoutSeconds: 60, Cols: 200, Rows: 50}
+		err := e.hub.StartRun(t.Context(), e.runnerID, start)
+		if !enabled {
+			if err == nil {
+				t.Fatal("sent a runner-only start to a previous runner")
+			}
+			start.AgentType, start.Model = "claude", "m"
+			if err := e.hub.StartRun(t.Context(), e.runnerID, start); err != nil {
+				t.Fatal(err)
+			}
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		frame := expect[*wire.Start](c)
+		if string(frame.AgentType) != start.AgentType || frame.Lease != 4 || frame.Push {
+			t.Fatalf("unexpected start %+v", frame)
+		}
+		if err := e.hub.StopRun(t.Context(), e.runnerID, frame.RunID); err != nil {
+			t.Fatal(err)
+		}
+		if stop := expect[*wire.Stop](c); stop.RunID != frame.RunID {
+			t.Fatal("canceled the wrong run")
+		}
+
 	}
 }

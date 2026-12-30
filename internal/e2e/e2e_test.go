@@ -29,6 +29,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 const (
@@ -163,6 +164,7 @@ func (w *world) recording(run uuid.UUID) string {
 // the Implement step pushes it under that name.
 func TestThePlanNamesTheBranchAndImplementPushesIt(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	noQuestions := `{"outcome":"no_questions","comment":"Nothing to ask."}`
 	w.script(
 		agentEntry{Mode: "ok_no_commit", Result: noQuestions}, agentEntry{Mode: "ok_no_commit", Result: namedPlanResult},
@@ -208,6 +210,7 @@ func TestThePlanNamesTheBranchAndImplementPushesIt(t *testing.T) {
 
 func TestDefaultWorkflowOfAPerson(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	ev := w.watchEvents()
 	w.script(
 		ok(questionsResult), ok(namedPlanResult),
@@ -338,6 +341,7 @@ func TestDefaultWorkflowOfAPerson(t *testing.T) {
 // runs again and goes on when it passes.
 func TestCIRepeatsAFailedCheckBeforeTheTaskGoesBack(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	const sha = "0123456789abcdef0123456789abcdef01234567"
 	pr := func(state string) ghStep {
 		b, _ := json.Marshal(map[string]string{"state": state, "headRefOid": sha, "body": "Why.", "title": "feat: x"})
@@ -1314,31 +1318,63 @@ func TestPushWithoutPlanUsesNamedBranch(t *testing.T) {
 }
 
 func TestVerifiedEmptyTask(t *testing.T) {
+	for _, name := range []string{workflow.DefaultWorkflowName, workflow.WaitForMergeWorkflowName} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, 2)
+			var workflowID uuid.UUID
+			for _, item := range get[gen.WorkflowList](w, "/workflows").Items {
+				if item.Name == name {
+					workflowID = item.Id
+				}
+			}
+			script := ghScript()
+			script.Pulls = []ghStep{{Stdout: "[]"}}
+			testutil.WriteGHScript(t, w.ghDir, script)
+			const reason = "The repository already has the requested setting."
+			plan := strings.Replace(namedPlanResult, "Add the cursor.", `Verify the setting.\nPR settings: {\"labels\":[],\"draft\":false}`, 1)
+			read := func(res string) agentEntry { return agentEntry{Mode: "ok_no_commit", Result: res} }
+			w.script(read(result("no_questions", "Clear.")), read(plan), read(result("implemented", `PR public: {"reason":"`+reason+`"}`)), read(result("approved", "PR verified empty")), read(result("approved", "Safe.")))
+			task := post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "workflow_id": workflowID, "title": "Verify a setting"}, http.StatusCreated)
+			w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve", "comment": "looks good"})
+			post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "Thank you for checking."}, http.StatusCreated)
+			got := w.waitState(task.Id, "done")
+			if got.PullRequestUrl != nil || got.BranchPushed || w.starts() != 5 {
+				t.Fatalf("unexpected publication, starts %d", w.starts())
+			}
+			for _, c := range w.comments(task.Id) {
+				if c.Body == reason {
+					return
+				}
+			}
+			t.Fatal("missing verification reason")
+		})
+	}
+}
+
+func TestPublicationCopyUsesAgent(t *testing.T) {
 	w := newWorld(t, 2)
-	script := ghScript()
-	script.Pulls = []ghStep{{Stdout: "[]"}}
-	testutil.WriteGHScript(t, w.ghDir, script)
-	const reason = "The repository already has the requested setting."
-	plan := strings.Replace(namedPlanResult, "Add the cursor.", `Verify the setting.\nPR settings: {\"labels\":[],\"draft\":false}`, 1)
-	read := func(res string) agentEntry { return agentEntry{Mode: "ok_no_commit", Result: res} }
-	w.script(read(result("no_questions", "Clear.")), read(plan), read(result("implemented", `PR public: {"reason":"`+reason+`"}`)), read(result("approved", "PR verified empty")), read(result("approved", "Safe.")))
-	task := w.newTask("Verify a setting")
+	copied := post[gen.Workflow](w, "/workflows/"+w.project.WorkflowId.String()+"/copy", map[string]any{"name": "Copy"}, http.StatusCreated)
+	plan := strings.Replace(namedPlanResult, "Add the cursor.", `Add the cursor.\nPR settings: {\"labels\":[],\"draft\":false}`, 1)
+	w.script(ok(result("no_questions", "Clear.")), ok(plan), ok(result("implemented", `PR public: {"summary":"Added pagination","why":"Large lists","tests":"Passed"}`)), ok(result("approved", "PR verified")), ok(result("approved", "Safe.")), ok(openedResult))
+	task := post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "workflow_id": copied.Id, "title": "Add pagination"}, http.StatusCreated)
 	w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve"})
 	got := w.waitState(task.Id, "done")
-	if got.PullRequestUrl != nil || got.BranchPushed || w.starts() != 5 {
-		t.Fatalf("unexpected publication, starts %d", w.starts())
+	if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || w.starts() != 6 || !strings.Contains(w.brief(6), "Push the task branch and open the pull request") {
+		t.Fatal("copy did not use its Open PR agent")
 	}
-	for _, c := range w.comments(task.Id) {
-		if c.Body == reason {
-			return
-		}
-	}
-	t.Fatal("missing verification reason")
 }
 
 func TestRunnerPublishesReviewedWork(t *testing.T) {
-	for _, assist := range []bool{false, true} {
-		t.Run(fmt.Sprintf("titleHelp=%t", assist), func(t *testing.T) {
+	for _, tc := range []struct {
+		name, field, help, instruction, approval string
+	}{
+		{"automatic", "", "", "", ""},
+		{"title", `,"needsTitle":true`, "feat: add pagination", "only a compliant public pull request title", ""},
+		{"draft", "", "ready", "latest human draft direction", "Make this a draft for now."},
+		{"pictures", `,"pictures":true`, `{"attachments":[],"note":"Omitted the private screenshot."}`, "Inspect only the requested pictures", ""},
+		{"missing public text", "", `{"tests":"Passed"}`, "only missing public fields", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			w := newWorldWithClock(t, 2, gen.Claude, nil, func(w *world) {
 				other := w.ghExec
 				var pr string
@@ -1351,7 +1387,7 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 					}
 					if name == "gh" && len(args) == 12 && args[1] == "create" {
 						head := strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "refs/heads/feat/some-change"))
-						if assist && args[9] != "feat: add pagination" || pr != "" || strings.Contains(args[11], "private") || !strings.Contains(args[11], "Passed") {
+						if tc.name == "title" && args[9] != "feat: add pagination" || pr != "" || strings.Contains(args[11], "private") || !strings.Contains(args[11], "Passed") {
 							return checks.Output{ExitCode: 1}, nil
 						}
 						pr = fmt.Sprintf(`[{"html_url":%q,"number":7,"state":"open","title":%q,"body":%q,"head":{"ref":"feat/some-change","sha":%q,"repo":{"full_name":"example/shop"}},"base":{"ref":"main","repo":{"full_name":"example/shop"}}}]`, pullRequest, args[9], args[11], head)
@@ -1361,14 +1397,20 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 				}
 			})
 			plan := strings.Replace(namedPlanResult, "Add the cursor.", `Add the cursor.\nPR settings: {\"labels\":[],\"draft\":false}`, 1)
-			public := fmt.Sprintf(`PR public: {"summary":"Added pagination","why":"Large lists","tests":"Passed","needsTitle":%t}`, assist)
+			public := `PR public: {"summary":"Added pagination","why":"Large lists","tests":"Passed"` + tc.field + "}"
+			if tc.name == "missing public text" {
+				public = `PR public: {"summary":"Added pagination","why":"Large lists"}`
+			}
 			entries := []agentEntry{ok(result("no_questions", "Clear.")), ok(plan), ok(result("implemented", "private\n"+public)), ok(result("approved", "PR verified")), ok(result("approved", "private"))}
-			if assist {
-				entries = append(entries, ok(result("prepared", "feat: add pagination")))
+			if tc.help != "" {
+				entries = append(entries, agentEntry{Mode: "ok_no_commit", Result: result("prepared", tc.help)})
 			}
 			w.script(entries...)
 			task := w.newTask("Add pagination")
-			w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve"})
+			w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve", "comment": tc.approval})
+			if tc.name == "draft" {
+				post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "Actually, please mark it ready now."}, http.StatusCreated)
+			}
 			got := w.waitState(task.Id, "done")
 			if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || w.starts() != len(entries) {
 				t.Fatalf("unexpected number of starts for publication, got %d starts", w.starts())
@@ -1381,7 +1423,7 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 			if err != nil || helpers != len(entries)-5 || publications != helpers+1 {
 				t.Fatalf("runner publications %d, provider runs %d, error %v", publications, helpers, err)
 			}
-			if assist && !strings.Contains(w.brief(6), "only a compliant public pull request title") {
+			if tc.help != "" && (!strings.Contains(w.brief(6), tc.instruction) || strings.Contains(w.brief(6), "Push the task branch and open the pull request")) {
 				t.Fatal("the helper got the full publication job")
 			}
 		})
