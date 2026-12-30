@@ -537,3 +537,39 @@ func TestPendingPushRequiresTheExactTipBeforeCheckout(t *testing.T) {
 		}
 	}
 }
+
+func TestRenameRefusesForeignTipBeforeMovingLocalWork(t *testing.T) {
+	t.Parallel()
+	for _, position := range []string{"equal", "behind"} {
+		t.Run(position, func(t *testing.T) {
+			h := newHost(t)
+			ws := h.workspace(t)
+			id := uuid.New()
+			const target = "fix/save-draft"
+			h.git(t, h.remote, "branch", target, "main")
+			tip := h.git(t, h.remote, "rev-parse", target)
+			if position == "behind" {
+				dir := t.TempDir()
+				h.git(t, ".", "clone", "--quiet", "--branch", "main", h.remote, dir)
+				h.git(t, dir, "commit", "--allow-empty", "-m", "docs: advance main")
+				h.git(t, dir, "push", "origin", "main")
+			}
+			p, err := ws.Prepare(t.Context(), named(id, 24, "windkraft/24", false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.git(t, p.Worktree, "commit", "--allow-empty", "-m", "docs: local work")
+			local := headOf(t, h, p.Worktree)
+			for range 2 {
+				_, err = ws.Prepare(t.Context(), named(id, 24, target, false))
+				if err == nil || !strings.Contains(err.Error(), "does not belong to this task") {
+					t.Fatalf("expected foreign branch refusal, got %v", err)
+				}
+				if h.git(t, h.remote, "rev-parse", target) != tip || headOf(t, h, p.Worktree) != local ||
+					strings.TrimSpace(h.git(t, p.Worktree, "branch", "--show-current")) != "windkraft/24" {
+					t.Fatal("refusal moved a branch or lost local work")
+				}
+			}
+		})
+	}
+}
