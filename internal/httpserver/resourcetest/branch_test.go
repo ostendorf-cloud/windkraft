@@ -574,3 +574,46 @@ func TestConcurrentAgentBranchClaims(t *testing.T) {
 		t.Fatalf("branches %s and %s", left, right)
 	}
 }
+
+func TestDispatchRetriesAConcurrentBranchClaim(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	loser := e.started(project.Id)
+	winner := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{
+		"project_id": project.Id, "title": "competing edit", "state": "backlog",
+	}), http.StatusCreated)
+	// The edit is invisible to the candidate lookup. The unique index
+	// makes the automatic assignment wait until the edit commits.
+	tx := e.holdTask(winner.Id)
+	if _, err := tx.Exec(t.Context(), "UPDATE tasks SET branch='chore/task' WHERE id=$1", winner.Id); err != nil {
+		t.Fatal(err)
+	}
+	ticked := make(chan error, 1)
+	go func() { ticked <- e.svc.Tick(t.Context()) }()
+	e.waitForLocks(1)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ticked; err != nil {
+		t.Fatal(err)
+	}
+	if len(e.hub.started()) != 1 {
+		t.Fatalf("starts during retry %v", e.hub.started())
+	}
+	e.startedFrames()
+	e.apply(winner.Id, engine.Command{Kind: engine.CmdActivate})
+	e.tick()
+	if len(e.hub.started()) != 2 {
+		t.Fatalf("starts after edit %v", e.hub.started())
+	}
+	for _, id := range []uuid.UUID{winner.Id, loser.Id} {
+		start := e.hub.startOf(t, id)
+		name := e.getTask(id).Branch
+		if start.Branch != name || !strings.Contains(start.Brief, "Task branch: "+name+".") {
+			t.Fatalf("task %s persisted %q but dispatched %q or a stale brief", id, name, start.Branch)
+		}
+	}
+	if name := e.getTask(loser.Id).Branch; !regexp.MustCompile(`^chore/task-[0-9a-f]{4}$`).MatchString(name) {
+		t.Fatalf("losing task kept %q", name)
+	}
+}
