@@ -23,6 +23,7 @@ import (
 // and the rounds and the statistics of the command line tool name it.
 func TestAReturnCarriesItsReasonIntoRoundsAndStatistics(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	w.script(
 		ok(result("no_questions", "Nothing to ask.")), ok(namedPlanResult),
 		ok(result("implemented", "Built it.")),
@@ -80,6 +81,7 @@ func TestAReturnCarriesItsReasonIntoRoundsAndStatistics(t *testing.T) {
 
 func TestPreReviewBeforeJudge(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	testutil.Git(t, w.bare, "branch", "integration", "main")
 	if status, data := w.do(http.MethodPatch, "/projects/"+w.project.Id.String(), map[string]any{"default_branch": "integration"}); status != http.StatusOK {
 		t.Fatalf("project: %d %s", status, data)

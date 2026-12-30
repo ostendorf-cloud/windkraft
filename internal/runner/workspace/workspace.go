@@ -1383,7 +1383,7 @@ var gitFlags = map[string]bool{
 	"--hard": true, "--keep": true, "--is-ancestor": true, "--count": true, "-m": true,
 	"--detach": true, "--heads": true, "--no-tags": true, "--no-track": true, "--force": true, "--force-with-lease": true, "-b": true, "-D": true, "--": true,
 	"--signoff": true, "--gpg-sign": true, "--no-gpg-sign": true, "--force-rebase": true, "--unmerged": true,
-	"--walk-reflogs": true, "--max-count=1": true, "--format=%H %gs": true, "--format=%H %gd": true, "--date=unix": true,
+	"--walk-reflogs": true, "--max-count=1": true, "--format=%s": true, "--format=%cn <%ce>%x1f%(trailers:key=Signed-off-by,valueonly,separator=%x1f)%x1e": true, "--format=%H %gs": true, "--format=%H %gd": true, "--date=unix": true,
 	"--grep-reflog=^update by push$": true, "--git-path": true,
 	"--name-only": true, "--no-renames": true, "--diff-filter=A": true, "--others": true, "--get": true, "--file": true, "--no-includes": true, "--symref": true, "-z": true,
 	"--count=1": true, "--contains": true, "--local": true, "--replace-all": true,

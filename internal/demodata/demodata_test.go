@@ -236,6 +236,7 @@ func TestLoadHasTheShapesThatBreakALayout(t *testing.T) {
 // migrations, the orchestrator, which is off, and the tables of the old chats,
 // which take no writes any more.
 var emptyOnPurpose = []string{
+	"task_publications", // The demo has no approved outgoing publication.
 	"initiative_messages", "initiative_questions", "initiative_rounds", "initiative_turns",
 	"initiative_version_projects", "initiative_versions", "initiatives", "login_attempts", "orchestrator", "orchestrator_authority", "run_recordings", "web_sessions",
 }

@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -89,8 +90,11 @@ const (
 
 // Effects a runner asks to confirm.
 const (
-	EffectPush  = "push"
-	EffectMerge = "merge"
+	Publication        = "runner"
+	FeaturePublication = "publication_v1"
+	EffectPublish      = "publish"
+	EffectPush         = "push"
+	EffectMerge        = "merge"
 )
 
 // Run states of the hello.
@@ -237,6 +241,8 @@ type Metrics struct {
 // initiative, exactly one: a turn of an initiative has no repository, no task
 // number and no default branch.
 type Start struct {
+	PublicationHelper  bool  `json:"publication_helper,omitempty"`
+	PrepareRebase      bool  `json:"prepare_rebase,omitempty"`
 	CommandOutputChars int   `json:"command_output_chars,omitempty"`
 	RunWarningTokens   int64 `json:"run_warning_tokens,omitempty"`
 	RunStopTokens      int64 `json:"run_stop_tokens,omitempty"`
@@ -538,8 +544,59 @@ const (
 // MaxRefusedReason is the longest reason of a refused frame, in characters.
 const MaxRefusedReason = 2000
 
+var titleRule = regexp.MustCompile(`#\d+|\(\s*#?\d+\s*\)\s*$`)
+
+// HasTaskNumber reports a task number or a trailing squash number.
+func HasTaskNumber(title string) bool { return titleRule.MatchString(title) }
+
+var conventionalTitle = regexp.MustCompile(`^(feat|fix|docs|test|refactor|perf|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: \S.*$`)
+
+// PublicationTitle checks the reviewed project's title format. The default
+// follows the same subject rules as scripts/commit_msg.py.
+func PublicationTitle(title, pattern string, limit int) bool {
+	if limit == 0 {
+		limit = 72
+	}
+	if limit < 1 || limit > 256 || utf8.RuneCountInString(title) > limit || strings.TrimSpace(title) != title || strings.ContainsAny(title, "\r\n") || titleRule.MatchString(title) {
+		return false
+	}
+	if pattern == "" {
+		return conventionalTitle.MatchString(title) && !strings.HasSuffix(title, ".")
+	}
+	if len(pattern) > 512 {
+		return false
+	}
+	rule, err := regexp.Compile("^(?:" + pattern + ")$")
+	return err == nil && rule.MatchString(title) && strings.Contains(title, " ")
+}
+
+// PublicationPicture binds a public caption to the exact PNG inspected by the helper.
+type PublicationPicture struct {
+	Name, SHA256, Caption string
+}
+
+// PublicationInput contains only the reviewed text and approved settings.
+type PublicationInput struct {
+	Attachments                 []PublicationPicture
+	TitlePattern                string
+	TitleLimit                  int
+	PreparedHead                string
+	Missing                     string
+	Pictures                    bool
+	PictureNote                 string
+	Retried                     bool
+	NeedsTitle                  bool
+	Title                       string
+	GitOnly                     bool
+	Head, Diff, URL, Linked     string
+	Summary, Why, Tests, Reason string
+	Labels                      []string
+	Draft                       bool
+}
+
 // Finished tells that a run ended.
 type Finished struct {
+	CheckedHead         string    `json:"checked_head,omitempty"`
 	WarningTokensUsed   int64     `json:"warning_tokens_used,omitempty"`
 	StoppedByTokenLimit bool      `json:"stopped_by_token_limit,omitempty"`
 	SignedOut           bool      `json:"signed_out,omitempty"`
@@ -706,10 +763,10 @@ func (c *Confirm) Validate() error {
 	if c.Lease < 0 {
 		errs = append(errs, errors.New("lease is negative"))
 	}
-	if c.Effect == EffectPush && (c.RunID == nil || *c.RunID == uuid.Nil || !ValidTaskBranch(c.Branch) || !ValidCommit(c.Commit)) {
+	if (c.Effect == EffectPush || c.Effect == EffectPublish) && (c.RunID == nil || *c.RunID == uuid.Nil || !ValidTaskBranch(c.Branch) || !ValidCommit(c.Commit)) {
 		errs = append(errs, errors.New("push requires run_id, branch and commit"))
 	}
-	if c.Effect != EffectPush && c.Effect != EffectMerge {
+	if c.Effect != EffectPush && c.Effect != EffectMerge && c.Effect != EffectPublish {
 		errs = append(errs, fmt.Errorf("unknown effect %q", c.Effect))
 	}
 	return errors.Join(errs...)
@@ -892,6 +949,9 @@ func onlyDots(s string) bool { return strings.Trim(s, ".") == "" }
 // Validate checks a start frame. Its values end up in paths and command lines.
 func (s *Start) Validate(policy Policy) error {
 	var errs []error
+	if s.PublicationHelper && (s.Push || s.StepKey != "open_pr" || s.AgentType == Publication) || s.PrepareRebase && !s.PublicationHelper {
+		errs = append(errs, errors.New("invalid publication helper"))
+	}
 	if s.CommandOutputChars != 0 && (s.CommandOutputChars < 4000 || s.CommandOutputChars > 128000) {
 		errs = append(errs, errors.New("command_output_chars out of range"))
 	}
@@ -956,7 +1016,8 @@ func (s *Start) Validate(policy Policy) error {
 	if s.Cols < 1 || s.Cols > 1000 || s.Rows < 1 || s.Rows > 1000 {
 		errs = append(errs, errors.New("cols or rows out of range"))
 	}
-	if !s.AgentType.Valid() {
+	runnerOnly := (s.AgentType == Publication && s.StepKey == "open_pr" && s.InitiativeID == uuid.Nil && s.Push && s.Branch != s.DefaultBranch)
+	if !s.AgentType.Valid() && !runnerOnly {
 		errs = append(errs, fmt.Errorf("unknown agent type %q", s.AgentType))
 	}
 	if len(s.ReadonlyRepositories) > MaxReadonlyRepositories {

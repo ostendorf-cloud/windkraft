@@ -17,6 +17,7 @@ import (
 // goes back to Implement with the alert, and no person is called for the merge.
 func TestAnOpenCodeScanningAlertSendsTheTaskBack(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	script := ghScript(ghStep{Stdout: `{"state":"OPEN","headRefOid":"abc123","body":"Why.","title":"feat: x","baseRefName":"main"}`})
 	script.Merge = []ghStep{{Stderr: "the base branch policy prohibits the merge", Exit: 1}}
 	script.MergeState = []ghStep{{Stdout: `{"state":"OPEN","mergeable":"MERGEABLE","mergeStateStatus":"BLOCKED"}`}}

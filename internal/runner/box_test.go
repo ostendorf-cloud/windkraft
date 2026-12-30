@@ -840,3 +840,60 @@ func TestARunInABoxNotesTheUseOfItsCaches(t *testing.T) {
 		}
 	}
 }
+
+func TestBoxedPublicationHelperCannotWrite(t *testing.T) {
+	t.Parallel()
+	g, _ := boxedRig(t, func(o *runner.Options) {
+		o.GitHubToken = func(context.Context) (string, error) { return "test-login", nil }
+	})
+	g.start()
+	for _, helper := range []bool{true, false} {
+		f := newStart("mode=publication_probe\n")
+		if !helper {
+			f.Branch = "windkraft/8"
+			f.TaskNumber = 8
+		}
+		f.PublicationHelper, f.Push, f.StepKey = helper, !helper, "open_pr"
+		g.srv.send(f)
+		fin := g.srv.waitFinished(f.RunID, 1)
+		if fin.Result == nil || helper && (!strings.Contains(*fin.Result, "no login refused") || strings.Contains(g.git(g.remote, "branch", "--list"), "another")) || !helper && strings.Contains(*fin.Result, "no login") {
+			t.Fatalf("helper %v: %s %s", helper, deref(fin.Error), deref(fin.Result))
+		}
+		g.srv.ack(f.RunID)
+	}
+}
+
+func TestUnboxedPublicationHelperCannotWrite(t *testing.T) {
+	g := newRig(t)
+	home := g.options.Home
+	login := filepath.Join(home, ".config", "gh")
+	if err := os.MkdirAll(login, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(login, "hosts.yml"), []byte("github.com: {}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const gh = `#!/bin/sh
+[ "$*" = "pr edit" ] && [ -f "$HOME/.config/gh/hosts.yml" ] && touch "$HOME/edited"
+`
+	if err := os.WriteFile(filepath.Join(home, "gh"), []byte(gh), 0o700); err != nil { //nolint:gosec // executable GitHub CLI stand-in
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
+	g.start()
+	for _, helper := range []bool{true, false} {
+		f := newStart("mode=edit_pr\n")
+		f.PublicationHelper, f.Push, f.StepKey = helper, !helper, "open_pr"
+		g.srv.send(f)
+		fin := g.srv.waitFinished(f.RunID, 1)
+		_, err := os.Stat(filepath.Join(home, "edited"))
+		if helper {
+			if !errors.Is(err, fs.ErrNotExist) || !strings.Contains(deref(fin.Error), "requires a sandbox") {
+				t.Fatalf("helper edit = %v, error = %s", err, deref(fin.Error))
+			}
+		} else if err != nil || fin.Result == nil {
+			t.Fatalf("legacy edit = %v, error = %s", err, deref(fin.Error))
+		}
+		g.srv.ack(f.RunID)
+	}
+}

@@ -12,7 +12,7 @@ JOIN runners n ON n.id = s.runner_id
 LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
 LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id, s.initiative_id)
-WHERE (NOT @has_cursor::bool OR (s.updated_at, s.id) < (@after_time::timestamptz, @after_id::uuid))
+WHERE s.agent_type <> 'runner' AND (NOT @has_cursor::bool OR (s.updated_at, s.id) < (@after_time::timestamptz, @after_id::uuid))
   AND (@task_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR s.task_id = @task_id::uuid OR s.initiative_id = @task_id::uuid OR s.opinion_job_id = ANY(ARRAY(
         SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = @task_id::uuid)))
   AND (@runner_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR s.runner_id = @runner_id::uuid)
@@ -37,7 +37,7 @@ JOIN runners n ON n.id = s.runner_id
 LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
 LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id, s.initiative_id)
-WHERE s.id = @id;
+WHERE s.id = @id AND s.agent_type <> 'runner';
 
 -- Runs of sessions, oldest first.
 -- name: ListRunsOfSessions :many

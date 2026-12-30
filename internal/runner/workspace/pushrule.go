@@ -49,6 +49,10 @@ func (w *Workspace) CheckPushRule(ctx context.Context, taskID uuid.UUID, branch,
 	if !w.refExists(ctx, mirror, base) {
 		return nil, fmt.Errorf("the default branch %q is not known to the runner", defaultBranch)
 	}
+	return w.checkRange(ctx, mirror, base, head, rule)
+}
+
+func (w *Workspace) checkRange(ctx context.Context, mirror, base, head string, rule wire.PushRule) ([]string, error) {
 	var out []string
 	if rule.RequireSignature {
 		// The commit itself says whether it is signed. The %G? of git log answers

@@ -19,6 +19,7 @@ import (
 // by itself when that one is done, and its brief names it.
 func TestATaskWaitsForATaskOfAnotherProject(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	noQuestions := `{"outcome":"no_questions","comment":"Nothing to ask."}`
 	rest := []agentEntry{
 		ok(result("implemented", "Built it.")), ok(result("approved", "Fine.")),

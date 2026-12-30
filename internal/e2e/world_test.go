@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -174,8 +175,10 @@ type world struct {
 
 	agentDir   string
 	ghDir      string
+	ghExec     checks.Exec
 	bare       string
 	workDir    string
+	boxed      bool
 	runnerHome string
 	fakeBin    string
 	program    gen.AgentType
@@ -213,7 +216,7 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 	return newWorldWithClock(t, slots, program, nil)
 }
 
-func newWorldWithClock(t *testing.T, slots int, program gen.AgentType, shared *clock) *world {
+func newWorldWithClock(t *testing.T, slots int, program gen.AgentType, shared *clock, configure ...func(*world)) *world {
 	t.Helper()
 	w := &world{t: t, program: program, logs: &syncBuffer{}, clock: &clock{t: time.Now().UTC()}, settle: 300 * time.Millisecond}
 	if shared != nil {
@@ -235,6 +238,10 @@ func newWorldWithClock(t *testing.T, slots int, program gen.AgentType, shared *c
 
 	// The fake gh sets the git configuration first, the local remote overrides it.
 	w.ghDir = testutil.FakeGH(t, ghScript(openPR(), openPR(), openPR(), mergedPR()), false)
+	w.ghExec = checks.OSExec(t.TempDir())
+	for _, setup := range configure {
+		setup(w)
+	}
 	w.bare = testutil.GitRemote(t, "example", "shop")
 	w.agentDir = t.TempDir()
 	t.Setenv("FAKE_AGENT_DIR", w.agentDir)
@@ -448,10 +455,23 @@ func (w *world) startWithAdapter(token string, a agent.Adapter) {
 		w.t.Fatal(err)
 	}
 	ws.Environ = func() []string { return testutil.RunnerEnv(w.runnerHome) }
+	var sandbox boundary.Boundary = boundary.None{}
+	if w.boxed {
+		sandbox = boundary.New()
+		if err := sandbox.Probe(w.t.Context()); err != nil {
+			if os.Getenv("CI") != "" && runtime.GOOS == "linux" {
+				w.t.Fatal(err)
+			}
+			w.t.Skipf("publication assistance needs a sandbox: %v", err)
+		}
+	}
 	r, err := runner.New(runner.Options{
 		Home:       w.runnerHome,
 		ConnectURL: "ws://" + w.addr + "/v1/runner/connect", Token: rconfig.Secret(token), Version: "0.0.1-e2e", Workspace: ws,
-		Boundary: boundary.None{},
+		Boundary: sandbox,
+		BoxExtra: func(b *boundary.Box) {
+			b.Write = append(b.Write, w.agentDir, filepath.Dir(filepath.Dir(w.bare)))
+		},
 		// The disk of the host never decides about a test.
 		DiskSpace: func(string) (uint64, uint64, error) { return 1 << 40, 1 << 40, nil },
 		Adapters:  []agent.Adapter{a},
@@ -471,7 +491,7 @@ func (w *world) startWithAdapter(token string, a agent.Adapter) {
 		// The login of gh of the host never enters a test.
 		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
 		Checker: &checks.Checker{
-			Exec: checks.OSExec(w.t.TempDir()),
+			Exec: w.ghExec,
 			Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3},
 		},
 		Logger: w.logger, Now: w.clock.Now,
@@ -583,6 +603,20 @@ func (w *world) waitState(id uuid.UUID, state string) gen.Task {
 func (w *world) newTask(title string) gen.Task {
 	w.t.Helper()
 	return post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "title": title, "description": "Please."}, http.StatusCreated)
+}
+
+// These scenarios script the entire Open PR agent. Pin them to a revision
+// from before runner publication, the same way a task survives an upgrade.
+func (w *world) useLegacyPublication() {
+	w.t.Helper()
+	w.exec(`WITH previous AS (
+ INSERT INTO workflow_revisions (workflow_id, number, document, release)
+ SELECT workflow_id, number + 1, replace(r.document::text, 'Publication v1.', '')::jsonb, '0.17.0'
+ FROM workflow_revisions r JOIN workflows w ON w.revision_id=r.id
+ WHERE w.builtin IS NOT NULL AND r.document::text LIKE '%Publication v1.%'
+ RETURNING workflow_id, id
+ )
+ UPDATE workflows w SET revision_id=previous.id FROM previous WHERE previous.workflow_id=w.id`)
 }
 
 // script puts the results of the next starts of the agent into the queue.

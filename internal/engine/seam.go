@@ -61,6 +61,8 @@ type ConnectedRunner struct {
 
 // RunStart mirrors the frame RunnerStart of the API contract.
 type RunStart struct {
+	PublicationHelper                                bool
+	PrepareRebase                                    bool
 	Sections                                         map[string]int64
 	CommandOutputChars                               int
 	RunWarningTokens, RunStopTokens, TaskLimitTokens int64
@@ -237,6 +239,7 @@ type CleanupTask struct {
 
 // RunFinished is the finished frame of a run.
 type RunFinished struct {
+	CheckedHead         string
 	StoppedByTokenLimit bool
 	SignedOut           bool
 	ExitCode            *int

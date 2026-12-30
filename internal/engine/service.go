@@ -482,6 +482,19 @@ func (t *Tx) TransitionFrom(ctx context.Context, row sqlcgen.Task, snap Task, st
 	if !change.Changed {
 		return change, nil // Nothing to write and nothing to publish.
 	}
+	if cmd.Kind == CmdRespond && cmd.Response != nil && cmd.Response.Outcome == "approve" && deref(row.StepKey) == "plan_approval" && publicationStep(steps) {
+		if row.WorkflowRevisionID != nil {
+			v, err := workflow.ByRevision(ctx, t.q, *row.WorkflowRevisionID)
+			if err != nil {
+				return Change{}, err
+			}
+			if v.Builtin != nil {
+				if err := approvePublication(ctx, t.q, row, cmd.Response.Comment); err != nil {
+					return Change{}, err
+				}
+			}
+		}
+	}
 	round, err := t.save(ctx, row, change)
 	if err != nil {
 		return Change{}, err

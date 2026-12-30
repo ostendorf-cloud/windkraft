@@ -52,7 +52,7 @@ SELECT
     COALESCE(sum(r.brief_bytes), 0)::bigint AS bytes,
     COALESCE(max(r.brief_bytes), 0)::bigint AS largest
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
+JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
 WHERE r.ended_at >= $1::timestamptz AND r.ended_at < $2::timestamptz
   AND s.step_key IS NOT NULL AND r.brief_bytes IS NOT NULL
 GROUP BY s.step_key
@@ -159,7 +159,7 @@ func (q *Queries) ExpireUsageEvents(ctx context.Context, arg ExpireUsageEventsPa
 const failedOrRepeatedRuns = `-- name: FailedOrRepeatedRuns :one
 SELECT count(*)::bigint AS runs, COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
+JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
 LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
 LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
@@ -291,7 +291,7 @@ WITH attempts AS (
         COALESCE(s.step_key, '')::text AS step, COALESCE(r.account || '/' || s.agent_type, '')::text AS provider,
         r.usage_requests, r.usage_input_tokens, r.usage_output_tokens, r.usage_cache_read_tokens, r.usage_cache_creation_tokens,
         r.brief_bytes, r.reading_stats, r.plugins, r.skills
-    FROM runs r JOIN sessions s ON s.id = r.session_id
+    FROM runs r JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
     LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
     LEFT JOIN opinion_rounds rd ON rd.id = j.round_id
     WHERE r.ended_at IS NOT NULL
@@ -575,7 +575,7 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
   AND ($5::uuid IS NULL OR t.project_id = $5)
   AND ($6::text IS NULL OR EXISTS (
         SELECT 1 FROM runs r
-        JOIN sessions s ON s.id = r.session_id
+        JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
         WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = $6))
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2
@@ -644,7 +644,7 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
   AND ($4::uuid IS NULL OR t.project_id = $4)
   AND ($5::text IS NULL OR EXISTS (
         SELECT 1 FROM runs r
-        JOIN sessions s ON s.id = r.session_id
+        JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
         WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = $5))
 GROUP BY 1, 2, 3
 ORDER BY 1, 3, 2
@@ -715,7 +715,7 @@ WITH pulls AS (
       AND ($6::uuid IS NULL OR t.project_id = $6)
       AND ($7::text IS NULL OR EXISTS (
             SELECT 1 FROM runs r
-            JOIN sessions s ON s.id = r.session_id
+            JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
             WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = $7))
     GROUP BY c.task_id, c.merged_pull_request_url
 ), merged AS (
@@ -736,7 +736,7 @@ CROSS JOIN LATERAL (
     SELECT COALESCE(sum(r.usage_input_tokens), 0) + COALESCE(sum(r.usage_output_tokens), 0)
          + COALESCE(sum(r.usage_cache_read_tokens), 0) + COALESCE(sum(r.usage_cache_creation_tokens), 0) AS tokens
     FROM runs r
-    JOIN sessions s ON s.id = r.session_id
+    JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
     -- An array, not a join: both sides of the OR then use an index.
     WHERE r.ended_at IS NOT NULL AND (s.task_id = m.task_id OR s.opinion_job_id = ANY(ARRAY(
             SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = m.task_id)))
@@ -816,7 +816,7 @@ WHERE c.state = 'finished' AND c.outcome = 'ok' AND c.action IN ('merge_pull_req
   AND ($3::uuid IS NULL OR t.project_id = $3)
   AND ($4::text IS NULL OR EXISTS (
         SELECT 1 FROM runs r
-        JOIN sessions s ON s.id = r.session_id
+        JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
         WHERE s.task_id = c.task_id AND r.ended_at IS NOT NULL AND r.account = $4))
 `
 
@@ -919,7 +919,7 @@ SELECT
     r.state AS state,
     count(*)::bigint AS runs
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
+JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
 LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
 LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
@@ -1173,7 +1173,7 @@ WITH attempts AS (
         COALESCE(s.step_key, '')::text AS step, COALESCE(r.account || '/' || s.agent_type, '')::text AS provider,
         r.usage_requests, r.usage_input_tokens, r.usage_output_tokens, r.usage_cache_read_tokens, r.usage_cache_creation_tokens,
         r.brief_bytes, r.reading_stats, r.plugins, r.skills
-    FROM runs r JOIN sessions s ON s.id = r.session_id
+    FROM runs r JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
     LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
     LEFT JOIN opinion_rounds rd ON rd.id = j.round_id
     WHERE r.ended_at IS NOT NULL
@@ -1270,7 +1270,7 @@ SELECT
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
+JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
 WHERE s.task_id = $1 AND NOT r.not_sent
 `
 
@@ -1301,7 +1301,7 @@ const taskRunNames = `-- name: TaskRunNames :one
 WITH ended AS (
     SELECT r.plugins, r.skills
     FROM runs r
-    JOIN sessions s ON s.id = r.session_id
+    JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
     WHERE (s.task_id = $1::uuid OR s.opinion_job_id = ANY(ARRAY(
             SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = $1::uuid)))
       AND r.ended_at IS NOT NULL
@@ -1359,7 +1359,7 @@ SELECT
     COALESCE(sum(r.brief_bytes) FILTER (WHERE r.ended_at IS NOT NULL), 0)::bigint AS brief_bytes,
     COALESCE(max(r.brief_bytes) FILTER (WHERE r.ended_at IS NOT NULL), 0)::bigint AS largest_brief_bytes
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
+JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
 WHERE s.task_id = $1::uuid OR s.opinion_job_id = ANY(ARRAY(
         SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = $1::uuid))
 GROUP BY s.step_key, s.step_name
@@ -1451,7 +1451,7 @@ SELECT
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
+JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
 LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
 LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
@@ -1514,7 +1514,7 @@ WITH attempts AS (
         COALESCE(s.step_key, '')::text AS step, COALESCE(r.account || '/' || s.agent_type, '')::text AS provider,
         r.usage_requests, r.usage_input_tokens, r.usage_output_tokens, r.usage_cache_read_tokens, r.usage_cache_creation_tokens,
         r.brief_bytes, r.reading_stats, r.plugins, r.skills
-    FROM runs r JOIN sessions s ON s.id = r.session_id
+    FROM runs r JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
     LEFT JOIN opinion_jobs j ON j.id = s.opinion_job_id
     LEFT JOIN opinion_rounds rd ON rd.id = j.round_id
     WHERE r.ended_at IS NOT NULL
@@ -1665,7 +1665,7 @@ SELECT
     COALESCE(sum(r.usage_cache_saved_micros), 0)::bigint AS cache_saved_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
+JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
 LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
 LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)
@@ -1811,7 +1811,7 @@ SELECT
     COALESCE(sum(r.usage_cache_saved_micros), 0)::bigint AS cache_saved_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL), 0)::float8 AS run_seconds
 FROM runs r
-JOIN sessions s ON s.id = r.session_id
+JOIN sessions s ON s.id = r.session_id AND s.agent_type <> 'runner'
 LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
 LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id)

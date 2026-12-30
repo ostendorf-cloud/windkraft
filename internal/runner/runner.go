@@ -691,7 +691,7 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 		Type: wire.TypeHello, Protocol: wire.Protocol, Version: clip(r.o.Version, 40),
 		AgentTypes: types, Problems: problems,
 		Runs: []wire.RunReport{}, Checks: []uuid.UUID{}, Workspaces: []uuid.UUID{},
-		ReadyCheck: true, Features: []string{wire.FeatureAccounts, wire.FeatureRepositories, wire.FeatureCheckedCleanup, wire.TypePreReview},
+		ReadyCheck: true, Features: []string{wire.FeatureAccounts, wire.FeatureRepositories, wire.FeatureCheckedCleanup, wire.TypePreReview, wire.FeaturePublication},
 		AllowedRepositories: r.o.Policy.Repositories,
 		Platform:            hostPlatform(),
 	}

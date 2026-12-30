@@ -210,6 +210,8 @@ func (w *Workspace) allSigned(ctx context.Context, repoDir, base, head string) (
 
 // RebaseInput names the branch of a task and the base it is rebased onto.
 type RebaseInput struct {
+	TitlePattern  string
+	TitleLimit    int
 	TaskID        uuid.UUID
 	RepositoryURL string
 	Branch        string
@@ -220,6 +222,9 @@ type RebaseInput struct {
 	Secrets *secrets.Set
 	// BeforePush is called right before the push. An error stops it.
 	BeforePush func(context.Context) error
+	// Authorize checks the exact rewritten tip for a publication run.
+	Authorize func(context.Context, string) error
+	Rule      wire.PushRule
 }
 
 // RebaseBranch rebases the branch of a task onto its base, signs and signs off
@@ -329,6 +334,14 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 		}
 	}
 	ref := "refs/heads/" + in.Branch
+	if in.Authorize != nil {
+		if err := w.checkRewrite(ctx, repoDir, base, head, in); err != nil {
+			return "", err
+		}
+		if err := in.Authorize(ctx, head); err != nil {
+			return "", err
+		}
+	}
 	if in.BeforePush != nil {
 		if err := in.BeforePush(ctx); err != nil {
 			return "", err

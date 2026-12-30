@@ -1149,3 +1149,17 @@ func TestTheBuiltinStepsKeepTheDecisionRecords(t *testing.T) {
 		}
 	}
 }
+
+func TestBothBuiltinsKeepThePublicationFallback(t *testing.T) {
+	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		want := map[string]string{"plan": "PR settings: ", "implement": "PR public: ", "review": "PR verified empty", "open_pr": "Publication v1."}
+		for _, step := range builtin(t, key).Steps {
+			if marker, ok := want[step.Key]; ok && step.Agent != nil && strings.Contains(step.Agent.Instruction, marker) {
+				delete(want, step.Key)
+			}
+		}
+		if len(want) != 0 {
+			t.Errorf("%s lacks %v", key, want)
+		}
+	}
+}

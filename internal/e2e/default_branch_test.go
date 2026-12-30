@@ -30,6 +30,7 @@ const webhookSecret = "webhook-secret-of-the-test"
 // the held merge goes on once the branch is green.
 func TestARedDefaultBranchHoldsTheMergesUntilItIsGreen(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	stub := githubstub.New(githubstub.Config{})
 	api := httptest.NewServer(stub.Handler())
 	t.Cleanup(api.Close)

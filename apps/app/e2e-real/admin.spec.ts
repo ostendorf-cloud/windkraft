@@ -392,6 +392,227 @@ test.describe('what blocks runs', () => {
     }
   }
 
+  for (const previous of [false, true]) {
+    test(
+      previous
+        ? 'Open PR uses the agent on a 0.17 runner'
+        : 'Open PR shows the verified reason, a published link and the draft wait',
+      async ({ page }) => {
+        test.setTimeout(90_000)
+        const project = unique('publication')
+        await createProject(page, project)
+        const projects = await call(page, 'GET', '/projects?limit=200')
+        const projectId = projects.body.items.find((item: { name: string }) => item.name === project).id
+        const account = unique('publication')
+        const created = await call(page, 'POST', '/runners', {
+          name: unique('runner'),
+          enabled: true,
+          read_access: true,
+          capacity: [{ agent_type: 'claude', slots: 1 }],
+        })
+        expect(created.status).toBe(201)
+        const runner = created.body.runner as Runner
+        const options = { headers: { Authorization: `Bearer ${created.body.token}` } }
+        const socket = new WebSocket(
+          apiUrl.replace(/^http/, 'ws') + '/v1/runner/connect',
+          options as unknown as string[],
+        )
+        const send = (frame: object) => socket.send(JSON.stringify(frame))
+        const reason = unique('The setting already exists')
+        const head = 'a'.repeat(40)
+        const diff = 'v1:' + 'b'.repeat(64)
+        let empty = true
+        let draft = false
+        const publications: string[] = []
+        let releaseDraft: (() => void) | undefined
+        let publishedDraft = false
+        let legacyJob = false
+        try {
+          await new Promise<void>((resolve, reject) => {
+            socket.onerror = () => reject(new Error('runner connection failed'))
+            socket.onopen = () =>
+              send({
+                type: 'hello',
+                protocol: 5,
+                version: previous ? '0.17.0' : '0.0.1',
+                features: previous
+                  ? ['accounts', 'repositories', 'checked_cleanup', 'pre_review']
+                  : ['publication_v1'],
+                agent_types: ['claude'],
+                runs: [],
+                checks: [],
+                workspaces: [],
+                problems: [],
+              })
+            socket.onmessage = () => resolve()
+          })
+          expect(
+            (
+              await call(page, 'POST', '/provider-accounts', {
+                name: account,
+                family: 'anthropic',
+                reserve_percent: 0,
+                billing: 'subscription',
+                public_projects: true,
+              })
+            ).status,
+          ).toBe(201)
+          expect(
+            (await call(page, 'PUT', `/provider-accounts/${account}/runners/${runner.id}?replace=true`))
+              .status,
+          ).toBe(200)
+          send({
+            type: 'sign_in_status',
+            statuses: [{ agent_type: 'claude', state: 'signed_in', kind: 'subscription' }],
+          })
+          socket.onmessage = ({ data }) => {
+            const frame = JSON.parse(data)
+            const { run_id, lease, step_key } = frame
+            if (frame.type === 'pre_review') {
+              send({ type: 'pre_review_finished', check_id: frame.check_id, lease, status: 'indeterminate' })
+              return
+            }
+            if (frame.type === 'check') {
+              const finish = () =>
+                send({ type: 'check_finished', check_id: frame.check_id, lease, outcome: 'ok' })
+              if (publishedDraft && frame.action === 'merge_pull_request') releaseDraft = finish
+              else finish()
+              return
+            }
+            if (frame.type !== 'start') return
+            send({ type: 'started', run_id, lease })
+            const settings = JSON.stringify({ labels: [], draft })
+            const publicText = empty
+              ? { reason }
+              : { summary: 'Updated settings', why: 'Requested', tests: 'Passed' }
+            const results: Record<string, object> = {
+              research: { outcome: 'no_questions', comment: 'Clear.' },
+              plan: {
+                outcome: 'planned',
+                comment: 'Ready.',
+                description: `Verify settings.\nPR settings: ${settings}`,
+                branch: `feat/settings-${frame.task_number}`,
+              },
+              implement: { outcome: 'implemented', comment: `PR public: ${JSON.stringify(publicText)}` },
+              review: { outcome: 'approved', comment: empty ? 'PR verified empty' : 'PR verified' },
+              security: { outcome: 'approved', comment: 'Safe.' },
+              open_pr: empty
+                ? { outcome: 'verified_empty', comment: reason }
+                : {
+                    outcome: 'opened',
+                    comment: 'Published.',
+                    pull_request_url: `https://github.com/example/${project}/pull/${frame.task_number}`,
+                  },
+            }
+            if (step_key === 'security' && draft)
+              send({
+                type: 'sign_in_status',
+                statuses: [{ agent_type: 'claude', state: 'signed_out', reason: 'incomplete_credentials' }],
+              })
+            if (step_key === 'open_pr') {
+              publications.push(frame.agent_type)
+              if (frame.agent_type === 'runner') publishedDraft = JSON.parse(frame.brief).Draft
+              else
+                legacyJob =
+                  frame.push && frame.brief.includes('Push the task branch and open the pull request')
+            }
+            const pushed = !empty && ['implement', 'review', 'security', 'open_pr'].includes(step_key)
+            send({
+              type: 'finished',
+              run_id,
+              lease,
+              result: JSON.stringify(results[step_key]),
+              checked_head: head,
+              diff_identity: diff,
+              change_identity: diff,
+              pushed: pushed && step_key === 'implement',
+              pushed_commit: pushed ? head : undefined,
+              branch_moved: pushed && step_key === 'implement',
+            })
+          }
+          for (const kind of previous ? ['ready'] : ['empty', 'ready', 'draft']) {
+            empty = kind === 'empty'
+            draft = kind === 'draft'
+            const title = unique('Verify') + 'a'.repeat(120)
+            const task = await call(page, 'POST', '/tasks', { project_id: projectId, title })
+            expect(task.status).toBe(201)
+            const path = `/tasks/${task.body.id}`
+            const read = async () => (await call(page, 'GET', path)).body
+            await expect
+              .poll(async () => {
+                const task = await read()
+                return task.pending_request?.id
+                  ? 'ready'
+                  : [
+                      task.state,
+                      task.step_key,
+                      task.step_status,
+                      task.attention_reason,
+                      task.attention_detail,
+                    ].join(' ')
+              })
+              .toBe('ready')
+            expect(
+              (
+                await call(page, 'POST', path + '/respond', {
+                  request_id: (await read()).pending_request.id,
+                  outcome: 'approve',
+                  comment: 'looks good',
+                })
+              ).status,
+            ).toBe(200)
+            if (draft) {
+              await expect.poll(() => Boolean(releaseDraft)).toBe(true)
+              expect(publishedDraft).toBe(true)
+              expect((await read()).step_key).toBe('merge')
+            }
+            await expect
+              .poll(async () => {
+                const task = await read()
+                return task.state === 'needs_attention' ? task.attention_detail : task.state
+              })
+              .toBe(draft ? 'active' : 'done')
+            const comments = (await call(page, 'GET', path + '/comments')).body.items
+            expect(comments).toContainEqual(
+              expect.objectContaining({
+                step_key: 'open_pr',
+                kind: 'result',
+                outcome: empty ? 'verified_empty' : 'opened',
+              }),
+            )
+            await page.setViewportSize({ width: 360, height: 740 })
+            await page.goto('/en-US' + path)
+            const link = page.getByRole('link', { name: 'Open the pull request' })
+            if (empty) {
+              await expect(page.getByText(reason).first()).toBeVisible()
+              await expect(link).toHaveCount(0)
+            } else {
+              await expect(link).toHaveAttribute('href', (await read()).pull_request_url)
+              if (draft) {
+                publishedDraft = false
+                releaseDraft?.()
+                await expect.poll(async () => (await read()).state).toBe('done')
+              }
+            }
+          }
+          expect(publications).toEqual(previous ? ['claude'] : ['runner', 'runner', 'runner'])
+          expect(legacyJob).toBe(previous)
+        } finally {
+          socket.close()
+          expect(
+            (
+              await call(page, 'PUT', `/runners/${runner.id}`, {
+                name: runner.name,
+                enabled: false,
+                read_access: true,
+                capacity: [{ agent_type: 'claude', slots: 1 }],
+              })
+            ).status,
+          ).toBe(200)
+        }
+      },
+    )
+  }
   test('an account with unknown billing is named until its billing is set', async ({ page }) => {
     const account = unique('unbilled')
     const created: { runner?: Runner; account?: string } = {}

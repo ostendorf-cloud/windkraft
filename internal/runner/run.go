@@ -840,7 +840,7 @@ func (r *Runner) handleStart(_ context.Context, f *wire.Start) {
 		}
 	}
 	run.lease = f.Lease
-	run.meta = runMeta{Lease: f.Lease, Push: f.Push, PushRule: f.PushRule, DefaultBranch: f.DefaultBranch, RepositoryURL: f.RepositoryURL}
+	run.meta = runMeta{Lease: f.Lease, PrepareRebase: f.PrepareRebase, Push: f.Push, PushRule: f.PushRule, DefaultBranch: f.DefaultBranch, RepositoryURL: f.RepositoryURL}
 	r.runs[f.RunID] = run
 	r.jobs.Add(1)
 	if s := r.cur; s != nil {
@@ -904,6 +904,10 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		fail("invalid start frame: %v", err)
 		return
 	}
+	if f.AgentType == wire.Publication {
+		r.publish(ctx, run, f)
+		return
+	}
 	adapter, err := r.adapterFor(f.AgentType, f.Login)
 	if err != nil {
 		fail("%v", err)
@@ -931,6 +935,11 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 			return
 		}
 		r.refuse(run, problems, failure{cause: gen.Preflight, agent: f.AgentType})
+		return
+	}
+	// An unboxed process can read the host login even with a clean environment.
+	if f.PublicationHelper && !r.sandbox.Boxed() {
+		fail("Open PR assistance requires a sandbox to isolate the GitHub login")
 		return
 	}
 	if r.o.HostPreflight != nil {
@@ -1487,6 +1496,9 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 			return nil, nil, false, configErr
 		}
 	}
+	if f.PublicationHelper {
+		env = without(env, []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "SSH_AUTH_SOCK"})
+	}
 	env = hookEnv(env, prep.HooksDir)
 	var cmd *boundary.Command
 	var err error
@@ -1936,6 +1948,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 // pull request of a run with a valid result. It fills DiffIdentity,
 // ChangeIdentity and Pushed of the final frame and returns why the result does not count, or "".
 func (r *Runner) deliver(ctx context.Context, run *run, taskID uuid.UUID, branch string, meta runMeta, result *string, fin *wire.Finished) string {
+	fin.CheckedHead, _ = r.o.Workspace.Head(ctx, taskID)
 	// Before the push, so it describes the tip that is pushed.
 	if id, own, err := r.o.Workspace.DiffIdentity(ctx, taskID, branch, meta.DefaultBranch); err != nil {
 		run.log.Warn("identify the diff of the task branch, a review runs again", "error", err)

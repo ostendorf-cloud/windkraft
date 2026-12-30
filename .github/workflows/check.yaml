@@ -392,6 +392,8 @@ jobs:
           key: go-e2e-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'go.sum') }}
           restore-keys: go-e2e-${{ runner.os }}-${{ runner.arch }}-
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - name: Install bubblewrap
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends bubblewrap
       - run: task check:go-e2e
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: github.event_name == 'push' && steps.go-cache.outputs.cache-hit != 'true'

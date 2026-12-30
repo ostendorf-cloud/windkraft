@@ -564,7 +564,25 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 		}
 
 		result, perr := ParseResult(*fin.Result)
-		if perr == nil {
+		if perr == nil && step.Key == "open_pr" && publicationStep(steps) && run.AgentType != wire.Publication && result.Outcome == "opened" && result.PullRequestUrl == nil {
+			v, err := workflow.ByRevision(ctx, q, *row.WorkflowRevisionID)
+			if err != nil {
+				return err
+			}
+			if v.Builtin != nil {
+				perr = checkPublicationURL(snap, steps, step, deref(identity))
+			}
+		}
+		internalOutcome := run.AgentType == wire.Publication && step.Key == "open_pr" && publicationStep(steps) && slices.Contains([]string{"verified_empty", "agent_required", "rebased"}, result.Outcome) && result.PullRequestUrl == nil
+		assisted := false
+		if perr == nil && result.Outcome == "prepared" && step.Key == "open_pr" && publicationStep(steps) && run.AgentType != wire.Publication {
+			p, err := evidence(ctx, q, row.ID)
+			if err != nil {
+				return err
+			}
+			assisted = p.Missing != "" && p.Fallback && !p.Assisted[p.Missing] && p.Secure && result.PullRequestUrl == nil && result.Branch == nil
+		}
+		if perr == nil && !internalOutcome && !assisted {
 			perr = checkResult(result, step, row, q, ctx)
 		}
 		if perr == nil {
@@ -612,6 +630,17 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 		// this report was pushed by somebody else while it ran: it never saw it.
 		if judges(step) && seen.commit != deref(row.PushedCommit) {
 			seen.commit = ""
+		}
+		if publicationStep(steps) {
+			if assisted {
+				return r.resumePublication(ctx, tx, row, snap, steps, runID, fin, result, seen)
+			}
+			if run.AgentType == wire.Publication {
+				return r.finishPublication(ctx, tx, row, snap, steps, runID, fin, result, seen)
+			}
+			if err := recordPublication(ctx, q, row, step, result, fin, seen); err != nil {
+				return err
+			}
 		}
 		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, seen, result, original)
 	})
@@ -918,7 +947,7 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		return "the lease of the task changed", nil
 	}
 	switch effect {
-	case EffectPush:
+	case EffectPush, wire.EffectPublish:
 		if task.CurrentRunID == nil || intent.RunID == nil || *task.CurrentRunID != *intent.RunID {
 			return "the run is no longer current", nil
 		}
@@ -928,7 +957,7 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		if !wire.NamedTaskBranch(task.Branch) {
 			return "a temporary branch cannot be pushed", nil
 		}
-		run, err := q.GetRunRunner(ctx, *task.CurrentRunID)
+		run, err := q.GetRunForUpdate(ctx, *task.CurrentRunID)
 		if db.IsNoRows(err) {
 			return "the run does not exist", nil
 		}
@@ -937,6 +966,37 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		}
 		if run.RunnerID != runnerID || (run.State != "starting" && run.State != "running") {
 			return "the run of the task is not live on this runner", nil
+		}
+		if run.AgentType == wire.Publication || effect == wire.EffectPublish {
+			current, err := q.PublicationCurrent(ctx, sqlcgen.PublicationCurrentParams{RunID: *task.CurrentRunID, TaskID: &taskID})
+			if err != nil {
+				return "", err
+			}
+			if !current || task.PushConfirmedCommit != nil {
+				return "publication is no longer current", nil
+			}
+			if effect == EffectPush {
+				p, err := evidence(ctx, q, taskID)
+				if err != nil {
+					return "", err
+				}
+				if p.Input.Head != deref(task.PushedCommit) || !p.Secure || p.Input.Reason != "" || p.Input.PreparedHead != "" && p.Input.PreparedHead != intent.Commit {
+					return "the prepared branch is no longer current", nil
+				}
+			} else if deref(task.StepKey) != "open_pr" || deref(task.PushedCommit) != intent.Commit {
+				return "the reviewed commit changed", nil
+			}
+			if effect == wire.EffectPublish {
+				return "", nil
+			}
+		} else if run.StepKey == "open_pr" {
+			p, err := evidence(ctx, q, taskID)
+			if err != nil {
+				return "", err
+			}
+			if p.Missing != "" {
+				return "the publication helper cannot push", nil
+			}
 		}
 		if err := q.MarkTaskPushConfirmed(ctx, sqlcgen.MarkTaskPushConfirmedParams{ID: taskID, RunID: task.CurrentRunID, CommitID: &intent.Commit}); err != nil {
 			return "", fmt.Errorf("note the confirmed push: %w", err)

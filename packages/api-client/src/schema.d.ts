@@ -9302,6 +9302,7 @@ export interface components {
              *     program, each with a login directory of its own. `repositories`: it reports its list of repositories
              *     in `allowed_repositories`. `checked_cleanup`: it understands `keep_unpushed` of `RunnerCleanup`.
              *     `pre_review`: it compares task and target tips before a judging step.
+             *     `publication_v1`: it can run Open PR without an agent and confirm each GitHub write.
              */
             features?: string[];
             /**
@@ -9427,17 +9428,25 @@ export interface components {
             resume: boolean;
             /** @description The runner pushes the branch after the step. Off for a step that only reads. */
             push: boolean;
+            /** @description A focused Open PR helper receives no GitHub login and may not push. Requires publication_v1. */
+            publication_helper?: boolean;
+            /** @description The helper may leave a local rebase for the runner to check before pushing. Requires publication_v1. */
+            prepare_rebase?: boolean;
             push_rule?: components["schemas"]["PushRuleWrite"];
             repository_url?: components["schemas"]["RepositoryUrl"];
             default_branch?: string;
-            agent_type: components["schemas"]["AgentType"];
+            /**
+             * @description The value runner is reserved for Open PR on connections with publication_v1. It selects no account or model.
+             * @enum {string}
+             */
+            agent_type: "claude" | "codex" | "opencode" | "antigravity" | "runner";
             /** @description The model to start the program with. Empty for the default of the program. */
             model: string;
             /** @description The provider account the run uses. */
             account: string;
             /** @description The login directory of the account. Absent for the default login. */
             login?: string;
-            /** @description The full text of the brief. */
+            /** @description The full text of the brief. For runner publication this holds the reviewed head, diff identity, public material and approved settings as JSON. */
             brief: string;
             timeout_seconds: number;
             /** @example 200 */
@@ -9593,6 +9602,8 @@ export interface components {
             result?: string | null;
             /** @description The branch of the task is on the remote after the run. Absent counts as pushed, so the server never changes a name it cannot be sure about. */
             pushed?: boolean;
+            /** @description The exact commit the runner inspected before delivery. */
+            checked_head?: string;
             /** @description Confirmed commit verified on origin. */
             verified_push?: string;
             /** @description Commits this run tried to push while the remote tip stayed unchanged. */
@@ -9803,7 +9814,7 @@ export interface components {
             /** Format: uuid */
             sign_in_id: string;
         };
-        /** @description The runner asks whether it is still responsible before it changes something outside: a push or a merge. It does not push or merge without the answer `ok`, and waits at most 30 seconds. */
+        /** @description The runner asks whether it is still responsible before it changes something outside: a push, a pull request write or a merge. It does not act without the answer `ok`, and waits at most 30 seconds. */
         RunnerConfirm: {
             /** @enum {string} */
             type: "confirm";
@@ -9814,22 +9825,22 @@ export interface components {
             /** Format: int64 */
             lease: number;
             /** @enum {string} */
-            effect: "push" | "merge";
+            effect: "push" | "publish" | "merge";
             /**
              * Format: uuid
-             * @description Required for push.
+             * @description Required for push and publish.
              */
             run_id?: string;
-            /** @description Required for push. */
+            /** @description Required for push and publish. */
             branch?: string;
             /**
-             * @description The full commit ID the run intends to push.
+             * @description The full commit ID the run intends to push or publish.
              * @example 0123456789abcdef0123456789abcdef01234567
              */
             commit?: string;
         } & ({
             /** @enum {string} */
-            effect?: "push";
+            effect?: "push" | "publish";
         } | {
             /** @enum {string} */
             effect?: "merge";

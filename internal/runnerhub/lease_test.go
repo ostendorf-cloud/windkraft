@@ -297,3 +297,55 @@ func TestTokenWarningRejectsStaleLeaseAndKeepsFirstCrossing(t *testing.T) {
 		t.Fatalf("missing first warning: %+v", got)
 	}
 }
+
+func TestPublicationRequiresAnExactCommit(t *testing.T) {
+	id := uuid.New()
+	ask := wire.Confirm{Type: wire.TypeConfirm, ConfirmID: uuid.New(), TaskID: uuid.New(), Lease: 1, Effect: wire.EffectPublish, RunID: &id, Branch: "fix/test"}
+	if ask.Validate() == nil {
+		t.Fatal("confirmed publication without a tip")
+	}
+	ask.Commit = strings.Repeat("a", 40)
+	if err := ask.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPublicationReconnectAfterWrite(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	hello := wire.Hello{Version: "1", Features: []string{wire.FeaturePublication}}
+	c, _ := e.connect(hello)
+	recv(t, e.reports.hellos, "hello")
+	ask := wire.Confirm{Type: wire.TypeConfirm, ConfirmID: uuid.New(), TaskID: s.TaskID, Lease: 4, Effect: wire.EffectPublish, RunID: &s.RunID, Branch: "fix/test", Commit: strings.Repeat("a", 40)}
+	for _, lease := range []int64{4, 5} {
+		ask.Lease, ask.ConfirmID = lease, uuid.New()
+		e.reports.setConfirmAnswer(lease == 5)
+		c.sendJSON(ask)
+		call := recv(t, e.reports.confirms, "Confirm")
+		if call.Effect != wire.EffectPublish || call.Lease != lease || call.Intent.Commit != ask.Commit {
+			t.Fatalf("publication intent changed: %+v", call)
+		}
+		if answer := expect[*wire.Confirmed](c); answer.ConfirmID != ask.ConfirmID || answer.OK != (lease == 5) {
+			t.Fatalf("answer for lease %d = %+v", lease, answer)
+		}
+	}
+
+	// GitHub accepted the write before the connection dropped.
+	_ = c.ws.CloseNow()
+	recv(t, e.reports.disconnected, "disconnect")
+	hello.Runs = []wire.RunReport{{RunID: s.RunID, State: wire.RunFinished}}
+	c, _ = e.connect(hello)
+	recv(t, e.reports.hellos, "second hello")
+	result := `{"outcome":"opened","pull_request_url":"https://github.com/example/shop/pull/7"}`
+	fin := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, Lease: ask.Lease, CheckedHead: ask.Commit, Result: &result}
+	c.sendJSON(fin)
+	got := recv(t, e.reports.finished, "RunFinished")
+	if got.Info.Lease != ask.Lease || got.Info.CheckedHead != ask.Commit || got.Info.Result == nil || *got.Info.Result != result {
+		t.Fatalf("publication lost on reconnect: %+v", got)
+	}
+	expect[*wire.FinishedAck](c)
+	c.sendJSON(fin)
+	expect[*wire.FinishedAck](c)
+	noRecv(t, e.reports.confirms, "another publication")
+}

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { Bot, CircleCheck, Hourglass, Lightbulb, User } from '@lucide/vue'
+import { Bot, CircleCheck, Hourglass, Lightbulb, Server, User } from '@lucide/vue'
 
 // From an idea to merged pull requests with the orchestrator switched on, and the steps of the
 // default workflow that each build task runs through, in the order of the documentation
@@ -24,24 +24,26 @@ const workflowSteps = [
   { name: 'workflow.implement', type: 'agent' },
   { name: 'workflow.review', type: 'agent' },
   { name: 'workflow.security', type: 'agent' },
-  { name: 'workflow.openPr', type: 'agent' },
+  { name: 'workflow.openPr', type: 'runner' },
   { name: 'workflow.ci', type: 'check' },
   { name: 'workflow.merge', type: 'check' },
 ] as const
-const icons = { agent: Bot, person: User, queue: Hourglass, check: CircleCheck }
+const icons = { runner: Server, agent: Bot, person: User, queue: Hourglass, check: CircleCheck }
 const typeNames = {
+  runner: 'workflow.typeRunner',
   agent: 'workflow.typeAgent',
   person: 'workflow.typePerson',
   queue: 'workflow.typeQueue',
   check: 'workflow.typeCheck',
 } as const
 const typeClasses = {
+  runner: 'border-primary/40 bg-muted text-foreground',
   agent: 'border-primary/40 bg-primary/10 text-foreground',
   person: 'border-foreground/40 bg-background text-foreground',
   queue: 'border-dashed bg-muted/60 text-foreground',
   check: 'bg-muted text-foreground',
 } as const
-const kinds = ['agent', 'person', 'queue', 'check'] as const
+const kinds = ['agent', 'person', 'queue', 'check', 'runner'] as const
 </script>
 
 <template>

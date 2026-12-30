@@ -15,6 +15,7 @@ import (
 // queues it again, and the task is done without another run of an agent.
 func TestAnInterruptedMergeQueueCheckIsTriedAgain(t *testing.T) {
 	w := newWorld(t, 2)
+	w.useLegacyPublication()
 	queue := func(state string, removals string) ghStep {
 		return ghStep{Stdout: `{"data":{"repository":{"mergeQueue":{"id":"MQ_1"},"pullRequest":{"state":"` + state + `","mergeQueueEntry":null,"timelineItems":` + removals + `}}}}`}
 	}
