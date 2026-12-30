@@ -10,7 +10,7 @@ A headless case runs the program without a terminal, with closed standard input 
 pipes, the way the runner starts an agent that reads an event stream. It stores
 the standard output in `<case>.bin` and the error output in `<case>.err`.
 
-Two kinds of case exist:
+Recording modes:
 
 - Automatic cases need no sign-in and run with an empty HOME: `version`, `help` and
   `signed-out` (the screen of a program that is not signed in, for Claude Code only).
@@ -26,6 +26,8 @@ Two kinds of case exist:
   so that the two recordings belong to one session. `headless-quota-end` is started when the
   quota of the program is spent.
 
+- The Codex otlp case records only a filtered timeline for a fresh and resumed thread.
+
 Every file is sanitized before it is written: e-mail addresses, tokens, the values in the
 query of a URL and the home directory never reach the disk. The script asks before it
 writes a guided case and refuses a file in which a pattern of a secret is left.
@@ -34,6 +36,7 @@ Usage:
     python scripts/record_agent_fixtures.py --agent claude --case signed-out
     python scripts/record_agent_fixtures.py --agent all --automatic
     python scripts/record_agent_fixtures.py --agent claude --case quota-end --signed-in
+    python scripts/record_agent_fixtures.py --agent codex --case otlp --signed-in --yes
     python scripts/record_agent_fixtures.py --agent codex --case headless-signed-out
     python scripts/record_agent_fixtures.py --agent codex --case headless-run --signed-in
     python scripts/record_agent_fixtures.py --agent antigravity --case headless-signed-out
@@ -45,6 +48,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import http.server
 import json
 import os
 import pty
@@ -52,11 +56,13 @@ import re
 import select
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 import tty
 from collections.abc import Sequence
@@ -447,12 +453,215 @@ def record(agent: Agent, case: str, signed_in: bool, out_dir: Path, assume_yes: 
     return written
 
 
+CODEX_COUNTS = {
+    "input_token_count": "input_tokens",
+    "cached_token_count": "cached_input_tokens",
+    "cache_write_token_count": "cache_write_input_tokens",
+    "output_token_count": "output_tokens",
+    "reasoning_token_count": "reasoning_output_tokens",
+}
+CODEX_IDS = (
+    "conversation.id",
+    "request.id",
+    "request_id",
+    "response.id",
+    "response_id",
+    "turn_id",
+    "traceId",
+    "spanId",
+)
+CODEX_PROMPT = (
+    "Run pwd, then run date -u, then run pwd again. Use three separate sequential "
+    "tool calls, waiting for each result before starting the next. Then reply ready."
+)
+
+
+def counts(fields: dict[str, object], stdout: bool) -> dict[str, int]:
+    result = {}
+    for key, name in CODEX_COUNTS.items():
+        value = fields.get(name if stdout else key)
+        if not stdout and isinstance(value, str) and re.fullmatch(r"[0-9]{1,19}", value):
+            value = int(value)
+        if type(value) is not int or not 0 <= value < 2**63:
+            raise ValueError("invalid count")
+        result[name] = value
+    return result
+
+
+class CodexTimeline:
+    def __init__(self) -> None:
+        self.ids: dict[str, str] = {}
+        self.thread = ""
+        self.events: list[dict[str, object]] = []
+        self.start = time.monotonic_ns()
+        self.lock = threading.Lock()
+
+    def alias(self, value: str) -> str:
+        return self.ids.setdefault(value, f"id-{len(self.ids) + 1}")
+
+    def emit(self, kind: str, **fields: object) -> None:
+        ms = (time.monotonic_ns() - self.start) // 1_000_000
+        self.events.append({"ms": ms, "type": kind, **fields})
+
+    def stdout(self, line: bytes) -> None:
+        with self.lock:
+            event = json.loads(line)
+            kind = event["type"]
+            if kind == "thread.started":
+                thread = event["thread_id"]
+                if not isinstance(thread, str) or not re.fullmatch(r"[a-f0-9-]{36}", thread):
+                    raise ValueError("invalid thread")
+                if self.thread and self.thread != thread:
+                    raise ValueError("different thread")
+                self.thread = thread
+                self.emit(kind, thread_id=self.alias(thread))
+            elif kind == "turn.completed":
+                self.emit(kind, usage=counts(event["usage"], True))
+            elif kind in ("turn.started", "item.started", "item.completed"):
+                self.emit(kind)
+
+    def batch(self, body: bytes) -> None:
+        with self.lock:
+            records = []
+            for resource in json.loads(body)["resourceLogs"]:
+                for scope in resource["scopeLogs"]:
+                    for log in scope["logRecords"]:
+                        attrs = {
+                            a["key"]: a["value"].get("stringValue", a["value"].get("intValue"))
+                            for a in log["attributes"]
+                        }
+                        name = attrs.get("event.name")
+                        if name == "codex.websocket_request":
+                            records.append({"type": name})
+                        if (
+                            name != "codex.sse_event"
+                            or attrs.get("event.kind") != "response.completed"
+                        ):
+                            continue
+                        ids = {}
+                        for key in CODEX_IDS:
+                            value = log.get(key) if key in ("traceId", "spanId") else attrs.get(key)
+                            if isinstance(value, str) and value:
+                                ids[key] = self.alias(value)
+                        records.append(
+                            {
+                                "type": name,
+                                "kind": "response.completed",
+                                "ids": ids,
+                                "usage": counts(attrs, False),
+                            }
+                        )
+            self.emit("batch", records=records)
+
+
+def capture_turn(timeline: CodexTimeline, home: Path) -> None:
+    class Receiver(http.server.BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            size = int(self.headers["Content-Length"])
+            if self.path != "/v1/logs" or not 0 < size <= 4_194_304:
+                raise ValueError("invalid export")
+            timeline.batch(self.rfile.read(size))
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+    failed = threading.Event()
+
+    class Listener(http.server.HTTPServer):
+        def handle_error(self, request: object, client_address: object) -> None:
+            failed.set()
+
+        def finish_request(self, request: socket.socket, client_address: tuple[str, int]) -> None:
+            request.settimeout(5)
+            super().finish_request(request, client_address)
+
+    with Listener(("127.0.0.1", 0), Receiver) as server:
+        endpoint = f"http://127.0.0.1:{server.server_port}/v1/logs"
+        exporter = 'otel.exporter={otlp-http={endpoint="' + endpoint + '",protocol="json"}}'
+        cmd = ["codex", "exec"]
+        if timeline.thread:
+            cmd.append("resume")
+        cmd.extend(
+            [
+                "--ignore-user-config",
+                "--skip-git-repo-check",
+                "--json",
+                "-c",
+                "otel.log_user_prompt=false",
+                "-c",
+                exporter,
+            ]
+        )
+        if timeline.thread:
+            cmd.append(timeline.thread)
+        cmd.append(CODEX_PROMPT)
+        listener = threading.Thread(target=server.serve_forever)
+        listener.start()
+        try:
+            with subprocess.Popen(
+                cmd,
+                cwd=home / "work",
+                env={"HOME": str(home), "CODEX_HOME": str(home), "PATH": os.environ["PATH"]},
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            ) as proc:
+                timer = threading.Timer(180, proc.kill)
+                timer.start()
+                try:
+                    if proc.stdout is None:
+                        raise ValueError("no pipe")
+                    for line in proc.stdout:
+                        timeline.stdout(line)
+                    if proc.wait():
+                        raise ValueError("Codex failed")
+                    with timeline.lock:
+                        timeline.emit("exit")
+                finally:
+                    timer.cancel()
+                    if proc.poll() is None:
+                        proc.kill()
+        finally:
+            server.shutdown()
+            listener.join()
+    kinds = [event["type"] for event in timeline.events]
+    if failed.is_set() or kinds.count("thread.started") != 1 or kinds.count("turn.completed") != 1:
+        raise ValueError("incomplete recording")
+
+
+def record_codex_otlp(out: Path) -> None:
+    versions = (ROOT / "internal/hosts/setup/versions.yaml").read_text(encoding="utf-8")
+    pin = re.search(r'^  codex:\n(?:    #.*\n)*    version: "rust-v([0-9.]+)"$', versions, re.M)
+    version = subprocess.run(["codex", "--version"], capture_output=True, timeout=10, check=True)
+    if not pin or version.stdout.strip() != f"codex-cli {pin[1]}".encode():
+        raise ValueError("version mismatch")
+    timeline = CodexTimeline()
+    pair = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        (home / "work").mkdir()
+        source = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+        (home / "auth.json").symlink_to((source / "auth.json").resolve(strict=True))
+        for case in ("fresh", "resume"):
+            timeline.events = []
+            timeline.start = time.monotonic_ns()
+            capture_turn(timeline, home)
+            pair[case] = json.dumps({"version": pin[1], "events": timeline.events}, indent=2) + "\n"
+    out.mkdir(parents=True, exist_ok=True)
+    for case, data in pair.items():
+        (out / f"otlp-{case}.json").write_text(data, encoding="utf-8")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument("--agent", choices=[*AGENTS, "all"], required=True)
-    parser.add_argument("--case", choices=[*AUTOMATIC, *GUIDED, *HEADLESS])
+    parser.add_argument("--case", choices=[*AUTOMATIC, *GUIDED, *HEADLESS, "otlp"])
     parser.add_argument(
         "--automatic", action="store_true", help="record all cases that need no sign-in"
     )
@@ -466,6 +675,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if bool(args.case) == args.automatic:
         parser.error("give exactly one of --case and --automatic")
+    if args.case == "otlp":
+        if args.agent != "codex" or not args.signed_in or not args.yes:
+            parser.error("otlp requires --agent codex --signed-in --yes")
+        try:
+            record_codex_otlp(args.out / "codex")
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RecursionError,
+            subprocess.SubprocessError,
+        ):
+            print(
+                "Codex recording failed. Check the pinned version, sign-in and exports.",
+                file=sys.stderr,
+            )
+            return 1
+        return 0
     agents = list(AGENTS.values()) if args.agent == "all" else [AGENTS[args.agent]]
     cases = list(AUTOMATIC) if args.automatic else [args.case]
     for agent in agents:

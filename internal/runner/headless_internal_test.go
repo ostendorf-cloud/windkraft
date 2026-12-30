@@ -4,6 +4,7 @@ package runner
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -77,5 +78,82 @@ func TestUsageSince(t *testing.T) {
 				t.Fatalf("got %+v %v, want %+v %v", got, known, tt.want, tt.known)
 			}
 		})
+	}
+}
+
+func TestCodexOTLPCompletionFallback(t *testing.T) {
+	t.Parallel()
+	var prior *workspace.UsageTotal
+	for _, tc := range []struct {
+		name   string
+		weight int64
+	}{{"fresh", 5377}, {"resume", 3944}} {
+		data, err := os.ReadFile(filepath.Join("agent", "testdata", "codex", "otlp-"+tc.name+".json")) //nolint:gosec // fixed fixture names
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fixture struct{ Events []json.RawMessage }
+		if err := json.Unmarshal(data, &fixture); err != nil {
+			t.Fatal(err)
+		}
+		var thread string
+		var total usage.Event
+		var sum usage.Report
+		var completed bool
+		var early, requests int
+		for _, line := range fixture.Events {
+			var event struct {
+				MS      int64
+				Records []struct {
+					Type, Kind string
+					IDs        map[string]string
+					Usage      struct {
+						Input  int64 `json:"input_tokens"`
+						Read   int64 `json:"cached_input_tokens"`
+						Write  int64 `json:"cache_write_input_tokens"`
+						Output int64 `json:"output_tokens"`
+					}
+				}
+			}
+			if err := json.Unmarshal(line, &event); err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range event.Records {
+				if r.Type != "codex.sse_event" {
+					continue
+				}
+				if r.Kind != "response.completed" || thread == "" || len(r.IDs) != 1 || r.IDs["conversation.id"] != thread {
+					t.Fatalf("recheck request identity for %+v", r)
+				}
+				requests++
+				if !completed {
+					early++
+				}
+				sum.InputTokens += r.Usage.Input - r.Usage.Read - r.Usage.Write
+				sum.CacheReadTokens += r.Usage.Read
+				sum.CacheCreationTokens += r.Usage.Write
+				sum.OutputTokens += r.Usage.Output
+			}
+			e := agent.Codex{}.ReadEvent(line, time.UnixMilli(event.MS))
+			if e.SessionID != "" {
+				thread = e.SessionID
+			}
+			if len(e.Usage) > 0 {
+				if completed || !e.Final || !e.UsageTotal || len(e.Usage) != 1 {
+					t.Fatalf("unexpected usage %+v", e)
+				}
+				total, completed = e.Usage[0], true
+			}
+		}
+		delta, known := usageSince(total, thread, prior != nil, prior)
+		if !known || !completed || requests != 4 || early != 3 || sum.WeightedTokens() != tc.weight ||
+			delta.InputTokens != sum.InputTokens || delta.CacheCreationTokens != sum.CacheCreationTokens ||
+			delta.CacheReadTokens != sum.CacheReadTokens || delta.OutputTokens != sum.OutputTokens {
+			t.Fatalf("%s: %d/%d early, sum %+v, stdout delta %+v", tc.name, early, requests, sum, delta)
+		}
+		prior = &workspace.UsageTotal{
+			AgentSession: thread, InputTokens: total.InputTokens, OutputTokens: total.OutputTokens,
+			CacheReadTokens: total.CacheReadTokens, CacheCreationTokens: total.CacheCreationTokens,
+		}
 	}
 }

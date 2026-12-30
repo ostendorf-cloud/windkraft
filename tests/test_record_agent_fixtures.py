@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Tests of the fixture recorder: nothing of a token or an e-mail address reaches a fixture."""
 
+import io
 import json
 import os
 import stat
@@ -269,6 +270,70 @@ class RunInTerminalTest(unittest.TestCase):
     def test_a_program_that_closed_the_terminal_and_keeps_running_has_no_exit_code(self):
         _, code = self.run_sh(f"echo up; {self.CLOSE}; exec sleep 30", 8)
         self.assertIsNone(code)
+
+
+class CodexTimelineTest(unittest.TestCase):
+    def test_only_counts_and_aliases_survive_redelivery(self) -> None:
+        marker = "private-marker"
+        thread = "0" * 36
+        timeline = recorder.CodexTimeline()
+        timeline.stdout(json.dumps({"type": "thread.started", "thread_id": thread}).encode())
+        timeline.stdout(json.dumps({"type": "item.completed", "item": {"text": marker}}).encode())
+        fields = {
+            "event.name": "codex.sse_event",
+            "event.kind": "response.completed",
+            "conversation.id": thread,
+            "request_id": marker,
+            "user.email": marker,
+            **dict.fromkeys(recorder.CODEX_COUNTS, "7"),
+        }
+        log = {
+            "body": {"stringValue": marker},
+            "attributes": [{"key": k, "value": {"stringValue": v}} for k, v in fields.items()],
+        }
+        body = json.dumps({"resourceLogs": [{"scopeLogs": [{"logRecords": [log]}]}]}).encode()
+        timeline.batch(body)
+        timeline.batch(body)
+        fields["request_id"] = "different"
+        log["attributes"] = [{"key": k, "value": {"stringValue": v}} for k, v in fields.items()]
+        timeline.batch(
+            json.dumps({"resourceLogs": [{"scopeLogs": [{"logRecords": [log]}]}]}).encode()
+        )
+        timeline.stdout(
+            json.dumps(
+                {
+                    "type": "turn.completed",
+                    "usage": {**dict.fromkeys(recorder.CODEX_COUNTS.values(), 7), "extra": marker},
+                }
+            ).encode()
+        )
+        data = json.dumps(timeline.events)
+        self.assertNotIn(marker, data)
+        self.assertNotIn(thread, data)
+        events = json.loads(data)
+        self.assertEqual(
+            [e["type"] for e in events],
+            ["thread.started", "item.completed", "batch", "batch", "batch", "turn.completed"],
+        )
+        first = events[2]["records"][0]
+        self.assertEqual(first["ids"]["conversation.id"], events[0]["thread_id"])
+        self.assertEqual(first, events[3]["records"][0])
+        self.assertNotEqual(first["ids"], events[4]["records"][0]["ids"])
+        self.assertEqual(first["usage"], events[-1]["usage"])
+
+    def test_failure_never_prints_the_input(self) -> None:
+        with (
+            mock.patch.object(
+                recorder, "record_codex_otlp", side_effect=ValueError("private-marker")
+            ),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as errors,
+            mock.patch("sys.stdout", new_callable=io.StringIO) as output,
+        ):
+            self.assertEqual(
+                recorder.main(["--agent", "codex", "--case", "otlp", "--signed-in", "--yes"]), 1
+            )
+        self.assertNotIn("private-marker", errors.getvalue() + output.getvalue())
+        self.assertIn("failed", errors.getvalue())
 
 
 class CommittedFixturesTest(unittest.TestCase):

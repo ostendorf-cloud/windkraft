@@ -1,0 +1,169 @@
+{
+  "version": "0.179.0",
+  "events": [
+    {
+      "ms": 90,
+      "type": "thread.started",
+      "thread_id": "id-1"
+    },
+    {
+      "ms": 867,
+      "type": "turn.started"
+    },
+    {
+      "ms": 1037,
+      "type": "batch",
+      "records": []
+    },
+    {
+      "ms": 2029,
+      "type": "batch",
+      "records": [
+        {
+          "type": "codex.websocket_request"
+        }
+      ]
+    },
+    {
+      "ms": 2834,
+      "type": "item.completed"
+    },
+    {
+      "ms": 3029,
+      "type": "batch",
+      "records": []
+    },
+    {
+      "ms": 3139,
+      "type": "item.started"
+    },
+    {
+      "ms": 3140,
+      "type": "item.completed"
+    },
+    {
+      "ms": 4029,
+      "type": "batch",
+      "records": [
+        {
+          "type": "codex.sse_event",
+          "kind": "response.completed",
+          "ids": {
+            "conversation.id": "id-1"
+          },
+          "usage": {
+            "input_tokens": 12674,
+            "cached_input_tokens": 12004,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 43,
+            "reasoning_output_tokens": 0
+          }
+        },
+        {
+          "type": "codex.websocket_request"
+        }
+      ]
+    },
+    {
+      "ms": 4681,
+      "type": "item.started"
+    },
+    {
+      "ms": 4682,
+      "type": "item.completed"
+    },
+    {
+      "ms": 5029,
+      "type": "batch",
+      "records": [
+        {
+          "type": "codex.sse_event",
+          "kind": "response.completed",
+          "ids": {
+            "conversation.id": "id-1"
+          },
+          "usage": {
+            "input_tokens": 12783,
+            "cached_input_tokens": 12671,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 23,
+            "reasoning_output_tokens": 0
+          }
+        },
+        {
+          "type": "codex.websocket_request"
+        }
+      ]
+    },
+    {
+      "ms": 5977,
+      "type": "item.started"
+    },
+    {
+      "ms": 5977,
+      "type": "item.completed"
+    },
+    {
+      "ms": 6030,
+      "type": "batch",
+      "records": [
+        {
+          "type": "codex.sse_event",
+          "kind": "response.completed",
+          "ids": {
+            "conversation.id": "id-1"
+          },
+          "usage": {
+            "input_tokens": 12876,
+            "cached_input_tokens": 12780,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 21,
+            "reasoning_output_tokens": 0
+          }
+        },
+        {
+          "type": "codex.websocket_request"
+        }
+      ]
+    },
+    {
+      "ms": 7241,
+      "type": "item.completed"
+    },
+    {
+      "ms": 7246,
+      "type": "turn.completed",
+      "usage": {
+        "input_tokens": 98763,
+        "cached_input_tokens": 95123,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 185,
+        "reasoning_output_tokens": 0
+      }
+    },
+    {
+      "ms": 7751,
+      "type": "batch",
+      "records": [
+        {
+          "type": "codex.sse_event",
+          "kind": "response.completed",
+          "ids": {
+            "conversation.id": "id-1"
+          },
+          "usage": {
+            "input_tokens": 12963,
+            "cached_input_tokens": 12873,
+            "cache_write_input_tokens": 0,
+            "output_tokens": 5,
+            "reasoning_output_tokens": 0
+          }
+        }
+      ]
+    },
+    {
+      "ms": 7757,
+      "type": "exit"
+    }
+  ]
+}
