@@ -439,17 +439,30 @@ func TestIdleBranchUpgrade(t *testing.T) {
 	t.Parallel()
 	e, project, _ := reportsEnv(t)
 	e.exec("UPDATE projects SET default_branch='chore/task' WHERE id=$1", project.Id)
+	active, run := e.running(project.Id)
+	e.exec("UPDATE tasks SET branch=$2 WHERE id=$1", active.Id, active.Branch)
+	legacy := e.newTask(project.Id, "pending without a commit")
+	e.exec("UPDATE tasks SET push_confirmed_run=$2 WHERE id=$1", legacy.Id, run.RunID)
 	first := e.started(project.Id)
 	second := e.newTask(project.Id, "fix(app)!: Save draft")
 	pushed := e.newTask(project.Id, "already pushed")
 	e.exec("UPDATE tasks SET branch_pushed=true WHERE id=$1", pushed.Id)
+	var assigned string
 	for range 2 {
 		if err := e.svc.NameIdleBranches(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if got := e.getTask(first.Id); !regexp.MustCompile(`^chore/task-[0-9a-f]{4}$`).MatchString(got.Branch) {
-			t.Fatal(got.Branch)
+		if e.getTask(active.Id).Branch != active.Branch || e.getTask(legacy.Id).Branch != legacy.Branch {
+			t.Fatal("renamed an active or unresolved branch")
 		}
+		name := e.getTask(first.Id).Branch
+		if assigned != "" && assigned != name {
+			t.Fatalf("renamed %s to %s", assigned, name)
+		}
+		if !regexp.MustCompile(`^chore/task-[0-9a-f]{4}$`).MatchString(name) {
+			t.Fatal(name)
+		}
+		assigned = name
 		if got := e.getTask(second.Id); got.Branch != "fix/save-draft" {
 			t.Fatal(got.Branch)
 		}
@@ -528,5 +541,31 @@ func TestTemporaryPendingPushSurvivesUpgradeAndRetry(t *testing.T) {
 	got := e.getTask(task.Id)
 	if id := e.confirmedPush(task.Id); id == nil || *id != start.RunID || got.Branch != task.Branch || got.State != "needs_attention" || len(e.hub.started()) != 1 {
 		t.Fatalf("confirmation %v branch %s state %s starts %v", id, got.Branch, got.State, e.hub.started())
+	}
+}
+
+func TestConcurrentAgentBranchClaims(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	a, first := e.running(project.Id)
+	b, second := e.running(project.Id)
+	results := make(chan error, 2)
+	for _, start := range []engine.RunStart{first, second} {
+		go func() {
+			result := `{"outcome":"no_questions","comment":"Ready.","branch":"fix/same"}`
+			results <- e.svc.Reports().RunFinished(t.Context(), start.RunID, engine.RunFinished{Lease: start.Lease, ExitCode: new(0), Result: &result, Pushed: new(false)})
+		}()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	left, right := e.getTask(a.Id).Branch, e.getTask(b.Id).Branch
+	if right == "fix/same" {
+		left, right = right, left
+	}
+	if left != "fix/same" || !regexp.MustCompile(`^fix/same-[0-9a-f]{4}$`).MatchString(right) {
+		t.Fatalf("branches %s and %s", left, right)
 	}
 }

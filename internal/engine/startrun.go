@@ -60,7 +60,6 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 	var start RunStart
 	var runID uuid.UUID
 	var madeBinding bool
-	held := false
 	err := s.withBranchRetry(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
@@ -125,10 +124,13 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		}
 		step = steps[i]
 		push := step.Agent.Push == nil || *step.Agent.Push
-		if strings.HasPrefix(row.Branch, "windkraft/") && (push || (step.Key == "open_pr" && row.PullRequestUrl == nil)) {
-			if row.BranchPushed || row.PushConfirmedCommit != nil || row.PullRequestUrl != nil {
-				held = true
-				_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdAttention, Reason: ReasonAgentBlocked, Detail: fmt.Sprintf("Inspect the remote branch %s and preserve its commits. Resolve the push or existing work manually before continuing. A temporary branch cannot be pushed or used for a new pull request.", row.Branch)})
+		firstPR := step.Key == "open_pr" && row.PullRequestUrl == nil
+		if strings.HasPrefix(row.Branch, "windkraft/") && (push || firstPR) {
+			if row.BranchPushed || row.PushConfirmedRun != nil || row.PushConfirmedCommit != nil || row.PullRequestUrl != nil {
+				_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{
+					Kind: CmdAttention, Reason: ReasonAgentBlocked,
+					Detail: fmt.Sprintf("Inspect the remote branch %s and preserve its commits. Resolve the push or existing work manually before continuing. A temporary branch cannot be pushed or used for a new pull request.", row.Branch),
+				})
 				return err
 			}
 			if err := tx.assignBranch(ctx, &row); err != nil {
@@ -287,9 +289,6 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		return err
 	}
 
-	if held {
-		return nil
-	}
 	if runID == uuid.Nil {
 		return errComparing
 	}

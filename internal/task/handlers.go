@@ -468,7 +468,7 @@ func Update(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID
 
 // rename gives the branch of a task another name.
 func rename(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, name string) error {
-	if row.PushConfirmedCommit != nil || row.PullRequestUrl != nil {
+	if row.PushConfirmedRun != nil || row.PushConfirmedCommit != nil || row.PullRequestUrl != nil {
 		return problem.Conflict("The branch has a pending push or a pull request and keeps its name")
 	}
 	if row.BranchPushed {

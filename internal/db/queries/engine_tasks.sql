@@ -586,7 +586,7 @@ SELECT id FROM tasks WHERE project_id = @project_id AND state = 'active';
 
 -- name: SetTaskBranch :execrows
 UPDATE tasks SET branch = @branch, pushed_commit = NULL, updated_at = now()
-WHERE id = @id AND NOT branch_pushed AND push_confirmed_commit IS NULL AND pull_request_url IS NULL;
+WHERE id = @id AND NOT branch_pushed AND push_confirmed_run IS NULL AND push_confirmed_commit IS NULL AND pull_request_url IS NULL;
 
 -- name: MarkTaskBranchPushed :exec
 UPDATE tasks SET branch_pushed = true WHERE id = @id AND NOT branch_pushed;
@@ -600,7 +600,7 @@ SELECT EXISTS (
 -- name: SetTaskBranchIdle :execrows
 UPDATE tasks SET branch = @branch, pushed_commit = NULL, updated_at = now()
 WHERE tasks.id = @id AND NOT branch_pushed AND current_run_id IS NULL
-  AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
+  AND push_confirmed_run IS NULL AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
                   WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'));
 
@@ -749,7 +749,7 @@ SELECT EXISTS (
 -- name: ListTemporaryBranches :many
 SELECT id FROM tasks
 WHERE branch LIKE 'windkraft/%' AND NOT branch_pushed AND current_run_id IS NULL
-  AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
+  AND push_confirmed_run IS NULL AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
   AND state NOT IN ('done', 'canceled')
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
                   WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'))

@@ -256,7 +256,7 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 // the task says so.
 func (r *ReportsHandler) nameBranch(ctx context.Context, tx *Tx, row sqlcgen.Task, step gen.Step, pushed bool, proposal string) error {
 	q := tx.Queries()
-	if row.PushConfirmedCommit != nil || row.PullRequestUrl != nil {
+	if row.PushConfirmedRun != nil || row.PushConfirmedCommit != nil || row.PullRequestUrl != nil {
 		return r.note(ctx, tx, row, step, CodeBranchKept, fmt.Sprintf("The branch %s has a pending push or a pull request. It keeps its name.", row.Branch))
 	}
 	if pushed {

@@ -437,10 +437,10 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 				if !*fin.Pushed || deref(fin.PushedCommit) != fin.VerifiedPush {
 					fin.PushedCommit = nil
 				}
-				row.PushConfirmedCommit = nil
 				if err := q.ClearTaskPushConfirmed(ctx, sqlcgen.ClearTaskPushConfirmedParams{ID: row.ID, RunID: row.PushConfirmedRun, CommitID: pending}); err != nil {
 					return fmt.Errorf("clear the confirmed push: %w", err)
 				}
+				row.PushConfirmedRun, row.PushConfirmedCommit = nil, nil
 			}
 		}
 		// The runner says whether the branch is on the remote. A run that pushed it
