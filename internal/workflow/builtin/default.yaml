@@ -129,7 +129,7 @@ steps:
     agent:
       push: false
       instruction: |
-        End the approved description with one line PR settings: {"labels":[],"draft":false}. List only exact label names explicitly requested for this pull request. Record the latest human draft request.
+        End the plan with one line PR settings: {"labels":[],"draft":false}. Use only exact labels explicitly requested for this PR and the latest human draft request.
 
         Replace the description with a plan a person approves and another agent can implement from that text alone.
 

@@ -331,7 +331,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		start = RunStart{
 			CommandOutputChars: resolved.CommandOutputChars, RunWarningTokens: resolved.RunWarningTokens, RunStopTokens: resolved.RunStopTokens, TaskLimitTokens: resolved.TaskLimitTokens,
 			RunID: runID, Lease: change.Task.Lease, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, PendingPushCommit: deref(row.PushConfirmedCommit), StepKey: step.Key,
-			PublicationHelper: helper, PrepareRebase: prepareRebase, Resume: resume, Push: push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
+			PublicationHelper: helper, PrepareRebase: prepareRebase, Resume: resume, Push: step.Agent.Push == nil || *step.Agent.Push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, Sections: sections, TimeoutSeconds: timeout,
 			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
 			IndexRepositories: indexed,
