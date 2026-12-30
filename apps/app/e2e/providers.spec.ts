@@ -54,6 +54,52 @@ test('an account is added, put on a runner and shows its sign-in command', async
   await expect(page.getByTestId('provider-account-simon-max')).toHaveCount(0)
 })
 
+for (const view of [
+  { locale: 'en-US', scheme: 'light', width: 360, label: 'Put on runner', button: 'Put on runner' },
+  { locale: 'en-US', scheme: 'dark', width: 320, label: 'Put on runner', button: 'Put on runner' },
+  { locale: 'de-DE', scheme: 'light', width: 320, label: 'Konto einem Runner zuweisen', button: 'Zuweisen' },
+  { locale: 'de-DE', scheme: 'dark', width: 360, label: 'Konto einem Runner zuweisen', button: 'Zuweisen' },
+] as const) {
+  test(`runner assignment fits at ${view.width}px in ${view.locale} (${view.scheme})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: view.scheme })
+    await page.setViewportSize({ width: view.width, height: 800 })
+    await page.goto(`/${view.locale}/providers`)
+    const row = page.getByTestId('provider-account-personal')
+    const runner = row.getByRole('combobox', { name: view.label })
+    const assign = row.getByRole('button', { name: view.button, exact: true })
+    await expect(runner).toBeVisible()
+    await expect(assign).toBeDisabled()
+
+    const selectBox = (await runner.boundingBox())!
+    const buttonBox = (await assign.boundingBox())!
+    expect(selectBox.y + selectBox.height).toBeLessThanOrEqual(buttonBox.y)
+    for (const control of [selectBox, buttonBox]) {
+      expect(control.x).toBeGreaterThanOrEqual(0)
+      expect(control.x + control.width).toBeLessThanOrEqual(view.width)
+    }
+
+    await runner.selectOption({ label: 'workstation' })
+    await runner.press('Tab')
+    await expect(assign).toBeFocused()
+    await assign.press('Enter')
+    await expect(row.getByTestId('account-runner-workstation')).toBeVisible()
+  })
+}
+
+for (const [locale, badge] of [
+  ['en-US', 'Takes no run now: budget spent'],
+  ['de-DE', 'Nimmt jetzt keinen Lauf an: Budget aufgebraucht'],
+] as const) {
+  test(`the budget blocker applies to either budget period in ${locale}`, async ({ page }) => {
+    // The API sends the same reason for a daily and a monthly stop.
+    await useAccounts(page, [Object.assign(account('claude', []), { blocked_by: 'budget_spent' })])
+    await page.goto(`/${locale}/providers`)
+    await expect(
+      page.getByTestId('provider-account-claude-main').getByText(badge, { exact: true }),
+    ).toBeVisible()
+  })
+}
+
 test('a refused removal leaves the account on its runners', async ({ page }) => {
   const list = (await (await page.request.get(`${apiOrigin}/v1/runners`)).json()) as {
     items: { id: string; name: string }[]

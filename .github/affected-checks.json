@@ -154,6 +154,8 @@
     ".golangci.yaml"
   ],
   "go-test": [
+    "docs/03.concepts/5.security-model.md",
+    "docs/de/03.concepts/5.security-model.md",
     "docs/04.reference/4.runner-configuration.md",
     "docs/04.reference/5.runner-cli.md",
     "docs/de/04.reference/4.runner-configuration.md",
@@ -177,6 +179,8 @@
     ".claude-plugin/**"
   ],
   "go-test-macos": [
+    "docs/03.concepts/5.security-model.md",
+    "docs/de/03.concepts/5.security-model.md",
     "docs/04.reference/4.runner-configuration.md",
     "docs/04.reference/5.runner-cli.md",
     "docs/de/04.reference/4.runner-configuration.md",
@@ -213,6 +217,8 @@
     "internal/seal/**"
   ],
   "go-test-windows": [
+    "docs/03.concepts/5.security-model.md",
+    "docs/de/03.concepts/5.security-model.md",
     "docs/04.reference/4.runner-configuration.md",
     "docs/04.reference/5.runner-cli.md",
     "docs/de/04.reference/4.runner-configuration.md",

@@ -14,7 +14,45 @@ import (
 	"github.com/spf13/pflag"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
+
+func TestRunnerBehaviorDocs(t *testing.T) {
+	t.Parallel()
+
+	const security = "03.concepts/5.security-model.md"
+	const reference = "04.reference/4.runner-configuration.md"
+	const oldStartupError = "the agent waits for input at start: no session started"
+	baseBranchNote := "`" + strings.TrimPrefix(wire.CheckDetailAlsoRed, " ") + "<branch>)`"
+	for _, tt := range []struct {
+		name string
+		page string
+		want string
+		old  string
+	}{
+		{"en/startup", security, "logs a warning and the run continues", oldStartupError},
+		{"de/startup", "de/" + security, "schreibt er eine Warnung ins Log und der Lauf geht weiter", oldStartupError},
+		{"en/neutral", reference, "neutral check counts as passed", ""},
+		{"de/neutral", "de/" + reference, "neutrale Checks zählen als bestanden", ""},
+		{"en/base_branch", reference, baseBranchNote, ""},
+		{"de/base_branch", "de/" + reference, baseBranchNote, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join("../..", "docs", tt.page)
+			data, err := os.ReadFile(path) //nolint:gosec // Only the pages named in this test.
+			if err != nil {
+				t.Fatal(err)
+			}
+			page := string(data)
+			if !strings.Contains(page, tt.want) {
+				t.Errorf("%s is missing %q", tt.page, tt.want)
+			}
+			if tt.old != "" && strings.Contains(page, tt.old) {
+				t.Errorf("%s still documents %q", tt.page, tt.old)
+			}
+		})
+	}
+}
 
 func TestRunnerFlagTables(t *testing.T) {
 	t.Parallel()
