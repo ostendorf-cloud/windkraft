@@ -237,6 +237,7 @@ type CleanupTask struct {
 
 // RunFinished is the finished frame of a run.
 type RunFinished struct {
+	CheckedHead         string
 	StoppedByTokenLimit bool
 	SignedOut           bool
 	ExitCode            *int

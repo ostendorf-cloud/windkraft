@@ -32,6 +32,7 @@ type GHScript struct {
 	RunLog      []GHStep `json:"run_log,omitempty"`      // gh run view --log-failed
 
 	// The rest answers gh api. The paths follow repos/<owner>/<repository>.
+	Pulls     []GHStep `json:"pulls,omitempty"`
 	RateLimit []GHStep `json:"rate_limit,omitempty"` // rate_limit
 	Graphql   []GHStep `json:"graphql,omitempty"`    // graphql
 	UserRepos []GHStep `json:"user_repos,omitempty"` // user/repos
@@ -191,6 +192,9 @@ func (s *GHScript) apiList(method, path string) *[]GHStep {
 		return nil
 	}
 	p = p[3:]
+	if method == "GET" && slices.Equal(p, []string{"pulls"}) {
+		return &s.Pulls
+	}
 	is := func(want ...string) bool {
 		return slices.EqualFunc(p, want, func(got, want string) bool { return want == "*" || got == want })
 	}

@@ -613,6 +613,14 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 		if judges(step) && seen.commit != deref(row.PushedCommit) {
 			seen.commit = ""
 		}
+		if publicationStep(steps) {
+			if run.AgentType == wire.Publication {
+				return r.finishPublication(ctx, tx, row, snap, steps, runID, fin, result, seen)
+			}
+			if err := recordPublication(ctx, q, row, step, result, fin, seen); err != nil {
+				return err
+			}
+		}
 		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, seen, result, original)
 	})
 }
@@ -918,7 +926,7 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		return "the lease of the task changed", nil
 	}
 	switch effect {
-	case EffectPush:
+	case EffectPush, wire.EffectPublish:
 		if task.CurrentRunID == nil || intent.RunID == nil || *task.CurrentRunID != *intent.RunID {
 			return "the run is no longer current", nil
 		}
@@ -937,6 +945,12 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		}
 		if run.RunnerID != runnerID || (run.State != "starting" && run.State != "running") {
 			return "the run of the task is not live on this runner", nil
+		}
+		if effect == wire.EffectPublish {
+			if deref(task.StepKey) != "open_pr" || deref(task.PushedCommit) != intent.Commit {
+				return "the reviewed commit changed", nil
+			}
+			return "", nil
 		}
 		if err := q.MarkTaskPushConfirmed(ctx, sqlcgen.MarkTaskPushConfirmedParams{ID: taskID, RunID: task.CurrentRunID, CommitID: &intent.Commit}); err != nil {
 			return "", fmt.Errorf("note the confirmed push: %w", err)

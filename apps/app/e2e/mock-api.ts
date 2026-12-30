@@ -1057,6 +1057,16 @@ function fresh(): State {
     return code ? { ...comment, code } : comment
   }
   const comments = {
+    [id(106)]: [
+      {
+        ...system(20, 'The requested setting already exists.'),
+        task_id: id(106),
+        kind: 'result' as const,
+        step_key: 'open_pr',
+        step_name: 'Open PR',
+        outcome: 'opened',
+      },
+    ],
     [id(101)]: [
       system(1, 'The run stopped at a usage limit. It starts again after the pause.', 'usage_limit'),
       system(2, 'A note of a kind the app does not know.', 'a_future_code'),

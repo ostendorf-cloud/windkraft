@@ -88,6 +88,7 @@
     "openPr": "Open PR",
     "ci": "CI",
     "merge": "Merge",
+    "typeRunner": "Runner or agent",
     "typeAgent": "Agent step",
     "typePerson": "Person step",
     "typeQueue": "Queue step",

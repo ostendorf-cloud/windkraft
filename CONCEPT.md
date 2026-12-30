@@ -10,7 +10,7 @@ Developers describe changes, answer questions and review plans. Operators connec
 
 ## What it does
 
-In the built-in Default workflow, an agent researches a task you create. If it has questions, the workflow waits for answers before an agent writes the plan. Once the plan is approved, a runner takes the task when it has a free slot. Agents implement the change, review it, check it for security and open a pull request. Findings can send the change back to implementation. Windkraft waits for CI and squash merges the pull request.
+In the built-in Default workflow, an agent researches a task you create. If it has questions, the workflow waits for answers before an agent writes the plan. Once the plan is approved, a runner takes the task when it has a free slot. Agents implement the change, review it and check it for security. With matching approvals and public text, the runner opens or reuses the pull request without a model. An agent handles missing information or a rebase. Verified work with no commits can finish here with a reason. Findings can send the change back to implementation. Windkraft waits for CI and squash merges the pull request.
 
 You can let the orchestrator answer questions and approve plans within the limits you set. [Only a person can approve a concept](decisions/0010-a-concept-is-a-task-only-a-person-approves.md).
 

@@ -316,6 +316,7 @@ type Command struct {
 	// step and CheckID the check of a check step that ended. A result of
 	// another run or check is stale and changes nothing. Questions and
 	// PullRequestURL come from the result of an agent step.
+	verifiedEmpty  bool
 	Outcome        string
 	Comment        string
 	RunID          *uuid.UUID
@@ -1661,7 +1662,9 @@ func (d *decision) outcome() error {
 		return d.attention(ReasonAgentBlocked, d.c.Comment)
 	}
 	to := outcomeTo(s, key)
-	if d.c.FollowNext {
+	if d.c.verifiedEmpty {
+		to = "done"
+	} else if d.c.FollowNext {
 		to = "next"
 	}
 	if s.Type == gen.StepTypeAgent {

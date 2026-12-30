@@ -978,3 +978,19 @@ func TestTheChangeIdentityReachesTheEngine(t *testing.T) {
 		t.Errorf("change identity = %v, want %s", got.Info.ChangeIdentity, identity)
 	}
 }
+
+func TestPublicationIsOptional(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		e := newEnv(t)
+		hello := wire.Hello{Version: "1"}
+		if enabled {
+			hello.Features = []string{wire.FeaturePublication}
+		}
+		e.connect(hello)
+		recv(t, e.reports.hellos, "hello")
+		e.waitReady()
+		if e.hub.CanPublish(e.runnerID) != enabled {
+			t.Fatal("unexpected publication capability")
+		}
+	}
+}

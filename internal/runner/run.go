@@ -904,6 +904,10 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		fail("invalid start frame: %v", err)
 		return
 	}
+	if f.AgentType == wire.Publication {
+		r.publish(ctx, run, f)
+		return
+	}
 	adapter, err := r.adapterFor(f.AgentType, f.Login)
 	if err != nil {
 		fail("%v", err)
@@ -1936,6 +1940,7 @@ func (r *Runner) report(ctx context.Context, run *run, f *wire.Start, ps *os.Pro
 // pull request of a run with a valid result. It fills DiffIdentity,
 // ChangeIdentity and Pushed of the final frame and returns why the result does not count, or "".
 func (r *Runner) deliver(ctx context.Context, run *run, taskID uuid.UUID, branch string, meta runMeta, result *string, fin *wire.Finished) string {
+	fin.CheckedHead, _ = r.o.Workspace.Head(ctx, taskID)
 	// Before the push, so it describes the tip that is pushed.
 	if id, own, err := r.o.Workspace.DiffIdentity(ctx, taskID, branch, meta.DefaultBranch); err != nil {
 		run.log.Warn("identify the diff of the task branch, a review runs again", "error", err)

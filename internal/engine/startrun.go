@@ -137,7 +137,16 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 				return err
 			}
 		}
-		if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
+		var input wire.PublicationInput
+		if choice.agentType == wire.Publication {
+			if version.Builtin == nil || !publicationStep(steps) || row.RunnerID == nil || *row.RunnerID != runnerID {
+				return errSkip
+			}
+			input, err = publicationInput(ctx, q, row, snap, s.TaskURL(row.ID))
+			if err != nil {
+				return err
+			}
+		} else if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
 			return err
 		}
 		returned, err := tx.pollComparison(ctx, row, snap, steps, i, runnerID, version.RevisionID, project)
@@ -205,7 +214,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		readToken := ""
 		if access, err := q.GetRunnerReadAccess(ctx, runnerID); err != nil {
 			return fmt.Errorf("load read access of the runner: %w", err)
-		} else if access {
+		} else if access && choice.agentType != wire.Publication {
 			tok, hash, err := token.GenerateRead()
 			if err != nil {
 				return fmt.Errorf("make read token: %w", err)
@@ -262,10 +271,22 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 			timeout = *step.Agent.TimeoutSeconds
 		}
 		sections := map[string]int64{}
-		text, err := s.buildBrief(ctx, sections, q, row, project.RepositoryUrl, project.DefaultBranch, readToken != "", readonly, rules, step, steps, resume, runnerID, timeout,
-			reviewedChange(snap, step, row.PushedCommit))
-		if err != nil {
-			return err
+		var text string
+		if choice.agentType == wire.Publication {
+			data, e := json.Marshal(input)
+			if e != nil {
+				return e
+			}
+			text = string(data)
+			sections = nil
+			readonly = nil
+			indexed = nil
+		} else {
+			text, err = s.buildBrief(ctx, sections, q, row, project.RepositoryUrl, project.DefaultBranch, readToken != "", readonly, rules, step, steps, resume, runnerID, timeout,
+				reviewedChange(snap, step, row.PushedCommit))
+			if err != nil {
+				return err
+			}
 		}
 		if s.observer != nil && waited {
 			wait := max(startedAt.Sub(waitingSince), 0)
@@ -283,6 +304,9 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		return nil
 	})
 	if err == errSkip { //nolint:errorlint // The sentinel is returned as it is.
+		if choice.agentType == wire.Publication {
+			return errSkip
+		}
 		return nil
 	}
 	if err != nil {

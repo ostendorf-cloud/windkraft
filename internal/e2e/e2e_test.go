@@ -1311,3 +1311,26 @@ func TestPushWithoutPlanUsesNamedBranch(t *testing.T) {
 		})
 	}
 }
+
+func TestVerifiedEmptyTask(t *testing.T) {
+	w := newWorld(t, 2)
+	script := ghScript()
+	script.Pulls = []ghStep{{Stdout: "[]"}}
+	testutil.WriteGHScript(t, w.ghDir, script)
+	const reason = "The repository already has the requested setting."
+	plan := strings.Replace(namedPlanResult, "Add the cursor.", `Verify the setting.\nPR settings: {\"labels\":[],\"draft\":false}`, 1)
+	read := func(res string) agentEntry { return agentEntry{Mode: "ok_no_commit", Result: res} }
+	w.script(read(result("no_questions", "Clear.")), read(plan), read(result("implemented", `PR public: {"reason":"`+reason+`"}`)), read(result("approved", "PR verified empty")), read(result("approved", "Safe.")))
+	task := w.newTask("Verify a setting")
+	w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve"})
+	got := w.waitState(task.Id, "done")
+	if got.PullRequestUrl != nil || got.BranchPushed || w.starts() != 5 {
+		t.Fatalf("unexpected publication, starts %d", w.starts())
+	}
+	for _, c := range w.comments(task.Id) {
+		if c.Body == reason {
+			return
+		}
+	}
+	t.Fatal("missing verification reason")
+}

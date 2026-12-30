@@ -1151,6 +1151,12 @@ type TaskHold struct {
 	UpdatedAt      time.Time
 }
 
+type TaskPublication struct {
+	TaskID     uuid.UUID
+	Evidence   []byte
+	ApprovedAt time.Time
+}
+
 type TaskReleaseMove struct {
 	ID             uuid.UUID
 	TaskID         uuid.UUID

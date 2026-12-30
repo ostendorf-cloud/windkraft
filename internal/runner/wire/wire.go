@@ -89,8 +89,11 @@ const (
 
 // Effects a runner asks to confirm.
 const (
-	EffectPush  = "push"
-	EffectMerge = "merge"
+	Publication        = "runner"
+	FeaturePublication = "publication_v1"
+	EffectPublish      = "publish"
+	EffectPush         = "push"
+	EffectMerge        = "merge"
 )
 
 // Run states of the hello.
@@ -538,8 +541,17 @@ const (
 // MaxRefusedReason is the longest reason of a refused frame, in characters.
 const MaxRefusedReason = 2000
 
+// PublicationInput contains only the reviewed text and approved settings.
+type PublicationInput struct {
+	Head, Diff, URL, Linked     string
+	Summary, Why, Tests, Reason string
+	Labels                      []string
+	Draft                       bool
+}
+
 // Finished tells that a run ended.
 type Finished struct {
+	CheckedHead         string    `json:"checked_head,omitempty"`
 	WarningTokensUsed   int64     `json:"warning_tokens_used,omitempty"`
 	StoppedByTokenLimit bool      `json:"stopped_by_token_limit,omitempty"`
 	SignedOut           bool      `json:"signed_out,omitempty"`
@@ -706,10 +718,10 @@ func (c *Confirm) Validate() error {
 	if c.Lease < 0 {
 		errs = append(errs, errors.New("lease is negative"))
 	}
-	if c.Effect == EffectPush && (c.RunID == nil || *c.RunID == uuid.Nil || !ValidTaskBranch(c.Branch) || !ValidCommit(c.Commit)) {
+	if (c.Effect == EffectPush || c.Effect == EffectPublish) && (c.RunID == nil || *c.RunID == uuid.Nil || !ValidTaskBranch(c.Branch) || !ValidCommit(c.Commit)) {
 		errs = append(errs, errors.New("push requires run_id, branch and commit"))
 	}
-	if c.Effect != EffectPush && c.Effect != EffectMerge {
+	if c.Effect != EffectPush && c.Effect != EffectMerge && c.Effect != EffectPublish {
 		errs = append(errs, fmt.Errorf("unknown effect %q", c.Effect))
 	}
 	return errors.Join(errs...)
@@ -956,7 +968,8 @@ func (s *Start) Validate(policy Policy) error {
 	if s.Cols < 1 || s.Cols > 1000 || s.Rows < 1 || s.Rows > 1000 {
 		errs = append(errs, errors.New("cols or rows out of range"))
 	}
-	if !s.AgentType.Valid() {
+	runnerOnly := (s.AgentType == Publication && s.StepKey == "open_pr" && s.InitiativeID == uuid.Nil && s.Push && s.Branch != s.DefaultBranch)
+	if !s.AgentType.Valid() && !runnerOnly {
 		errs = append(errs, fmt.Errorf("unknown agent type %q", s.AgentType))
 	}
 	if len(s.ReadonlyRepositories) > MaxReadonlyRepositories {

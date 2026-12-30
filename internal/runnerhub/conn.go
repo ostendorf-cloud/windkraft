@@ -89,6 +89,7 @@ type conn struct {
 	// checksCleanup tells that the runner checks a workspace before it removes it. It is
 	// set like accounts.
 	checksCleanup bool
+	publication   bool
 	preReview     bool
 	// reportsRepositories and repositories are the list of the runner, set like accounts.
 	reportsRepositories bool
@@ -274,6 +275,7 @@ func (c *conn) serve(ctx context.Context) {
 	c.disarm()
 	c.agentTypes = hello.AgentTypes
 	c.accounts = hello.Accounts
+	c.publication = hello.Publication
 	c.preReview = hello.PreReview
 	c.checksCleanup = hello.ChecksCleanup
 	c.reportsRepositories, c.repositories = hello.ReportsRepositories, hello.Repositories
@@ -1183,7 +1185,7 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 		SignedOut: f.SignedOut, UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
 		Lease: f.Lease, BranchMoved: f.BranchMoved, Pushed: f.Pushed, MovedTipPushed: f.MovedTipPushed, DiffIdentity: f.DiffIdentity,
 		ChangeIdentity: f.ChangeIdentity,
-		PushedCommit:   f.PushedCommit, VerifiedPush: f.VerifiedPush, FailedPushes: f.FailedPushes,
+		CheckedHead:    f.CheckedHead, PushedCommit: f.PushedCommit, VerifiedPush: f.VerifiedPush, FailedPushes: f.FailedPushes,
 	})
 	if err != nil {
 		// No acknowledgment: the runner keeps the frame and sends it after it reconnects.

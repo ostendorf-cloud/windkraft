@@ -36,6 +36,12 @@ for (const [locale, text] of Object.entries(texts)) {
     test.describe(`handover, ${locale}, ${colorScheme}`, () => {
       test.use({ colorScheme, viewport: { width: 360, height: 740 } })
 
+      test('shows the reason for completed work without a pull request', async ({ page }) => {
+        await page.goto(`/${locale}/tasks/${taskId(6)}`)
+        await expect(page.getByText('The requested setting already exists.')).toBeVisible()
+        await expect(page.getByRole('link', { name: text.pullRequest })).toHaveCount(0)
+      })
+
       test('shows the full record once and fits at phone width', async ({ page }) => {
         await page.goto(`/${locale}/tasks/${taskId(2)}`)
         const section = page.getByTestId('task-handover')

@@ -282,15 +282,20 @@ func (h *Hub) sendJSON(runnerID uuid.UUID, frame any) error {
 	return c.sendJSON(frame)
 }
 
-// StartRun sends a start frame. It is engine.ErrRunnerGone while the hello of
-// the connection is not compared yet, and for a run the comparison lost.
+// CanPublish reports whether the current connection supports runner publication.
+func (h *Hub) CanPublish(id uuid.UUID) bool {
+	c := h.conn(id)
+	return c != nil && c.ready.Load() && c.publication
+}
+
+// StartRun sends a start frame after reconciliation.
 func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart) error {
 	c := h.conn(runnerID)
 	if c == nil || !c.ready.Load() || c.lost[s.RunID] {
 		return engine.ErrRunnerGone
 	}
 	// A runner that cannot use further accounts would run this one on the default login.
-	if s.Login != "" && !c.accounts {
+	if (s.AgentType == wire.Publication && !c.publication) || (s.Login != "" && !c.accounts) {
 		return errRunnerOutdated
 	}
 	var readonly []wire.ReadonlyRepository

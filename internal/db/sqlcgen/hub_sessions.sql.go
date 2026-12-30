@@ -121,7 +121,7 @@ JOIN runners n ON n.id = s.runner_id
 LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
 LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id, s.initiative_id)
-WHERE s.id = $1
+WHERE s.id = $1 AND s.agent_type <> 'runner'
 `
 
 type GetSessionWithTaskRow struct {
@@ -341,7 +341,7 @@ JOIN runners n ON n.id = s.runner_id
 LEFT JOIN opinion_jobs oj ON oj.id = s.opinion_job_id
 LEFT JOIN opinion_rounds o ON o.id = oj.round_id
 LEFT JOIN tasks t ON t.id = COALESCE(s.task_id, o.task_id, s.initiative_id)
-WHERE (NOT $1::bool OR (s.updated_at, s.id) < ($2::timestamptz, $3::uuid))
+WHERE s.agent_type <> 'runner' AND (NOT $1::bool OR (s.updated_at, s.id) < ($2::timestamptz, $3::uuid))
   AND ($4::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR s.task_id = $4::uuid OR s.initiative_id = $4::uuid OR s.opinion_job_id = ANY(ARRAY(
         SELECT j.id FROM opinion_jobs j JOIN opinion_rounds rd ON rd.id = j.round_id WHERE rd.task_id = $4::uuid)))
   AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR s.runner_id = $5::uuid)

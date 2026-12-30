@@ -22,6 +22,8 @@ Before a push to the task branch, the server checks the current run, runner, lea
 
 While confirmation is pending, another runner may resume from the remote branch only when its tip matches that commit exactly. A missing branch grants no ownership. The finished report settles a verified push.
 
+A runner can open a pull request in a session of its own. It uses the same live run, task lease and exact commit checks as a push. Before each GitHub write the server also checks that the current step is Open PR and the commit matches the recorded pushed tip. A publication confirmation never records or settles a push. After an interruption the runner looks up the open pull request again before writing.
+
 ## Consequences
 
 - Server and runners must use the same protocol version.

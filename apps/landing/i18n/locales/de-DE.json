@@ -88,6 +88,7 @@
     "openPr": "Open PR",
     "ci": "CI",
     "merge": "Merge",
+    "typeRunner": "Runner oder Agent",
     "typeAgent": "Agent",
     "typePerson": "Person",
     "typeQueue": "Warteschlange",

@@ -786,3 +786,39 @@ func TestRemoteCommitNamesTheTipOfTheRemoteBranch(t *testing.T) {
 		t.Fatalf("RemoteCommit = %q, %v, want %q", got, err, want)
 	}
 }
+
+func TestPublicationRequiresCleanAncestor(t *testing.T) {
+	t.Parallel()
+	h := newHost(t)
+	ws := h.workspace(t)
+	id := uuid.New()
+	ctx := t.Context()
+	prep, err := ws.Prepare(ctx, input(id, 12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := ws.Head(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &wire.Start{TaskID: id, RepositoryURL: repoURL, Branch: branchOf(12), DefaultBranch: "main"}
+	in := wire.PublicationInput{Head: head, Reason: "Already configured."}
+	if _, err := ws.PublicationSubject(ctx, f, in); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(prep.Worktree, "pending"), "pending")
+	if _, err := ws.PublicationSubject(ctx, f, in); err == nil {
+		t.Fatal("accepted untracked work")
+	}
+	if err := os.Remove(filepath.Join(prep.Worktree, "pending")); err != nil {
+		t.Fatal(err)
+	}
+	h.git(t, prep.Worktree, "commit", "--allow-empty", "-m", "test: empty")
+	in.Head, err = ws.Head(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.PublicationSubject(ctx, f, in); err == nil {
+		t.Fatal("accepted a task-only commit")
+	}
+}

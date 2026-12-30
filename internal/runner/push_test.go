@@ -7,6 +7,9 @@
 package runner_test
 
 import (
+	"context"
+	"fmt"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"os"
 	"path/filepath"
 	"slices"
@@ -331,5 +334,56 @@ func TestDirectPushWithoutHookLeavesNoConfirmation(t *testing.T) {
 	start, fin := runOne(t, g, "mode=push_without_hook\n")
 	if fin.Result == nil || fin.VerifiedPush != "" || len(g.srv.confirmsOf(start.TaskID)) != 0 || !strings.Contains(remoteBranches(g), start.Branch) {
 		t.Fatal("expected a direct push with no recovery evidence")
+	}
+}
+
+func TestPublishReviewedBranch(t *testing.T) {
+	for _, draft := range []bool{false, true} {
+		t.Run(fmt.Sprintf("existingDraft=%t", draft), func(t *testing.T) {
+			var lookup, created, ready int
+			title := "feat: a change"
+			var head string
+			const address = "https://github.com/example/shop/pull/7"
+			const body = "## Summary\n\nA change\n\nRequested\n\n## Tests\n\nPassed\n\nhttps://app.test/tasks/7"
+			g := newRig(t, func(o *runner.Options) {
+				o.Checker.Exec = func(_ context.Context, name string, args ...string) (checks.Output, error) {
+					switch {
+					case name != "gh":
+						return checks.Output{}, fmt.Errorf("unexpected command")
+					case slices.Equal(args, []string{"api", "repos/example/shop/pulls?state=open&head=example%3Awindkraft%2F7"}):
+						lookup++
+						if !draft && created == 0 {
+							return checks.Output{Stdout: "[]"}, nil
+						}
+						return checks.Output{Stdout: fmt.Sprintf(`[{"html_url":%q,"number":7,"state":"open","title":%q,"body":%q,"draft":%t,"head":{"ref":"windkraft/7","sha":%q,"repo":{"full_name":"example/shop"}},"base":{"ref":"main","repo":{"full_name":"example/shop"}}}]`, address, title, body, draft && ready == 0, head)}, nil
+					case slices.Equal(args, []string{"pr", "ready", address}):
+						ready++
+					case len(args) == 12 && args[1] == "create" && args[11] == body:
+						title = args[9]
+						created++
+					default:
+						return checks.Output{}, fmt.Errorf("unexpected arguments %v", args)
+					}
+					return checks.Output{}, nil
+				}
+			})
+			start, fin := runOne(t, g, "mode=ok\n")
+			if fin.PushedCommit == nil || fin.DiffIdentity == nil {
+				t.Fatalf("missing evidence %+v", fin)
+			}
+			head = *fin.PushedCommit
+			input := wire.PublicationInput{Head: head, Diff: *fin.DiffIdentity, Summary: "A change", Why: "Requested", Tests: "Passed", URL: "https://app.test/tasks/7"}
+			next := newStart(mustJSON(input))
+			next.TaskID, next.BranchPushed, next.AgentType, next.StepKey = start.TaskID, true, wire.Publication, "open_pr"
+			g.srv.send(next)
+			got := g.srv.waitFinished(next.RunID, 1)
+			if got.Result == nil || !strings.Contains(*got.Result, address) || lookup < 2 || created+ready != 1 || draft != (ready == 1) {
+				t.Fatalf("result %v, error %v, calls %d %d %d", got.Result, got.Error, lookup, created, ready)
+			}
+			confirms := g.srv.confirmsOf(start.TaskID)
+			if len(confirms) != 2 || confirms[1].Effect != wire.EffectPublish || confirms[1].Commit != head {
+				t.Fatalf("confirmations %+v", confirms)
+			}
+		})
 	}
 }
