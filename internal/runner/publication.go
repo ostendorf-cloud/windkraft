@@ -144,8 +144,8 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 		case <-ctx.Done():
 		}
 	}()
-	if u.markStartedOnce() {
-		r.emit(wire.Started{Type: wire.TypeStarted, RunID: f.RunID, Lease: f.Lease}, uuid.Nil)
+	if u.markStartedOnce(false) {
+		r.emit(wire.Started{UsageEnabled: new(false), Type: wire.TypeStarted, RunID: f.RunID, Lease: f.Lease}, uuid.Nil)
 	}
 	fin := wire.Finished{Pushed: new(false)}
 	finish := func(outcome, comment, address string) {

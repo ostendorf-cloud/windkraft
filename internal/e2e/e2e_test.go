@@ -1373,6 +1373,14 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 			if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || w.starts() != len(entries) {
 				t.Fatalf("unexpected number of starts for publication, got %d starts", w.starts())
 			}
+			var publications, helpers int
+			err := w.pool.QueryRow(t.Context(), `SELECT
+ count(*) FILTER(WHERE s.agent_type='runner' AND r.usage_enabled=false AND r.usage_requests IS NULL),
+ count(*) FILTER(WHERE s.agent_type<>'runner' AND s.account<>'')
+ FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1 AND s.step_key='open_pr'`, task.Id).Scan(&publications, &helpers)
+			if err != nil || helpers != len(entries)-5 || publications != helpers+1 {
+				t.Fatalf("runner publications %d, provider runs %d, error %v", publications, helpers, err)
+			}
 			if assist && !strings.Contains(w.brief(6), "only a compliant public pull request title") {
 				t.Fatal("the helper got the full publication job")
 			}
