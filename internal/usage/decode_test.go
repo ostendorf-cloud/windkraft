@@ -235,9 +235,13 @@ func TestDecodeIgnoresOtherEventsAndEmptyExports(t *testing.T) {
 	for name, body := range map[string][]byte{
 		"empty":       []byte(`{}`),
 		"other event": export(t, record("claude_code.user_prompt", 1, str("prompt", "do not keep"))),
+		"Codex completion": export(t, record("codex.sse_event", 1,
+			str("event.kind", "response.completed"), str("conversation.id", "id-1"),
+			str("input_token_count", "11716"), str("cached_token_count", "9344"),
+			str("output_token_count", "44"))),
 	} {
 		ct := "application/json"
-		if name == "other event" {
+		if name != "empty" {
 			ct = "application/x-protobuf"
 		}
 		got, err := usage.Decode(ct, body)
