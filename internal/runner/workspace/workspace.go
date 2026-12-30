@@ -395,15 +395,15 @@ func (w *Workspace) prepareOwn(ctx context.Context, in PrepareInput, repo wire.R
 			return Prepared{}, err
 		}
 	}
-	if err := w.renameBranch(ctx, repoDir, worktree, old, hadMeta, in.Branch); err != nil {
-		return Prepared{}, err
-	}
-	// Asked before the meta file is written again: it must have named this branch already.
+	// Check the destination before a rename can make it look like local work.
 	own := w.ownTip(ctx, ownRepo(repoDir, worktree), old, hadMeta, in.Branch)
 	if remoteTip != "" && in.PendingPushCommit == "" && !in.BranchPushed && !own {
 		if err := w.refuseForeignBranch(ctx, repoDir, in.Branch); err != nil {
 			return Prepared{}, err
 		}
+	}
+	if err := w.renameBranch(ctx, repoDir, worktree, old, hadMeta, in.Branch); err != nil {
+		return Prepared{}, err
 	}
 	m := meta{Repository: repo.Key(), TaskNumber: in.TaskNumber, Branch: in.Branch, DefaultBranch: in.DefaultBranch}
 	for _, r := range readonly {

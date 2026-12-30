@@ -369,9 +369,10 @@ func refusedByDatabase(pg *pgconn.PgError) *failure {
 
 // runFinished does the work of RunFinished. A forced failure replaces what the
 // frame says.
-func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin RunFinished, forced *failure) error {
+func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, report RunFinished, forced *failure) error {
 	s := r.s
-	return s.Do(ctx, func(tx *Tx) error {
+	return s.withBranchRetry(ctx, func(tx *Tx) error {
+		fin := report
 		q := tx.Queries()
 		run, err := q.GetRunForUpdate(ctx, runID)
 		if db.IsNoRows(err) {
@@ -439,6 +440,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, fin R
 				if err := q.ClearTaskPushConfirmed(ctx, sqlcgen.ClearTaskPushConfirmedParams{ID: row.ID, RunID: row.PushConfirmedRun, CommitID: pending}); err != nil {
 					return fmt.Errorf("clear the confirmed push: %w", err)
 				}
+				row.PushConfirmedRun, row.PushConfirmedCommit = nil, nil
 			}
 		}
 		// The runner says whether the branch is on the remote. A run that pushed it
@@ -922,6 +924,9 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 		}
 		if task.Branch != intent.Branch || intent.Branch == "" || !wire.ValidCommit(intent.Commit) {
 			return "invalid push branch or commit", nil
+		}
+		if !wire.NamedTaskBranch(task.Branch) {
+			return "a temporary branch cannot be pushed", nil
 		}
 		run, err := q.GetRunRunner(ctx, *task.CurrentRunID)
 		if db.IsNoRows(err) {

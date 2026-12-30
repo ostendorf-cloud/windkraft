@@ -60,7 +60,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 	var start RunStart
 	var runID uuid.UUID
 	var madeBinding bool
-	err := s.Do(ctx, func(tx *Tx) error {
+	err := s.withBranchRetry(ctx, func(tx *Tx) error {
 		q := tx.Queries()
 		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
 			return err
@@ -122,6 +122,21 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 			_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdAttention, Reason: ReasonLimitReached, Detail: st.Detail})
 			return err
 		}
+		step = steps[i]
+		push := step.Agent.Push == nil || *step.Agent.Push
+		firstPR := step.Key == "open_pr" && row.PullRequestUrl == nil
+		if strings.HasPrefix(row.Branch, "windkraft/") && (push || firstPR) {
+			if row.BranchPushed || row.PushConfirmedRun != nil || row.PushConfirmedCommit != nil || row.PullRequestUrl != nil {
+				_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{
+					Kind: CmdAttention, Reason: ReasonAgentBlocked,
+					Detail: fmt.Sprintf("Inspect the remote branch %s and preserve its commits. Resolve the push or existing work manually before continuing. A temporary branch cannot be pushed or used for a new pull request.", row.Branch),
+				})
+				return err
+			}
+			if err := tx.assignBranch(ctx, &row); err != nil {
+				return err
+			}
+		}
 		if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
 			return err
 		}
@@ -142,7 +157,6 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 				return err
 			}
 		}
-		step = steps[i]
 
 		startedAt := s.now()
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &taskID, StepKey: step.Key})
@@ -261,7 +275,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		start = RunStart{
 			CommandOutputChars: resolved.CommandOutputChars, RunWarningTokens: resolved.RunWarningTokens, RunStopTokens: resolved.RunStopTokens, TaskLimitTokens: resolved.TaskLimitTokens,
 			RunID: runID, Lease: change.Task.Lease, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, PendingPushCommit: deref(row.PushConfirmedCommit), StepKey: step.Key,
-			Resume: resume, Push: step.Agent.Push == nil || *step.Agent.Push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
+			Resume: resume, Push: push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, Sections: sections, TimeoutSeconds: timeout,
 			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
 			IndexRepositories: indexed,

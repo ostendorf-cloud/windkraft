@@ -782,6 +782,12 @@ func TestTasksUpdate(t *testing.T) {
 	f, srv := newFake(t)
 	path := "/v1/tasks/" + task42.String()
 
+	t.Run("branch only", func(t *testing.T) {
+		r := run(t, envFor(srv), "", "tasks", "update", "42", "--branch", "fix/save")
+		if r.code != 0 || f.lastBody() != `{"branch":"fix/save"}` {
+			t.Fatalf("update: %s %s", r.errOut, f.lastBody())
+		}
+	})
 	t.Run("priority only", func(t *testing.T) {
 		r := run(t, envFor(srv), "", "tasks", "update", "42", "--priority", "low")
 		if r.code != 0 || !strings.Contains(r.out, "Updated task #42") || !strings.Contains(r.out, "state: new") {
@@ -792,12 +798,12 @@ func TestTasksUpdate(t *testing.T) {
 		}
 	})
 	t.Run("title and description from stdin", func(t *testing.T) {
-		r := run(t, envFor(srv), "New plan\n", "tasks", "update", "42", "--title", " X ", "--description-file", "-")
+		r := run(t, envFor(srv), "New plan\n", "tasks", "update", "42", "--branch", "fix/save", "--title", " X ", "--description-file", "-")
 		if r.code != 0 {
 			t.Fatalf("code = %d, err = %q", r.code, r.errOut)
 		}
 		var in gen.TaskUpdate
-		if err := json.Unmarshal([]byte(f.lastBody()), &in); err != nil || in.Title == nil || *in.Title != "X" || in.Description == nil || *in.Description != "New plan" || in.Priority != nil {
+		if err := json.Unmarshal([]byte(f.lastBody()), &in); err != nil || in.Branch == nil || *in.Branch != "fix/save" || in.Title == nil || *in.Title != "X" || in.Description == nil || *in.Description != "New plan" || in.Priority != nil {
 			t.Errorf("body = %q", f.lastBody())
 		}
 	})
@@ -869,12 +875,14 @@ func TestTasksUpdateRefusals(t *testing.T) {
 		args    []string
 		wantErr string
 	}{
-		{"no flag", []string{"42"}, "give --priority, --title, --description, --description-file, --blocked-by or --remove-blocked-by"},
+		{"no flag", []string{"42"}, "give --priority, --title, --branch, --description, --description-file, --blocked-by or --remove-blocked-by"},
 		{"title with two refs", []string{"11", "12", "--title", "x"}, "one task at a time"},
 		{"description with two refs", []string{"11", "12", "--description", "x"}, "one task at a time"},
 		{"description file with two refs", []string{"11", "12", "--description-file", "-"}, "one task at a time"},
 		{"both descriptions", []string{"42", "--description", "a", "--description-file", "-"}, "not both"},
 		{"empty description file", []string{"42", "--description-file", ""}, "--description-file is empty"},
+		{"empty branch", []string{"42", "--branch", ""}, "--branch needs"},
+		{"multiple branches", []string{"11", "12", "--branch", "fix/save"}, "one task at a time"},
 		{"empty title", []string{"42", "--title", "  "}, "--title is empty"},
 		{"bad priority", []string{"42", "--priority", "bogus"}, "use urgent, high, normal or low"},
 		{"description too long", []string{"42", "--description", strings.Repeat("a", cli.MaxDescription+1)}, "more than 100000"},

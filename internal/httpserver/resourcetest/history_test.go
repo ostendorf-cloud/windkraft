@@ -362,7 +362,7 @@ func TestStaysNameThePersonAtAPlanApproval(t *testing.T) {
 	w := newWalker(t, false)
 	w.settle()
 	w.agentStep("research", `{"outcome":"no_questions","comment":"Clear."}`)
-	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+	w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"Plan ready.","description":"## Plan"}`)
 	w.at("plan_approval", "waiting_for_person")
 	got := w.e.audiences(w.task)
 	if len(got) != 1 || got[0] != "plan_approval person*" {

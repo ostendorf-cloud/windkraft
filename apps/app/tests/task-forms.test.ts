@@ -96,6 +96,7 @@ describe('branchChange', () => {
 
   it('sends a changed name while the branch is not pushed', () => {
     expect(branchChange(task, ' fix/typo ')).toBe('fix/typo')
+    expect(branchChange({ ...task, branch: 'chore/save-draft' }, 'fix/save-draft')).toBe('fix/save-draft')
   })
 
   it('sends nothing for the same name, an empty field or a pushed branch', () => {

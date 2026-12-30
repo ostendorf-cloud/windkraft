@@ -85,7 +85,7 @@ func toPlanApproval(t *testing.T) *walker {
 	t.Helper()
 	w := newWalker(t, false)
 	w.agentStep("research", okResult("no_questions"))
-	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+	w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"Plan ready.","description":"## Plan"}`)
 	w.at("plan_approval", "waiting_for_person")
 	return w
 }

@@ -109,7 +109,7 @@ func TestAMoveWithoutAPersonInBetween(t *testing.T) {
 
 	// Research to plan, with no question to answer.
 	decode[gen.Task](t, w.move(token, "plan"), http.StatusOK)
-	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+	w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"Plan ready.","description":"## Plan"}`)
 	w.respond(map[string]any{"outcome": "approve"})
 	w.settle()
 	w.at("implement", "running")

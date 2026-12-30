@@ -368,6 +368,7 @@ func TestADuplicateThatOthersNeedStaysOpen(t *testing.T) {
 			r := newRepeats(t)
 			original := r.add("Original", "backlog")
 			again := r.add("Again", "new")
+			decode[gen.Task](t, r.do(http.MethodPatch, "/tasks/"+again.Id.String(), map[string]any{"branch": "fix/again"}), http.StatusOK)
 			keep(r, again)
 			r.duplicate(again, original.Number, "")
 
