@@ -242,12 +242,21 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 			return
 		}
 		u.keepMeta(func(m *runMeta) { m.PushState = &pushState{Expected: in.Head} })
+		confirmed := false
 		head, err := ws.RebaseBranch(ctx, workspace.RebaseInput{TaskID: f.TaskID, RepositoryURL: f.RepositoryURL, Branch: f.Branch, Base: f.DefaultBranch, Head: in.Head, Secrets: u.secretSet(), Rule: f.PushRule, Authorize: func(ctx context.Context, tip string) error {
-			return r.authorizePush(ctx, u, f.Branch, tip, in.Head)
+			e := r.authorizePush(ctx, u, f.Branch, tip, in.Head)
+			confirmed = e == nil
+			return e
 		}})
 		r.settlePush(ctx, u, f.Branch, &fin)
 		if errors.Is(err, workspace.ErrConflict) {
 			finish("agent_required", "classify the rebase conflict and repair only generated files.", "")
+			return
+		}
+		// settlePush reports failed attempts only when origin still has
+		// the expected tip. A missing confirmation must never trigger help.
+		if confirmed && err != nil && len(fin.FailedPushes) == 1 {
+			finish("agent_required", "the checked push was refused.", "")
 			return
 		}
 		if err != nil || head != fin.VerifiedPush {

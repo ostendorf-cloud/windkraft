@@ -561,3 +561,30 @@ func TestPublicationChecksRewriteBeforePush(t *testing.T) {
 	}
 	r.wantSigned()
 }
+
+func TestPublicationRefusedPushKeepsReviewedTip(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell hook")
+	}
+	t.Parallel()
+	r := newRebaseRig(t)
+	r.moveBase("base.txt", "base\n")
+	hook := filepath.Join(r.remote, "hooks", "pre-receive")
+	if err := os.MkdirAll(filepath.Dir(hook), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil { //nolint:gosec // executable test hook
+		t.Fatal(err)
+	}
+	var requested string
+	in := workspace.RebaseInput{TaskID: r.taskID, RepositoryURL: repoURL, Branch: branchOf(7), Base: "main", Head: r.head, Authorize: func(_ context.Context, tip string) error { requested = tip; return nil }}
+	if _, err := r.ws.RebaseBranch(t.Context(), in); err == nil || requested == "" || requested == r.head {
+		t.Fatalf("request %s, error %v", requested, err)
+	}
+	if got := r.rev(r.remote, branchOf(7)); got != r.head {
+		t.Fatal("remote tip changed")
+	}
+	if got := r.rev(r.worktree, "HEAD"); got != r.head {
+		t.Fatal("checkout moved after refusal")
+	}
+}

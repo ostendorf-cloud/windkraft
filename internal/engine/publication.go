@@ -18,7 +18,7 @@ import (
 )
 
 type publicationEvidence struct {
-	Assisted                   bool
+	Assisted                   map[string]bool
 	Rebases                    int
 	Missing                    string
 	Input                      wire.PublicationInput
@@ -42,11 +42,16 @@ func approvePublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Tas
 		Draft  bool
 	}
 	var p publicationEvidence
-	p.Fallback = !lastJSON(row.Description, "PR settings: ", &settings) || settings.Labels == nil || len(settings.Labels) > 20 || strings.TrimSpace(comment) != ""
+	p.Fallback = strings.TrimSpace(comment) != ""
+	if !lastJSON(row.Description, "PR settings: ", &settings) || settings.Labels == nil || len(settings.Labels) > 20 {
+		p.Fallback = true
+		settings.Labels = nil
+	}
 	p.Input.Draft = settings.Draft
 	for _, label := range settings.Labels {
 		if strings.TrimSpace(label) == "" || len(label) > 200 || strings.ContainsAny(label, "\r\n") {
 			p.Fallback = true
+			p.Input.Labels = nil
 			break
 		}
 		p.Input.Labels = append(p.Input.Labels, label)
@@ -96,8 +101,8 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 			GitOnly, NeedsTitle         bool
 		}
 		p.Rebases = 0
-		if p.Missing != "" || p.Assisted {
-			p.Assisted, p.Fallback, p.Missing = false, false, ""
+		if p.Missing != "" || len(p.Assisted) != 0 {
+			p.Assisted, p.Fallback, p.Missing = nil, false, ""
 		}
 		p.Reviewed, p.Secure = false, false
 		*in = wire.PublicationInput{Labels: in.Labels, Draft: in.Draft}
@@ -137,6 +142,9 @@ func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcg
 	if err != nil || p.Fallback || !p.Secure {
 		return false, err
 	}
+	if r.publishing || r.spareSlots() <= 0 {
+		return true, nil
+	}
 	busy, err := q.Publishing(ctx, id)
 	if err != nil || busy {
 		return true, err
@@ -145,6 +153,7 @@ func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcg
 	if errors.Is(err, errSkip) {
 		return false, nil
 	}
+	r.publishing = err == nil
 	return true, err
 }
 
@@ -231,16 +240,18 @@ func (r *ReportsHandler) finishPublication(ctx context.Context, tx *Tx, row sqlc
 		if err != nil {
 			return err
 		}
-		if p.Assisted {
-			cmd.Outcome = "blocked"
-			break
-		}
 		p.Fallback = true
 		switch result.Comment {
 		case "supply a compliant title.":
 			p.Missing = "title"
+		case "the checked push was refused.":
+			p.Missing = "push"
 		default:
 			p.Missing = "rebase"
+		}
+		if p.Assisted[p.Missing] {
+			cmd.Outcome = "blocked"
+			break
 		}
 		if err := saveEvidence(ctx, tx.q, row.ID, p); err != nil {
 			return err
@@ -274,7 +285,11 @@ func (r *ReportsHandler) resumePublication(ctx context.Context, tx *Tx, row sqlc
 	} else {
 		p.Input.Head = seen.commit
 	}
-	p.Missing, p.Fallback, p.Assisted = "", false, true
+	if p.Assisted == nil {
+		p.Assisted = map[string]bool{}
+	}
+	p.Assisted[p.Missing] = true
+	p.Missing, p.Fallback = "", false
 	if err := saveEvidence(ctx, tx.q, row.ID, p); err != nil {
 		return err
 	}

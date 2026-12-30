@@ -301,6 +301,9 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 					} else {
 						before, _, _ := strings.Cut(agent.Instruction, "2. Look for a pull request")
 						agent.Instruction = before + "\nOnly prepare the rebase in step 1 and run its project checks. Return prepared with the checks as the comment, or needs_work for handwritten conflicts or branch-only failures. Do not push or change GitHub. The runner checks and pushes the result."
+						if p.Missing == "push" {
+							agent.Instruction += " The checked push was refused and the remote still has the reviewed tip. Check the repository rules and report blocked if the refusal needs access or a policy change. Never bypass a hook or a check."
+						}
 					}
 					resume = false
 				}

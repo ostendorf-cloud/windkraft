@@ -79,6 +79,7 @@ type runnerState struct {
 	priority int32
 	// capacities are the accounts of the runner, each with its slots.
 	capacities []*capacityState
+	publishing bool
 	// further tells that the runner can use accounts with a login of their own.
 	further bool
 	// reportsRepositories and repositories are the list of a connected runner.
@@ -328,6 +329,10 @@ func (t *tick) load(ctx context.Context, q *sqlcgen.Queries) error {
 	}
 	for _, b := range busy {
 		if rs := t.runners[b.RunnerID]; rs != nil {
+			if b.AgentType == wire.Publication {
+				rs.publishing = true
+				continue
+			}
 			if c := rs.capacity(b.AgentType, b.Account); c != nil {
 				c.busy = int(b.Running)
 			}
@@ -403,10 +408,23 @@ func (t *tick) reaches(r *runnerState, c *capacityState) bool {
 	return r.refusedUntil == nil || !r.refusedUntil.After(t.now)
 }
 
+// Publication uses one host slot without taking a provider login. Leave the
+// remaining slots available to any eligible account.
+func (r *runnerState) spareSlots() int {
+	n := 0
+	for _, c := range r.capacities {
+		n += max(0, c.slots-c.busy)
+	}
+	if r.publishing {
+		n--
+	}
+	return n
+}
+
 // free reports whether the account on the runner has a free slot now. Whether it
 // may take the run is a question of eligibility.
 func (t *tick) free(r *runnerState, c *capacityState) bool {
-	return t.reaches(r, c) && c.slots-c.busy > 0
+	return t.reaches(r, c) && c.slots-c.busy > 0 && (!r.publishing || r.spareSlots() > 0)
 }
 
 // stepsOf returns the steps of a revision, cached for the tick.
@@ -1002,7 +1020,7 @@ func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 					continue
 				}
 				resumes := p.session.continues(r, c, ref)
-				if c.slots-c.busy <= 0 {
+				if c.slots-c.busy <= 0 || r.publishing && r.spareSlots() <= 0 {
 					// An account without slots is off and nothing waits for it.
 					if resumes && c.slots > 0 {
 						waits[ref.rank] = true

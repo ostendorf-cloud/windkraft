@@ -580,7 +580,7 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 			if err != nil {
 				return err
 			}
-			assisted = p.Missing != "" && p.Fallback && !p.Assisted && p.Secure && result.PullRequestUrl == nil && result.Branch == nil
+			assisted = p.Missing != "" && p.Fallback && !p.Assisted[p.Missing] && p.Secure && result.PullRequestUrl == nil && result.Branch == nil
 		}
 		if perr == nil && !internalOutcome && !assisted {
 			perr = checkResult(result, step, row, q, ctx)

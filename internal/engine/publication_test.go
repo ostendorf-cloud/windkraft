@@ -52,3 +52,15 @@ func TestPublicationURLRequiredBeforeCI(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPublicationReservesOneHostSlotWithoutProvider(t *testing.T) {
+	t.Parallel()
+	r := runnerState{capacities: []*capacityState{{slots: 1, signIn: signInReport{state: SignedOut}}, {slots: 2, busy: 2}}}
+	if r.spareSlots() != 1 {
+		t.Fatal("a provider login is required for publication")
+	}
+	r.publishing = true
+	if r.spareSlots() != 0 {
+		t.Fatal("publication overbooks the host")
+	}
+}
