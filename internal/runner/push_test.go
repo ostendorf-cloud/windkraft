@@ -393,9 +393,24 @@ func TestPublishReviewedBranch(t *testing.T) {
 
 func TestPublicationRetriesMovementBeforeCreate(t *testing.T) {
 	t.Parallel()
+	for _, mode := range []string{"automatic", "prepared", "twice"} {
+		t.Run(mode, func(t *testing.T) { publicationMovement(t, mode) })
+	}
+}
+
+func publicationMovement(t *testing.T, mode string) {
+	t.Helper()
 	var g *rig
 	var head, created string
 	var moved bool
+	advance := func() {
+		t.Helper()
+		dir := t.TempDir()
+		g.git(dir, "clone", g.remote, "other")
+		other := filepath.Join(dir, "other")
+		g.git(other, "commit", "--allow-empty", "-m", "fix: advance main")
+		g.git(other, "push", "origin", "main")
+	}
 	const slug = "example/shop"
 	const address = "https://github.com/example/shop/pull/7"
 	g = newRig(t, func(o *runner.Options) {
@@ -410,11 +425,7 @@ func TestPublicationRetriesMovementBeforeCreate(t *testing.T) {
 				}
 				if !moved {
 					moved = true
-					dir := t.TempDir()
-					g.git(dir, "clone", g.remote, "other")
-					other := filepath.Join(dir, "other")
-					g.git(other, "commit", "--allow-empty", "-m", "fix: advance main")
-					g.git(other, "push", "origin", "main")
+					advance()
 				}
 				return checks.Output{Stdout: "[]"}, nil
 			case len(args) == 12 && args[1] == "create":
@@ -443,7 +454,41 @@ func TestPublicationRetriesMovementBeforeCreate(t *testing.T) {
 		g.srv.send(next)
 		return g.srv.waitFinished(next.RunID, 1)
 	}
+	in.GitOnly = mode == "automatic"
 	retry := publish()
+	if !in.GitOnly {
+		prepare := func() {
+			t.Helper()
+			f := newStart("mode=prepare_publication\n")
+			f.TaskID, f.StepKey, f.Push, f.BranchPushed = start.TaskID, "open_pr", false, true
+			f.PrepareRebase, f.PublicationHelper = true, true
+			g.srv.send(f)
+			got := g.srv.waitFinished(f.RunID, 1)
+			if got.Result == nil || !strings.Contains(*got.Result, "Checks:") || got.CheckedHead == "" || got.CheckedHead == in.PreparedHead {
+				t.Fatalf("no fresh checks: %s %s %s", deref(got.Error), deref(got.Result), g.srv.output(f.RunID))
+			}
+			in.PreparedHead = got.CheckedHead
+		}
+		if !strings.Contains(deref(retry.Result), "agent_required") {
+			t.Fatal(deref(retry.Result))
+		}
+		prepare()
+		advance()
+		if got := publish(); !strings.Contains(deref(got.Result), "prepare again") {
+			t.Fatal(deref(got.Result))
+		}
+		in.Retried = true
+		prepare()
+		if mode == "twice" {
+			advance()
+			if got := publish(); !strings.Contains(deref(got.Result), "blocked") || created != "" || strings.TrimSpace(g.git(g.remote, "rev-parse", start.Branch)) != in.Head {
+				t.Fatal("second movement was not stopped")
+			}
+			return
+		}
+		retry = publish()
+		in.PreparedHead = ""
+	}
 	if retry.Result == nil || !strings.Contains(*retry.Result, "rebased") || retry.VerifiedPush == "" || retry.VerifiedPush == in.Head || created != "" {
 		t.Fatalf("failed retry: %+v", retry)
 	}
@@ -472,6 +517,7 @@ func TestPublicationHelperCannotPushAnAccidentalCommit(t *testing.T) {
 		}
 		helper := newStart("mode=ok\n")
 		helper.TaskID, helper.StepKey, helper.Push, helper.BranchPushed = start.TaskID, "open_pr", false, true
+		helper.PublicationHelper = true
 		helper.PrepareRebase = outcome == "needs_work"
 		g.srv.send(helper)
 		got := g.srv.waitFinished(helper.RunID, 1)
@@ -516,5 +562,25 @@ func TestPublicationRejectsUnsafeInputBeforeAnyWrite(t *testing.T) {
 				t.Fatalf("unsafe publication %+v", got)
 			}
 		})
+	}
+}
+
+// The protocol 5 start sent by v0.17.0 has no publication fields. The
+// runner must still launch the configured agent and honor the push flag.
+func TestPublicationFromPreviousServer(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	start := newStart("mode=ok\n")
+	g.start()
+	g.srv.send(map[string]any{
+		"type": "start", "run_id": start.RunID, "session_id": start.SessionID, "task_id": start.TaskID,
+		"lease": 1, "task_number": 7, "branch": "windkraft/7", "step_key": "open_pr", "push": true,
+		"push_rule":      map[string]any{"require_signature": false, "require_signoff": false, "blocked_paths": []string{}},
+		"repository_url": "https://github.com/example/shop", "default_branch": "main",
+		"agent_type": "claude", "model": "sonnet", "brief": start.Brief, "timeout_seconds": 60, "cols": 200, "rows": 50,
+	})
+	got := g.srv.waitFinished(start.RunID, 1)
+	if !strings.Contains(deref(got.Result), "all good") || got.VerifiedPush == "" || strings.TrimSpace(g.git(g.remote, "rev-parse", start.Branch)) != got.VerifiedPush {
+		t.Fatalf("legacy job failed: %s %s", deref(got.Error), deref(got.Result))
 	}
 }

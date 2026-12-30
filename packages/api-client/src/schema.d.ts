@@ -9428,6 +9428,10 @@ export interface components {
             resume: boolean;
             /** @description The runner pushes the branch after the step. Off for a step that only reads. */
             push: boolean;
+            /** @description A focused Open PR helper receives no GitHub login and may not push. Requires publication_v1. */
+            publication_helper?: boolean;
+            /** @description The helper may leave a local rebase for the runner to check before pushing. Requires publication_v1. */
+            prepare_rebase?: boolean;
             push_rule?: components["schemas"]["PushRuleWrite"];
             repository_url?: components["schemas"]["RepositoryUrl"];
             default_branch?: string;

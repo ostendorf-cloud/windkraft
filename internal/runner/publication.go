@@ -230,7 +230,18 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 	ws := r.o.Workspace
 	title, err := ws.PublicationSubject(ctx, f, in)
 	behind := errors.Is(err, workspace.ErrBehind)
-	if err != nil && (!behind || in.PreparedHead != "") {
+	retryPreparation := func() {
+		if in.Retried {
+			block("The default branch moved again after preparation.")
+			return
+		}
+		finish("agent_required", "prepare again", "")
+	}
+	if behind && in.PreparedHead != "" {
+		retryPreparation()
+		return
+	}
+	if err != nil && !behind {
 		block("The checkout or remote differs from the reviewed work.")
 		return
 	}
@@ -342,6 +353,10 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 		err = ws.PushPrepared(ctx, rewrite, head)
 	}
 	r.settlePush(ctx, u, f.Branch, &fin)
+	if in.PreparedHead != "" && errors.Is(err, workspace.ErrBehind) && !confirmed {
+		retryPreparation()
+		return
+	}
 	if errors.Is(err, workspace.ErrConflict) {
 		finish("agent_required", "classify the rebase conflict and repair only generated files.", "")
 		return

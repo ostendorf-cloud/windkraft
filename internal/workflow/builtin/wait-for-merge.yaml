@@ -250,7 +250,7 @@ steps:
       timeout_seconds: 7200
       independent: true
       instruction: |
-        On approval verify the Implement PR public line and title rules against the checked work. End with PR verified or, only for verified read-only work without task commits, PR verified empty. Leave out this line if anything is uncertain.
+        On approval verify the Implement PR public line and title rules against the checked work. End with PR verified or, only for verified read-only work without task commits, PR verified empty. For missing public text, end instead with PR verified: {"summary":"what changed","why":"reason","tests":"verified checks"} only after verifying all three fields independently. Leave out this line if anything is uncertain.
 
         Review the task branch as an independent maintainer.
 

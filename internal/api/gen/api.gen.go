@@ -8504,6 +8504,12 @@ type RunnerStart struct {
 	// PendingPushCommit A remote task branch must match this unresolved push exactly.
 	PendingPushCommit *string `json:"pending_push_commit,omitempty"`
 
+	// PrepareRebase The helper may leave a local rebase for the runner to check before pushing. Requires publication_v1.
+	PrepareRebase *bool `json:"prepare_rebase,omitempty"`
+
+	// PublicationHelper A focused Open PR helper receives no GitHub login and may not push. Requires publication_v1.
+	PublicationHelper *bool `json:"publication_helper,omitempty"`
+
 	// Push The runner pushes the branch after the step. Off for a step that only reads.
 	Push bool `json:"push"`
 

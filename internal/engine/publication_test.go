@@ -3,11 +3,15 @@
 package engine
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 func TestVerifiedEmptyRequiresRunnerEvidence(t *testing.T) {
@@ -62,5 +66,54 @@ func TestPublicationReservesOneHostSlotWithoutProvider(t *testing.T) {
 	r.publishing = true
 	if r.spareSlots() != 0 {
 		t.Fatal("publication overbooks the host")
+	}
+}
+
+func TestPublicationRejectsUnverifiedEvidence(t *testing.T) {
+	t.Parallel()
+	in := wire.PublicationInput{Summary: "Summary", Why: "Reason"}
+	if verifyPublic(&in, "PR verified") || verifyPublic(&in, `{"tests":"private"}`) {
+		t.Fatal("accepted unreviewed evidence")
+	}
+	if !verifyPublic(&in, `PR verified: {"summary":"Summary","why":"Reason","tests":"Checked"}`) || in.Tests != "Checked" {
+		t.Fatal("lost reviewed replacement")
+	}
+	for _, kind := range []string{"valid", "stale", "missing", "pending", "linked"} {
+		t.Run(kind, func(t *testing.T) {
+			p := publicationEvidence{Secure: true, Input: wire.PublicationInput{Reason: "Already exists", Head: strings.Repeat("a", 40), Diff: "reviewed"}}
+			snap := Task{Approvals: map[string]Approval{"review": {Outcome: "approved", Identity: "reviewed"}, "security": {Outcome: "approved", Identity: "reviewed"}}}
+			var row sqlcgen.Task
+			switch kind {
+			case "stale":
+				snap.Approvals["review"] = Approval{Outcome: "approved", Identity: "old"}
+			case "missing":
+				p.Secure = false
+			case "pending":
+				row.PushConfirmedCommit = &p.Input.Head
+			case "linked":
+				row.PullRequestUrl = new("https://github.com/example/shop/pull/7")
+			}
+			if got := checkedPublication(p, row, snap, ""); (got.Missing == "evidence") != (kind != "valid") {
+				t.Fatalf("missing=%q", got.Missing)
+			}
+		})
+	}
+}
+
+func TestPublicationHelperInstructions(t *testing.T) {
+	t.Parallel()
+	workflows, err := workflow.Builtins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range workflows {
+		if !publicationStep(w.Steps) {
+			continue
+		}
+		step, _ := stepByKey(w.Steps, "open_pr")
+		text := rebaseInstruction(step.Agent.Instruction)
+		if strings.Contains(text, "Push the task branch") || strings.Contains(text, "Do not claim completion") || strings.Contains(text, "gh pr") || !strings.Contains(text, "quick compile") {
+			t.Fatal(text)
+		}
 	}
 }

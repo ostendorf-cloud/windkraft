@@ -272,7 +272,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		}
 		sections := map[string]int64{}
 		var text string
-		prepareRebase := false
+		prepareRebase, helper := false, false
 		if choice.agentType == wire.Publication {
 			data, e := json.Marshal(input)
 			if e != nil {
@@ -297,20 +297,18 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 				if p.Missing != "" {
 					// Keep the full project rules and only the part that needs interpretation.
 					step.Outcomes = []gen.Outcome{{Key: "prepared", To: "open_pr"}, {Key: "needs_work", To: "implement"}}
+					helper = true
 					agent.Push = new(false)
 					switch p.Missing {
 					case "draft":
 						agent.Instruction = "Interpret only the latest human draft direction, including the plan approval. Return prepared with exactly draft or ready as the comment. If unclear return blocked. Do not edit, push or change GitHub."
-					case "public":
-						agent.Instruction = "Supply only missing public fields from the checked change and verified tests. Return prepared with a JSON object with summary, why and tests. Exclude all private details. If evidence is missing return needs_work. Do not edit, push or change GitHub."
 					case "pictures":
 						agent.Instruction = `Inspect only the requested pictures in ../pictures. Omit any private, uncertain, missing or duplicate pictures. Return prepared with JSON {"attachments":[{"name":"file.png","sha256":"lowercase SHA-256 of the inspected file","caption":"public alt text"}],"note":"omissions and reasons"}. Include only public test or demo data with no personal details, internal addresses or secrets. Use an empty list when uncertain. Do not edit, push or change GitHub.`
 					case "title":
 						agent.Instruction = "Read the checked commits and project rules. Return prepared with only a compliant public pull request title as the comment. No task number or attribution. Do not edit, push or change GitHub."
 					default:
 						prepareRebase = true
-						before, _, _ := strings.Cut(agent.Instruction, "2. Look for a pull request")
-						agent.Instruction = before + "\nOnly prepare the rebase in step 1 and run its project checks. Return prepared with a comment beginning Checks: followed by the checks and results, or needs_work for handwritten conflicts or branch-only failures. Do not push or change GitHub. The runner checks and pushes the result."
+						agent.Instruction = rebaseInstruction(agent.Instruction)
 						if p.Missing == "push" {
 							agent.Instruction += " The checked push was refused and the remote still has the reviewed tip. Check the repository rules and report blocked if the refusal needs access or a policy change. Never bypass a hook or a check."
 						}
@@ -333,7 +331,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		start = RunStart{
 			CommandOutputChars: resolved.CommandOutputChars, RunWarningTokens: resolved.RunWarningTokens, RunStopTokens: resolved.RunStopTokens, TaskLimitTokens: resolved.TaskLimitTokens,
 			RunID: runID, Lease: change.Task.Lease, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, PendingPushCommit: deref(row.PushConfirmedCommit), StepKey: step.Key,
-			PrepareRebase: prepareRebase, Resume: resume, Push: push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
+			PublicationHelper: helper, PrepareRebase: prepareRebase, Resume: resume, Push: push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, Sections: sections, TimeoutSeconds: timeout,
 			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
 			IndexRepositories: indexed,

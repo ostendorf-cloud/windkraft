@@ -139,7 +139,7 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 	// The home of a turn goes with its directory. A task keeps its own, with
 	// the sessions of its agents, so a run can resume.
 	taskHome := filepath.Join(prep.RunDir, "home")
-	if f.InitiativeID == uuid.Nil {
+	if f.InitiativeID == uuid.Nil && !f.PublicationHelper {
 		taskDir, err := r.o.Workspace.TaskDir(f.TaskID)
 		if err != nil {
 			return nil, err
@@ -199,14 +199,16 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 		return nil, fmt.Errorf("write the git configuration of the task: %w", err)
 	}
 	b.env = append(b.env, "GIT_CONFIG_GLOBAL="+filepath.Join(realHome, ".windkraft", "gitconfig"))
-	tokenCtx, cancel := context.WithTimeout(ctx, ghTokenTimeout)
-	defer cancel()
-	if token, err := r.o.GitHubToken(tokenCtx); err != nil {
-		run.log.Warn("the agent gets no login for GitHub", "error", err)
-	} else if token != "" {
-		b.env = append(b.env, "GH_TOKEN="+token)
-	}
+	if !f.PublicationHelper {
+		tokenCtx, cancel := context.WithTimeout(ctx, ghTokenTimeout)
+		defer cancel()
+		if token, err := r.o.GitHubToken(tokenCtx); err != nil {
+			run.log.Warn("the agent gets no login for GitHub", "error", err)
+		} else if token != "" {
+			b.env = append(b.env, "GH_TOKEN="+token)
+		}
 
+	}
 	if claude, ok := adapter.(agent.Claude); ok && claude.StatusLineFile != "" {
 		b.statusFile = filepath.Join(taskHome, ".windkraft", "status-line.json")
 		b.hostStatusFile = claude.StatusLineFile

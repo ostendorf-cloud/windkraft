@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1369,28 +1370,51 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 		name, field, help, instruction, approval string
 	}{
 		{"automatic", "", "", "", ""},
+		{"prepared retry", "", "rebase", "quick compile", ""},
+		{"keep draft", "", "", "", "draft"},
 		{"title", `,"needsTitle":true`, "feat: add pagination", "only a compliant public pull request title", ""},
 		{"draft", "", "ready", "latest human draft direction", "Make this a draft for now."},
 		{"pictures", `,"pictures":true`, `{"attachments":[],"note":"Omitted the private screenshot."}`, "Inspect only the requested pictures", ""},
-		{"missing public text", "", `{"tests":"Passed"}`, "only missing public fields", ""},
+		{"missing public text", "", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			var draft, waiting atomic.Bool
 			w := newWorldWithClock(t, 2, gen.Claude, nil, func(w *world) {
 				other := w.ghExec
 				var pr string
+				var advances int
 				w.ghExec = func(ctx context.Context, name string, args ...string) (checks.Output, error) {
 					if name == "gh" && slices.Equal(args, []string{"api", "repos/example/shop/pulls?state=open&head=example%3Afeat%2Fsome-change"}) {
 						if pr == "" {
+							if tc.name == "prepared retry" && (advances == 0 || advances == 1 && w.starts() == 6) {
+								dir := t.TempDir()
+								testutil.Git(t, dir, "clone", w.bare, "other")
+								clone := filepath.Join(dir, "other")
+								testutil.Git(t, clone, "commit", "--allow-empty", "-m", "fix: advance main")
+								testutil.Git(t, clone, "push", "origin", "main")
+								advances++
+							}
 							return checks.Output{Stdout: "[]"}, nil
 						}
 						return checks.Output{Stdout: pr}, nil
 					}
-					if name == "gh" && len(args) == 12 && args[1] == "create" {
+					if name == "gh" && draft.Load() && len(args) == 5 && args[0] == "pr" && args[1] == "view" && strings.Contains(args[4], "isDraft") {
+						waiting.Store(true)
+						return checks.Output{Stdout: `{"state":"OPEN","isDraft":true,"title":"feat: x","headRefOid":"abc123","body":"Why."}`}, nil
+					}
+					if name == "gh" && len(args) >= 12 && args[1] == "create" {
+						draft.Store(len(args) == 13 && args[12] == "--draft")
+						if draft.Load() != (tc.name == "keep draft") {
+							return checks.Output{ExitCode: 1}, nil
+						}
 						head := strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "refs/heads/feat/some-change"))
-						if tc.name == "title" && args[9] != "feat: add pagination" || pr != "" || strings.Contains(args[11], "private") || !strings.Contains(args[11], "Passed") {
+						if tc.name == "title" && args[9] != "feat: add pagination" || pr != "" || strings.Contains(args[11], "git diff passed") || strings.Contains(args[11], "private") || !strings.Contains(args[11], "Passed") {
 							return checks.Output{ExitCode: 1}, nil
 						}
 						pr = fmt.Sprintf(`[{"html_url":%q,"number":7,"state":"open","title":%q,"body":%q,"head":{"ref":"feat/some-change","sha":%q,"repo":{"full_name":"example/shop"}},"base":{"ref":"main","repo":{"full_name":"example/shop"}}}]`, pullRequest, args[9], args[11], head)
+						if draft.Load() {
+							pr = strings.Replace(pr, `"state":"open"`, `"state":"open","draft":true`, 1)
+						}
 						return checks.Output{Stdout: pullRequest}, nil
 					}
 					return other(ctx, name, args...)
@@ -1398,11 +1422,16 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 			})
 			plan := strings.Replace(namedPlanResult, "Add the cursor.", `Add the cursor.\nPR settings: {\"labels\":[],\"draft\":false}`, 1)
 			public := `PR public: {"summary":"Added pagination","why":"Large lists","tests":"Passed"` + tc.field + "}"
+			review := "PR verified"
 			if tc.name == "missing public text" {
+				review = `PR verified: {"summary":"Added pagination","why":"Large lists","tests":"Passed"}`
 				public = `PR public: {"summary":"Added pagination","why":"Large lists"}`
 			}
-			entries := []agentEntry{ok(result("no_questions", "Clear.")), ok(plan), ok(result("implemented", "private\n"+public)), ok(result("approved", "PR verified")), ok(result("approved", "private"))}
-			if tc.help != "" {
+			entries := []agentEntry{ok(result("no_questions", "Clear.")), ok(plan), ok(result("implemented", "private\n"+public)), ok(result("approved", review)), ok(result("approved", "private"))}
+			if tc.name == "prepared retry" {
+				testutil.SignWith(t, testutil.SigningKey(t, t.TempDir()))
+				entries = append(entries, agentEntry{Mode: "prepare_publication"}, agentEntry{Mode: "prepare_publication"})
+			} else if tc.help != "" {
 				entries = append(entries, agentEntry{Mode: "ok_no_commit", Result: result("prepared", tc.help)})
 			}
 			w.script(entries...)
@@ -1410,6 +1439,11 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 			w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve", "comment": tc.approval})
 			if tc.name == "draft" {
 				post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "Actually, please mark it ready now."}, http.StatusCreated)
+			}
+			if tc.name == "keep draft" {
+				w.eventually("checker observed draft", waiting.Load)
+				w.waitAt(task.Id, "merge", "checking")
+				draft.Store(false)
 			}
 			got := w.waitState(task.Id, "done")
 			if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || w.starts() != len(entries) {
@@ -1420,7 +1454,11 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
  count(*) FILTER(WHERE s.agent_type='runner' AND r.usage_enabled=false AND r.usage_requests IS NULL),
  count(*) FILTER(WHERE s.agent_type<>'runner' AND s.account<>'')
  FROM runs r JOIN sessions s ON s.id=r.session_id WHERE s.task_id=$1 AND s.step_key='open_pr'`, task.Id).Scan(&publications, &helpers)
-			if err != nil || helpers != len(entries)-5 || publications != helpers+1 {
+			want := helpers + 1
+			if tc.name == "prepared retry" {
+				want++
+			}
+			if err != nil || helpers != len(entries)-5 || publications != want {
 				t.Fatalf("runner publications %d, provider runs %d, error %v", publications, helpers, err)
 			}
 			if tc.help != "" && (!strings.Contains(w.brief(6), tc.instruction) || strings.Contains(w.brief(6), "Push the task branch and open the pull request")) {

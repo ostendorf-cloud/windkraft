@@ -230,6 +230,23 @@ func main() {
 			scripted = `{"outcome":"done","comment":"all good"}`
 		}
 		writeResult(resultPath, scripted)
+	case "prepare_publication":
+		for _, args := range [][]string{{"rebase", "--signoff", "--gpg-sign", "origin/main"}, {"diff", "--check", "origin/main..HEAD"}} {
+			if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+				fmt.Println(err, string(out))
+				os.Exit(1)
+			}
+		}
+		writeResult(resultPath, `{"outcome":"prepared","comment":"Checks: git diff passed"}`)
+	case "publication_probe":
+		report := "no login"
+		if os.Getenv("GH_TOKEN") != "" || os.Getenv("GITHUB_TOKEN") != "" {
+			report = "login"
+		}
+		if exec.Command("git", "push", "origin", "HEAD:refs/heads/another").Run() != nil {
+			report += " refused"
+		}
+		writeResult(resultPath, `{"outcome":"prepared","comment":"`+report+`"}`)
 	case "probe":
 		// Tries to read every path of the brief, renews the login files it names with
 		// renew=, then commits, signed, and pushes.

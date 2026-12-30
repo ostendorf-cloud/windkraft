@@ -20,6 +20,7 @@ import (
 )
 
 type publicationEvidence struct {
+	PreparationChecks          string
 	Assisted                   map[string]bool
 	Rebases                    int
 	Missing                    string
@@ -106,6 +107,7 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 			TitlePattern                  string
 			TitleLimit                    int
 		}
+		p.PreparationChecks = ""
 		p.Rebases = 0
 		p.Directions = ""
 		if p.Missing != "" || len(p.Assisted) != 0 {
@@ -123,11 +125,7 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 			in.Summary, in.Why, in.Tests, in.Reason = public.Summary, public.Why, public.Tests, public.Reason
 		}
 	case "review":
-		want := "PR verified"
-		if in.Reason != "" {
-			want += " empty"
-		}
-		p.Reviewed = match && strings.HasSuffix("\n"+strings.TrimSpace(result.Comment), "\n"+want)
+		p.Reviewed = match && verifyPublic(in, result.Comment)
 		p.Secure = false
 	case "security":
 		p.Secure = match && p.Reviewed
@@ -170,35 +168,11 @@ func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcg
 
 func publicationInput(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, snap Task, url string) (wire.PublicationInput, error) {
 	p, err := evidence(ctx, q, row.ID)
-	in := p.Input
 	if err != nil {
-		return in, err
+		return wire.PublicationInput{}, err
 	}
-	if row.PushConfirmedCommit != nil || !p.Secure || !wire.ValidCommit(in.Head) || in.Diff == "" {
-		in.Missing = "evidence"
-		return in, nil
-	}
-	for _, key := range []string{"review", "security"} {
-		a := snap.Approvals[key]
-		if a.Identity != in.Diff || a.Outcome != "approved" {
-			in.Missing = "evidence"
-			return in, nil
-		}
-	}
-	in.Retried = p.Rebases > 0
-	in.URL, in.Linked = url, deref(row.PullRequestUrl)
-	if in.Reason != "" {
-		if row.BranchPushed || row.PushedCommit != nil || row.PullRequestUrl != nil {
-			in.Missing = "evidence"
-		}
-		return in, nil
-	}
-	if deref(row.PushedCommit) != in.Head || !row.BranchPushed || url == "" {
-		in.Missing = "evidence"
-		return in, nil
-	}
-	if in.Summary == "" || in.Why == "" || in.Tests == "" {
-		in.Missing = "public"
+	in := checkedPublication(p, row, snap, url)
+	if in.Missing != "" || in.Reason != "" {
 		return in, nil
 	}
 	directions, err := q.PublicationDirections(ctx, row.ID)
@@ -243,9 +217,18 @@ func (r *ReportsHandler) finishPublication(ctx context.Context, tx *Tx, row sqlc
 			return err
 		}
 		empty := in.Reason != ""
-		if err != nil || in.Missing != "" || empty != (result.Outcome == "verified_empty") || empty && (fin.Pushed == nil || *fin.Pushed || fin.PushedCommit != nil || fin.VerifiedPush != "") || in.Head != fin.CheckedHead || seen.identity != in.Diff || empty != (result.PullRequestUrl == nil) || (!empty && seen.commit != in.Head) {
+		switch {
+		case err != nil || in.Missing != "" || empty != (result.Outcome == "verified_empty") || empty && (fin.Pushed == nil || *fin.Pushed || fin.PushedCommit != nil || fin.VerifiedPush != "") || in.Head != fin.CheckedHead || seen.identity != in.Diff || empty != (result.PullRequestUrl == nil) || (!empty && seen.commit != in.Head):
 			cmd.Outcome, cmd.Comment, cmd.PullRequestURL = "blocked", "The reviewed publication evidence changed.", nil
-		} else if empty {
+		case !empty:
+			p, err := evidence(ctx, tx.q, row.ID)
+			if err != nil {
+				return err
+			}
+			if p.PreparationChecks != "" {
+				cmd.Comment += "\n\n" + p.PreparationChecks
+			}
+		default:
 			cmd.verifiedEmpty = true
 			cmd.Comment = in.Reason
 		}
@@ -277,8 +260,18 @@ func (r *ReportsHandler) finishPublication(ctx context.Context, tx *Tx, row sqlc
 		}
 		p.Fallback = true
 		switch result.Comment {
-		case "draft", "pictures", "public", "evidence":
+		case "draft", "pictures", "evidence":
 			p.Missing = result.Comment
+		case "public":
+			p.Missing = "evidence"
+		case "prepare again":
+			if p.Rebases != 0 || p.Input.PreparedHead == "" {
+				cmd.Outcome = "blocked"
+				break
+			}
+			p.Rebases++
+			delete(p.Assisted, "rebase")
+			p.Missing = "rebase"
 		case "supply a compliant title.":
 			p.Missing = "title"
 		case "the checked push was refused.":
@@ -286,7 +279,7 @@ func (r *ReportsHandler) finishPublication(ctx context.Context, tx *Tx, row sqlc
 		default:
 			p.Missing = "rebase"
 		}
-		if p.Assisted[p.Missing] || p.Missing == "evidence" {
+		if cmd.Outcome == "blocked" || p.Assisted[p.Missing] || p.Missing == "evidence" {
 			cmd.Outcome = "blocked"
 			if p.Missing == "evidence" {
 				cmd.Outcome = "needs_work"
@@ -332,7 +325,7 @@ func (r *ReportsHandler) resumePublication(ctx context.Context, tx *Tx, row sqlc
 		if !strings.HasPrefix(comment, "Checks: ") || len(comment) <= len("Checks: ") {
 			return r.move(ctx, tx, row, snap, steps, cmd)
 		}
-		p.Input.Tests += "\n\n" + comment
+		p.PreparationChecks = comment
 		if fin.CheckedHead != p.Input.Head {
 			p.Input.PreparedHead = fin.CheckedHead
 		}
@@ -354,20 +347,6 @@ func (r *ReportsHandler) resumePublication(ctx context.Context, tx *Tx, row sqlc
 				return r.move(ctx, tx, row, snap, steps, cmd)
 			}
 			p.Input.Draft = comment == "draft"
-		case "public":
-			var public struct{ Summary, Why, Tests string }
-			if json.Unmarshal([]byte(comment), &public) != nil {
-				return r.move(ctx, tx, row, snap, steps, cmd)
-			}
-			if p.Input.Summary == "" {
-				p.Input.Summary = public.Summary
-			}
-			if p.Input.Why == "" {
-				p.Input.Why = public.Why
-			}
-			if p.Input.Tests == "" {
-				p.Input.Tests = public.Tests
-			}
 		case "pictures":
 			var report struct {
 				Attachments []wire.PublicationPicture
@@ -390,4 +369,58 @@ func (r *ReportsHandler) resumePublication(ctx context.Context, tx *Tx, row sqlc
 		return err
 	}
 	return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &id})
+}
+
+func rebaseInstruction(instruction string) string {
+	_, checks, _ := strings.Cut(instruction, "Right before the push, fetch and rebase the branch onto the current default branch.")
+	checks, _, _ = strings.Cut(checks, "2. Look for a pull request")
+	return "Check the clean branch and rebase onto the runner-fetched origin/<default branch> without fetching." + checks + "\nRun the project checks. Return prepared with a comment beginning Checks: followed by the checks and results, or needs_work for handwritten conflicts or branch-only failures. Do not push or change GitHub. The runner checks and pushes the result."
+}
+
+func verifyPublic(in *wire.PublicationInput, comment string) bool {
+	if in.Reason != "" {
+		return strings.HasSuffix("\n"+strings.TrimSpace(comment), "\nPR verified empty")
+	}
+	var replacement struct{ Summary, Why, Tests string }
+	if lastJSON(comment, "PR verified: ", &replacement) {
+		if len(replacement.Summary)+len(replacement.Why)+len(replacement.Tests) > 4000 {
+			return false
+		}
+		in.Summary, in.Why, in.Tests = replacement.Summary, replacement.Why, replacement.Tests
+	} else if !strings.HasSuffix("\n"+strings.TrimSpace(comment), "\nPR verified") {
+		return false
+	}
+	return strings.TrimSpace(in.Summary) != "" && strings.TrimSpace(in.Why) != "" && strings.TrimSpace(in.Tests) != ""
+}
+
+func checkedPublication(p publicationEvidence, row sqlcgen.Task, snap Task, url string) wire.PublicationInput {
+	in := p.Input
+	if row.PushConfirmedCommit != nil || !p.Secure || !wire.ValidCommit(in.Head) || in.Diff == "" {
+		in.Missing = "evidence"
+		return in
+	}
+	for _, key := range []string{"review", "security"} {
+		a := snap.Approvals[key]
+		if a.Identity != in.Diff || a.Outcome != "approved" {
+			in.Missing = "evidence"
+			return in
+		}
+	}
+	in.Retried = p.Rebases > 0
+	in.URL, in.Linked = url, deref(row.PullRequestUrl)
+	if in.Reason != "" {
+		if row.BranchPushed || row.PushedCommit != nil || row.PullRequestUrl != nil {
+			in.Missing = "evidence"
+		}
+		return in
+	}
+	if deref(row.PushedCommit) != in.Head || !row.BranchPushed || url == "" {
+		in.Missing = "evidence"
+		return in
+	}
+	if in.Summary == "" || in.Why == "" || in.Tests == "" {
+		in.Missing = "evidence"
+		return in
+	}
+	return in
 }

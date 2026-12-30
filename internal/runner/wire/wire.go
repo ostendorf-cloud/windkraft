@@ -241,6 +241,7 @@ type Metrics struct {
 // initiative, exactly one: a turn of an initiative has no repository, no task
 // number and no default branch.
 type Start struct {
+	PublicationHelper  bool  `json:"publication_helper,omitempty"`
 	PrepareRebase      bool  `json:"prepare_rebase,omitempty"`
 	CommandOutputChars int   `json:"command_output_chars,omitempty"`
 	RunWarningTokens   int64 `json:"run_warning_tokens,omitempty"`
@@ -948,6 +949,9 @@ func onlyDots(s string) bool { return strings.Trim(s, ".") == "" }
 // Validate checks a start frame. Its values end up in paths and command lines.
 func (s *Start) Validate(policy Policy) error {
 	var errs []error
+	if s.PublicationHelper && (s.Push || s.StepKey != "open_pr" || s.AgentType == Publication) || s.PrepareRebase && !s.PublicationHelper {
+		errs = append(errs, errors.New("invalid publication helper"))
+	}
 	if s.CommandOutputChars != 0 && (s.CommandOutputChars < 4000 || s.CommandOutputChars > 128000) {
 		errs = append(errs, errors.New("command_output_chars out of range"))
 	}

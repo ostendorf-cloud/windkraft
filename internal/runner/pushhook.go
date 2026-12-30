@@ -206,7 +206,7 @@ if test -f "$hook" && test -x "$hook"; then exec "$hook" "$@"; fi
 }
 
 func (r *Runner) allowPush(ctx context.Context, u *run, f *wire.Start, p proposal) (bool, error) {
-	if p.Destination == "" {
+	if f.PublicationHelper || p.Destination == "" {
 		return false, errors.New("invalid or forbidden Git push")
 	}
 	if p.Destination != f.RepositoryURL && p.Destination != u.pushURL {

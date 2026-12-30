@@ -61,6 +61,7 @@ type ConnectedRunner struct {
 
 // RunStart mirrors the frame RunnerStart of the API contract.
 type RunStart struct {
+	PublicationHelper                                bool
 	PrepareRebase                                    bool
 	Sections                                         map[string]int64
 	CommandOutputChars                               int

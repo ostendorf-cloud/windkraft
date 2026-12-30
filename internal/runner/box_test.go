@@ -840,3 +840,25 @@ func TestARunInABoxNotesTheUseOfItsCaches(t *testing.T) {
 		}
 	}
 }
+
+func TestBoxedPublicationHelperCannotWrite(t *testing.T) {
+	t.Parallel()
+	g, _ := boxedRig(t, func(o *runner.Options) {
+		o.GitHubToken = func(context.Context) (string, error) { return "test-login", nil }
+	})
+	g.start()
+	for _, helper := range []bool{true, false} {
+		f := newStart("mode=publication_probe\n")
+		if !helper {
+			f.Branch = "windkraft/8"
+			f.TaskNumber = 8
+		}
+		f.PublicationHelper, f.Push, f.StepKey = helper, !helper, "open_pr"
+		g.srv.send(f)
+		fin := g.srv.waitFinished(f.RunID, 1)
+		if fin.Result == nil || helper && (!strings.Contains(*fin.Result, "no login refused") || strings.Contains(g.git(g.remote, "branch", "--list"), "another")) || !helper && strings.Contains(*fin.Result, "no login") {
+			t.Fatalf("helper %v: %s %s", helper, deref(fin.Error), deref(fin.Result))
+		}
+		g.srv.ack(f.RunID)
+	}
+}
