@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.18.1](https://github.com/ostendorf-cloud/windkraft/compare/v0.18.0...v0.18.1) (2026-12-30)
+
+### Bug Fixes
+
+- **scheduler:** count the Claude quota of Antigravity on its own ([#587](https://github.com/ostendorf-cloud/windkraft/pull/587))
+
 ## [v0.18.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.17.0...v0.18.0) (2026-12-30)
 
 ### Features
