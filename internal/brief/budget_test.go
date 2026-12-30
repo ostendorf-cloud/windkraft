@@ -59,3 +59,16 @@ func TestDocumentedContextLimits(t *testing.T) {
 		check("3.runners-and-sessions.md", wants...)
 	}
 }
+
+func TestLookupCommands(t *testing.T) {
+	t.Parallel()
+	const cli, path = "tasks list --state active,needs_attention", "tasks?state=active,needs_attention&limit=200"
+	if got := lookup(true, cli, path); !strings.Contains(got, "windkraft "+cli) || !strings.Contains(got, `"$WINDKRAFT_SERVER_URL/v1/`+path+`"`) {
+		t.Fatalf("missing lookup commands: %s", got)
+	}
+	for _, got := range []string{lookup(true, cli, path+`"`), lookup(true, cli+"\n", path), lookup(true, cli, path+"$HOME")} {
+		if got != "Lookup unavailable." {
+			t.Fatalf("unexpected lookup: %s", got)
+		}
+	}
+}

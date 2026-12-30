@@ -4,6 +4,7 @@ package brief
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -169,11 +170,21 @@ func (g group) render(limit int) string {
 	return short + start + s + stop
 }
 
+var (
+	lookupCLI  = regexp.MustCompile(`^[a-z0-9 ,_-]+$`)
+	lookupPath = regexp.MustCompile(`^[a-z0-9/?&=,_-]+$`)
+)
+
 func lookup(api bool, cli, path string) string {
 	if !api {
 		return "API read access is off."
 	}
-	return "Use `windkraft " + cli + "` or `curl -fsS -H \"Authorization: Bearer $WINDKRAFT_TOKEN\" \"$WINDKRAFT_SERVER_URL/v1/" + path + "\"`. Follow next_cursor with &cursor=."
+	cli = lookupCLI.FindString(cli)
+	path = lookupPath.FindString(path)
+	if cli == "" || path == "" {
+		return "Lookup unavailable."
+	}
+	return fmt.Sprintf("Use `windkraft %s` or `curl -fsS -H \"Authorization: Bearer $WINDKRAFT_TOKEN\" %q`. Follow next_cursor with &cursor=.", cli, "$WINDKRAFT_SERVER_URL/v1/"+path)
 }
 
 func (v view) commentsLookup() string {
