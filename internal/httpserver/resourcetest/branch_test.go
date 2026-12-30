@@ -34,7 +34,7 @@ func (e *env) taskWithCode(id uuid.UUID, code string) bool {
 	return false
 }
 
-func TestANewTaskStartsWithATemporaryBranchAndTheStartFrameCarriesIt(t *testing.T) {
+func TestTheFirstPushEnabledRunNamesTheBranch(t *testing.T) {
 	t.Parallel()
 	e, project, _ := reportsEnv(t)
 	task, start := e.running(project.Id)
@@ -42,7 +42,7 @@ func TestANewTaskStartsWithATemporaryBranchAndTheStartFrameCarriesIt(t *testing.
 	if task.Branch != want || task.BranchPushed {
 		t.Errorf("branch %q pushed %v, want %q not pushed", task.Branch, task.BranchPushed, want)
 	}
-	if start.Branch != want || start.BranchPushed {
+	if start.Branch != "chore/task" || start.BranchPushed || e.getTask(task.Id).Branch != start.Branch || !strings.Contains(start.Brief, "Task branch: chore/task.") {
 		t.Errorf("start frame: branch %q pushed %v", start.Branch, start.BranchPushed)
 	}
 }
@@ -122,7 +122,7 @@ func TestAnInvalidProposalMakesTheResultInvalid(t *testing.T) {
 			if state != "failed" || failure != "invalid_result" {
 				t.Errorf("run %s %s", state, failure)
 			}
-			if got := e.getTask(task.Id); got.Branch != fmt.Sprintf("windkraft/%d", task.Number) {
+			if got := e.getTask(task.Id); got.Branch != start.Branch {
 				t.Errorf("the branch changed to %q", got.Branch)
 			}
 		})
@@ -138,7 +138,7 @@ func TestAProposalAfterThePushIsIgnoredWithANote(t *testing.T) {
 			task, start := e.running(project.Id)
 			e.finishWith(start.RunID, `{"outcome":"no_questions","comment":"c","branch":"feat/too-late"}`, pushed)
 			got := e.getTask(task.Id)
-			if got.Branch != fmt.Sprintf("windkraft/%d", task.Number) || !got.BranchPushed {
+			if got.Branch != start.Branch || !got.BranchPushed {
 				t.Errorf("branch %q pushed %v", got.Branch, got.BranchPushed)
 			}
 			if !e.taskWithCode(task.Id, engine.CodeBranchKept) {
@@ -433,4 +433,100 @@ func TestTheBranchKeepsItsNameUntilADeferredRunHasEnded(t *testing.T) {
 		t.Fatalf("RunFinished: %v", err)
 	}
 	decode[gen.Task](t, e.do(http.MethodPatch, path, map[string]any{"branch": "feat/other"}), http.StatusOK)
+}
+
+func TestIdleBranchUpgrade(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	e.exec("UPDATE projects SET default_branch='chore/task' WHERE id=$1", project.Id)
+	first := e.started(project.Id)
+	second := e.newTask(project.Id, "fix(app)!: Save draft")
+	pushed := e.newTask(project.Id, "already pushed")
+	e.exec("UPDATE tasks SET branch_pushed=true WHERE id=$1", pushed.Id)
+	for range 2 {
+		if err := e.svc.NameIdleBranches(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.getTask(first.Id); !regexp.MustCompile(`^chore/task-[0-9a-f]{4}$`).MatchString(got.Branch) {
+			t.Fatal(got.Branch)
+		}
+		if got := e.getTask(second.Id); got.Branch != "fix/save-draft" {
+			t.Fatal(got.Branch)
+		}
+		if got := e.getTask(pushed.Id); got.Branch != pushed.Branch {
+			t.Fatal(got.Branch)
+		}
+	}
+}
+
+func TestPushedTemporaryBranchStopsBeforeDispatch(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	task := e.started(project.Id)
+	e.exec("UPDATE tasks SET branch_pushed=true WHERE id=$1", task.Id)
+	e.tick()
+	got := e.getTask(task.Id)
+	if got.State != "needs_attention" || got.Branch != task.Branch || len(e.hub.started()) != 0 {
+		t.Fatalf("state %s, branch %s, starts %v", got.State, got.Branch, e.hub.started())
+	}
+}
+
+func TestOldRunCannotConfirmTemporaryBranch(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	task, start := e.running(project.Id)
+	e.exec("UPDATE tasks SET branch=$2 WHERE id=$1", task.Id, task.Branch)
+	start.Branch = task.Branch
+	ok, reason, err := e.svc.Reports().Confirm(t.Context(), runner, task.Id, start.Lease, engine.EffectPush, pushIntent(start))
+	if err != nil || ok || !strings.Contains(reason, "temporary") || e.confirmedPush(task.Id) != nil {
+		t.Fatalf("confirmation %v %q %v", ok, reason, err)
+	}
+}
+
+func TestReadOnlyOpenPRProtectsTheFirstRequest(t *testing.T) {
+	t.Parallel()
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("existing=%t", existing), func(t *testing.T) {
+			e := newSchedEnv(t)
+			wf := decode[gen.Workflow](t, e.do(http.MethodPost, "/workflows", map[string]any{"name": "read", "steps": []any{map[string]any{
+				"key": "open_pr", "name": "Open PR", "type": "agent", "agent": map[string]any{"instruction": "Check the pull request.", "push": false},
+				"outcomes": []any{map[string]any{"key": "opened", "to": "done"}},
+			}}}), http.StatusCreated)
+			project := e.project("shop", wf.Id)
+			e.runnerOf("r1", "personal", 1, true)
+			task := e.started(project.Id)
+			e.exec("UPDATE tasks SET branch_pushed=true WHERE id=$1", task.Id)
+			if existing {
+				e.exec("UPDATE tasks SET pull_request_url='https://github.com/example/shop/pull/3' WHERE id=$1", task.Id)
+			}
+			e.tick()
+			got := e.getTask(task.Id)
+			if existing {
+				if start := e.hub.startOf(t, task.Id); start.Push || start.Branch != task.Branch {
+					t.Fatalf("existing PR branch %s push %v", start.Branch, start.Push)
+				}
+			} else if got.State != "needs_attention" || got.AttentionDetail == nil || !strings.Contains(*got.AttentionDetail, task.Branch) || len(e.hub.started()) != 0 {
+				t.Fatalf("state %s starts %v", got.State, e.hub.started())
+			}
+		})
+	}
+}
+
+func TestTemporaryPendingPushSurvivesUpgradeAndRetry(t *testing.T) {
+	t.Parallel()
+	e, project, runner := reportsEnv(t)
+	task, start := e.running(project.Id)
+	e.confirmPush(runner, start)
+	e.exec("UPDATE tasks SET branch=$2 WHERE id=$1", task.Id, task.Branch)
+	if err := e.svc.LoseRun(t.Context(), start.RunID, "gone", engine.LossNotReported); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.NameIdleBranches(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.tick()
+	got := e.getTask(task.Id)
+	if id := e.confirmedPush(task.Id); id == nil || *id != start.RunID || got.Branch != task.Branch || got.State != "needs_attention" || len(e.hub.started()) != 1 {
+		t.Fatalf("confirmation %v branch %s state %s starts %v", id, got.Branch, got.State, e.hub.started())
+	}
 }

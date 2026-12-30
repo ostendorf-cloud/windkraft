@@ -3964,12 +3964,12 @@ type AgentResult struct {
 
 	// Branch A name for the branch of the task, `<type>/<short-slug>` with the type of the
 	// conventional commit of the change, for example `feat/cursor-pagination`.
-	// Only the plan step uses it. The outcome `planned` needs the field while the
+	// An agent can replace an unpushed name. The outcome `planned` needs the field while the
 	// task has its temporary branch `windkraft/<task number>` and that branch is
 	// not pushed: the result is invalid without it. The result is also invalid when the name has another
 	// form, starts with `windkraft/` or is the default branch of the project. When
 	// another task of the project has the name, the server adds `-` and four
-	// random hexadecimal characters. After the branch was pushed, the field is
+	// random hexadecimal characters. After a push or during unresolved confirmation, the field is
 	// ignored and a note on the task says so.
 	Branch *string `json:"branch,omitempty"`
 
@@ -9173,10 +9173,10 @@ type Task struct {
 	// Blocking The tasks that depend on this task, by number.
 	Blocking []TaskDependency `json:"blocking"`
 
-	// Branch The git branch of the task. A new task starts as `windkraft/<task number>`.
-	// The plan step proposes a name like `feat/usage-through-opentelemetry`, and
-	// a person may set one. It changes only while `branch_pushed` is `false`.
-	// The name is unique in the project.
+	// Branch The branch is unique in the project. Without an explicit name it starts
+	// as `windkraft/<task number>`. If still temporary, the server derives a
+	// name from the title before a push-enabled run or on startup for idle,
+	// unpushed tasks. Editing the title leaves an assigned name unchanged.
 	//
 	//
 	// Example: feat/cursor-pagination
@@ -9393,8 +9393,8 @@ type TaskActivityPoint struct {
 // The slug has lower case letters, digits and single hyphens. It must not be
 // the default branch of the project, and no other task of the project has it.
 // A clash is a `409`, and so is a change after the branch was pushed or while a
-// run of the task is active.
-// Absent keeps the name.
+// run is active, push confirmation is pending or a pull request exists.
+// Omit on create for a temporary name. Omit on update to keep the name.
 //
 // Example: feat/cursor-pagination
 type TaskBranch = string
@@ -9419,8 +9419,8 @@ type TaskCreate struct {
 	// The slug has lower case letters, digits and single hyphens. It must not be
 	// the default branch of the project, and no other task of the project has it.
 	// A clash is a `409`, and so is a change after the branch was pushed or while a
-	// run of the task is active.
-	// Absent keeps the name.
+	// run is active, push confirmation is pending or a pull request exists.
+	// Omit on create for a temporary name. Omit on update to keep the name.
 	//
 	//
 	// Example: feat/cursor-pagination
@@ -9870,8 +9870,8 @@ type TaskUpdate struct {
 	// The slug has lower case letters, digits and single hyphens. It must not be
 	// the default branch of the project, and no other task of the project has it.
 	// A clash is a `409`, and so is a change after the branch was pushed or while a
-	// run of the task is active.
-	// Absent keeps the name.
+	// run is active, push confirmation is pending or a pull request exists.
+	// Omit on create for a temporary name. Omit on update to keep the name.
 	//
 	//
 	// Example: feat/cursor-pagination

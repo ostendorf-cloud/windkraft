@@ -2223,6 +2223,36 @@ func (q *Queries) ListTasksOfWorkflow(ctx context.Context, workflowID uuid.UUID)
 	return items, nil
 }
 
+const listTemporaryBranches = `-- name: ListTemporaryBranches :many
+SELECT id FROM tasks
+WHERE branch LIKE 'windkraft/%' AND NOT branch_pushed AND current_run_id IS NULL
+  AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
+  AND state NOT IN ('done', 'canceled')
+  AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
+                  WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'))
+ORDER BY number
+`
+
+func (q *Queries) ListTemporaryBranches(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listTemporaryBranches)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markTaskBranchPushed = `-- name: MarkTaskBranchPushed :exec
 UPDATE tasks SET branch_pushed = true WHERE id = $1 AND NOT branch_pushed
 `
@@ -2675,8 +2705,8 @@ func (q *Queries) SetSchedulerPaused(ctx context.Context, paused bool) (int64, e
 }
 
 const setTaskBranch = `-- name: SetTaskBranch :execrows
-UPDATE tasks SET branch = $1, push_confirmed_run = NULL, push_confirmed_commit = NULL, pushed_commit = NULL, updated_at = now()
-WHERE id = $2 AND NOT branch_pushed
+UPDATE tasks SET branch = $1, pushed_commit = NULL, updated_at = now()
+WHERE id = $2 AND NOT branch_pushed AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
 `
 
 type SetTaskBranchParams struct {
@@ -2693,8 +2723,9 @@ func (q *Queries) SetTaskBranch(ctx context.Context, arg SetTaskBranchParams) (i
 }
 
 const setTaskBranchIdle = `-- name: SetTaskBranchIdle :execrows
-UPDATE tasks SET branch = $1, push_confirmed_run = NULL, push_confirmed_commit = NULL, pushed_commit = NULL, updated_at = now()
+UPDATE tasks SET branch = $1, pushed_commit = NULL, updated_at = now()
 WHERE tasks.id = $2 AND NOT branch_pushed AND current_run_id IS NULL
+  AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
                   WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'))
 `

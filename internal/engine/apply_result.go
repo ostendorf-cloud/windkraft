@@ -135,13 +135,17 @@ func checkReturnReason(res gen.AgentResult, steps []gen.Step, step gen.Step) err
 // another task of the project has the name, it adds a dash and four random
 // hexadecimal characters.
 func chooseBranch(ctx context.Context, q *sqlcgen.Queries, task sqlcgen.Task, proposal string) (string, error) {
+	project, err := q.GetProject(ctx, task.ProjectID)
+	if err != nil {
+		return "", fmt.Errorf("read project for branch: %w", err)
+	}
 	name := proposal
 	for range 5 {
 		taken, err := q.TaskBranchTaken(ctx, sqlcgen.TaskBranchTakenParams{ProjectID: task.ProjectID, Branch: name, ExceptID: task.ID})
 		if err != nil {
 			return "", fmt.Errorf("look up the branch name: %w", err)
 		}
-		if !taken {
+		if !taken && name != project.DefaultBranch && wire.NamedTaskBranch(name) {
 			return name, nil
 		}
 		var b [2]byte
@@ -252,6 +256,9 @@ func (r *ReportsHandler) applyResult(ctx context.Context, tx *Tx, row sqlcgen.Ta
 // the task says so.
 func (r *ReportsHandler) nameBranch(ctx context.Context, tx *Tx, row sqlcgen.Task, step gen.Step, pushed bool, proposal string) error {
 	q := tx.Queries()
+	if row.PushConfirmedCommit != nil || row.PullRequestUrl != nil {
+		return r.note(ctx, tx, row, step, CodeBranchKept, fmt.Sprintf("The branch %s has a pending push or a pull request. It keeps its name.", row.Branch))
+	}
 	if pushed {
 		return r.note(ctx, tx, row, step, CodeBranchKept,
 			fmt.Sprintf("The result proposed the branch %s. The branch %s is on the remote already, so it keeps its name.", proposal, row.Branch))

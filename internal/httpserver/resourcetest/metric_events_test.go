@@ -62,10 +62,10 @@ func TestReworkRoundsAreObservedWithTheirReason(t *testing.T) {
 	w := walkerOn(t, e.schedEnv, false)
 	w.settle()
 	w.agentStep("research", okResult("no_questions"))
-	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+	w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"Plan ready.","description":"## Plan"}`)
 	// A person who rejects a plan gives a response, which is no rework round.
 	w.respond(map[string]any{"outcome": "reject", "comment": "Smaller."})
-	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan 2"}`)
+	w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"Plan ready.","description":"## Plan 2"}`)
 	w.respond(map[string]any{"outcome": "approve"})
 	toCI := func() {
 		t.Helper()

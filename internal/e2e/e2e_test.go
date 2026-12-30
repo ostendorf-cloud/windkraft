@@ -1239,3 +1239,47 @@ func TestForeignBranchBeforeFirstRun(t *testing.T) {
 		t.Fatal("the foreign branch was used")
 	}
 }
+
+func TestPushWithoutPlanUsesNamedBranch(t *testing.T) {
+	for _, research := range []bool{false, true} {
+		t.Run(fmt.Sprintf("research=%t", research), func(t *testing.T) {
+			w := newWorldOf(t, 1, gen.Codex)
+			var steps []any
+			var entries []agentEntry
+			if research {
+				steps = append(steps, map[string]any{
+					"key": "research", "name": "Research", "type": "agent",
+					"agent":    map[string]any{"instruction": "Read the task.", "push": false},
+					"outcomes": []any{map[string]any{"key": "small", "to": "implement"}},
+				})
+				entries = append(entries, agentEntry{Mode: "ok_no_commit", Result: result("small", "Small change.")})
+			}
+			steps = append(steps, map[string]any{
+				"key": "implement", "name": "Implement", "type": "agent",
+				"agent":    map[string]any{"instruction": "Make the change."},
+				"outcomes": []any{map[string]any{"key": "implemented", "to": "done"}},
+			})
+			wf := post[gen.Workflow](w, "/workflows", map[string]any{"name": "shortcut", "steps": steps}, http.StatusCreated)
+			if status, data := w.do(http.MethodPatch, "/projects/"+w.project.Id.String(), map[string]any{"workflow_id": wf.Id}); status != http.StatusOK {
+				t.Fatalf("project: %d %s", status, data)
+			}
+			w.script(append(entries, ok(result("implemented", "Built it.")))...)
+			task := w.newTask("fix(app): Save draft")
+			got := w.waitState(task.Id, "done")
+			const name = "fix/save-draft"
+			if research && !strings.Contains(w.brief(1), "Task branch: "+task.Branch+".") {
+				t.Error("Research lost the temporary branch")
+			}
+			if got.Branch != name || !got.BranchPushed || !strings.Contains(w.brief(len(entries)+1), "Task branch: "+name+".") {
+				t.Fatalf("branch %q pushed %v", got.Branch, got.BranchPushed)
+			}
+			if refs := w.remoteBranches(); len(refs) != 1 || refs[0] != name || w.branchOnRemote(task.Number) {
+				t.Fatalf("remote branches %v", refs)
+			}
+			tip := strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "refs/heads/"+name))
+			if got.Handover.PushedCommit == nil || *got.Handover.PushedCommit != tip {
+				t.Fatalf("handover commit %v, want %s", got.Handover.PushedCommit, tip)
+			}
+		})
+	}
+}

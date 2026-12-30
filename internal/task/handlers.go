@@ -321,6 +321,9 @@ func Create(ctx context.Context, tx *engine.Tx, actor engine.Actor, body gen.Tas
 		TargetRelease: body.TargetRelease, WorkflowID: body.WorkflowId, ParentTaskID: body.ParentTaskId,
 		BacklogByOrchestrator: actor.Orchestrator && state == engine.StateBacklog,
 	})
+	if db.IsUniqueViolation(err, "tasks_project_id_branch_key") {
+		return sqlcgen.Task{}, problem.Conflict("Another task of the project has this branch")
+	}
 	if err != nil {
 		return sqlcgen.Task{}, fmt.Errorf("insert task: %w", err)
 	}
@@ -465,6 +468,9 @@ func Update(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID
 
 // rename gives the branch of a task another name.
 func rename(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, name string) error {
+	if row.PushConfirmedCommit != nil || row.PullRequestUrl != nil {
+		return problem.Conflict("The branch has a pending push or a pull request and keeps its name")
+	}
 	if row.BranchPushed {
 		return problem.Conflict("The branch is on the remote already and keeps its name")
 	}
@@ -479,6 +485,9 @@ func rename(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, name stri
 		return err
 	}
 	if n, err := q.SetTaskBranchIdle(ctx, sqlcgen.SetTaskBranchIdleParams{ID: row.ID, Branch: name}); err != nil {
+		if db.IsUniqueViolation(err, "tasks_project_id_branch_key") {
+			return problem.Conflict("Another task of the project has this branch")
+		}
 		return fmt.Errorf("set the branch: %w", err)
 	} else if n == 0 {
 		return problem.Conflict("The branch is on the remote already or a run uses it")

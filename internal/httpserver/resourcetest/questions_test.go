@@ -86,7 +86,7 @@ func TestBriefHoldsTheQuestionsOfAnsweredRounds(t *testing.T) {
 			t.Errorf("the brief of %s has %d rounds, want 1", step, n)
 		}
 	}
-	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+	w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"Plan ready.","description":"## Plan"}`)
 	briefHolds("plan")
 	w.respond(map[string]any{"outcome": "approve"})
 	w.settle()

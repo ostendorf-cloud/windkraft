@@ -276,6 +276,9 @@ func (a *App) Start(ctx context.Context) {
 		return
 	}
 	ctx, a.cancel = context.WithCancel(ctx)
+	if err := a.Engine.NameIdleBranches(ctx); err != nil {
+		a.logger.Error("name idle task branches", slog.Any("error", err))
+	}
 	// Deliveries that were pending when the server stopped go out now.
 	a.notify.Start(ctx)
 	// An operation a restart cut off is not running any more.

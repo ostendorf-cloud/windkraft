@@ -89,7 +89,7 @@ func (w *walker) agentStep(step, result string) {
 			w.t.Errorf("the brief of %s lacks %q", step, want)
 		}
 	}
-	w.e.finishRun(start.RunID, result)
+	w.e.finishWith(start.RunID, result, &start.Push)
 }
 
 func contains2(s, sub string) bool {
@@ -137,13 +137,13 @@ func (w *walker) fromResearch() {
 	}
 	w.respond(map[string]any{"outcome": "answered", "answers": []map[string]any{{"question_id": "q1", "answer": "cursor"}}})
 
-	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor."}`)
+	w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"Plan ready.","description":"## Plan\n\n1. Add the cursor."}`)
 	if got := w.at("plan_approval", "waiting_for_person"); got.Description != "## Plan\n\n1. Add the cursor." {
 		w.t.Errorf("the plan did not replace the description: %q", got.Description)
 	}
 	// A reject sends the task back to the plan, and the brief of the next run holds the reason.
 	w.respond(map[string]any{"outcome": "reject", "comment": "Use the id as the cursor."})
-	w.agentStep("plan", `{"outcome":"planned","comment":"New plan.","description":"## Plan 2"}`)
+	w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"New plan.","description":"## Plan 2"}`)
 	if start := w.e.hub.lastStart(w.t); !start.Resume || !contains2(start.Brief, "Use the id as the cursor.") {
 		w.t.Errorf("the second plan run resumes=%v and its brief lacks the reason", start.Resume)
 	}

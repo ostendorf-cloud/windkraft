@@ -209,7 +209,7 @@ func TestLostConfirmationAnswerKeepsTheOwnedBranchUsable(t *testing.T) {
 	}
 }
 
-func TestAConfirmedPushOfALostRunnerIsKeptUntilARename(t *testing.T) {
+func TestAConfirmedPushOfALostRunnerPreventsARename(t *testing.T) {
 	t.Parallel()
 	e, project, runner := reportsEnv(t)
 	task, first := e.running(project.Id)
@@ -234,11 +234,9 @@ func TestAConfirmedPushOfALostRunnerIsKeptUntilARename(t *testing.T) {
 		t.Fatalf("confirmed push = %v, want the one of %v", got, first.RunID)
 	}
 
-	// A rename leaves no run in between: the new name was never pushed.
-	e.exec("UPDATE tasks SET current_run_id = NULL, step_status = 'waiting' WHERE id = $1", task.Id)
-	decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"branch": "feat/of-somebody-else"}), http.StatusOK)
-	if got := e.confirmedPush(task.Id); got != nil {
-		t.Errorf("the confirmed push survived the rename: %v", got)
+	expectProblem(t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"branch": "feat/of-somebody-else"}), http.StatusConflict, gen.Conflict)
+	if got := e.confirmedPush(task.Id); got == nil || *got != first.RunID {
+		t.Errorf("lost the confirmed push: %v", got)
 	}
 }
 

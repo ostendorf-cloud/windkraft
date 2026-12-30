@@ -30,7 +30,7 @@ func TestConflictRoundsAreStored(t *testing.T) {
 	w := newWalker(t, false)
 	w.settle()
 	w.agentStep("research", okResult("no_questions"))
-	w.agentStep("plan", `{"outcome":"planned","comment":"Plan ready.","description":"## Plan"}`)
+	w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"Plan ready.","description":"## Plan"}`)
 	w.respond(map[string]any{"outcome": "approve"})
 	toCI := func() {
 		t.Helper()

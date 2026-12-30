@@ -585,8 +585,8 @@ WHERE COALESCE(t.workflow_id, p.workflow_id) = @workflow_id::uuid AND t.state = 
 SELECT id FROM tasks WHERE project_id = @project_id AND state = 'active';
 
 -- name: SetTaskBranch :execrows
-UPDATE tasks SET branch = @branch, push_confirmed_run = NULL, push_confirmed_commit = NULL, pushed_commit = NULL, updated_at = now()
-WHERE id = @id AND NOT branch_pushed;
+UPDATE tasks SET branch = @branch, pushed_commit = NULL, updated_at = now()
+WHERE id = @id AND NOT branch_pushed AND push_confirmed_commit IS NULL AND pull_request_url IS NULL;
 
 -- name: MarkTaskBranchPushed :exec
 UPDATE tasks SET branch_pushed = true WHERE id = @id AND NOT branch_pushed;
@@ -598,8 +598,9 @@ SELECT EXISTS (
 
 -- A person changes the name only while no run uses it.
 -- name: SetTaskBranchIdle :execrows
-UPDATE tasks SET branch = @branch, push_confirmed_run = NULL, push_confirmed_commit = NULL, pushed_commit = NULL, updated_at = now()
+UPDATE tasks SET branch = @branch, pushed_commit = NULL, updated_at = now()
 WHERE tasks.id = @id AND NOT branch_pushed AND current_run_id IS NULL
+  AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
   AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
                   WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'));
 
@@ -744,3 +745,12 @@ SELECT EXISTS (
     WHERE task_id = @task_id AND kind = 'system' AND code = 'pre_review_return'
       AND split_part(body, E'\n', 1) = @tips::text
 );
+
+-- name: ListTemporaryBranches :many
+SELECT id FROM tasks
+WHERE branch LIKE 'windkraft/%' AND NOT branch_pushed AND current_run_id IS NULL
+  AND push_confirmed_commit IS NULL AND pull_request_url IS NULL
+  AND state NOT IN ('done', 'canceled')
+  AND NOT EXISTS (SELECT 1 FROM runs r JOIN sessions s ON s.id = r.session_id
+                  WHERE s.task_id = tasks.id AND r.state IN ('starting', 'running'))
+ORDER BY number;
