@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -60,6 +61,20 @@ func (p publisher) pictureComments(ctx context.Context) (string, bool) {
 	return text.String(), true
 }
 
+// gh appends the image links after the supplied body. Include the digest
+// in the alt text so a partial upload can be reconciled one image at a time.
+var uploadedPicture = regexp.MustCompile(`!\[[^\]\r\n]* \(([a-f0-9]{64})\)\]\(https://github\.com/user-attachments/assets/[a-zA-Z0-9-]+\)`)
+
+func postedPictures(comments string) map[string]bool {
+	posted := map[string]bool{}
+	for _, m := range uploadedPicture.FindAllStringSubmatch(comments, -1) {
+		if strings.Contains(comments, "<!-- windkraft-picture:"+m[1]+" -->") {
+			posted[m[1]] = true
+		}
+	}
+	return posted
+}
+
 func (p publisher) attachPictures(ctx context.Context, ws *workspace.Workspace, pr publicationPR) string {
 	const omitted = " Pictures omitted because their content or publication could not be verified."
 	if len(p.input.Attachments) == 0 {
@@ -89,11 +104,16 @@ func (p publisher) attachPictures(ctx context.Context, ws *workspace.Workspace, 
 		return omitted
 	}
 	defer func() { _ = os.RemoveAll(staging) }()
-	var body, args, markers []string
+	var body, args, digests []string
+	seen := postedPictures(comments)
 	for _, picture := range p.input.Attachments {
 		marker := "<!-- windkraft-picture:" + picture.SHA256 + " -->"
-		if strings.Contains(comments, marker) {
+		if seen[picture.SHA256] {
 			continue
+		}
+		seen[picture.SHA256] = true
+		if strings.ContainsAny(picture.Caption, "[]") {
+			return omitted
 		}
 		name, ok := copyPicture(root, staging, picture)
 		if !ok {
@@ -103,23 +123,23 @@ func (p publisher) attachPictures(ctx context.Context, ws *workspace.Workspace, 
 			body = append(body, "Replaces the earlier "+picture.Name+".")
 		}
 		body = append(body, picture.Caption+" "+marker)
-		args = append(args, "--attach", name+"#"+picture.Caption)
-		markers = append(markers, marker)
+		args = append(args, "--attach", name+"#"+picture.Caption+" ("+picture.SHA256+")")
+		digests = append(digests, picture.SHA256)
 	}
 	if len(args) == 0 {
 		return " Pictures already posted."
 	}
 	args = append([]string{"pr", "comment", pr.URL, "--body", strings.Join(body, "\n")}, args...)
-	if _, err := p.github(ctx, true, args...); err != nil {
-		// A failed upload may still have posted a comment. Never repeat it blindly.
-		current, ok := p.pictureComments(ctx)
-		if !ok {
+	// A failed upload may still have posted the comment and some images.
+	_, _ = p.github(ctx, true, args...)
+	current, ok := p.pictureComments(ctx)
+	if !ok {
+		return omitted
+	}
+	posted := postedPictures(current)
+	for _, digest := range digests {
+		if !posted[digest] {
 			return omitted
-		}
-		for _, marker := range markers {
-			if !strings.Contains(current, marker) {
-				return omitted
-			}
 		}
 	}
 	return " Posted the inspected pictures."

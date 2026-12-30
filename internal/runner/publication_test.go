@@ -201,11 +201,16 @@ func TestPublicationPicturesRequireInspectedBytesAndAvoidDuplicates(t *testing.T
 		case slices.Equal(args, []string{"api", "repos/example/shop/pulls?state=open&head=example%3Afix%2Fexample"}):
 			raw, err := json.Marshal([]publicationPR{pr})
 			return checks.Output{Stdout: string(raw)}, err
-		case len(args) == 7 && args[1] == "comment" && args[2] == pr.URL && args[5] == "--attach":
-			if body != "" || !strings.HasSuffix(args[6], "view.png#Test data") {
-				t.Fatal("unexpected picture upload")
+		case len(args) >= 7 && args[1] == "comment" && args[2] == pr.URL && args[5] == "--attach":
+			if body == "" {
+				if len(args) != 9 || !strings.Contains(args[6], "view.png#Test data") || !strings.Contains(args[8], "other.png#Second") {
+					t.Fatal("unexpected picture batch")
+				}
+			} else if len(args) != 7 || !strings.Contains(args[6], "other.png#Second") {
+				t.Fatal("retried the successful attachment")
 			}
-			body = args[4]
+			_, alt, _ := strings.Cut(args[6], "#")
+			body += args[4] + "\n![" + alt + "](https://github.com/user-attachments/assets/test-1)\n"
 			return checks.Output{ExitCode: 1}, nil
 		default:
 			t.Fatalf("unexpected call %q", args)
@@ -220,6 +225,20 @@ func TestPublicationPicturesRequireInspectedBytesAndAvoidDuplicates(t *testing.T
 	}
 	if err := os.WriteFile(file, png, 0o600); err != nil {
 		t.Fatal(err)
+	}
+	duplicate := pic
+	duplicate.Name = "copy.png"
+	if err := os.WriteFile(filepath.Join(dir, duplicate.Name), png, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	second := append([]byte(string(png)), 1)
+	if err := os.WriteFile(filepath.Join(dir, "other.png"), second, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	other := wire.PublicationPicture{Name: "other.png", Caption: "Second", SHA256: fmt.Sprintf("%x", sha256.Sum256(second))}
+	p.input.Attachments = append(p.input.Attachments, duplicate, other)
+	if note := p.attachPictures(t.Context(), ws, pr); !strings.Contains(note, "omitted") || !strings.Contains(body, other.SHA256) {
+		t.Fatal("partial upload counted as complete")
 	}
 	if note := p.attachPictures(t.Context(), ws, pr); !strings.Contains(note, "Posted") || !strings.Contains(body, pic.SHA256) {
 		t.Fatal("lost the published comment")
