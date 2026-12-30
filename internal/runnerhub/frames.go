@@ -291,6 +291,7 @@ func clampUsage(u *wire.Usage) {
 	if len(u.Events) > usage.MaxEvents {
 		u.Events = u.Events[:usage.MaxEvents]
 	}
+	u.CleanText()
 }
 
 // normalizeCheckFinished makes a check_finished frame fit what the engine

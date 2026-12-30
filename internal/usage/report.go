@@ -2,7 +2,14 @@
 
 package usage
 
-import "sort"
+import (
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
 
 // Limits of a report. The runner stays inside them; the server enforces them
 // again on what it reads.
@@ -55,6 +62,30 @@ func (r *Report) Add(e Event) {
 		r.Models = append(r.Models, "")
 		copy(r.Models[i+1:], r.Models[i:])
 		r.Models[i] = e.Model
+	}
+}
+
+// CleanText removes text PostgreSQL cannot store without losing token sums.
+func (r *Report) CleanText() {
+	r.Models = slices.DeleteFunc(r.Models, invalidText)
+	for i := range r.Events {
+		r.Events[i].cleanText()
+	}
+}
+
+func invalidText(s string) bool {
+	return strings.IndexByte(s, 0) >= 0 || !utf8.ValidString(s)
+}
+
+func (e *Event) cleanText() {
+	if invalidText(e.RequestID) {
+		// Keep repeated exports distinguishable from other requests.
+		e.RequestID = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(e.RequestID)))
+	}
+	for _, field := range []*string{&e.Model, &e.QuerySource, &e.Speed} {
+		if invalidText(*field) {
+			*field = ""
+		}
 	}
 }
 

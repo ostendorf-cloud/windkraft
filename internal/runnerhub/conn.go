@@ -1099,7 +1099,9 @@ func (c *conn) recordUsage(ctx context.Context, f *wire.Finished) error {
 	}
 	h := c.h
 	err := h.usage.RecordRun(ctx, f.RunID, *f.Usage)
-	switch {
+	switch pg := db.DataOrConstraintError(err); {
+	case pg != nil:
+		h.log.WarnContext(ctx, "the database refused the usage of a run", "run_id", f.RunID, "runner_id", c.runnerID, "sqlstate", pg.Code)
 	case errors.Is(err, usagestore.ErrInvalid):
 		h.log.WarnContext(ctx, "dropped the usage of a run: the report is not valid", "run_id", f.RunID, "runner_id", c.runnerID)
 	case err != nil:

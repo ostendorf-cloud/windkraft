@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
@@ -236,11 +237,63 @@ func TestExpireUsageDeletesOldRequestsAndKeepsTheSums(t *testing.T) {
 	}
 }
 
+func TestFinishedWithUnstorableUsage(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		constraint string
+	}{
+		{"clean text", ""},
+		{"data error", "CHECK (usage_requests IS NULL OR 1 / (usage_requests - 2) > 0)"},
+		{"constraint violation", "CHECK (usage_requests IS NULL)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnvWith(t, 0, func(o *runnerhub.Options) {
+				o.Reports = engine.NewService(engine.Options{Pool: o.Pool, Bus: o.Bus, Logger: o.Logger}).Reports()
+			})
+			c, _ := e.connect(wire.Hello{Version: "1"})
+			if tc.constraint != "" {
+				e.exec("ALTER TABLE runs ADD CONSTRAINT unavailable " + tc.constraint)
+			}
+			s := e.seedRun(e.runnerID, "running")
+			u := usageReport(e.clock.Now())
+			u.Models[0] = "bad\x00model"
+			u.Events[0].RequestID = "req\x001"
+			u.Events[0].Model = u.Models[0]
+			u.Events[0].QuerySource = "bad\x00source"
+			u.Events[0].Speed = "bad\x00speed"
+			for _, id := range []uuid.UUID{s.RunID, e.seedRun(e.runnerID, "running").RunID} {
+				frame := wire.Finished{Type: wire.TypeFinished, RunID: id}
+				if id == s.RunID {
+					frame.Usage = u
+				}
+				c.sendJSON(frame)
+				if ack := expect[*wire.FinishedAck](c); ack.RunID != id {
+					t.Fatalf("ack for %v, want %v", ack.RunID, id)
+				}
+			}
+			r := e.sessionRun(s)
+			if r.EndedAt == nil {
+				t.Fatal("run still open")
+			}
+			if tc.constraint != "" {
+				if r.Usage != nil || e.usageRows(s.RunID) != 0 {
+					t.Fatal("partial usage stored")
+				}
+				return
+			}
+			if r.WeightedTokens == nil || *r.WeightedTokens != 365 || r.Usage == nil || strings.Join(r.Usage.Models, ",") != "claude-opus-5-5" || e.usageRows(s.RunID) != 2 {
+				t.Fatalf("usage after cleaning: %+v", r.Usage)
+			}
+		})
+	}
+}
+
 func TestFinishedRetriesUsageBeforeAcknowledging(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	s := e.seedRun(e.runnerID, "running")
-	e.exec("ALTER TABLE runs ADD CONSTRAINT unavailable CHECK (usage_requests IS NULL)")
+	e.exec("ALTER TABLE usage_events RENAME TO unavailable")
 	c, _ := e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
 	frame := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, Usage: usageReport(e.clock.Now()), StoppedByTokenLimit: true}
@@ -251,7 +304,7 @@ func TestFinishedRetriesUsageBeforeAcknowledging(t *testing.T) {
 		t.Fatal("finished before storing usage")
 	default:
 	}
-	e.exec("ALTER TABLE runs DROP CONSTRAINT unavailable")
+	e.exec("ALTER TABLE unavailable RENAME TO usage_events")
 	c, _ = e.connect(wire.Hello{Version: "1"})
 	recv(t, e.reports.hellos, "hello")
 	finish(t, e, c, frame)

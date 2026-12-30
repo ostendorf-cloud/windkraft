@@ -347,8 +347,7 @@ type failure struct {
 // as failed in a new transaction, see refusedByDatabase.
 func (r *ReportsHandler) RunFinished(ctx context.Context, runID uuid.UUID, fin RunFinished) error {
 	err := r.runFinished(ctx, runID, fin, nil)
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23")) {
+	if pg := db.DataOrConstraintError(err); pg != nil {
 		// Without pg.Detail and pg.Message: they can quote the result.
 		r.s.logger.WarnContext(ctx, "the result of a run could not be stored", "run_id", runID, "sqlstate", pg.Code,
 			"constraint", pg.ConstraintName, "table", pg.TableName, "column", pg.ColumnName)
