@@ -101,7 +101,7 @@ func (t *tick) freeSlots() int {
 	n := 0
 	for _, r := range t.runners {
 		for _, c := range r.capacities {
-			if c.account != "" && t.free(r, c) && slices.Contains(anyProvider, c.agentType) && t.reasonFor(p, c) == "" {
+			if c.account != "" && t.free(r, c) && slices.Contains(anyProvider, c.agentType) && t.reasonFor(p, c, "") == "" {
 				n += c.slots - c.busy
 			}
 		}

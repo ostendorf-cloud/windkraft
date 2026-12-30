@@ -990,12 +990,12 @@ func (t *tick) writerFamilies(ctx context.Context, q *sqlcgen.Queries, taskID uu
 	return out, nil
 }
 
-// reasonFor returns why the account on a runner cannot take a run now, or the
+// reasonFor returns why the account on a runner cannot take a run of the model now, or the
 // empty reason.
-func (t *tick) reasonFor(p *placement, c *capacityState) Reason {
+func (t *tick) reasonFor(p *placement, c *capacityState, model string) Reason {
 	cand := Candidate{
 		HasBudget: t.hasBudget[c.account], BudgetSpent: t.budgetSpent(c.account), ProjectPrivate: p.private,
-		Independent: p.independent, FamilyRule: t.independentFamily, WriterFamilies: p.writers, Now: t.now,
+		Independent: p.independent, FamilyRule: t.independentFamily, WriterFamilies: p.writers, Model: model, Now: t.now,
 		SignInState: c.signIn.state, SignInKind: c.signIn.kind,
 	}
 	if a, ok := t.accounts[c.account]; ok {
@@ -1016,7 +1016,7 @@ func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 	for _, r := range runners {
 		for _, ref := range p.refs {
 			for _, c := range r.capacities {
-				if c.account == "" || c.agentType != ref.agentType || !ref.takes(c.account) || !t.reaches(r, c) || r.refusedProjects[p.project] || t.reasonFor(p, c) != "" {
+				if c.account == "" || c.agentType != ref.agentType || !ref.takes(c.account) || !t.reaches(r, c) || r.refusedProjects[p.project] || t.reasonFor(p, c, ref.model) != "" {
 					continue
 				}
 				resumes := p.session.continues(r, c, ref)
@@ -1028,7 +1028,7 @@ func (t *tick) optionsOn(p *placement, runners []*runnerState) []option {
 					continue
 				}
 				quota := -1
-				if q := t.accounts[c.account].Quota(t.now); q != nil {
+				if q := t.accounts[c.account].Quota(t.now, ref.model); q != nil {
 					quota = *q
 				}
 				out = append(out, option{r: r, c: c, resumes: resumes, model: ref.model, thinking: ref.thinking, rank: ref.rank, agentType: ref.agentType, account: c.account, quota: quota})
@@ -1092,7 +1092,7 @@ func (t *tick) shouldMove(p *placement, bound *runnerState) bool {
 				moves = true
 				continue
 			}
-			reason := t.reasonFor(p, c)
+			reason := t.reasonFor(p, c, ref.model)
 			if reason == "" {
 				return false // An account can take the run: the task waits for a slot.
 			}
@@ -1113,7 +1113,7 @@ func (t *tick) full(p *placement, r *runnerState) bool {
 	may := false
 	for _, ref := range p.refs {
 		for _, c := range r.capacities {
-			if c.account == "" || c.agentType != ref.agentType || !ref.takes(c.account) || !t.reaches(r, c) || t.reasonFor(p, c) != "" {
+			if c.account == "" || c.agentType != ref.agentType || !ref.takes(c.account) || !t.reaches(r, c) || t.reasonFor(p, c, ref.model) != "" {
 				continue
 			}
 			if c.slots-c.busy > 0 {

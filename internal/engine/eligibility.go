@@ -4,7 +4,10 @@ package engine
 
 import (
 	"slices"
+	"strings"
 	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/provider"
 )
 
 // QuotaMaxAge is how long a quota reading of an account counts. An older
@@ -65,14 +68,28 @@ type LimitReading struct {
 	ObservedAt time.Time
 }
 
-// Quota returns the lowest share left among the limits of the account that count, else nil. A
-// limit counts when it has a value, is not older than QuotaMaxAge and has not reset since it was
-// read. Every window limits a run, so the lowest one decides. A window without a value is
-// unknown and does not count as zero.
-func (a AccountInfo) Quota(now time.Time) *int {
+// otherModels starts the windows Antigravity reports for the models that are not from Google. They
+// have a quota of their own, apart from the windows of the Gemini models.
+const otherModels = "model:Claude and GPT models"
+
+// limits tells whether a window limits a run of the model. An empty model is the default of the
+// program.
+func (a AccountInfo) limits(window, model string) bool {
+	if a.Family != provider.Google {
+		return true
+	}
+	other := strings.HasPrefix(model, "claude-") || strings.HasPrefix(model, "gpt-")
+	return strings.HasPrefix(window, otherModels) == other
+}
+
+// Quota returns the lowest share left among the limits of the account that count for the model,
+// else nil. A limit counts when it has a value, is not older than QuotaMaxAge and has not reset
+// since it was read. Every window that covers the model limits a run, so the lowest one decides. A
+// window without a value is unknown and does not count as zero.
+func (a AccountInfo) Quota(now time.Time, model string) *int {
 	var lowest *int
 	for _, l := range a.Limits {
-		if l.LeftPercent == nil || now.Sub(l.ObservedAt) > QuotaMaxAge || (l.ResetsAt != nil && !l.ResetsAt.After(now)) {
+		if !a.limits(l.Window, model) || l.LeftPercent == nil || now.Sub(l.ObservedAt) > QuotaMaxAge || (l.ResetsAt != nil && !l.ResetsAt.After(now)) {
 			continue
 		}
 		if lowest == nil || *l.LeftPercent < *lowest {
@@ -105,7 +122,9 @@ type Candidate struct {
 	FamilyRule bool
 	// WriterFamilies are the families that wrote on the task in steps that are not independent.
 	WriterFamilies []string
-	Now            time.Time
+	// Model is the model the choice names, empty for the default of the program.
+	Model string
+	Now   time.Time
 }
 
 // Eligible returns the first reason that stops the account from taking the
@@ -126,7 +145,7 @@ func Eligible(c Candidate) Reason {
 	case c.BudgetSpent:
 		return ReasonBudgetSpent
 	}
-	if q := a.Quota(c.Now); q != nil && *q <= a.ReservePercent {
+	if q := a.Quota(c.Now, c.Model); q != nil && *q <= a.ReservePercent {
 		return ReasonBelowReserve
 	}
 	switch {
