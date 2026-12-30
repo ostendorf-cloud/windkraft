@@ -146,3 +146,8 @@ it('keeps the automatic evidence separate from the translated heading', () => {
     detail: body,
   })
 })
+
+it('leaves the verification reason visible as result text', () => {
+  const result = { kind: 'result', body: 'The setting already exists.', code: 'verified_empty' }
+  expect(systemCommentView(result, () => true)).toEqual({ key: null, detail: null })
+})

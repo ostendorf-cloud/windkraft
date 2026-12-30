@@ -5,6 +5,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -58,9 +59,61 @@ func (w *Workspace) PublicationSubject(ctx context.Context, f *wire.Start, in wi
 	if err != nil || !f.BranchPushed || tip != in.Head || w.isAncestor(ctx, mirror, in.Head, target) {
 		return "", invalid
 	}
-	if !w.isAncestor(ctx, mirror, target, in.Head) {
-		return "", ErrBehind
-	}
 	subject, err := w.gitOutput(ctx, gitQuickTimeout, mirror, "log", "--max-count=1", "--format=%s", in.Head)
+	if err == nil && !w.isAncestor(ctx, mirror, target, in.Head) {
+		err = ErrBehind
+	}
 	return strings.TrimSpace(subject), err
+}
+
+// checkRewrite checks the candidate in the mirror before requesting a lease.
+// The reviewed subjects must survive in order, including for multi-commit work.
+func (w *Workspace) checkRewrite(ctx context.Context, mirror, base, head string, in RebaseInput) error {
+	invalid := errors.New("the rewritten commits do not satisfy the publication rules")
+	rule := in.Rule
+	rule.RequireSignature, rule.RequireSignoff = true, true
+	if err := rule.Validate(); err != nil {
+		return err
+	}
+	if problems, err := w.checkRange(ctx, mirror, base, head, rule); err != nil || len(problems) != 0 {
+		return invalid
+	}
+	if err := w.scanPush(ctx, mirror, head, in.Base, in.Secrets); err != nil {
+		return err
+	}
+	git := func(args ...string) (string, error) {
+		out, err := w.gitOutput(ctx, gitQuickTimeout, mirror, args...)
+		return strings.TrimSpace(out), err
+	}
+	before, err := git("log", "--format=%s", base+".."+in.Head)
+	if err != nil || before == "" {
+		return invalid
+	}
+	after, err := git("log", "--format=%s", base+".."+head)
+	if err != nil || after != before {
+		return invalid
+	}
+	name, err := git("config", "--get", "user.name")
+	if err != nil || name == "" {
+		return invalid
+	}
+	email, err := git("config", "--get", "user.email")
+	if err != nil || email == "" {
+		return invalid
+	}
+	user := name + " <" + email + ">"
+	raw, err := git("log", "--format=%cn <%ce>%x1f%(trailers:key=Signed-off-by,valueonly,separator=%x1f)%x1e", base+".."+head)
+	if err != nil || raw == "" {
+		return invalid
+	}
+	for _, rec := range strings.Split(raw, "\x1e") {
+		if strings.TrimSpace(rec) == "" {
+			continue
+		}
+		fields := strings.Split(strings.TrimSpace(rec), "\x1f")
+		if fields[0] != user || !slices.Contains(fields[1:], user) {
+			return invalid
+		}
+	}
+	return nil
 }

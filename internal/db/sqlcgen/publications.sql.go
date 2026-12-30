@@ -12,7 +12,7 @@ import (
 const approvePublication = `-- name: ApprovePublication :exec
 
 INSERT INTO task_publications (task_id, evidence) VALUES ($1, $2)
-ON CONFLICT (task_id) DO UPDATE SET evidence = excluded.evidence, approved_at = now()
+ON CONFLICT (task_id) DO UPDATE SET evidence = excluded.evidence, approved_at = now(), updated_at = now()
 `
 
 type ApprovePublicationParams struct {
@@ -24,6 +24,32 @@ type ApprovePublicationParams struct {
 func (q *Queries) ApprovePublication(ctx context.Context, arg ApprovePublicationParams) error {
 	_, err := q.db.Exec(ctx, approvePublication, arg.TaskID, arg.Evidence)
 	return err
+}
+
+const publicationCurrent = `-- name: PublicationCurrent :one
+SELECT EXISTS (
+    SELECT 1 FROM runs r
+    JOIN sessions s ON s.id = r.session_id
+    JOIN task_publications p ON p.task_id = s.task_id
+    WHERE r.id = $1 AND s.task_id = $2 AND s.agent_type = 'runner'
+    AND s.step_key = 'open_pr' AND NOT s.ended
+    AND NOT EXISTS (
+        SELECT 1 FROM comments c WHERE c.task_id = s.task_id
+        AND c.user_id IS NOT NULL AND NOT c.by_orchestrator AND c.updated_at > r.created_at
+    )
+)
+`
+
+type PublicationCurrentParams struct {
+	RunID  uuid.UUID
+	TaskID *uuid.UUID
+}
+
+func (q *Queries) PublicationCurrent(ctx context.Context, arg PublicationCurrentParams) (bool, error) {
+	row := q.db.QueryRow(ctx, publicationCurrent, arg.RunID, arg.TaskID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const publicationDirections = `-- name: PublicationDirections :many
@@ -76,7 +102,7 @@ func (q *Queries) Publishing(ctx context.Context, runnerID uuid.UUID) (bool, err
 }
 
 const savePublicationEvidence = `-- name: SavePublicationEvidence :exec
-UPDATE task_publications SET evidence = $2 WHERE task_id = $1
+UPDATE task_publications SET evidence = $2, updated_at = now() WHERE task_id = $1
 `
 
 type SavePublicationEvidenceParams struct {

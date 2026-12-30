@@ -25,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
@@ -1333,4 +1334,48 @@ func TestVerifiedEmptyTask(t *testing.T) {
 		}
 	}
 	t.Fatal("missing verification reason")
+}
+
+func TestRunnerPublishesReviewedWork(t *testing.T) {
+	for _, assist := range []bool{false, true} {
+		t.Run(fmt.Sprintf("titleHelp=%t", assist), func(t *testing.T) {
+			w := newWorldWithClock(t, 2, gen.Claude, nil, func(w *world) {
+				other := w.ghExec
+				var pr string
+				w.ghExec = func(ctx context.Context, name string, args ...string) (checks.Output, error) {
+					if name == "gh" && slices.Equal(args, []string{"api", "repos/example/shop/pulls?state=open&head=example%3Afeat%2Fsome-change"}) {
+						if pr == "" {
+							return checks.Output{Stdout: "[]"}, nil
+						}
+						return checks.Output{Stdout: pr}, nil
+					}
+					if name == "gh" && len(args) == 12 && args[1] == "create" {
+						head := strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "refs/heads/feat/some-change"))
+						if assist && args[9] != "feat: add pagination" || pr != "" || strings.Contains(args[11], "private") || !strings.Contains(args[11], "Passed") {
+							return checks.Output{ExitCode: 1}, nil
+						}
+						pr = fmt.Sprintf(`[{"html_url":%q,"number":7,"state":"open","title":%q,"body":%q,"head":{"ref":"feat/some-change","sha":%q,"repo":{"full_name":"example/shop"}},"base":{"ref":"main","repo":{"full_name":"example/shop"}}}]`, pullRequest, args[9], args[11], head)
+						return checks.Output{Stdout: pullRequest}, nil
+					}
+					return other(ctx, name, args...)
+				}
+			})
+			plan := strings.Replace(namedPlanResult, "Add the cursor.", `Add the cursor.\nPR settings: {\"labels\":[],\"draft\":false}`, 1)
+			public := fmt.Sprintf(`PR public: {"summary":"Added pagination","why":"Large lists","tests":"Passed","needsTitle":%t}`, assist)
+			entries := []agentEntry{ok(result("no_questions", "Clear.")), ok(plan), ok(result("implemented", "private\n"+public)), ok(result("approved", "PR verified")), ok(result("approved", "private"))}
+			if assist {
+				entries = append(entries, ok(result("prepared", "feat: add pagination")))
+			}
+			w.script(entries...)
+			task := w.newTask("Add pagination")
+			w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve"})
+			got := w.waitState(task.Id, "done")
+			if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || w.starts() != len(entries) {
+				t.Fatalf("unexpected number of starts for publication, got %d starts", w.starts())
+			}
+			if assist && !strings.Contains(w.brief(6), "only a compliant public pull request title") {
+				t.Fatal("the helper got the full publication job")
+			}
+		})
+	}
 }

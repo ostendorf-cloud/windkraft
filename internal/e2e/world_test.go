@@ -174,6 +174,7 @@ type world struct {
 
 	agentDir   string
 	ghDir      string
+	ghExec     checks.Exec
 	bare       string
 	workDir    string
 	runnerHome string
@@ -213,7 +214,7 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 	return newWorldWithClock(t, slots, program, nil)
 }
 
-func newWorldWithClock(t *testing.T, slots int, program gen.AgentType, shared *clock) *world {
+func newWorldWithClock(t *testing.T, slots int, program gen.AgentType, shared *clock, configure ...func(*world)) *world {
 	t.Helper()
 	w := &world{t: t, program: program, logs: &syncBuffer{}, clock: &clock{t: time.Now().UTC()}, settle: 300 * time.Millisecond}
 	if shared != nil {
@@ -235,6 +236,10 @@ func newWorldWithClock(t *testing.T, slots int, program gen.AgentType, shared *c
 
 	// The fake gh sets the git configuration first, the local remote overrides it.
 	w.ghDir = testutil.FakeGH(t, ghScript(openPR(), openPR(), openPR(), mergedPR()), false)
+	w.ghExec = checks.OSExec(t.TempDir())
+	for _, setup := range configure {
+		setup(w)
+	}
 	w.bare = testutil.GitRemote(t, "example", "shop")
 	w.agentDir = t.TempDir()
 	t.Setenv("FAKE_AGENT_DIR", w.agentDir)
@@ -471,7 +476,7 @@ func (w *world) startWithAdapter(token string, a agent.Adapter) {
 		// The login of gh of the host never enters a test.
 		GitHubToken: func(context.Context) (string, error) { return ghLogin, nil },
 		Checker: &checks.Checker{
-			Exec: checks.OSExec(w.t.TempDir()),
+			Exec: w.ghExec,
 			Opts: checks.Options{Poll: 20 * time.Millisecond, NoChecksGrace: 50 * time.Millisecond, MaxErrors: 3},
 		},
 		Logger: w.logger, Now: w.clock.Now,

@@ -537,3 +537,27 @@ func TestRebaseBranchPushThatFailedButArrivedCounts(t *testing.T) {
 		t.Errorf("the remote is at %s, the rebase answered %s", got, head)
 	}
 }
+
+func TestPublicationChecksRewriteBeforePush(t *testing.T) {
+	t.Parallel()
+	r := newRebaseRig(t)
+	r.moveBase("base.txt", "base\n")
+	var asked string
+	in := workspace.RebaseInput{TaskID: r.taskID, RepositoryURL: repoURL, Branch: branchOf(7), Base: "main", Head: r.head, Authorize: func(_ context.Context, tip string) error {
+		asked = tip
+		if got := r.rev(r.remote, branchOf(7)); got != r.head {
+			t.Fatal("pushed before confirmation")
+		}
+		return nil
+	}}
+	in.Rule.BlockedPaths = []string{"feature.txt"}
+	if _, err := r.ws.RebaseBranch(t.Context(), in); err == nil || asked != "" {
+		t.Fatal("blocked path reached confirmation")
+	}
+	in.Rule.BlockedPaths = []string{}
+	head, err := r.ws.RebaseBranch(t.Context(), in)
+	if err != nil || head == r.head || asked != head || head != r.rev(r.remote, branchOf(7)) {
+		t.Fatalf("tip %s confirmation %s error %v", head, asked, err)
+	}
+	r.wantSigned()
+}

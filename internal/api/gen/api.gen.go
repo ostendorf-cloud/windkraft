@@ -2305,14 +2305,17 @@ func (e RunnerCleanupFinishedType) Valid() bool {
 
 // Defines values for RunnerConfirmEffect.
 const (
-	RunnerConfirmEffectMerge RunnerConfirmEffect = "merge"
-	RunnerConfirmEffectPush  RunnerConfirmEffect = "push"
+	RunnerConfirmEffectMerge   RunnerConfirmEffect = "merge"
+	RunnerConfirmEffectPublish RunnerConfirmEffect = "publish"
+	RunnerConfirmEffectPush    RunnerConfirmEffect = "push"
 )
 
 // Valid indicates whether the value is a known member of the RunnerConfirmEffect enum.
 func (e RunnerConfirmEffect) Valid() bool {
 	switch e {
 	case RunnerConfirmEffectMerge:
+		return true
+	case RunnerConfirmEffectPublish:
 		return true
 	case RunnerConfirmEffectPush:
 		return true
@@ -2338,12 +2341,15 @@ func (e RunnerConfirmType) Valid() bool {
 
 // Defines values for RunnerConfirm0Effect.
 const (
-	RunnerConfirm0EffectPush RunnerConfirm0Effect = "push"
+	RunnerConfirm0EffectPublish RunnerConfirm0Effect = "publish"
+	RunnerConfirm0EffectPush    RunnerConfirm0Effect = "push"
 )
 
 // Valid indicates whether the value is a known member of the RunnerConfirm0Effect enum.
 func (e RunnerConfirm0Effect) Valid() bool {
 	switch e {
+	case RunnerConfirm0EffectPublish:
+		return true
 	case RunnerConfirm0EffectPush:
 		return true
 	default:
@@ -2900,6 +2906,33 @@ const (
 func (e RunnerSignInStatusType) Valid() bool {
 	switch e {
 	case SignInStatus:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerStartAgentType.
+const (
+	StartAntigravity RunnerStartAgentType = "antigravity"
+	StartClaude      RunnerStartAgentType = "claude"
+	StartCodex       RunnerStartAgentType = "codex"
+	StartOpencode    RunnerStartAgentType = "opencode"
+	StartRunner      RunnerStartAgentType = "runner"
+)
+
+// Valid indicates whether the value is a known member of the RunnerStartAgentType enum.
+func (e RunnerStartAgentType) Valid() bool {
+	switch e {
+	case StartAntigravity:
+		return true
+	case StartClaude:
+		return true
+	case StartCodex:
+		return true
+	case StartOpencode:
+		return true
+	case StartRunner:
 		return true
 	default:
 		return false
@@ -7796,12 +7829,12 @@ type RunnerCleanupFinished struct {
 // RunnerCleanupFinishedType defines model for RunnerCleanupFinished.Type.
 type RunnerCleanupFinishedType string
 
-// RunnerConfirm The runner asks whether it is still responsible before it changes something outside: a push or a merge. It does not push or merge without the answer `ok`, and waits at most 30 seconds.
+// RunnerConfirm The runner asks whether it is still responsible before it changes something outside: a push, a pull request write or a merge. It does not act without the answer `ok`, and waits at most 30 seconds.
 type RunnerConfirm struct {
-	// Branch Required for push.
+	// Branch Required for push and publish.
 	Branch *string `json:"branch,omitempty"`
 
-	// Commit The full commit ID the run intends to push.
+	// Commit The full commit ID the run intends to push or publish.
 	//
 	// Example: 0123456789abcdef0123456789abcdef01234567
 	Commit    *string             `json:"commit,omitempty"`
@@ -7809,7 +7842,7 @@ type RunnerConfirm struct {
 	Effect    RunnerConfirmEffect `json:"effect"`
 	Lease     int64               `json:"lease"`
 
-	// RunId Required for push.
+	// RunId Required for push and publish.
 	RunId  *openapi_types.UUID `json:"run_id,omitempty"`
 	TaskId openapi_types.UUID  `json:"task_id"`
 	Type   RunnerConfirmType   `json:"type"`
@@ -7855,6 +7888,9 @@ type RunnerConfirmedType string
 
 // RunnerFinished defines model for RunnerFinished.
 type RunnerFinished struct {
+	// CheckedHead The exact commit the runner inspected before delivery.
+	CheckedHead *string `json:"checked_head,omitempty"`
+
 	// Context The size of the brief, the loaded plugins and the names of the used skills. Absent when all are unknown. An older runner does not send it, an older server ignores it. The server stores a value outside its limits as unknown.
 	Context *RunContext `json:"context,omitempty"`
 
@@ -7945,6 +7981,7 @@ type RunnerHello struct {
 	// program, each with a login directory of its own. `repositories`: it reports its list of repositories
 	// in `allowed_repositories`. `checked_cleanup`: it understands `keep_unpushed` of `RunnerCleanup`.
 	// `pre_review`: it compares task and target tips before a judging step.
+	// `publication_v1`: it can run Open PR without an agent and confirm each GitHub write.
 	Features *[]string `json:"features,omitempty"`
 	Problems []string  `json:"problems"`
 
@@ -8420,10 +8457,8 @@ type RunnerStart struct {
 	// Account The provider account the run uses.
 	Account string `json:"account"`
 
-	// AgentType The agent program a runner starts.
-	//
-	// Example: claude
-	AgentType AgentType `json:"agent_type"`
+	// AgentType The value runner is reserved for Open PR on connections with publication_v1. It selects no account or model.
+	AgentType RunnerStartAgentType `json:"agent_type"`
 
 	// Branch The branch of the task. The runner checks it out and deletes it with the workspace.
 	Branch *string `json:"branch,omitempty"`
@@ -8431,7 +8466,7 @@ type RunnerStart struct {
 	// BranchPushed The task reported a successful push.
 	BranchPushed *bool `json:"branch_pushed,omitempty"`
 
-	// Brief The full text of the brief.
+	// Brief The full text of the brief. For runner publication this holds the reviewed head, diff identity, public material and approved settings as JSON.
 	Brief string `json:"brief"`
 
 	// Cols Example: 200
@@ -8510,6 +8545,9 @@ type RunnerStart struct {
 	TimeoutSeconds  int                 `json:"timeout_seconds"`
 	Type            RunnerStartType     `json:"type"`
 }
+
+// RunnerStartAgentType The value runner is reserved for Open PR on connections with publication_v1. It selects no account or model.
+type RunnerStartAgentType string
 
 // RunnerStartType defines model for RunnerStart.Type.
 type RunnerStartType string

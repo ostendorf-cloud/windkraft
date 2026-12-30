@@ -18,6 +18,9 @@ import (
 )
 
 type publicationEvidence struct {
+	Assisted                   bool
+	Rebases                    int
+	Missing                    string
 	Input                      wire.PublicationInput
 	Reviewed, Secure, Fallback bool
 }
@@ -88,10 +91,18 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 	match := wire.ValidCommit(fin.CheckedHead) && in.Head == fin.CheckedHead && in.Diff != "" && in.Diff == seen.identity && result.Outcome == "approved"
 	switch step.Key {
 	case "implement":
-		var public struct{ Summary, Why, Tests, Reason string }
+		var public struct {
+			Summary, Why, Tests, Reason string
+			GitOnly, NeedsTitle         bool
+		}
+		p.Rebases = 0
+		if p.Missing != "" || p.Assisted {
+			p.Assisted, p.Fallback, p.Missing = false, false, ""
+		}
 		p.Reviewed, p.Secure = false, false
 		*in = wire.PublicationInput{Labels: in.Labels, Draft: in.Draft}
 		if result.Outcome == "implemented" && lastJSON(result.Comment, "PR public: ", &public) && len(public.Summary)+len(public.Why)+len(public.Tests)+len(public.Reason) <= 4000 {
+			in.GitOnly, in.NeedsTitle = public.GitOnly, public.NeedsTitle
 			in.Head, in.Diff = fin.CheckedHead, seen.identity
 			in.Summary, in.Why, in.Tests, in.Reason = public.Summary, public.Why, public.Tests, public.Reason
 		}
@@ -152,6 +163,9 @@ func publicationInput(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task,
 			return in, errSkip
 		}
 	}
+	if p.Rebases >= 2 {
+		in.GitOnly = false
+	}
 	in.URL, in.Linked = url, deref(row.PullRequestUrl)
 	if in.Reason != "" {
 		if row.BranchPushed || row.PushedCommit != nil || row.PullRequestUrl != nil {
@@ -179,28 +193,90 @@ func publicationInput(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task,
 
 func (r *ReportsHandler) finishPublication(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, id uuid.UUID, fin RunFinished, result gen.AgentResult, seen reviewedState) error {
 	cmd := Command{Kind: CmdOutcome, RunID: &id, Outcome: result.Outcome, Comment: result.Comment, DiffIdentity: seen.identity, PullRequestURL: result.PullRequestUrl}
-	if result.Outcome == "opened" {
+	switch result.Outcome {
+	case "opened", "verified_empty":
 		in, err := publicationInput(ctx, tx.q, row, snap, r.s.TaskURL(row.ID))
 		if err != nil && !errors.Is(err, errSkip) {
 			return err
 		}
 		empty := in.Reason != ""
-		if err != nil || in.Head != fin.CheckedHead || seen.identity != in.Diff || empty != (result.PullRequestUrl == nil) || (!empty && seen.commit != in.Head) {
+		if err != nil || empty != (result.Outcome == "verified_empty") || empty && (fin.Pushed == nil || *fin.Pushed || fin.PushedCommit != nil || fin.VerifiedPush != "") || in.Head != fin.CheckedHead || seen.identity != in.Diff || empty != (result.PullRequestUrl == nil) || (!empty && seen.commit != in.Head) {
 			cmd.Outcome, cmd.Comment, cmd.PullRequestURL = "blocked", "The reviewed publication evidence changed.", nil
 		} else if empty {
 			cmd.verifiedEmpty = true
 			cmd.Comment = in.Reason
 		}
-	} else if result.Outcome == "blocked" && strings.HasPrefix(result.Comment, "Agent required: ") {
+	case "rebased":
+		if !wire.ValidCommit(seen.commit) || seen.commit != fin.VerifiedPush || seen.commit != fin.CheckedHead {
+			cmd.Outcome = "blocked"
+			break
+		}
 		p, err := evidence(ctx, tx.q, row.ID)
 		if err != nil {
 			return err
 		}
+		if p.Input.Diff != seen.identity {
+			// Route changed work through the existing approval invalidation.
+			cmd.Outcome = "opened"
+		} else {
+			p.Input.Head = seen.commit
+			p.Rebases++
+			if err := saveEvidence(ctx, tx.q, row.ID, p); err != nil {
+				return err
+			}
+			cmd.Kind = CmdRunNotStarted
+		}
+	case "agent_required":
+		p, err := evidence(ctx, tx.q, row.ID)
+		if err != nil {
+			return err
+		}
+		if p.Assisted {
+			cmd.Outcome = "blocked"
+			break
+		}
 		p.Fallback = true
+		switch result.Comment {
+		case "supply a compliant title.":
+			p.Missing = "title"
+		default:
+			p.Missing = "rebase"
+		}
 		if err := saveEvidence(ctx, tx.q, row.ID, p); err != nil {
 			return err
 		}
 		cmd.Kind = CmdRunNotStarted
 	}
 	return r.move(ctx, tx, row, snap, steps, cmd)
+}
+
+// resumePublication accepts only the part the runner requested. An agent
+// cannot supply new labels, public prose, approvals or a no-change result.
+func (r *ReportsHandler) resumePublication(ctx context.Context, tx *Tx, row sqlcgen.Task, snap Task, steps []gen.Step, id uuid.UUID, fin RunFinished, result gen.AgentResult, seen reviewedState) error {
+	p, err := evidence(ctx, tx.q, row.ID)
+	if err != nil {
+		return err
+	}
+	cmd := Command{Kind: CmdOutcome, RunID: &id, Outcome: "blocked", Comment: "The preparation did not preserve the reviewed branch.", DiffIdentity: seen.identity}
+	if p.Input.Diff != seen.identity {
+		cmd.Outcome = "opened"
+		return r.move(ctx, tx, row, snap, steps, cmd)
+	}
+	if !wire.ValidCommit(seen.commit) || seen.commit != fin.CheckedHead {
+		return r.move(ctx, tx, row, snap, steps, cmd)
+	}
+	if p.Missing == "title" {
+		title := strings.TrimSpace(result.Comment)
+		if seen.commit != p.Input.Head || title == "" || len(title) > 72 || strings.ContainsAny(title, "\r\n") {
+			return r.move(ctx, tx, row, snap, steps, cmd)
+		}
+		p.Input.Title = title
+	} else {
+		p.Input.Head = seen.commit
+	}
+	p.Missing, p.Fallback, p.Assisted = "", false, true
+	if err := saveEvidence(ctx, tx.q, row.ID, p); err != nil {
+		return err
+	}
+	return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunNotStarted, RunID: &id})
 }

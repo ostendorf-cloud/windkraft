@@ -564,7 +564,25 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 		}
 
 		result, perr := ParseResult(*fin.Result)
-		if perr == nil {
+		if perr == nil && step.Key == "open_pr" && publicationStep(steps) && run.AgentType != wire.Publication && result.Outcome == "opened" && result.PullRequestUrl == nil {
+			v, err := workflow.ByRevision(ctx, q, *row.WorkflowRevisionID)
+			if err != nil {
+				return err
+			}
+			if v.Builtin != nil {
+				perr = &errInvalidResult{"An agent must return the URL of the opened pull request."}
+			}
+		}
+		internalOutcome := run.AgentType == wire.Publication && step.Key == "open_pr" && publicationStep(steps) && slices.Contains([]string{"verified_empty", "agent_required", "rebased"}, result.Outcome) && result.PullRequestUrl == nil
+		assisted := false
+		if perr == nil && result.Outcome == "prepared" && step.Key == "open_pr" && publicationStep(steps) && run.AgentType != wire.Publication {
+			p, err := evidence(ctx, q, row.ID)
+			if err != nil {
+				return err
+			}
+			assisted = p.Missing != "" && p.Fallback && !p.Assisted && p.Secure && result.PullRequestUrl == nil && result.Branch == nil
+		}
+		if perr == nil && !internalOutcome && !assisted {
 			perr = checkResult(result, step, row, q, ctx)
 		}
 		if perr == nil {
@@ -614,6 +632,9 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 			seen.commit = ""
 		}
 		if publicationStep(steps) {
+			if assisted {
+				return r.resumePublication(ctx, tx, row, snap, steps, runID, fin, result, seen)
+			}
 			if run.AgentType == wire.Publication {
 				return r.finishPublication(ctx, tx, row, snap, steps, runID, fin, result, seen)
 			}
@@ -947,6 +968,13 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 			return "the run of the task is not live on this runner", nil
 		}
 		if effect == wire.EffectPublish {
+			current, err := q.PublicationCurrent(ctx, sqlcgen.PublicationCurrentParams{RunID: *task.CurrentRunID, TaskID: &taskID})
+			if err != nil {
+				return "", err
+			}
+			if !current || task.PushConfirmedCommit != nil {
+				return "publication is no longer current", nil
+			}
 			if deref(task.StepKey) != "open_pr" || deref(task.PushedCommit) != intent.Commit {
 				return "the reviewed commit changed", nil
 			}

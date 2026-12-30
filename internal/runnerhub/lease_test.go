@@ -297,3 +297,15 @@ func TestTokenWarningRejectsStaleLeaseAndKeepsFirstCrossing(t *testing.T) {
 		t.Fatalf("missing first warning: %+v", got)
 	}
 }
+
+func TestPublicationRequiresAnExactCommit(t *testing.T) {
+	id := uuid.New()
+	ask := wire.Confirm{Type: wire.TypeConfirm, ConfirmID: uuid.New(), TaskID: uuid.New(), Lease: 1, Effect: wire.EffectPublish, RunID: &id, Branch: "fix/test"}
+	if ask.Validate() == nil {
+		t.Fatal("confirmed publication without a tip")
+	}
+	ask.Commit = strings.Repeat("a", 40)
+	if err := ask.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}

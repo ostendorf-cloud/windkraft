@@ -1638,7 +1638,7 @@ func (d *decision) outcome() error {
 
 	key := d.c.Outcome
 	blocked := s.Type == gen.StepTypeAgent && key == workflow.BlockedOutcome
-	if !blocked && !hasOutcome(s, key) {
+	if !blocked && !d.c.verifiedEmpty && !hasOutcome(s, key) {
 		return d.invalid("The step has no outcome " + key)
 	}
 	if d.c.PullRequestURL != nil && !blocked {

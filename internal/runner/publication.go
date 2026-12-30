@@ -162,6 +162,12 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 		}
 		data, _ := json.Marshal(fields)
 		fin.Result = new(string(data))
+		if address != "" {
+			if problem := r.pullRequestProblem(ctx, f.RepositoryURL, fin.Result); problem != "" {
+				r.finishWithoutResult(parent, u, wire.Finished{Error: &problem})
+				return
+			}
+		}
 		u.finish(fin)
 	}
 	block := func(why string) { finish("blocked", why, "") }
@@ -172,11 +178,12 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 	}
 	ws := r.o.Workspace
 	title, err := ws.PublicationSubject(ctx, f, in)
-	if errors.Is(err, workspace.ErrBehind) {
-		block("Agent required: rebase and run the project checks.")
+	behind := errors.Is(err, workspace.ErrBehind)
+	if behind && !in.GitOnly {
+		finish("agent_required", "rebase and run the project checks.", "")
 		return
 	}
-	if err != nil {
+	if err != nil && !behind {
 		block("The checkout or remote differs from the reviewed work.")
 		return
 	}
@@ -188,7 +195,7 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 	fin.CheckedHead, fin.DiffIdentity, fin.ChangeIdentity = in.Head, &diff, &change
 	repo, _ := wire.ParseRepository(f.RepositoryURL)
 	p := publisher{input: in, start: f, repo: repo, exec: r.o.Checker.Exec, confirm: func(ctx context.Context) error {
-		if _, err := ws.PublicationSubject(ctx, f, in); err != nil {
+		if _, err := ws.PublicationSubject(ctx, f, in); err != nil && (!behind || !errors.Is(err, workspace.ErrBehind)) {
 			return err
 		}
 		return r.confirm(ctx, f.TaskID, f.Lease, wire.EffectPublish, wire.Confirm{RunID: &f.RunID, Branch: f.Branch, Commit: in.Head})
@@ -203,8 +210,11 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 			block("Cannot verify a clean branch without a pull request.")
 			return
 		}
-		finish("opened", in.Reason, "")
+		finish("verified_empty", in.Reason, "")
 		return
+	}
+	if in.Title != "" {
+		title = in.Title
 	}
 	body := fmt.Sprintf("## Summary\n\n%s\n\n%s\n\n## Tests\n\n%s\n\n%s", in.Summary, in.Why, in.Tests, in.URL)
 	text := title + "\n" + body + "\n" + strings.Join(in.Labels, "\n")
@@ -212,12 +222,42 @@ func (r *Runner) publish(parent context.Context, u *run, f *wire.Start) {
 		block("The publication text failed the privacy check.")
 		return
 	}
-	if checks.TitleProblem(title) != "" || len(title) > 72 || title == "" {
-		block("Agent required: supply a compliant title.")
+	if (in.NeedsTitle && in.Title == "") || checks.TitleProblem(title) != "" || len(title) > 72 || title == "" {
+		finish("agent_required", "supply a compliant title.", "")
 		return
 	}
 	if violations, err := ws.CheckPushRule(ctx, f.TaskID, f.Branch, f.DefaultBranch, f.PushRule); err != nil || len(violations) > 0 {
 		block("The reviewed branch failed the project push checks.")
+		return
+	}
+	if behind {
+		if pr.Draft && !in.Draft {
+			if _, err := p.github(ctx, true, "pr", "ready", pr.URL); err != nil {
+				block("Could not mark the draft ready for review.")
+				return
+			}
+		}
+		u.keepMeta(func(m *runMeta) { m.PushState = &pushState{Expected: in.Head} })
+		head, err := ws.RebaseBranch(ctx, workspace.RebaseInput{TaskID: f.TaskID, RepositoryURL: f.RepositoryURL, Branch: f.Branch, Base: f.DefaultBranch, Head: in.Head, Secrets: u.secretSet(), Rule: f.PushRule, Authorize: func(ctx context.Context, tip string) error {
+			return r.authorizePush(ctx, u, f.Branch, tip, in.Head)
+		}})
+		r.settlePush(ctx, u, f.Branch, &fin)
+		if errors.Is(err, workspace.ErrConflict) {
+			finish("agent_required", "classify the rebase conflict and repair only generated files.", "")
+			return
+		}
+		if err != nil || head != fin.VerifiedPush {
+			block("The checked rebase or push was not confirmed.")
+			return
+		}
+		diff, change, err = ws.DiffIdentity(ctx, f.TaskID, f.Branch, f.DefaultBranch)
+		if err != nil {
+			block("Could not verify the rebased change.")
+			return
+		}
+		fin.CheckedHead = head
+		fin.BranchMoved, fin.MovedTipPushed = new(true), new(true)
+		finish("rebased", "Rebased the reviewed branch.", "")
 		return
 	}
 	fin.PushedCommit = &in.Head

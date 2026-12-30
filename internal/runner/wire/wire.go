@@ -543,6 +543,9 @@ const MaxRefusedReason = 2000
 
 // PublicationInput contains only the reviewed text and approved settings.
 type PublicationInput struct {
+	NeedsTitle                  bool
+	Title                       string
+	GitOnly                     bool
 	Head, Diff, URL, Linked     string
 	Summary, Why, Tests, Reason string
 	Labels                      []string

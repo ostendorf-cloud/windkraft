@@ -192,7 +192,7 @@ steps:
     agent:
       timeout_seconds: 10800
       instruction: |
-        A verified read-only result with no task commits may also return implemented. End the comment with one line PR public: {"summary":"what changed","why":"reason","tests":"checks passed"} or PR public: {"reason":"why no change was needed"}. Use only safe public text. Supply this only when all project rules are checked, commit subjects are valid PR titles and no pictures or special publication steps are needed.
+        A verified read-only result with no task commits may also return implemented. End the comment with one line PR public: {"summary":"what changed","why":"reason","tests":"checks passed"} or PR public: {"reason":"why no change was needed"}. Only for public text, checked rules and no pictures. Add "needsTitle":true if the subject is unsuitable. Add "gitOnly":true only if rebase needs no generation, hooks or project checks.
 
         Implement the approved plan on the task branch.
 

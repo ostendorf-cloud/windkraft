@@ -1064,7 +1064,7 @@ function fresh(): State {
         kind: 'result' as const,
         step_key: 'open_pr',
         step_name: 'Open PR',
-        outcome: 'opened',
+        outcome: 'verified_empty',
       },
     ],
     [id(101)]: [

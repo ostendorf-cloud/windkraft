@@ -9,7 +9,6 @@ package runner_test
 import (
 	"context"
 	"fmt"
-	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -356,6 +356,8 @@ func TestPublishReviewedBranch(t *testing.T) {
 							return checks.Output{Stdout: "[]"}, nil
 						}
 						return checks.Output{Stdout: fmt.Sprintf(`[{"html_url":%q,"number":7,"state":"open","title":%q,"body":%q,"draft":%t,"head":{"ref":"windkraft/7","sha":%q,"repo":{"full_name":"example/shop"}},"base":{"ref":"main","repo":{"full_name":"example/shop"}}}]`, address, title, body, draft && ready == 0, head)}, nil
+					case slices.Equal(args, []string{"pr", "view", address, "--json", "title"}):
+						return checks.Output{Stdout: fmt.Sprintf(`{"title":%q}`, title)}, nil
 					case slices.Equal(args, []string{"pr", "ready", address}):
 						ready++
 					case len(args) == 12 && args[1] == "create" && args[11] == body:
