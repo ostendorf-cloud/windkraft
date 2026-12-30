@@ -151,8 +151,11 @@ type Event struct {
 	UsageLimit UsageLimit
 	// CommandStarted is set when the line starts a command of the agent, CommandEnded holds the
 	// ID of one that ended.
-	CommandStarted *OpenCommand
-	CommandEnded   string
+	CommandStarted   *OpenCommand
+	CommandEnded     string
+	CommandBytes     *int64
+	CommandTruncated bool
+	CommandSucceeded bool
 }
 
 // Headless is implemented by an adapter whose agent runs without a terminal:

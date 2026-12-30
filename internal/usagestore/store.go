@@ -204,6 +204,17 @@ func (s *Store) RecordContext(ctx context.Context, runID uuid.UUID, c wire.RunCo
 	} else {
 		invalid = append(invalid, "skills")
 	}
+	if c.Reading != nil {
+		if c.Reading.Valid(params.BriefBytes) && c.Reading.Consistent(c.Plugins) {
+			data, err := json.Marshal(c.Reading)
+			if err != nil {
+				return invalid, fmt.Errorf("encode reading statistics: %w", err)
+			}
+			params.ReadingStats = data
+		} else {
+			invalid = append(invalid, "reading_stats")
+		}
+	}
 	if _, err := s.q.SetRunContext(ctx, params); err != nil {
 		return invalid, fmt.Errorf("set what the run started with: %w", err)
 	}

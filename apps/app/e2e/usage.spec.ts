@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
+import { mockSummary } from './mock-summary'
 
 const projectId = '0192f0a0-0000-7000-8000-000000000010'
 
@@ -75,7 +76,7 @@ test('the cache share, its change, the saving and the cost by kind', async ({ pa
 })
 
 test('a change that cannot be computed is not shown, and a loss by the cache is named', async ({ page }) => {
-  await page.route(/\/v1\/usage/, async (route) => {
+  await page.route(/\/v1\/usage(?:\/series)?(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     const body = JSON.parse(await response.text()) as {
       previous: { totals: { cache_share: number | null } } | null
@@ -262,7 +263,7 @@ test('the limit charts follow the account filter', async ({ page }) => {
 })
 
 test('runs without an account or a project have their own names', async ({ page }) => {
-  await page.route(/\/v1\/usage/, async (route) => {
+  await page.route(/\/v1\/usage(?:\/series)?(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     const body = JSON.parse(await response.text()) as {
       group_by: string | null
@@ -356,7 +357,7 @@ test('on a phone the page is one column and does not scroll sideways', async ({ 
 test('long unbroken names stay inside their rows at phone width', async ({ page }) => {
   const long = (prefix: string) => `${prefix}${'x'.repeat(60 - prefix.length)}`
   // Every name of the usage answers and of the accounts is replaced by one that cannot break.
-  await page.route(/\/v1\/usage/, async (route) => {
+  await page.route(/\/v1\/usage(?:\/series)?(?:\?|$)/, async (route) => {
     const response = await route.fetch()
     const body = JSON.parse(await response.text()) as {
       group_by: string | null
@@ -568,3 +569,72 @@ test('without a reported session the card says how to set a computer up', async 
   await setUp.click()
   await expect(page).toHaveURL(/\/en-US\/settings/)
 })
+
+test('completion costs retain the step and link to a run', async ({ page }) => {
+  await page.goto('/en-US/usage?step=review')
+  const panel = page.getByTestId('usage-attribution')
+  await expect(panel).toContainText('350')
+  const request = page.waitForRequest((req) => new URL(req.url()).pathname === '/v1/usage/summary')
+  await page.reload()
+  expect(new URL((await request).url()).searchParams.get('step')).toBe('review')
+
+  await page.getByText('Filter completion costs', { exact: false }).click()
+  await expect(page.getByLabel('Step key')).toHaveValue('review')
+  await panel.locator('summary').press('Enter')
+  await panel.getByRole('link').click()
+  await expect(page.getByRole('region', { name: 'Terminal output of attempt 1' })).toBeVisible()
+})
+
+for (const locale of ['en-US', 'de-DE']) {
+  test.describe(`summary retry in ${locale}`, () => {
+    test.use({ allowStatuses: [503] })
+    test(`completion states in ${locale}`, async ({ page }) => {
+      let fail = true
+      const ready = Promise.withResolvers<undefined>()
+      await page.route(/\/v1\/usage\/summary\?/, async (route) => {
+        await ready.promise
+        if (fail) return route.fulfill({ status: 503, json: { code: 'unavailable' } })
+        return route.fulfill({ json: { ...mockSummary(), reading: [], largest: [] } })
+      })
+      await page.goto('/' + locale + '/usage')
+      const state = page.getByTestId('attribution-state')
+      try {
+        await expect(state.locator('[data-shape="tiles"]')).toBeVisible()
+      } finally {
+        ready.resolve(undefined)
+      }
+      const alert = state.getByRole('alert')
+      await expect(alert.locator('svg').first()).toBeVisible()
+      fail = false
+      await alert.getByRole('button').click()
+      await state.locator('summary').press('Enter')
+      await expect(state).toContainText(
+        locale === 'de-DE' ? 'Wähle einen längeren Zeitraum' : 'Choose a wider date range',
+      )
+    })
+  })
+  for (const colorScheme of ['light', 'dark'] as const) {
+    test(`expanded completion evidence in ${locale} ${colorScheme}`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 800 })
+      await page.emulateMedia({ colorScheme })
+      const data = mockSummary()
+      const name = 'skill'.repeat(38)
+      data.inventory = [{ kind: 'skill', status: 'offered', name, runs: 1 }]
+      data.notices[0]!.name = 'plugin'.repeat(30)
+      data.reading.push({ group: 'git', commands: 1, measured: 0, bytes: 0, largest: 0, partial: 1, runs: 1 })
+      await page.route(/\/v1\/usage\/summary\?/, (route) => route.fulfill({ json: data }))
+      await page.goto('/' + locale + '/usage')
+      const panel = page.getByTestId('usage-attribution')
+      await panel.locator('summary').press('Enter')
+      await expect(panel).toContainText(locale === 'de-DE' ? '08.12.2026' : '12/08/2026')
+      await expect(panel.locator('details')).toContainText(locale === 'de-DE' ? 'Unbekannt' : 'Unknown')
+      await expect(panel.getByText(name, { exact: false })).toBeVisible()
+      expect(
+        await panel.evaluate(
+          (el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth,
+        ),
+      ).toBe(true)
+      expect(await accessibilityFindings(page, '[data-testid="usage-attribution"]')).toEqual([])
+    })
+  }
+}

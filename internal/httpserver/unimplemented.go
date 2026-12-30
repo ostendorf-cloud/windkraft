@@ -81,6 +81,10 @@ func (unimplemented) GetUsageSeries(context.Context, gen.GetUsageSeriesRequestOb
 	return nil, ErrNotImplemented
 }
 
+func (unimplemented) GetUsageSummary(context.Context, gen.GetUsageSummaryRequestObject) (gen.GetUsageSummaryResponseObject, error) {
+	return nil, ErrNotImplemented
+}
+
 func (unimplemented) ListUsageReviews(context.Context, gen.ListUsageReviewsRequestObject) (gen.ListUsageReviewsResponseObject, error) {
 	return nil, ErrNotImplemented
 }

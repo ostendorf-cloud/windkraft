@@ -168,6 +168,12 @@ func (in *Input) Numbers(ctx context.Context, from, to time.Time) (gen.UsageRevi
 		Accounts: []gen.UsageReviewRow{}, Steps: []gen.UsageReviewRow{}, Projects: []gen.UsageReviewRow{},
 		Tasks: []gen.UsageReviewRow{}, Signals: []gen.UsageReviewRow{}, Counts: []gen.UsageReviewRow{},
 	}
+	summary, err := in.usage.Summary(ctx, gen.GetUsageSummaryParams{From: from, To: to}, to)
+	if err != nil {
+		return out, err
+	}
+	summary.Inventory = summary.Inventory[:min(len(summary.Inventory), 30)]
+	out.Summary = &summary
 	reports := map[usagestore.Group]usagestore.Report{}
 	for _, g := range []usagestore.Group{usagestore.GroupNone, usagestore.GroupAccount, usagestore.GroupStep, usagestore.GroupProject, usagestore.GroupTask} {
 		r, err := in.usage.Report(ctx, from, to, g, usagestore.Filter{})
@@ -440,13 +446,25 @@ func bound(n *gen.UsageReviewNumbers) error {
 		switch {
 		case len(raw) <= MaxInputBytes:
 			return nil
+		case n.Summary != nil && len(n.Summary.Inventory) > 0:
+			n.Summary.Inventory = n.Summary.Inventory[:len(n.Summary.Inventory)-1]
 		case len(n.Signals) > 0:
 			n.Signals = n.Signals[:len(n.Signals)-1]
 			n.MissingSignals++
 		case dropLast(n.Skills, "skill:"):
 		case dropLast(n.Plugins, "plugins:"):
+		case n.Summary != nil && len(n.Summary.Largest) > 0:
+			n.Summary.Largest = n.Summary.Largest[:len(n.Summary.Largest)-1]
+		case len(n.Tasks) > 0:
+			n.Tasks = n.Tasks[:len(n.Tasks)-1]
+		case len(n.Projects) > 0:
+			n.Projects = n.Projects[:len(n.Projects)-1]
+		case len(n.Steps) > 0:
+			n.Steps = n.Steps[:len(n.Steps)-1]
+		case len(n.Accounts) > 0:
+			n.Accounts = n.Accounts[:len(n.Accounts)-1]
 		default:
-			return nil
+			return fmt.Errorf("usage review exceeds %d bytes", MaxInputBytes)
 		}
 	}
 }

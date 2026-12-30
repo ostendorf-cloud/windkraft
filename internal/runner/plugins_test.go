@@ -337,7 +337,7 @@ func TestCodexMissingRequiredPluginKeepsInventory(t *testing.T) {
 				if !strings.HasPrefix(strings.Join(args, " "), "plugin list --json -c features.omit_skill_descriptions=false") || !strings.HasSuffix(strings.Join(args, " "), " --disable remote_plugin") {
 					return checks.Output{}, errors.New("unexpected inventory command")
 				}
-				return checks.Output{Stdout: `{"installed":[{"pluginId":"skills@market","version":"abc","installed":true,"enabled":true}]}`}, nil
+				return checks.Output{Stdout: `{"installed":[{"pluginId":"skills@market","version":"abc","installed":true,"enabled":true},{"pluginId":"other@market","installed":true,"enabled":false}]}`}, nil
 			}
 		}
 	})
@@ -349,6 +349,9 @@ func TestCodexMissingRequiredPluginKeepsInventory(t *testing.T) {
 	brief, err := os.ReadFile(filepath.Join(mustRunDir(t, g, start), "brief.md"))
 	if err != nil || !strings.Contains(string(brief), "skills@market@abc") || !strings.Contains(string(brief), "Missing plugins: other@market.") {
 		t.Fatalf("brief %q %v", brief, err)
+	}
+	if reading := fin.Context.Reading; reading == nil || len(reading.Available) != 2 || len(reading.Missing) != 1 || reading.Missing[0] != "other@market" || reading.Commands != nil || reading.Offered != nil {
+		t.Errorf("preflight reading %+v", reading)
 	}
 	wantContext(t, fin, len(brief), []wire.RunPlugin{{ID: skillsID, Version: "abc"}})
 }

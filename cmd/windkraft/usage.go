@@ -18,8 +18,9 @@ import (
 
 // usageOutput is the JSON output of usage: both answers as the API gives them.
 type usageOutput struct {
-	Usage   gen.UsageReport `json:"usage"`
-	Budgets []gen.Budget    `json:"budgets"`
+	Summary *gen.UsageSummary `json:"summary,omitempty"`
+	Usage   gen.UsageReport   `json:"usage"`
+	Budgets []gen.Budget      `json:"budgets"`
 }
 
 func (a *app) usageCommand() *cobra.Command {
@@ -31,7 +32,7 @@ func (a *app) usageCommand() *cobra.Command {
 			"The cost is an estimate at list price. Windkraft estimates it when the agent reports none. It is incomplete when requests have no cost.\n" +
 			"CACHED is the share of the input that came from the cache: cache read / (input + cache read + cache write). Below the table are that share with the one of the period of the same length before, what the cache saved (an estimate, negative when writing to it cost more), the cost by kind of token, tokens and cost per run and per merged pull request, and the cost of failed or repeated runs. With --by the period before, the averages and the failed or repeated runs are left out, because they are of the whole range only.\n" +
 			"Below it are the budgets of the accounts with what they spent. They are always those of today and this month for all accounts: the range and the filters do not apply to them.\n" +
-			"-o json prints {\"usage\": …, \"budgets\": […]} as the API answers both, with the rows by day also with --by.",
+			"-o json includes usage, budgets and the run summary. With --by the report still contains daily rows.",
 		Example: "  windkraft usage\n  windkraft usage --from 2026-12-01 --to 2026-12-07 --by model\n  windkraft usage --by task --project shop-api -o json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -50,6 +51,9 @@ func (a *app) usageCommand() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&query.Step, "step", "", "Step key for the summary")
+	f.StringVar(&query.Provider, "provider", "", "Account/agent type for the summary")
+	f.StringVar(&query.Workflow, "workflow", "", "Pinned workflow ID for the summary")
 	f.StringVar(&query.From, "from", "", "the first day, UTC, as YYYY-MM-DD (default 29 days before --to)")
 	f.StringVar(&query.To, "to", "", "the last day, UTC, as YYYY-MM-DD, inclusive (default today)")
 	f.StringVar(&query.By, "by", "", "one row per "+strings.Join(cli.UsageGroups(), ", ")+" instead of per day")
@@ -89,6 +93,9 @@ func (a *app) usageSeriesCommand() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
+	f.StringVar(&query.Step, "step", "", "Step key for the summary")
+	f.StringVar(&query.Provider, "provider", "", "Account/agent type for the summary")
+	f.StringVar(&query.Workflow, "workflow", "", "Pinned workflow ID for the summary")
 	f.StringVar(&query.From, "from", "", "the start of the range, as RFC 3339 (default 24 hours before --to)")
 	f.StringVar(&query.To, "to", "", "the end of the range, exclusive, as RFC 3339 (default the next full hour)")
 	f.StringVar(&query.Bucket, "bucket", "", "the size of a bucket: "+strings.Join(cli.UsageBuckets(), ", ")+" (default 1h)")
@@ -108,8 +115,18 @@ func (a *app) usageSeries(ctx context.Context, query cli.UsageSeriesQuery) error
 	if err != nil {
 		return err
 	}
+	summary, err := c.UsageSummary(ctx, series.From, series.To, query.Project, query.Account, query.Sessions, query.SummaryFilters)
+	if err != nil {
+		return err
+	}
+	if a.output != "json" {
+		a.printAttribution(summary)
+	}
 	if a.output == "json" {
-		return a.json(series)
+		return a.json(struct {
+			gen.UsageSeries
+			Summary *gen.UsageSummary `json:"summary,omitempty"`
+		}{series, summary})
 	}
 	_, _ = fmt.Fprintf(a.stdout, "Usage from %s to %s in buckets of %s (UTC)\n", bucketTime(series.From), bucketTime(series.To), series.Bucket)
 	w := a.table()
@@ -235,7 +252,7 @@ func (a *app) cacheNotes(n rangeNumbers) {
 			line("Per run: %.0f tokens, $%.2f.", *v.TokensPerRun, *v.CostUsdPerRun)
 		}
 		if v.TokensPerMergedPullRequest != nil && v.CostUsdPerMergedPullRequest != nil {
-			line("Per merged pull request: %.0f tokens, $%.2f.", *v.TokensPerMergedPullRequest, *v.CostUsdPerMergedPullRequest)
+			line("Period usage per merged pull request: %.0f tokens, $%.2f.", *v.TokensPerMergedPullRequest, *v.CostUsdPerMergedPullRequest)
 		}
 	}
 	if f := n.failed; f != nil {
@@ -289,8 +306,15 @@ func (a *app) usage(ctx context.Context, query cli.UsageQuery) error {
 	if err != nil {
 		return err
 	}
+	summary, err := c.UsageSummary(ctx, report.From.Time, report.To.AddDate(0, 0, 1), query.Project, query.Account, query.Sessions, query.SummaryFilters)
+	if err != nil {
+		return err
+	}
+	if a.output != "json" {
+		a.printAttribution(summary)
+	}
 	if a.output == "json" {
-		return a.json(usageOutput{Usage: report, Budgets: budgets})
+		return a.json(usageOutput{Summary: summary, Usage: report, Budgets: budgets})
 	}
 
 	_, _ = fmt.Fprintf(a.stdout, "Usage from %s to %s (UTC days)\n", report.From, report.To)
@@ -353,4 +377,54 @@ func (a *app) budgets(budgets []gen.Budget) error {
 		_, _ = fmt.Fprintf(w, "%s\t%.2f\t%s\t%.2f\t%s\t%s\n", oneLine(b.Account), b.SpentTodayUsd, amount(b.DailyUsd), b.SpentUsd, amount(b.MonthlyUsd), stopped)
 	}
 	return w.Flush()
+}
+
+func (a *app) printAttribution(s *gen.UsageSummary) {
+	if s == nil {
+		return
+	}
+	for _, item := range []struct {
+		name  string
+		usage gen.OutcomeUsage
+	}{{"completed task", s.Tasks}, {"merged pull request", s.Merges}} {
+		c := item.usage.Current
+		value := "unknown"
+		if c.Average != nil {
+			value = fmt.Sprintf("%.0f tokens", *c.Average)
+		}
+		_, _ = fmt.Fprintf(a.stdout, "Through each %s: %s (%d of %d measured).\n", item.name, value, c.Measured, c.Eligible)
+		if c.Measured > 0 {
+			_, _ = fmt.Fprintf(a.stdout, "  Totals: %d fresh input, %d cache read, %d cache write, %d output.\n", c.Input, c.CacheRead, c.CacheWrite, c.Output)
+		}
+		if change := item.usage.ChangePercent; change != nil {
+			_, _ = fmt.Fprintf(a.stdout, "  Change from previous period: %+.1f%%.\n", *change)
+		}
+	}
+	if s.Unidentified > 0 {
+		_, _ = fmt.Fprintf(a.stdout, "Merge checks without a known pull request: %d.\n", s.Unidentified)
+	}
+	for _, g := range s.Reading {
+		if g.Commands > 0 && g.Measured == 0 {
+			_, _ = fmt.Fprintf(a.stdout, "%s: output unknown in %d runs (0 of %d commands measured).\n", oneLine(g.Group), g.Runs, g.Commands)
+			continue
+		}
+		_, _ = fmt.Fprintf(a.stdout, "%s: %d bytes in %d runs (%d partial).\n", oneLine(g.Group), g.Bytes, g.Runs, g.Partial)
+		if g.Commands > 0 {
+			_, _ = fmt.Fprintf(a.stdout, "  %d of %d commands measured, largest output %d bytes.\n", g.Measured, g.Commands, g.Largest)
+		}
+	}
+	for _, i := range s.Inventory {
+		if i.Name != "" {
+			_, _ = fmt.Fprintf(a.stdout, "%s %s %s in %d runs.\n", oneLine(i.Kind), oneLine(i.Name), oneLine(i.Status), i.Runs)
+		}
+	}
+	for _, l := range s.Largest {
+		_, _ = fmt.Fprintf(a.stdout, "Run %s, %s: %d bytes.\n", l.RunId, oneLine(l.Group), l.Bytes)
+	}
+	for _, n := range s.Notices {
+		_, _ = fmt.Fprintf(a.stdout, "%s to %s UTC, %s %s %s %s: %.2f across %d observations.\n", n.From.Format(time.DateOnly), n.To.Format(time.DateOnly), oneLine(n.Provider), oneLine(n.Step), oneLine(n.Cause), oneLine(n.Name), n.Current, n.Samples)
+		if n.Previous != nil {
+			_, _ = fmt.Fprintf(a.stdout, "  Previous week: %.2f across %d observations.\n", *n.Previous, n.PreviousSamples)
+		}
+	}
 }

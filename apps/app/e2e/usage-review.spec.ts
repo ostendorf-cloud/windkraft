@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { accessibilityFindings, expect, expectFormFits, signIn, test } from './fixtures'
+import { mockSummary } from './mock-summary'
 import { reviewId } from './mock-reviews'
 
 // The settings page asks for a webhook, and a person without one gets 404.
@@ -161,4 +162,15 @@ test('a long title stays inside a phone, in German and dark', async ({ page }) =
   expect(await accessibilityFindings(page)).toEqual([])
   await page.goto('/de-DE/settings?tab=usage')
   await expectFormFits(page, 'Verbrauchsprüfung speichern')
+})
+
+test('saved notices appear independently of findings', async ({ page }) => {
+  await page.route(`**/v1/usage/reviews/${reviewId}`, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.numbers.summary = mockSummary()
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto(`/en-US/usage/reviews/${reviewId}`)
+  await expect(page.getByTestId('usage-attribution')).toContainText('example@market')
 })

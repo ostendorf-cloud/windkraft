@@ -32,9 +32,10 @@ export function useFormat() {
     return new Intl.DateTimeFormat(locale.value, { weekday: 'long' }).format(new Date(value))
   }
 
-  function date(value: string | null | undefined): string {
+  function date(value: string | null | undefined, timeZone?: string): string {
     if (!value) return ''
     return new Intl.DateTimeFormat(locale.value, {
+      timeZone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',

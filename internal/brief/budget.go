@@ -21,6 +21,7 @@ type Overrun struct {
 // Rendered is the server text and its reporting threshold crossings.
 type Rendered struct {
 	Text     string
+	Sections map[string]int64
 	Overruns []Overrun
 }
 
@@ -34,7 +35,7 @@ func (r *Rendered) measure(section string, actual, allowed int) {
 // protected text and directions to missing context may exceed ServerBytes.
 func Render(in Input) (Rendered, error) {
 	v := prepare(in)
-	var r Rendered
+	r := Rendered{Sections: map[string]int64{}}
 	var body, end strings.Builder
 	for _, part := range []struct {
 		name  string
@@ -55,6 +56,11 @@ func Render(in Input) (Rendered, error) {
 		}
 		s += "\n"
 		r.measure(part.name, len(s), part.limit)
+		key := part.name
+		if key == "people" || key == "return" {
+			key = "history"
+		}
+		r.Sections[key] += int64(len(s))
 		if part.name == "result" {
 			end.WriteString(s)
 		} else {
@@ -77,6 +83,11 @@ func Render(in Input) (Rendered, error) {
 	for _, g := range groups {
 		s := g.render(min(g.limit, g.reserved+max(0, left)))
 		body.WriteString(s)
+		key := "context"
+		if g.history {
+			key = "history"
+		}
+		r.Sections[key] += int64(len(s))
 		left += g.reserved - len(s)
 	}
 	body.WriteString(end.String())
@@ -86,6 +97,7 @@ func Render(in Input) (Rendered, error) {
 }
 
 type group struct {
+	history                 bool
 	title, notice, guidance string
 	rows                    []string
 	limit, reserved         int
@@ -178,8 +190,8 @@ func (v view) contextGroups() []group {
 		project = id.String()
 	}
 	comments := v.commentsLookup()
-	history := group{title: "Earlier results", notice: "For omitted evidence or prior findings, read comments. " + comments, rows: v.History, limit: 3000}
-	reports := group{title: "Reported again", notice: "For missing repeat reports from agents, read comments. " + comments, rows: v.Reported, limit: 1500}
+	history := group{history: true, title: "Earlier results", notice: "For omitted evidence or prior findings, read comments. " + comments, rows: v.History, limit: 3000}
+	reports := group{history: true, title: "Reported again", notice: "For missing repeat reports from agents, read comments. " + comments, rows: v.Reported, limit: 1500}
 	add := func(g group) {
 		if len(g.rows) > 0 || g.incomplete {
 			groups = append(groups, g)

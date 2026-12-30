@@ -67,6 +67,7 @@ const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
         {{ t('usage.estimateNote') }}
       </p>
 
+      <UsageAttribution v-if="review.numbers?.summary" :summary="review.numbers.summary" />
       <UiCard v-if="totals" class="min-w-0" data-testid="review-totals">
         <UiCardHeader>
           <h2 class="leading-none font-semibold">{{ t('usageReview.totals.title') }}</h2>

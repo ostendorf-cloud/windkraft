@@ -267,6 +267,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	r.announceStart(run, f, cmd, spec)
 
 	var st stream
+	observed := observations{readonly: prep.ReadonlyDir, files: run.skillFiles}
 	var spoolMu sync.Mutex
 	// totals is what the agent reported as the tokens of its session so far.
 	var totals *workspace.UsageTotal
@@ -279,6 +280,9 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 			now := r.o.Now()
 			e := h.ReadEvent(line, now)
 			st.take(e, now)
+			if f.AgentType == "codex" {
+				observed.take(e)
+			}
 			if e.UsageTotal && len(e.Usage) == 1 {
 				thread := st.snapshot().sessionID
 				if thread == "" {
@@ -338,6 +342,9 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 	}
 	_, _ = outR.Close(), errR.Close()
 	<-readersDone
+	if observed.stats != nil {
+		run.keepMeta(observed.save)
+	}
 
 	snap := st.snapshot()
 	out.sessionID, out.failure, out.usageTotal = snap.sessionID, snap.failure, totals

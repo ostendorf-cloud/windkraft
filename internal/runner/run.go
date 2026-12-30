@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -63,6 +64,7 @@ const (
 
 // run is one run of an agent: its output, its state and its final frame.
 type run struct {
+	skillFiles            map[string]string
 	pushURL               string
 	id, taskID, sessionID uuid.UUID
 	// initiativeID is set instead of taskID for a turn of an initiative.
@@ -366,11 +368,11 @@ func (u *run) finish(f wire.Finished) {
 // it is known. The skills are known only when they are collected and the agent
 // reported at least one request: without one, nothing says the export arrived.
 func (u *run) contextLocked(reported bool, skills []string) *wire.RunContext {
-	c := wire.RunContext{BriefBytes: u.meta.BriefBytes, Plugins: u.meta.Plugins}
+	c := wire.RunContext{Reading: u.meta.Reading, BriefBytes: u.meta.BriefBytes, Plugins: u.meta.Plugins}
 	if u.meta.SkillsCollected && reported {
 		c.Skills = append([]string{}, skills...)
 	}
-	if c.BriefBytes == nil && c.Plugins == nil && c.Skills == nil {
+	if c.Reading == nil && c.BriefBytes == nil && c.Plugins == nil && c.Skills == nil {
 		return nil
 	}
 	return &c
@@ -379,7 +381,7 @@ func (u *run) contextLocked(reported bool, skills []string) *wire.RunContext {
 // keepStart stores the size of the brief file and the loaded plugins for the
 // end of the run, also on disk for a restarted runner. A failure is a warning
 // and never ends the run.
-func (u *run) keepStart(briefFile string, loaded []wire.RunPlugin) {
+func (u *run) keepStart(briefFile string, loaded []wire.RunPlugin, start *wire.Start, reading wire.Reading) {
 	var size *int64
 	if st, err := os.Stat(briefFile); err != nil {
 		u.log.Warn("measure the brief", "error", err)
@@ -387,7 +389,19 @@ func (u *run) keepStart(briefFile string, loaded []wire.RunPlugin) {
 		n := st.Size()
 		size = &n
 	}
-	u.keepMeta(func(m *runMeta) { m.BriefBytes, m.Plugins = size, loaded })
+	u.keepMeta(func(m *runMeta) {
+		m.BriefBytes, m.Plugins = size, loaded
+		if start.Sections != nil && size != nil && *size >= int64(len(start.Brief)) {
+			reading.Sections = maps.Clone(start.Sections)
+			reading.Sections["skills"] = *size - int64(len(start.Brief))
+			if !reading.Valid(size) {
+				reading.Sections = nil
+			}
+		}
+		if reading.Valid(size) && reading.Consistent(loaded) && (reading.Sections != nil || reading.Expected != nil || reading.Available != nil) {
+			m.Reading = &reading
+		}
+	})
 }
 
 // keepMeta changes the settings of the run and writes them into its directory.
@@ -924,6 +938,7 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 		r.failPreparation(run, failure{cause: workspace.HostCause(err), repository: f.RepositoryURL}, fmt.Sprintf("prepare the workspace: %v", err))
 		return
 	}
+	run.keepStart(prep.BriefFile, nil, f, wire.Reading{})
 	if f.InitiativeID == uuid.Nil {
 		r.reportIndexes(prepCtx, run, f, prep)
 	}
@@ -1004,9 +1019,10 @@ func (r *Runner) execute(ctx context.Context, run *run, f *wire.Start, earlier [
 	if prep.StaleBase != "" {
 		run.log.Warn("the empty task branch stays on an old commit of the default branch", "reason", prep.StaleBase)
 	}
-	loaded, err := r.checkPlugins(ctx, run, adapter, prep, box)
+	var reading wire.Reading
+	loaded, err := r.checkPlugins(ctx, run, adapter, prep, box, &reading)
 	// The brief is complete now, also when a missing plugin ends the run.
-	run.keepStart(prep.BriefFile, loaded)
+	run.keepStart(prep.BriefFile, loaded, f, reading)
 	if err != nil {
 		fail("%v", err)
 		return
@@ -1153,7 +1169,7 @@ type pluginLister interface{ PluginBinary() string }
 // plugins in the brief. A missing plugin is a warning, or
 // an error when the runner requires enabled plugins. It returns every loaded
 // plugin: nil when they are unknown, an empty list when there are none.
-func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapter, prep workspace.Prepared, box *runBox) ([]wire.RunPlugin, error) {
+func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapter, prep workspace.Prepared, box *runBox, reading *wire.Reading) ([]wire.RunPlugin, error) {
 	lister, ok := adapter.(pluginLister)
 	if !ok {
 		return nil, nil
@@ -1162,6 +1178,8 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 	if err != nil {
 		run.log.Warn("the plugins of the repository cannot be read", "error", err)
 		enabled = nil
+	} else if wire.ValidIdentifiers(enabled) {
+		reading.Expected = append([]string{}, enabled...)
 	}
 	var exec checks.Exec
 	var tree plugins.ClaudeTree
@@ -1184,7 +1202,7 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		}
 		exec = checks.WithEnvironment(prep.Worktree, time.Minute, env)
 	}
-	loaded, err := plugins.InventoryIn(ctx, exec, string(adapter.Type()), lister.PluginBinary(), prep.Worktree, tree)
+	installed, err := plugins.InstalledIn(ctx, exec, string(adapter.Type()), lister.PluginBinary(), prep.Worktree, tree)
 	if err != nil {
 		run.log.Warn("the loaded plugins cannot be listed", "error", err, "enabled", enabled)
 		if r.o.RequireEnabledPlugins && len(enabled) > 0 {
@@ -1192,6 +1210,8 @@ func (r *Runner) checkPlugins(ctx context.Context, run *run, adapter agent.Adapt
 		}
 		return nil, nil
 	}
+	loaded := recordInventory(reading, installed)
+	run.skillFiles = plugins.SkillFiles(prep.Worktree, prep.ReadonlyDir, reading.Owners)
 	all := reportedPlugins(loaded)
 	if len(enabled) == 0 {
 		return all, nil

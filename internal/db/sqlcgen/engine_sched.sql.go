@@ -190,14 +190,16 @@ func (q *Queries) EndSessionOfRunIfUnstarted(ctx context.Context, runID uuid.UUI
 const finishCheck = `-- name: FinishCheck :execrows
 UPDATE checks
 SET state = 'finished', outcome = $1, detail = $2, finished_at = now(), updated_at = now(),
-    merged_pull_request_url = $3,
-    lines_added = $4, lines_removed = $5
-WHERE id = $6 AND state = 'pending'
+    merge_url_without_lines = $3,
+    merged_pull_request_url = $4,
+    lines_added = $5, lines_removed = $6
+WHERE id = $7 AND state = 'pending'
 `
 
 type FinishCheckParams struct {
 	Outcome              *string
 	Detail               *string
+	MergeUrlWithoutLines *string
 	MergedPullRequestUrl *string
 	LinesAdded           *int32
 	LinesRemoved         *int32
@@ -209,6 +211,7 @@ func (q *Queries) FinishCheck(ctx context.Context, arg FinishCheckParams) (int64
 	result, err := q.db.Exec(ctx, finishCheck,
 		arg.Outcome,
 		arg.Detail,
+		arg.MergeUrlWithoutLines,
 		arg.MergedPullRequestUrl,
 		arg.LinesAdded,
 		arg.LinesRemoved,

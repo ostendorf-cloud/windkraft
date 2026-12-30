@@ -64,6 +64,31 @@ const filters = computed<UsageFilters>(() => ({
   sessions: sessions.value === 'all' ? null : (sessions.value as UsageSessions),
 }))
 
+function summaryFilter(key: string) {
+  const param = useQueryParam(key)
+  return computed({
+    get: () => param.value ?? '',
+    set: (value: string) => {
+      param.value = value || null
+    },
+  })
+}
+const step = summaryFilter('step')
+const provider = summaryFilter('provider')
+const workflow = summaryFilter('workflow')
+const attribution = useAttributionQuery(() =>
+  range.value && sessions.value !== 'external'
+    ? {
+        ...summaryWindow(range.value),
+        project: projectParam.value || undefined,
+        account: accountParam.value || undefined,
+        step: step.value || undefined,
+        provider: provider.value || undefined,
+        workflow: workflow.value || undefined,
+      }
+    : null,
+)
+
 const total = useUsageSection(range, filters, '')
 const models = useUsageSection(range, filters, 'model')
 const agentTypes = useUsageSection(range, filters, 'agent_type')
@@ -128,6 +153,7 @@ const status = computed<ViewStatus>(() => {
 function sectionState(section: ReturnType<typeof useUsageSection>) {
   return pickViewStatus(section.status.value, section.hasData.value ? 1 : 0)
 }
+const attributionStatus = useViewState(attribution, () => (attribution.data.value ? 1 : 0))
 const weekStatus = useViewState(weekLimits, () => (weekLimits.data.value ? 1 : 0))
 const fiveHourStatus = useViewState(fiveHourLimits, () => (fiveHourLimits.data.value ? 1 : 0))
 function retryLimit(window: LimitWindowName) {
@@ -199,6 +225,34 @@ function retry() {
     </UiAlert>
 
     <template v-else>
+      <template v-if="sessions !== 'external'">
+        <details>
+          <summary class="cursor-pointer text-sm">{{ t('attribution.filters') }}</summary>
+          <div class="grid gap-3 md:grid-cols-3">
+            <TextField v-model="step" :label="t('attribution.step')" />
+            <TextField v-model="provider" :label="t('attribution.provider')" />
+            <TextField v-model="workflow" :label="t('attribution.workflow')" />
+          </div>
+        </details>
+        <ViewState
+          data-testid="attribution-state"
+          :status="attributionStatus"
+          :error="attribution.error.value"
+          :error-title="t('attribution.unavailable')"
+          @retry="attribution.refetch()"
+        >
+          <template #skeleton>
+            <LoadingSkeleton shape="tiles" class="grid gap-4 sm:grid-cols-2">
+              <div v-for="column in 2" :key="column" class="space-y-2">
+                <UiSkeleton class="h-5 w-1/2" />
+                <UiSkeleton class="h-8 w-1/3" />
+                <UiSkeleton class="h-4 w-full" />
+              </div>
+            </LoadingSkeleton>
+          </template>
+          <UsageAttribution v-if="attribution.data.value" :summary="attribution.data.value" />
+        </ViewState>
+      </template>
       <p v-if="empty" class="text-sm text-muted-foreground" role="status">{{ t('usage.empty.range') }}</p>
 
       <div class="grid gap-4 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

@@ -21,6 +21,10 @@ const usageNumbers = `"runs":2,"run_seconds":90,"input_tokens":100,"output_token
 func usageAPI(t *testing.T, costed, estimated int, budgets string) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage/summary" {
+			_, _ = io.WriteString(w, "null")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/v1/budgets" {
 			_, _ = io.WriteString(w, budgets)
@@ -93,7 +97,7 @@ func TestUsage(t *testing.T) {
 		"From the cache: 22.4% of the input, period before 10.0% (+12.4 percentage points).",
 		"Saved by the cache: unknown, no request has a cost by kind.",
 		"Per run: 77 tokens, $0.75.",
-		"Per merged pull request: 51 tokens, $0.50.",
+		"Period usage per merged pull request: 51 tokens, $0.50.",
 		"Failed or repeated runs: 1, $0.30 (20.0% of the cost).")
 
 	res = run(t, envFor(srv), "", "usage", "--by", "model")
@@ -155,6 +159,10 @@ func seriesAPI(t *testing.T) *httptest.Server {
 	const id = "0192f0a0-0000-7000-8000-000000000042"
 	sums := usageNumbers + `,"requests":10,"costed_requests":7,"estimated_requests":4`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage/summary" {
+			_, _ = io.WriteString(w, "null")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/usage/series":
@@ -316,5 +324,29 @@ func TestUsageCacheNotes(t *testing.T) {
 		if out.String() != tt.want {
 			t.Errorf("%s:\n%s\nwant\n%s", name, out.String(), tt.want)
 		}
+	}
+}
+
+func TestUsageSummaryOutput(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/usage":
+			_, _ = io.WriteString(w, `{"from":"2026-12-01","to":"2026-12-01"}`)
+		case "/v1/usage/summary":
+			if r.URL.Query().Get("provider") != "team/claude" {
+				t.Error("wrong provider")
+			}
+			_, _ = io.WriteString(w, `{"reading":[{"group":"git","commands":1,"measured":0,"runs":1,"partial":1},{"group":"files","commands":1,"measured":1,"runs":1}],"merges":{"current":{"average":350}},"tasks":{"current":{"average":0}}}`)
+		case "/v1/budgets":
+			_, _ = io.WriteString(w, "[]")
+		default:
+			t.Error("unexpected request")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	res := run(t, envFor(srv), "", "usage", "--provider", "team/claude")
+	if !strings.Contains(res.out, "git: output unknown") || !strings.Contains(res.out, "files: 0 bytes") || res.code != 0 || !strings.HasPrefix(res.out, "Through each completed task: 0 tokens") || !strings.Contains(res.out, "Through each merged pull request: 350 tokens") {
+		t.Errorf("summary %s %s", res.out, res.errOut)
 	}
 }

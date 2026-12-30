@@ -216,3 +216,11 @@ func TestAShutdownDuringTheTitleCheckOfARecoveryKeepsNoFrame(t *testing.T) {
 		t.Fatalf("finished.json: %v, want none", err)
 	}
 }
+
+func TestRecoveredReading(t *testing.T) {
+	t.Parallel()
+	first, again := recovered(t, newRig(t), "mode=ok_no_commit\n", nil, func(f *wire.Start) { f.Sections = map[string]int64{"task": int64(len(f.Brief))} })
+	if first.Context == nil || again.Context == nil || first.Context.Reading == nil || first.Context.Reading.Sections["task"] == 0 || !reflect.DeepEqual(first.Context.Reading, again.Context.Reading) {
+		t.Fatalf("context before %v after %v", first.Context, again.Context)
+	}
+}

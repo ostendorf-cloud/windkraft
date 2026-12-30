@@ -17,6 +17,10 @@ func TestUsageTools(t *testing.T) {
 	var calls []string
 	lines := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage/summary" {
+			_, _ = io.WriteString(w, "null")
+			return
+		}
 		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -98,6 +102,10 @@ func TestUsageSeriesAndTaskUsageTools(t *testing.T) {
 	var calls []string
 	zero := `"run_seconds":0,"input_tokens":0,"output_tokens":0,"cache_read_tokens":0,"cache_creation_tokens":0,"requests":0,"costed_requests":0`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/usage/summary" {
+			_, _ = io.WriteString(w, "null")
+			return
+		}
 		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -197,5 +205,28 @@ func TestUsageExternalTool(t *testing.T) {
 	}
 	if res := callTool(t, s, "usage", map[string]any{"sessions": "mine"}); !res.IsError {
 		t.Error("unknown sessions: no error")
+	}
+}
+
+func TestUsageSummaryTool(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/usage":
+			_, _ = io.WriteString(w, `{"from":"2026-12-01","to":"2026-12-01"}`)
+		case "/v1/usage/summary":
+			if r.URL.Query().Get("step") != "review" || r.URL.Query().Get("to") != "2026-12-02T00:00:00Z" {
+				t.Error("wrong summary selection")
+			}
+			_, _ = io.WriteString(w, `{"merges":{"current":{"average":350}},"tasks":{"current":{"average":0}}}`)
+		default:
+			t.Error("unexpected request")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	result := callTool(t, connectTo(t, srv.URL), "usage", map[string]any{"step": "review"})
+	got := result.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(got, `"average":350`) || !strings.Contains(got, `"average":0`) {
+		t.Errorf("summary %s", got)
 	}
 }

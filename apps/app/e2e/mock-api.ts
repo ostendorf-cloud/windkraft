@@ -5,6 +5,7 @@
 // puts the data back. `POST /__mock/new-request/<task id>` gives the task a new pending request,
 // so that a test can provoke a conflict.
 // `POST /__mock/instance?label=&color=` gives the server a label, `?status=401` an older server.
+import { mockSummary } from './mock-summary.ts'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { components } from '@windkraft/api-client'
@@ -1726,6 +1727,7 @@ function route(
     }
     return { status: 200, body: { total: none, steps: [] } satisfies Schemas['TaskUsage'] }
   }
+  if (path === '/v1/usage/summary' && method === 'GET') return { status: 200, body: mockSummary() }
   // The usage: three buckets that end at the time of the mock, or three days. `group_by`, `project` and
   // `account` work on the facts below, so the usage page shows models, agent programs and accounts.
   if ((path === '/v1/usage/series' || path === '/v1/usage') && method === 'GET') {

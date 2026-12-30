@@ -76,6 +76,10 @@ func TestLoaded(t *testing.T) {
 	 {"id":"broken@m","version":"1","enabled":true,"installPath":` + string(path) + `,"errors":["Marketplace m failed to load: cache-miss"]},
 	 {"id":"off@m","version":"1","enabled":false,"installPath":` + string(path) + `},
 	 {"id":"on@m","version":"abc","enabled":true,"installPath":` + string(path) + `,"errors":[]}]`
+	installed, err := plugins.InstalledIn(t.Context(), fake(checks.Output{Stdout: list}, nil), "claude", "claude", "", plugins.ClaudeTree{})
+	if err != nil || len(installed) != 2 || installed[1].ID != "off@m" || !installed[1].Disabled || len(installed[1].Skills) != 2 {
+		t.Fatalf("installed %+v %v", installed, err)
+	}
 	got, err := plugins.Loaded(context.Background(), fake(checks.Output{Stdout: list}, nil), "claude", "")
 	want := []plugins.Plugin{{ID: "on@m", Version: "abc", Skills: []string{"api", "go"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {

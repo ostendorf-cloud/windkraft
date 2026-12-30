@@ -6,8 +6,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"github.com/ostendorf-cloud/windkraft/internal/usagereview"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
@@ -28,8 +35,8 @@ func (w *world) opinionRun(task string, endedAt time.Time, tokens int64) {
 	job := w.insert(`INSERT INTO opinion_jobs (round_id, kind, number, state) VALUES ($1, 'opinion', 1, 'succeeded') RETURNING id`, round)
 	session := w.insert(`INSERT INTO sessions (opinion_job_id, step_key, step_name, runner_id, account, agent_type, model)
 		VALUES ($1, 'opinion', 'Opinion', $2, 'p', 'claude', 'm') RETURNING id`, job, w.runner)
-	w.insert(`INSERT INTO runs (session_id, attempt, state, ended_at, account, usage_input_tokens)
-		VALUES ($1, 1, 'succeeded', $2, 'acc1', $3) RETURNING id`, session, endedAt, tokens)
+	w.insert(`INSERT INTO runs (session_id, attempt, state, ended_at, account, usage_input_tokens,usage_requests,usage_output_tokens,usage_cache_read_tokens,usage_cache_creation_tokens)
+		VALUES ($1, 1, 'succeeded', $2, 'acc1', $3,1,0,0,0) RETURNING id`, session, endedAt, tokens)
 }
 
 func TestReportMergedChanges(t *testing.T) {
@@ -187,5 +194,207 @@ func TestGroupsAddUpTheMerges(t *testing.T) {
 				t.Errorf("%s by project (-want +got):\n%s", name, diff)
 			}
 		}
+	}
+}
+
+func TestSummaryThroughMerge(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	from := day(12, 1)
+	run := func(task, state string, when time.Time, n int64) {
+		w.run(runSpec{task: task, project: "p", state: state, account: "acc1", model: "m", endedAt: when, usage: u(1, n-30, 0, 1)})
+	}
+	run("one", "failed", from.Add(-time.Hour), 100)
+	run("one", "succeeded", from, 200)
+	w.opinionRun("one", from, 50)
+	run("other", "succeeded", from, 500)
+	run("one", "succeeded", from.Add(time.Hour), 800)
+	w.merge("one", "merge_pull_request", "first", 1, 2, from)
+	w.merge("one", "wait_for_merge", "first", 1, 2, from.Add(2*time.Hour))
+	p := gen.GetUsageSummaryParams{From: from, To: from.Add(24 * time.Hour)}
+	got, err := store.Summary(t.Context(), p, p.To)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := got.Merges.Current
+	if c.Eligible != 1 || c.Measured != 1 || c.Average == nil || *c.Average != 350 || got.Runs != 4 {
+		t.Fatalf("summary %+v", got)
+	}
+	date := openapi_types.Date{Time: from}
+	h := usagestore.NewHandlers(store, func() time.Time { return p.To })
+	response, err := h.GetUsage(t.Context(), gen.GetUsageRequestObject{Params: gen.GetUsageParams{From: &date, To: &date}})
+	rep, ok := response.(gen.GetUsage200JSONResponse)
+	if err != nil || !ok || rep.Averages == nil || rep.Averages.TokensPerMergedPullRequest == nil || *rep.Averages.TokensPerMergedPullRequest != 1550 {
+		t.Fatalf("period %+v %v", response, err)
+	}
+}
+
+func TestSummaryCoverageAndCutoffs(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	from := day(12, 1)
+	to := day(12, 2)
+	ctx := t.Context()
+	run := func(task, account string, at time.Time, n int64) {
+		w.run(runSpec{project: "p", task: task, account: account, model: "m", stepKey: "review", endedAt: at, usage: &usageSpec{requests: 1, in: n}})
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := w.pool.Exec(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("one", "acc1", from.Add(-24*time.Hour), 100)
+	w.merge("one", "merge_pull_request", "first", 0, 0, from.Add(-24*time.Hour))
+	run("one", "acc1", from, 200)
+	w.check("one", "wait_for_merge", "ok", from)
+	exec("UPDATE checks SET merge_url_without_lines='second' WHERE task_id=$1 AND finished_at=$2", w.tasks["one"], from)
+	w.merge("one", "wait_for_merge", "second", 0, 0, from.Add(time.Hour))
+	w.merge("one", "wait_for_merge", "third", 0, 0, to)
+	run("mixed", "acc1", from, 50)
+	run("mixed", "acc2", from, 80)
+	run("zero", "acc1", from, 0)
+	w.run(runSpec{project: "p", task: "unknown", account: "acc1", model: "m", stepKey: "review", endedAt: from})
+	w.check("unknown", "wait_for_merge", "ok", from)
+	exec("UPDATE tasks SET state='done',state_changed_at=$1 WHERE id<>$2", from, w.tasks["one"])
+	revision := w.insert("INSERT INTO workflow_revisions (workflow_id, number, document) VALUES ($1,1,'{}') RETURNING id", w.workflow)
+	exec("UPDATE tasks SET workflow_revision_id=$1 WHERE id=$2", revision, w.tasks["one"])
+	p := gen.GetUsageSummaryParams{From: from, To: to}
+	summary := func() gen.UsageSummary {
+		t.Helper()
+		got, err := store.Summary(ctx, p, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := summary()
+	if c := got.Tasks.Current; c.Eligible != 3 || c.Measured != 1 || c.Average == nil || *c.Average != 0 || got.Unidentified != 1 {
+		t.Errorf("coverage %+v", got)
+	}
+	if m := got.Merges; m.Current.Eligible != 1 || m.Current.Input != 200 || m.Previous.Input != 100 || m.ChangePercent == nil || *m.ChangePercent != 100 {
+		t.Errorf("merges %+v", m)
+	}
+	project, step, provider, account := w.projects["p"], "review", "acc1/claude", "acc1"
+	p.Workflow, p.Project, p.Provider, p.Account, p.Step = &w.workflow, &project, &provider, &account, &step
+	if got := summary(); got.Runs != 1 || got.Tasks.Current.Eligible != 0 || got.Merges.Current.Input != 200 || got.Unidentified != 0 {
+		t.Errorf("filtered %+v", got)
+	}
+	step = "build"
+	if got := summary(); got.Merges.Current.Eligible != 0 || got.Runs != 0 {
+		t.Errorf("unmatched %+v", got)
+	}
+}
+
+func TestSummaryRanksOnceAndRejectsPaths(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	from := day(12, 1)
+	w.run(runSpec{project: "p", account: "acc1", model: "m", endedAt: from})
+	var id uuid.UUID
+	if err := w.pool.QueryRow(t.Context(), "SELECT id FROM runs").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	reading := wire.Reading{Commands: map[string]wire.CommandStats{"files": {Count: 2, Measured: 2, Bytes: 200, Largest: 120}, "git": {Count: 1, Measured: 1, Bytes: 0}}}
+	reading.Expected = []string{"/private/path"}
+	invalid, err := store.RecordContext(t.Context(), id, wire.RunContext{Reading: &reading})
+	if err != nil || len(invalid) != 1 || invalid[0] != "reading_stats" {
+		t.Fatalf("invalid %v %v", invalid, err)
+	}
+	reading.Expected = nil
+	for _, c := range []wire.RunContext{{Reading: &reading}, {Reading: &reading}, {}} {
+		if invalid, err := store.RecordContext(t.Context(), id, c); err != nil || len(invalid) != 0 {
+			t.Fatalf("record %v %v", invalid, err)
+		}
+	}
+	s, err := store.Summary(t.Context(), gen.GetUsageSummaryParams{From: from, To: day(12, 2)}, day(12, 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Largest) != 2 || s.Largest[0].RunId != id || s.Largest[0].Bytes != 120 || s.Largest[1].Bytes != 0 || s.Reading[0].Bytes != 200 || s.Reading[0].Commands != 3 {
+		t.Errorf("reading %+v", s)
+	}
+}
+
+func TestSummarySeparateProviders(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	store := usagestore.New(w.pool)
+	from := day(12, 1)
+	p := gen.GetUsageSummaryParams{From: from, To: from.Add(24 * time.Hour)}
+	add := func(name, agent string, when time.Time, n int64) {
+		t.Helper()
+		w.run(runSpec{task: name, project: "p", agentType: agent, account: "acc1", model: "m", endedAt: when, usage: &usageSpec{requests: 1, in: n}})
+		if _, err := w.pool.Exec(t.Context(), "UPDATE tasks SET state='done',state_changed_at=$1 WHERE id=$2", when, w.tasks[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() gen.OutcomeUsage {
+		t.Helper()
+		got, err := store.Summary(t.Context(), p, p.To)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Tasks
+	}
+	add("old", "claude", from.Add(-time.Hour), 100)
+	add("first", "codex", from, 900)
+	if g := read(); g.ChangePercent != nil || g.Current.Input != 900 || g.Previous.Input != 100 {
+		t.Fatalf("provider switch %+v", g)
+	}
+	add("second", "claude", from, 100)
+	if g := read().Current; g.Eligible != 2 || g.Measured != 0 || g.Average != nil || g.Input != 0 {
+		t.Fatalf("mixed %+v", g)
+	}
+	for key, n := range map[string]int64{"acc1/claude": 100, "acc1/codex": 900} {
+		p.Provider = &key
+		if g := read(); g.Current.Eligible != 1 || g.Current.Measured != 1 || g.Current.Input != n || (g.ChangePercent != nil) != (n == 100) {
+			t.Fatalf("%s %+v", key, g)
+		}
+	}
+}
+
+func TestReviewAndSummaryNoticeHistory(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	end := day(12, 22)
+	from := end.AddDate(0, 0, -7)
+	p := gen.GetUsageSummaryParams{From: from, To: end}
+	for _, step := range []string{"z", "f", "e", "d", "c", "b", "a"} {
+		for i := range 10 {
+			if step == "a" && i == 9 {
+				continue
+			}
+			for at, n := range map[time.Time]int64{from.Add(-time.Hour): 10000, from: 30000} {
+				w.run(runSpec{project: "p", account: "acc1", model: "m", stepKey: step, endedAt: at, usage: &usageSpec{requests: 1, in: n}})
+			}
+		}
+	}
+	store := usagestore.New(w.pool)
+	input := usagereview.NewInput(w.pool, 90*24*time.Hour)
+	for _, want := range [][]string{{"b", "c", "d", "e", "f"}, {}} {
+		page, err := store.Summary(t.Context(), p, end)
+		if err != nil {
+			t.Fatal(err)
+		}
+		numbers, err := input.Numbers(t.Context(), p.From, p.To)
+		if err != nil || numbers.Summary == nil {
+			t.Fatalf("review %v", err)
+		}
+		if diff := cmp.Diff(page.Notices, numbers.Summary.Notices); diff != "" {
+			t.Fatal(diff)
+		}
+		got := []string{}
+		for _, notice := range page.Notices {
+			got = append(got, notice.Step)
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Fatal(diff)
+		}
+		end = end.AddDate(0, 0, 14)
+		p.From, p.To = end.AddDate(0, 0, -7), end
 	}
 }

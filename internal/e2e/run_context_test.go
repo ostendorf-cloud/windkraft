@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
@@ -31,10 +32,21 @@ func TestARunShowsTheSizeOfItsBriefAndItsSkills(t *testing.T) {
 	var run gen.Run
 	w.eventually("the context of the run", func() bool {
 		run = w.sessions(task.Id)[0].Runs[0]
-		return run.BriefBytes != nil
+		return run.BriefBytes != nil && run.EndedAt != nil
 	})
 	if *run.BriefBytes != int64(len(w.brief(1))) {
 		t.Errorf("brief_bytes %d, the agent read %d", *run.BriefBytes, len(w.brief(1)))
+	}
+	end := run.EndedAt.Add(time.Minute)
+	summary := get[gen.UsageSummary](w, "/usage/summary?from="+end.Add(-time.Hour).UTC().Format(time.RFC3339)+"&to="+end.UTC().Format(time.RFC3339))
+	var total int64
+	for _, g := range summary.Reading {
+		if strings.HasPrefix(g.Group, "section_") {
+			total += g.Bytes
+		}
+	}
+	if total != *run.BriefBytes {
+		t.Errorf("section bytes %d, want %d", total, *run.BriefBytes)
 	}
 	if run.Skills == nil || !slices.Equal(*run.Skills, []string{"skills:go"}) {
 		t.Errorf("skills %v", run.Skills)

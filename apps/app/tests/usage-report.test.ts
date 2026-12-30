@@ -4,6 +4,7 @@ import type { Schemas } from '@windkraft/api-client'
 import { describe, expect, it } from 'vitest'
 import {
   accountWindows,
+  summaryWindow,
   bucketStarts,
   cacheShareBuckets,
   defaultLineSort,
@@ -452,5 +453,12 @@ describe('external sessions', () => {
     expect(
       daysOfRange({ kind: 'series', from: '2026-12-01T06:00:00.000Z', to: '2026-12-03T00:00:00.000Z' }),
     ).toEqual({ from: '2026-12-01', to: '2026-12-02' })
+  })
+})
+
+it('includes the last UTC day in completion costs', () => {
+  expect(summaryWindow({ kind: 'report', from: '2026-12-01', to: '2026-12-31' })).toEqual({
+    from: '2026-12-01T00:00:00.000Z',
+    to: '2027-01-01T00:00:00.000Z',
   })
 })

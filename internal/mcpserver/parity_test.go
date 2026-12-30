@@ -75,6 +75,7 @@ var tools = map[string]toolCall{
 	"getScheduler":              {"scheduler", nil},
 	"getUsage":                  {"usage", nil},
 	"getUsageSeries":            {"usage_series", nil},
+	"getUsageSummary":           {"usage", nil},
 	"getExternalUsage":          {"usage_external", nil},
 	"listBudgets":               {"budgets", nil},
 	"listUsageReviews":          {"usage_reviews_list", nil},

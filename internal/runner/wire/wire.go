@@ -266,11 +266,12 @@ type Start struct {
 	// Account is the provider account the run uses.
 	Account string `json:"account"`
 	// Login is the login directory of the account. Empty is the default login of the program.
-	Login       string `json:"login,omitempty"`
-	Brief       string `json:"brief"`
-	TimeoutSecs int64  `json:"timeout_seconds"`
-	Cols        int    `json:"cols"`
-	Rows        int    `json:"rows"`
+	Login       string           `json:"login,omitempty"`
+	Brief       string           `json:"brief"`
+	Sections    map[string]int64 `json:"sections,omitempty"`
+	TimeoutSecs int64            `json:"timeout_seconds"`
+	Cols        int              `json:"cols"`
+	Rows        int              `json:"rows"`
 	// ReadonlyRepositories are repositories of other projects the agent may
 	// read. The runner skips those its policy does not allow.
 	ReadonlyRepositories []ReadonlyRepository `json:"readonly_repositories,omitempty"`

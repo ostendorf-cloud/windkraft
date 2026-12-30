@@ -875,3 +875,11 @@ test.describe('the usage review', () => {
     await expect(page.getByText('The usage review setting was saved').last()).toBeVisible()
   })
 })
+
+test('the usage summary reads the selected step', async ({ page }) => {
+  await page.goto('/de-DE/usage?step=review')
+  await expect(page.getByTestId('usage-attribution')).toContainText('Tokens bis zum Abschluss')
+  const request = page.waitForRequest((req) => new URL(req.url()).pathname === '/v1/usage/summary')
+  await page.reload()
+  expect(new URL((await request).url()).searchParams.get('step')).toBe('review')
+})

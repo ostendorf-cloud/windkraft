@@ -178,6 +178,13 @@ type ClaudeTree struct {
 
 // InventoryIn checks installations against the files of this session.
 func InventoryIn(ctx context.Context, run checks.Exec, program, binary, dir string, tree ClaudeTree) ([]Plugin, error) {
+	installed, err := InstalledIn(ctx, run, program, binary, dir, tree)
+	return slices.DeleteFunc(installed, func(p Plugin) bool { return p.Disabled }), err
+}
+
+// InstalledIn includes disabled installations where the program reports them.
+// Only active installations provide skills to the session.
+func InstalledIn(ctx context.Context, run checks.Exec, program, binary, dir string, tree ClaudeTree) ([]Plugin, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	args := []string{"plugin", "list", "--json"}
@@ -195,13 +202,14 @@ func InventoryIn(ctx context.Context, run checks.Exec, program, binary, dir stri
 	if program == "claude" {
 		return tree.claudePlugins(out.Stdout, dir)
 	}
-	return Parse(program, out.Stdout, dir)
+	return ParseInstalled(program, out.Stdout)
 }
 
 // Parse decodes a successful plugin list. Only Claude has project installs.
 func Parse(program, data, dir string) ([]Plugin, error) {
 	if program == "claude" {
-		return ClaudeTree{}.claudePlugins(data, dir)
+		installed, err := ClaudeTree{}.claudePlugins(data, dir)
+		return slices.DeleteFunc(installed, func(p Plugin) bool { return p.Disabled }), err
 	}
 	installed, err := ParseInstalled(program, data)
 	return slices.DeleteFunc(installed, func(p Plugin) bool { return p.Disabled }), err
@@ -213,7 +221,8 @@ func ParseInstalled(program, data string) ([]Plugin, error) {
 	case "codex":
 		var list struct {
 			Installed []struct {
-				ID        string `json:"pluginId"`
+				ID        string   `json:"pluginId"`
+				Skills    []string `json:"skills"`
 				Enabled   *bool
 				Installed *bool
 				Version   string
@@ -228,7 +237,7 @@ func ParseInstalled(program, data string) ([]Plugin, error) {
 				return nil, errors.New("incomplete Codex plugin entry")
 			}
 			if *entry.Installed && !strings.HasSuffix(entry.ID, "@builtin") {
-				loaded = append(loaded, Plugin{ID: entry.ID, Disabled: !*entry.Enabled, Version: entry.Version})
+				loaded = append(loaded, Plugin{ID: entry.ID, Skills: entry.Skills, Disabled: !*entry.Enabled, Version: entry.Version})
 			}
 		}
 		return loaded, nil
@@ -266,12 +275,21 @@ func (tree ClaudeTree) claudePlugins(data, dir string) ([]Plugin, error) {
 	if entries == nil {
 		return nil, errors.New("missing Claude plugin list")
 	}
+	slices.SortStableFunc(entries, func(a, b listEntry) int {
+		if a.Enabled == b.Enabled {
+			return 0
+		}
+		if a.Enabled {
+			return -1
+		}
+		return 1
+	})
 	session := resolve(dir)
 	var installed map[string]string // only read when an entry has no installPath
 	seen := map[string]bool{}
 	var loaded []Plugin
 	for _, e := range entries {
-		if !e.Enabled || e.ID == "" || strings.HasSuffix(e.ID, "@builtin") {
+		if e.ID == "" || strings.HasSuffix(e.ID, "@builtin") {
 			continue
 		}
 		if seen[e.ID] || !applies(e.ProjectPath, session) {
@@ -297,7 +315,7 @@ func (tree ClaudeTree) claudePlugins(data, dir string) ([]Plugin, error) {
 		if path != "" && !validClaudePayload(path) {
 			continue
 		}
-		loaded = append(loaded, Plugin{ID: e.ID, Version: e.Version, Skills: skills(path)})
+		loaded = append(loaded, Plugin{ID: e.ID, Disabled: !e.Enabled, Version: e.Version, Skills: skills(path)})
 	}
 	return loaded, nil
 }

@@ -71,6 +71,7 @@ var tokenReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/run-blockers":                               true,
 	"GET " + apiBasePath + "/usage":                                      true,
 	"GET " + apiBasePath + "/usage/series":                               true,
+	"GET " + apiBasePath + "/usage/summary":                              true,
 	"GET " + apiBasePath + "/budgets":                                    true,
 	"GET " + apiBasePath + "/provider-accounts":                          true,
 	"GET " + apiBasePath + "/settings":                                   true,

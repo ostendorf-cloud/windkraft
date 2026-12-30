@@ -140,7 +140,8 @@
     "holdUpsText": "The page Activity shows what tasks wait for: a runner, a limit, another task or you. It says when more slots would help and when a host is already busy.",
     "holdUpsAlt": "The view Hold-ups of the page Activity with the numbers of today, sentences on what holds the work up and a chart of the open tasks by state.",
     "reviewText": "On request, or weekly once you switch it on, an agent reads these numbers and names at most five wastes with a proposal for each.",
-    "link": "Read about usage and budgets"
+    "link": "Read about usage and budgets",
+    "attribution": "See tokens per completed task and merged pull request, including retries. Spot large command outputs and missing plugins."
   },
   "features": {
     "eyebrow": "Features",
