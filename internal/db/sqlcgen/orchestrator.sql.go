@@ -414,8 +414,8 @@ func (q *Queries) InsertOrchestratorEntry(ctx context.Context, arg InsertOrchest
 const linkRestoredTask = `-- name: LinkRestoredTask :exec
 UPDATE tasks
 SET parent_task_id = $1, limit_cost_micros = $2, limit_runs = $3,
-    limit_run_seconds = $4, updated_at = now()
-WHERE id = $5
+    limit_run_seconds = $4, limit_tokens = $5, updated_at = now()
+WHERE id = $6
 `
 
 type LinkRestoredTaskParams struct {
@@ -423,6 +423,7 @@ type LinkRestoredTaskParams struct {
 	LimitCostMicros *int64
 	LimitRuns       *int32
 	LimitRunSeconds *int32
+	LimitTokens     *int64
 	ID              uuid.UUID
 }
 
@@ -433,6 +434,7 @@ func (q *Queries) LinkRestoredTask(ctx context.Context, arg LinkRestoredTaskPara
 		arg.LimitCostMicros,
 		arg.LimitRuns,
 		arg.LimitRunSeconds,
+		arg.LimitTokens,
 		arg.ID,
 	)
 	return err

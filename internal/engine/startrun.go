@@ -25,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
+	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -71,7 +72,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 				return fmt.Errorf("hold runner: %w", err)
 			}
 		}
-		if err := holdSettings(ctx, q, seen); err != nil {
+		if err := holdSettings(ctx, q, &seen); err != nil {
 			return err
 		}
 		// The first run pins the task to the newest revision, before anything
@@ -109,6 +110,17 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		i := slices.IndexFunc(steps, func(o gen.Step) bool { return o.Key == step.Key && o.Agent != nil })
 		if i < 0 || !sameChoice(steps[i], step) {
 			return errSkip // The step left the workflow or got another choice while the tick ran.
+		}
+		resolved := workflow.ResolveTokens(step.Key, steps[i].Agent, seen, row.LimitTokens)
+		limits := usagestore.Effective(usagestore.Overrides(row), usagestore.Defaults(seen))
+		used, err := usagestore.Consumption(ctx, q, row)
+		if err != nil {
+			return err
+		}
+		limits.Tokens = &resolved.TaskLimitTokens
+		if st := usagestore.CheckLimits(used, limits); st.Reached {
+			_, err = tx.TransitionFrom(ctx, row, snap, steps, Command{Kind: CmdAttention, Reason: ReasonLimitReached, Detail: st.Detail})
+			return err
 		}
 		if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
 			return err
@@ -165,8 +177,10 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		}
 		account, family := choice.account, choice.family
 		hash := rulesHash(rules, instructionOf(step))
-		number := int32(version.Number) //nolint:gosec // The number of a stored revision fits.
+		number := int32(version.Number)             //nolint:gosec // The number of a stored revision fits.
+		chars := int32(resolved.CommandOutputChars) //nolint:gosec // Validated at most 128000.
 		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{
+			CommandOutputChars: &chars, RunWarningTokens: &resolved.RunWarningTokens, RunStopTokens: &resolved.RunStopTokens, TaskLimitTokens: &resolved.TaskLimitTokens,
 			SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family,
 			WorkflowID: &version.WorkflowID, WorkflowRevision: &number, Release: s.release, RulesHash: hash,
 		})
@@ -245,6 +259,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 			tx.After(func(context.Context) { obs.RunStarted(choice.agentType, wait) })
 		}
 		start = RunStart{
+			CommandOutputChars: resolved.CommandOutputChars, RunWarningTokens: resolved.RunWarningTokens, RunStopTokens: resolved.RunStopTokens, TaskLimitTokens: resolved.TaskLimitTokens,
 			RunID: runID, Lease: change.Task.Lease, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, PendingPushCommit: deref(row.PushConfirmedCommit), StepKey: step.Key,
 			Resume: resume, Push: step.Agent.Push == nil || *step.Agent.Push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
 			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, Sections: sections, TimeoutSeconds: timeout,

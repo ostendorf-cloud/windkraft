@@ -478,6 +478,9 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 	}
 	h.publish(events.KindRunner, c.runnerID, nil)
 
+	// A call that hangs must not block the next connection of this runner.
+	cctx, cancelConnect := context.WithTimeout(ctx, h.frameTimeout)
+	defer cancelConnect()
 	eh := engine.Hello{
 		Version: hello.Version, AgentTypes: hello.AgentTypes, Problems: hello.Problems,
 		Checks: hello.Checks, Workspaces: hello.Workspaces,
@@ -488,14 +491,17 @@ func (c *conn) connect(ctx context.Context, hello helloContent) bool {
 			continue
 		}
 		if r.State == wire.RunRunning {
+			if r.UsageEnabled != nil {
+				if !c.recordUsageEnabled(cctx, r.RunID, r.Lease, *r.UsageEnabled) {
+					return false
+				}
+				h.publish(events.KindRun, r.RunID, nil)
+			}
 			eh.LiveRuns = append(eh.LiveRuns, r.RunID)
 		} else {
 			eh.FinishedRuns = append(eh.FinishedRuns, r.RunID)
 		}
 	}
-	// A call that hangs must not block the next connection of this runner.
-	cctx, cancelConnect := context.WithTimeout(ctx, h.frameTimeout)
-	defer cancelConnect()
 	rec, err := h.reports.RunnerConnected(cctx, c.runnerID, eh)
 	if err != nil {
 		h.log.ErrorContext(ctx, "the engine could not take the hello", "runner_id", c.runnerID, "error", err)
@@ -617,6 +623,9 @@ func (c *conn) onFrame(ctx context.Context, frame any) bool {
 		return false
 	case *wire.Heartbeat:
 		return c.onHeartbeat(f)
+	case *wire.TokenWarning:
+		c.tokenWarning(ctx, f)
+		return true
 	case *wire.Started:
 		return c.onStarted(f)
 	case *wire.Refused:
@@ -883,6 +892,16 @@ func (c *conn) takeMetrics(m *wire.Metrics) {
 	h.publish(events.KindRunner, c.runnerID, nil)
 }
 
+func (c *conn) recordUsageEnabled(ctx context.Context, runID uuid.UUID, lease int64, enabled bool) bool {
+	if err := c.h.q.RecordUsageEnabled(ctx, sqlcgen.RecordUsageEnabledParams{
+		Enabled: enabled, RunID: runID, RunnerID: c.runnerID, Lease: lease,
+	}); err != nil {
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
+	return true
+}
+
 func (c *conn) onStarted(f *wire.Started) bool {
 	o, err := c.ownedRun(f.RunID)
 	if err != nil {
@@ -892,6 +911,9 @@ func (c *conn) onStarted(f *wire.Started) bool {
 	if o == nil {
 		c.h.log.WarnContext(c.hctx, "started frame for a run of no one", "runner_id", c.runnerID)
 		return true
+	}
+	if f.UsageEnabled != nil && !c.recordUsageEnabled(c.hctx, f.RunID, f.Lease, *f.UsageEnabled) {
+		return false
 	}
 	if err := c.h.reports.RunStarted(c.hctx, f.RunID, f.Lease); err != nil {
 		c.h.log.ErrorContext(c.hctx, "the engine could not take a started run", "run_id", f.RunID, "error", err)
@@ -1069,24 +1091,26 @@ func (c *conn) ack(runID uuid.UUID) {
 	_ = c.sendJSON(wire.FinishedAck{Type: wire.TypeFinishedAck, RunID: runID})
 }
 
-// recordUsage stores the usage a runner reports for a run. The usage is not
-// critical for the run: a failure is logged and the frame is acknowledged all
-// the same.
-func (c *conn) recordUsage(ctx context.Context, f *wire.Finished) {
+// Invalid reports cannot improve on replay. Retry storage failures before
+// the engine decides whether to stop the task or dispatch another run.
+func (c *conn) recordUsage(ctx context.Context, f *wire.Finished) error {
 	if f.Usage == nil {
-		return
+		return nil
 	}
 	h := c.h
 	err := h.usage.RecordRun(ctx, f.RunID, *f.Usage)
-	switch {
+	switch pg := db.DataOrConstraintError(err); {
+	case pg != nil:
+		h.log.WarnContext(ctx, "the database refused the usage of a run", "run_id", f.RunID, "runner_id", c.runnerID, "sqlstate", pg.Code)
 	case errors.Is(err, usagestore.ErrInvalid):
 		h.log.WarnContext(ctx, "dropped the usage of a run: the report is not valid", "run_id", f.RunID, "runner_id", c.runnerID)
 	case err != nil:
-		h.log.ErrorContext(ctx, "could not store the usage of a run", "run_id", f.RunID, "error", err)
+		return err
 	}
+	return nil
 }
 
-// recordContext stores what a runner says a run started with. Like the usage
+// recordContext stores what a runner says a run started with. This metadata
 // it is not critical for the run.
 func (c *conn) recordContext(ctx context.Context, f *wire.Finished) {
 	if f.Context == nil {
@@ -1143,11 +1167,19 @@ func (c *conn) onFinished(ctx context.Context, f *wire.Finished) bool {
 	}
 	c.flush(ctx, f.RunID, received, h.clock.Now())
 
-	c.recordUsage(ctx, f)
+	if f.WarningTokensUsed > 0 {
+		c.tokenWarning(ctx, &wire.TokenWarning{RunID: f.RunID, Lease: f.Lease, Used: f.WarningTokensUsed})
+	}
+	if err := c.recordUsage(ctx, f); err != nil {
+		h.log.ErrorContext(ctx, "could not store the usage of a run", "run_id", f.RunID, "error", err)
+		c.fail(websocket.StatusInternalError, "the server failed")
+		return false
+	}
 	c.recordContext(ctx, f)
 
 	err = h.reports.RunFinished(ctx, f.RunID, engine.RunFinished{
-		ExitCode: f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped, Interrupted: f.Interrupted,
+		StoppedByTokenLimit: f.StoppedByTokenLimit,
+		ExitCode:            f.ExitCode, OutputSize: f.OutputSize, TimedOut: f.TimedOut, Stopped: f.Stopped, Interrupted: f.Interrupted,
 		SignedOut: f.SignedOut, UsageLimit: f.UsageLimit, UsageLimitUntil: usageLimitUntil(f), Result: f.Result, Error: f.Error,
 		Lease: f.Lease, BranchMoved: f.BranchMoved, Pushed: f.Pushed, MovedTipPushed: f.MovedTipPushed, DiffIdentity: f.DiffIdentity,
 		ChangeIdentity: f.ChangeIdentity,
@@ -1247,4 +1279,13 @@ func (c *conn) onCheckFinished(f *wire.CheckFinished) bool {
 		return false
 	}
 	return true
+}
+
+func (c *conn) tokenWarning(ctx context.Context, f *wire.TokenWarning) {
+	id, err := c.h.q.RecordTokenWarning(ctx, sqlcgen.RecordTokenWarningParams{RunID: f.RunID, RunnerID: c.runnerID, Lease: f.Lease, Used: f.Used})
+	if err == nil {
+		c.h.publish(events.KindRun, f.RunID, &id)
+	} else if !db.IsNoRows(err) {
+		c.h.log.WarnContext(ctx, "record token warning", "error", err)
+	}
 }

@@ -302,6 +302,7 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 		indexed = append(indexed, wire.IndexRepository{RepositoryURL: r.URL, Commit: r.Commit})
 	}
 	return c.sendJSON(wire.Start{
+		CommandOutputChars: s.CommandOutputChars, RunWarningTokens: s.RunWarningTokens, RunStopTokens: s.RunStopTokens, TaskLimitTokens: s.TaskLimitTokens,
 		Type: wire.TypeStart, RunID: s.RunID, Lease: s.Lease, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed, PendingPushCommit: s.PendingPushCommit,
 		InitiativeID: scratchKey(s),
 		StepKey:      s.StepKey, Resume: s.Resume, Push: s.Push, PushRule: pushRule(s.PushRule), RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,

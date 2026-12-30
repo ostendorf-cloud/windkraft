@@ -313,3 +313,16 @@ func TestDecodeKeepsTheAllowList(t *testing.T) {
 		t.Errorf("the result holds the marker: %s", out)
 	}
 }
+
+func TestDecodeKeepsTokensWithInvalidText(t *testing.T) {
+	t.Parallel()
+	body := export(t, record("claude_code.api_request", 1, str("request_id", "r\x00"), str("model", "m\x00"), str("speed", "s\x00"), str("query_source", "q\x00"), num("input_tokens", 27)))
+	got, err := usage.Decode("application/x-protobuf", body)
+	if err != nil || len(got.Events) != 1 {
+		t.Fatalf("decode: %+v, %v", got, err)
+	}
+	e := got.Events[0]
+	if e.InputTokens != 27 || e.RequestID == "" || strings.ContainsRune(e.RequestID, 0) || e.Model != "" || e.Speed != "" || e.QuerySource != "" {
+		t.Fatalf("event: %+v", e)
+	}
+}

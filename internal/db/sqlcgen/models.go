@@ -854,6 +854,13 @@ type Run struct {
 	UsageCacheWriteCostMicros *int64
 	UsageCacheSavedMicros     *int64
 	ReadingStats              []byte
+	CommandOutputChars        *int32
+	RunWarningTokens          *int64
+	RunStopTokens             *int64
+	TaskLimitTokens           *int64
+	UsageEnabled              *bool
+	WarningTokensUsed         *int64
+	StoppedByTokenLimit       bool
 }
 
 type RunRecording struct {
@@ -1035,6 +1042,10 @@ type Setting struct {
 	UsageReviewSince        *time.Time
 	UsageReviewRun          []byte
 	DecisionsProjectID      *uuid.UUID
+	CommandOutputChars      *int32
+	RunWarningTokens        *int64
+	RunStopTokens           *int64
+	TaskLimitTokens         *int64
 }
 
 type Source struct {
@@ -1115,6 +1126,7 @@ type Task struct {
 	// The orchestrator put the task into the backlog, so it may start it.
 	BacklogByOrchestrator bool
 	PushConfirmedCommit   *string
+	LimitTokens           *int64
 }
 
 type TaskDependency struct {

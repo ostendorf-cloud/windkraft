@@ -295,6 +295,9 @@ func (a *app) tasksUsage() *cobra.Command {
 				return a.json(out)
 			}
 			_, _ = fmt.Fprintf(a.stdout, "Usage of task #%d\n", task.Number)
+			if l := out.LimitsEffective; l != nil && l.UsedTokens != nil && l.Tokens != nil {
+				_, _ = fmt.Fprintf(a.stdout, "Weighted tokens: %d / %d (0 means off)\n", *l.UsedTokens, *l.Tokens)
+			}
 			w := a.table()
 			_, _ = fmt.Fprintf(w, "STEP\t%s\tRUNNING\n", usageHead)
 			var live int64

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -88,5 +89,42 @@ func TestReportValid(t *testing.T) {
 		if got := tt.r.Valid(); got != tt.want {
 			t.Errorf("%s: Valid = %v, want %v", name, got, tt.want)
 		}
+	}
+}
+
+func TestWeightedTokens(t *testing.T) {
+	t.Parallel()
+	const maximum = 1<<63 - 1
+	for _, tc := range []struct {
+		report usage.Report
+		want   int64
+	}{
+		{usage.Report{CacheReadTokens: 9}, 0},
+		{usage.Report{CacheReadTokens: 10}, 1},
+		{usage.Report{CacheReadTokens: 5, CacheCreationTokens: 1, InputTokens: 1, OutputTokens: 2}, 13},
+		{usage.Report{CacheReadTokens: maximum}, maximum / 20},
+		{usage.Report{OutputTokens: maximum}, maximum},
+		{usage.Report{CacheCreationTokens: maximum}, maximum},
+	} {
+		if got := tc.report.WeightedTokens(); got != tc.want {
+			t.Errorf("%+v weighted %d, want %d", tc.report, got, tc.want)
+		}
+	}
+}
+
+func TestCleanTextKeepsRequestIdentity(t *testing.T) {
+	t.Parallel()
+	r := usage.Report{Models: []string{"\xff", "ok"}, Requests: 3, Events: []usage.Event{
+		{RequestID: "r\xff", Model: "\xff", Speed: "\xff", QuerySource: "\xff"},
+		{RequestID: "r\xff"},
+		{RequestID: "r\xfe"},
+	}}
+	r.CleanText()
+	a, b, c := r.Events[0], r.Events[1], r.Events[2]
+	if !r.Valid() || a.RequestID != b.RequestID || a.RequestID == c.RequestID || !utf8.ValidString(a.RequestID) || !utf8.ValidString(c.RequestID) {
+		t.Fatalf("request IDs after cleaning: %+v", r.Events)
+	}
+	if a.Model != "" || a.Speed != "" || a.QuerySource != "" || len(r.Models) != 1 || r.Models[0] != "ok" {
+		t.Fatalf("cleaned report: %+v", r)
 	}
 }

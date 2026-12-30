@@ -180,6 +180,7 @@ func parseEvent(attrs []*commonpb.KeyValue, nanos uint64) (Event, bool) {
 	if n, present, ok := integer(vals["duration_ms"]); present && ok && n >= 0 {
 		ev.DurationMS = &n
 	}
+	ev.cleanText()
 	ev.CostMicros = cost(vals)
 	return ev, true
 }

@@ -147,6 +147,10 @@ func main() {
 	}
 	fmt.Printf("otel-endpoint-set=%v\n", os.Getenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT") != "")
 	fmt.Printf("otel-inherited=%q\n", os.Getenv("OTEL_SERVICE_NAME"))
+	if mode == "commit_export" {
+		commit(cwd)
+		mode = "hang"
+	}
 	if export > 0 {
 		exportUsage(export)
 	}
@@ -414,6 +418,12 @@ func main() {
 				fmt.Println("No conversation found with that session ID")
 				os.Exit(1)
 			}
+		}
+		for gate != "" {
+			if _, err := os.Stat(gate); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 		writeResult(resultPath, `{"outcome":"done","comment":"fresh session"}`)
 	case "bigresult":

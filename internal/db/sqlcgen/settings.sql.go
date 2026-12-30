@@ -11,7 +11,7 @@ import (
 
 const getSettings = `-- name: GetSettings :one
 
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run, decisions_project_id
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run, decisions_project_id, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens
 FROM settings
 WHERE singleton
 `
@@ -39,12 +39,16 @@ func (q *Queries) GetSettings(ctx context.Context) (Setting, error) {
 		&i.UsageReviewSince,
 		&i.UsageReviewRun,
 		&i.DecisionsProjectID,
+		&i.CommandOutputChars,
+		&i.RunWarningTokens,
+		&i.RunStopTokens,
+		&i.TaskLimitTokens,
 	)
 	return i, err
 }
 
 const getSettingsForShare = `-- name: GetSettingsForShare :one
-SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run, decisions_project_id
+SELECT singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run, decisions_project_id, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens
 FROM settings
 WHERE singleton
 FOR SHARE
@@ -72,6 +76,10 @@ func (q *Queries) GetSettingsForShare(ctx context.Context) (Setting, error) {
 		&i.UsageReviewSince,
 		&i.UsageReviewRun,
 		&i.DecisionsProjectID,
+		&i.CommandOutputChars,
+		&i.RunWarningTokens,
+		&i.RunStopTokens,
+		&i.TaskLimitTokens,
 	)
 	return i, err
 }
@@ -80,14 +88,15 @@ const updateSettings = `-- name: UpdateSettings :one
 UPDATE settings
 SET suggestion_project_tool = $1, suggestion_project_prompt = $2,
     suggestion_project_skill = $3, task_limit_cost_micros = $4,
-    task_limit_runs = $5, task_limit_run_seconds = $6,
-    independent_family = $7,
-    default_run = $8,
-    opinion_runs = $9,
-    decisions_project_id = $10,
+    command_output_chars = $5, run_warning_tokens = $6, run_stop_tokens = $7, task_limit_tokens = $8,
+    task_limit_runs = $9, task_limit_run_seconds = $10,
+    independent_family = $11,
+    default_run = $12,
+    opinion_runs = $13,
+    decisions_project_id = $14,
     updated_at = now()
 WHERE singleton
-RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run, decisions_project_id
+RETURNING singleton, scheduler_paused, suggestion_project_tool, suggestion_project_prompt, suggestion_project_skill, created_at, updated_at, task_limit_cost_micros, task_limit_runs, task_limit_run_seconds, independent_family, default_run, initiative_turns, initiative_run, opinion_runs, usage_review_since, usage_review_run, decisions_project_id, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens
 `
 
 type UpdateSettingsParams struct {
@@ -95,6 +104,10 @@ type UpdateSettingsParams struct {
 	Prompt             *uuid.UUID
 	Skill              *uuid.UUID
 	LimitCostMicros    *int64
+	CommandOutputChars *int32
+	RunWarningTokens   *int64
+	RunStopTokens      *int64
+	TaskLimitTokens    *int64
 	LimitRuns          *int32
 	LimitRunSeconds    *int32
 	IndependentFamily  bool
@@ -109,6 +122,10 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		arg.Prompt,
 		arg.Skill,
 		arg.LimitCostMicros,
+		arg.CommandOutputChars,
+		arg.RunWarningTokens,
+		arg.RunStopTokens,
+		arg.TaskLimitTokens,
 		arg.LimitRuns,
 		arg.LimitRunSeconds,
 		arg.IndependentFamily,
@@ -136,6 +153,10 @@ func (q *Queries) UpdateSettings(ctx context.Context, arg UpdateSettingsParams) 
 		&i.UsageReviewSince,
 		&i.UsageReviewRun,
 		&i.DecisionsProjectID,
+		&i.CommandOutputChars,
+		&i.RunWarningTokens,
+		&i.RunStopTokens,
+		&i.TaskLimitTokens,
 	)
 	return i, err
 }

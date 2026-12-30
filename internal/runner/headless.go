@@ -217,7 +217,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 		return outcome{}, nil, fmt.Errorf("build the agent command: %w", err)
 	}
 	var credential launchCredential
-	cmd, endUsage, err := r.agentCommand(ctx, run, f, adapter, prep, box, command, &credential)
+	cmd, endUsage, usageEnabled, err := r.agentCommand(ctx, run, f, adapter, prep, box, command, &credential)
 	if err != nil {
 		return outcome{}, nil, err
 	}
@@ -264,7 +264,7 @@ func (r *Runner) runHeadless(ctx context.Context, run *run, f *wire.Start, adapt
 		_, _ = outR.Close(), errR.Close()
 		return outcome{}, nil, fmt.Errorf("start the agent: %w", err)
 	}
-	r.announceStart(run, f, cmd, spec)
+	r.announceStart(run, f, cmd, spec, usageEnabled)
 
 	var st stream
 	observed := observations{readonly: prep.ReadonlyDir, files: run.skillFiles}

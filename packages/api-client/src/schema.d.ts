@@ -762,7 +762,8 @@ export interface paths {
         /**
          * Replace a workflow
          * @description Replaces name, rules and steps. A step keeps its identity through its `key`.
-         *     On a built-in workflow only `run`, `fallbacks` and `timeout_seconds` of
+         *     Omitted output and token limits stay unchanged. Null restores inheritance and zero disables a limit.
+         *     On a built-in workflow only the output and token limits, `run`, `fallbacks` and `timeout_seconds` of
          *     the agent steps may differ: any other change answers `built_in_workflow`.
          *     A task that has started keeps its revision. An active task that has not
          *     started and stands on a step whose key no longer exists moves to
@@ -4700,6 +4701,14 @@ export interface components {
             thinking?: components["schemas"]["ThinkingLevel"];
         };
         AgentStep: {
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
+            /** Format: int64 */
+            task_limit_tokens?: number | null;
             /**
              * @description What runs the step. Without it, the step takes `default_run` of the settings, and without that any
              *     signed-in account of any provider with the default model of the program.
@@ -4805,7 +4814,7 @@ export interface components {
             version: number;
             /**
              * @description The newest revision: the rules and steps as they are now. A change of the rules or steps adds one, a change
-             *     of only `run`, `fallbacks` or `timeout_seconds` does not.
+             *     of only output and token limits, `run`, `fallbacks` or `timeout_seconds` does not.
              * @example 2
              */
             revision: number;
@@ -4815,7 +4824,7 @@ export interface components {
             rules: string;
             /**
              * @description The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
-             *     `run`, `fallbacks` and `timeout_seconds` of its agent steps.
+             *     output and token limits, `run`, `fallbacks` and `timeout_seconds` of its agent steps.
              */
             built_in: boolean;
             /**
@@ -6819,6 +6828,23 @@ export interface components {
          */
         RunFailure: "exit_code" | "no_result" | "invalid_result" | "timeout" | "usage_limit" | "runner_error";
         Run: {
+            /** Format: int64 */
+            warning_tokens_used?: number | null;
+            stopped_by_token_limit?: boolean;
+            /** Format: int64 */
+            weighted_tokens?: number | null;
+            warning_reached?: boolean;
+            stop_reached?: boolean;
+            /** @enum {string} */
+            token_check?: "live" | "completion" | "unavailable";
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
+            /** Format: int64 */
+            task_limit_tokens?: number | null;
             /** Format: uuid */
             id: string;
             /** Format: uuid */
@@ -8513,6 +8539,7 @@ export interface components {
         };
         /** @description The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage. */
         TaskUsage: {
+            limits_effective?: components["schemas"]["TaskLimitsEffective"];
             total: components["schemas"]["UsageSums"];
             /** @description In the order of the first run. */
             steps: components["schemas"]["StepUsage"][];
@@ -8524,9 +8551,11 @@ export interface components {
         /**
          * @description The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
          *     `limit_reached`. The cost is the estimate at list price and counts only runs that report usage.
-         *     On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
+         *     On a task, `null` means "use the default of the settings". In the settings, `null` means no limit except for tokens, which inherit 9000000. Zero disables a token limit.
          */
         TaskLimits: {
+            /** Format: int64 */
+            tokens?: number | null;
             /**
              * Format: double
              * @example 5
@@ -8545,6 +8574,11 @@ export interface components {
         };
         /** @description The limits that apply to a task now, with what the task used. */
         TaskLimitsEffective: {
+            /** Format: int64 */
+            tokens?: number | null;
+            /** Format: int64 */
+            used_tokens?: number | null;
+            reached?: string;
             /** Format: double */
             cost_usd: number | null;
             runs: number | null;
@@ -9067,6 +9101,12 @@ export interface components {
             description: string;
         };
         Settings: {
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
             /** @description The default limits of every task. A replace without it keeps the current ones. */
             task_limits?: components["schemas"]["TaskLimits"];
             /** @description A step marked independent never runs on a model family that wrote on the task. */
@@ -9108,6 +9148,12 @@ export interface components {
         };
         /** @description The fields of the settings to change. A missing field keeps its value. */
         SettingsWrite: {
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
             /** @description The default limits of every task. */
             task_limits?: components["schemas"]["TaskLimits"];
             /** @description A step marked independent never runs on a model family that wrote on the task. */
@@ -9343,6 +9389,14 @@ export interface components {
          *     runner prepares an empty scratch directory without a repository.
          */
         RunnerStart: {
+            /** @description Zero or 4000 through 128000 characters. */
+            command_output_chars?: number | null;
+            /** Format: int64 */
+            run_warning_tokens?: number | null;
+            /** Format: int64 */
+            run_stop_tokens?: number | null;
+            /** Format: int64 */
+            task_limit_tokens?: number | null;
             /** @enum {string} */
             type: "start";
             /** Format: uuid */
@@ -9490,8 +9544,23 @@ export interface components {
              * @description The lease of the `start` frame.
              */
             lease?: number;
+            /** @description Whether this runner collects usage for this run and watches Claude thresholds. */
+            usage_enabled?: boolean;
+        };
+        RunnerTokenWarning: {
+            /** @enum {string} */
+            type: "token_warning";
+            /** Format: uuid */
+            run_id: string;
+            /** Format: int64 */
+            lease: number;
+            /** Format: int64 */
+            used: number;
         };
         RunnerFinished: {
+            /** Format: int64 */
+            warning_tokens_used?: number | null;
+            stopped_by_token_limit?: boolean;
             /** @enum {string} */
             type: "finished";
             /** Format: uuid */

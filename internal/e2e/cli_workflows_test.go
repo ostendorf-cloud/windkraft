@@ -65,6 +65,9 @@ func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 	if !before.BuiltIn {
 		t.Fatal("the default workflow is not built in: the test would not show that set-run works on one")
 	}
+	if _, err := c.SetStepLimits(ctx, before.Id.String(), key, windkraftcli.TokenChange{Command: "8000", Task: "off"}); err != nil {
+		t.Fatal(err)
+	}
 	run := mustRun(t, "claude", "opus", "high")
 	if _, err := c.SetStepRun(ctx, workflow.DefaultWorkflowName, key, &run); err != nil {
 		t.Fatalf("SetStepRun: %v", err)
@@ -81,12 +84,15 @@ func TestATokenChoosesWhatRunsAStep(t *testing.T) {
 	for _, s := range read.Steps {
 		if s.Key == key {
 			step = *s.Agent
+			if string(step.CommandOutputChars) != "8000" || string(step.TaskLimitTokens) != "0" {
+				t.Fatal("step limits changed")
+			}
 		}
 	}
 	if windkraftcli.FormatRunChoice(*step.Run) != "provider=claude,model=opus,thinking=high" || step.Fallbacks == nil || len(*step.Fallbacks) != 2 || (*step.Fallbacks)[0].Provider != gen.Codex {
 		t.Fatalf("step after the change = %+v", step)
 	}
-	if read.Version != before.Version+2 || len(read.Steps) != len(before.Steps) {
+	if read.Version != before.Version+3 || len(read.Steps) != len(before.Steps) {
 		t.Errorf("version %d, %d steps, was %d, %d", read.Version, len(read.Steps), before.Version, len(before.Steps))
 	}
 

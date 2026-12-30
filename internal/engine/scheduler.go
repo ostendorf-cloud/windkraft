@@ -231,7 +231,7 @@ func (s *Service) Tick(ctx context.Context) error {
 		return errors.Join(errs...)
 	}
 	t.settings = settings
-	t.limits = limitsOfSettings(settings)
+	t.limits = usagestore.Defaults(settings)
 	t.independentFamily = settings.IndependentFamily
 	if t.defaultRun, err = workflow.ChoiceFromJSON(settings.DefaultRun); err != nil {
 		return errors.Join(append(errs, err)...)
@@ -1275,7 +1275,7 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		}
 		// A task that used a limit stops before its next run. This is a step
 		// boundary: only a task that waits for a run is checked, a run in flight is never cut.
-		if stopped, err := t.limitReached(ctx, w); err != nil || stopped {
+		if stopped, err := t.limitReached(ctx, w, step); err != nil || stopped {
 			return err
 		}
 		opt, err := t.choose(ctx, q, w, step, steps)

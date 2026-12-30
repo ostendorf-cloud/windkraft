@@ -26,7 +26,7 @@ func (a *app) workflowsCommand() *cobra.Command {
 		RunE: helpRun,
 	}
 	workflows.AddCommand(a.workflowsList(), a.workflowsShow(), a.workflowsSetRun(), a.workflowsSetFallbacks(), a.workflowsClearRun(),
-		a.workflowsSetTimeout(), a.workflowsCopy(), a.workflowsExport(), a.workflowsImport(), a.workflowsReplace(), a.workflowsCompare(), a.workflowsDelete())
+		a.workflowsSetTimeout(), a.workflowsSetLimits(), a.workflowsCopy(), a.workflowsExport(), a.workflowsImport(), a.workflowsReplace(), a.workflowsCompare(), a.workflowsDelete())
 	return workflows
 }
 
@@ -86,7 +86,7 @@ func (a *app) workflowsShow() *cobra.Command {
 				_, _ = fmt.Fprintf(a.stdout, "copied from %s, revision %d\n", oneLine(o.Name), o.Revision)
 			}
 			w := a.table()
-			_, _ = fmt.Fprintln(w, "KEY\tNAME\tTYPE\tRUN\tFALLBACKS\tTIME LIMIT")
+			_, _ = fmt.Fprintln(w, "KEY\tNAME\tTYPE\tRUN\tFALLBACKS\tTIME LIMIT\tCHARS\tWARN\tSTOP\tTASK TOKENS")
 			for _, s := range wf.Steps {
 				run, fallbacks, limit := "-", "-", "-"
 				if s.Agent != nil {
@@ -105,7 +105,20 @@ func (a *app) workflowsShow() *cobra.Command {
 						fallbacks = strings.Join(parts, " > ")
 					}
 				}
-				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", oneLine(s.Key), oneLine(s.Name), s.Type, run, fallbacks, limit)
+				caps := "-\t-\t-\t-"
+				if a := s.Agent; a != nil {
+					show := func(n []byte) string {
+						if len(n) == 0 || string(n) == "null" {
+							return "inherit"
+						}
+						if string(n) == "0" {
+							return "off"
+						}
+						return oneLine(string(n))
+					}
+					caps = strings.Join([]string{show(a.CommandOutputChars), show(a.RunWarningTokens), show(a.RunStopTokens), show(a.TaskLimitTokens)}, "\t")
+				}
+				_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", oneLine(s.Key), oneLine(s.Name), s.Type, run, fallbacks, limit, caps)
 			}
 			return w.Flush()
 		},
@@ -510,4 +523,34 @@ func (a *app) workflowsDelete() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func limitFlags(cmd *cobra.Command, v *cli.TokenChange) {
+	f := cmd.Flags()
+	f.StringVar(&v.Command, "command-output-chars", "", "command output characters (4000 to 128000, off or reset)")
+	f.StringVar(&v.Warning, "run-warning-tokens", "", "weighted tokens for a warning (number, off or reset)")
+	f.StringVar(&v.Stop, "run-stop-tokens", "", "weighted tokens for a stop (number, off or reset)")
+	f.StringVar(&v.Task, "task-limit-tokens", "", "weighted tokens per task (number, off or reset)")
+}
+
+func (a *app) workflowsSetLimits() *cobra.Command {
+	var v cli.TokenChange
+	cmd := &cobra.Command{
+		Use: "set-limits <workflow> <step key>", Short: "Set command output and weighted token limits for an agent step",
+		Example: "  windkraft workflows set-limits Default implement --run-warning-tokens 1200000",
+		Args:    cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := a.client()
+			if err != nil {
+				return err
+			}
+			wf, err := c.SetStepLimits(cmd.Context(), args[0], args[1], v)
+			if err != nil {
+				return err
+			}
+			return a.printStepChange(wf, args[1], "updated limits")
+		},
+	}
+	limitFlags(cmd, &v)
+	return cmd
 }

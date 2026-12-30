@@ -2,7 +2,14 @@
 
 package usage
 
-import "sort"
+import (
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
 
 // Limits of a report. The runner stays inside them; the server enforces them
 // again on what it reads.
@@ -58,6 +65,30 @@ func (r *Report) Add(e Event) {
 	}
 }
 
+// CleanText removes text PostgreSQL cannot store without losing token sums.
+func (r *Report) CleanText() {
+	r.Models = slices.DeleteFunc(r.Models, invalidText)
+	for i := range r.Events {
+		r.Events[i].cleanText()
+	}
+}
+
+func invalidText(s string) bool {
+	return strings.IndexByte(s, 0) >= 0 || !utf8.ValidString(s)
+}
+
+func (e *Event) cleanText() {
+	if invalidText(e.RequestID) {
+		// Keep repeated exports distinguishable from other requests.
+		e.RequestID = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(e.RequestID)))
+	}
+	for _, field := range []*string{&e.Model, &e.QuerySource, &e.Speed} {
+		if invalidText(*field) {
+			*field = ""
+		}
+	}
+}
+
 // Valid tells whether a report from a runner is inside its limits. A report
 // that is not valid is dropped as a whole, so no sum is half true.
 func (r *Report) Valid() bool {
@@ -110,4 +141,28 @@ func addSat(a, b int64) int64 {
 		return maxInt64
 	}
 	return a + b
+}
+
+// WeightedTokens rounds the relative cost once for the whole run. Split off
+// whole units before multiplying so that even a saturated report fits.
+func (r Report) WeightedTokens() int64 {
+	n := addSat(r.InputTokens, r.CacheCreationTokens)
+	n = addSat(n, r.CacheCreationTokens/4)
+	n = addSat(n, r.CacheReadTokens/20)
+	n = addSat(n, (5*(r.CacheCreationTokens%4)+r.CacheReadTokens%20+10)/20)
+	for range 5 {
+		n = addSat(n, r.OutputTokens)
+	}
+	return n
+}
+
+// StoredWeight uses the same units as the runner for a row with reported usage.
+func StoredWeight(input, write, read, output *int64) int64 {
+	value := func(n *int64) int64 {
+		if n == nil {
+			return 0
+		}
+		return *n
+	}
+	return Report{InputTokens: value(input), CacheCreationTokens: value(write), CacheReadTokens: value(read), OutputTokens: value(output)}.WeightedTokens()
 }

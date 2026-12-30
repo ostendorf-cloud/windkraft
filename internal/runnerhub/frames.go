@@ -62,6 +62,8 @@ func parseFrame(data []byte) (any, error) {
 		target = &wire.Hello{}
 	case wire.TypeHeartbeat:
 		target = &wire.Heartbeat{}
+	case wire.TypeTokenWarning:
+		target = &wire.TokenWarning{}
 	case wire.TypeStarted:
 		target = &wire.Started{}
 	case wire.TypeRefused:
@@ -289,6 +291,7 @@ func clampUsage(u *wire.Usage) {
 	if len(u.Events) > usage.MaxEvents {
 		u.Events = u.Events[:usage.MaxEvents]
 	}
+	u.CleanText()
 }
 
 // normalizeCheckFinished makes a check_finished frame fit what the engine

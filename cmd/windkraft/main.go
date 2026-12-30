@@ -608,6 +608,9 @@ func (a *app) printTask(t gen.Task, runner *cli.TaskRunner) {
 	}
 	row("project:", t.ProjectId.String())
 	row("state:", string(t.State))
+	if l := t.LimitsEffective; l != nil && l.UsedTokens != nil && l.Tokens != nil {
+		row("weighted tokens:", fmt.Sprintf("%d / %d (0 means off)", *l.UsedTokens, *l.Tokens))
+	}
 	if t.StepKey != nil {
 		step := *t.StepKey
 		if t.StepStatus != nil {

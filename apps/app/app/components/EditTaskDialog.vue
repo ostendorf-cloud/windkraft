@@ -95,6 +95,7 @@ async function submit() {
   const branch = branchChange({ ...props.task, branch: before.branch }, form.branch)
   errors.value = validateTaskForm({ ...form, branch: branch ?? '' }, false)
   const changedLimits =
+    limits.value.tokens !== session.limits.tokens ||
     limits.value.cost !== session.limits.cost ||
     limits.value.runs !== session.limits.runs ||
     limits.value.minutes !== session.limits.minutes

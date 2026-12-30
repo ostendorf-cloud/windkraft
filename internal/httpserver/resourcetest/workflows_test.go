@@ -327,3 +327,28 @@ func TestListSkipsAnUnreadableWorkflow(t *testing.T) {
 		t.Error("the skipped workflow is not logged")
 	}
 }
+
+func TestStepLimitsSurviveAnOlderClient(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.workflow("limits", "build")
+	put := func(fields map[string]any) {
+		t.Helper()
+		step := agentStep("build")
+		a := step["agent"].(map[string]any)
+		for k, v := range fields {
+			a[k] = v
+		}
+		w = decode[gen.Workflow](t, e.do(http.MethodPut, "/workflows/"+w.Id.String(), map[string]any{"name": w.Name, "version": w.Version, "steps": []map[string]any{step}}), http.StatusOK)
+	}
+	put(map[string]any{"command_output_chars": 4000, "task_limit_tokens": 0})
+	revision := w.Revision
+	put(nil)
+	if a := w.Steps[0].Agent; string(a.CommandOutputChars) != "4000" || string(a.TaskLimitTokens) != "0" {
+		t.Fatalf("omitted fields lost: %+v", a)
+	}
+	put(map[string]any{"command_output_chars": nil})
+	if a := w.Steps[0].Agent; a.CommandOutputChars != nil || string(a.TaskLimitTokens) != "0" || w.Revision != revision {
+		t.Fatalf("reset changed other settings: %+v", a)
+	}
+}

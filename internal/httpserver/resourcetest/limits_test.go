@@ -4,13 +4,16 @@ package resourcetest
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
 )
 
 // endedRunOfTask seeds a run of the task that ended after the given seconds.
@@ -39,9 +42,10 @@ func TestSchedulerStopsATaskAtItsLimits(t *testing.T) {
 		limits map[string]any
 		detail string
 	}{
-		"runs": {map[string]any{"runs": 1, "cost_usd": nil, "run_seconds": nil}, "The task used 1 of 1 runs."},
-		"cost": {map[string]any{"runs": nil, "cost_usd": 2, "run_seconds": nil}, "The task cost an estimated $2.50 of $2.00."},
-		"time": {map[string]any{"runs": nil, "cost_usd": nil, "run_seconds": 120}, "The task ran for 2m 30s of 2m 00s."},
+		"tokens": {map[string]any{"runs": nil, "cost_usd": nil, "run_seconds": nil, "tokens": 7}, "The task used 7 of 7 weighted tokens."},
+		"runs":   {map[string]any{"runs": 1, "cost_usd": nil, "run_seconds": nil}, "The task used 1 of 1 runs."},
+		"cost":   {map[string]any{"runs": nil, "cost_usd": 2, "run_seconds": nil}, "The task cost an estimated $2.50 of $2.00."},
+		"time":   {map[string]any{"runs": nil, "cost_usd": nil, "run_seconds": 120}, "The task ran for 2m 30s of 2m 00s."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -256,5 +260,161 @@ func TestTaskLimitsUpdate(t *testing.T) {
 		{"cost_usd": 0.0000001, "runs": nil, "run_seconds": nil},
 	} {
 		expectProblem(t, e.do(http.MethodPatch, "/tasks/"+task.Id.String(), map[string]any{"limits": limits}), http.StatusBadRequest, gen.ValidationFailed)
+	}
+}
+
+func TestTokenStopAndLateUsage(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		live     bool
+		delivery *string
+	}{{true, nil}, {true, ptr("push refused")}, {false, nil}} {
+		live := tc.live
+		e, project, runner := reportsEnv(t)
+		settings := settingsBody(nil, nil, nil)
+		settings["run_warning_tokens"], settings["run_stop_tokens"] = 5, 10
+		decode[gen.Settings](t, e.do(http.MethodPut, "/settings", settings), http.StatusOK)
+		task, start := e.running(project.Id)
+		if start.RunStopTokens != 10 || start.CommandOutputChars != 30000 {
+			t.Fatal("missing snapshot")
+		}
+		e.exec("UPDATE runs SET usage_requests=1, usage_input_tokens=10,usage_cache_creation_tokens=0,usage_cache_read_tokens=0,usage_output_tokens=0,usage_costed_requests=0,usage_cost_micros=0 WHERE id=$1", start.RunID)
+		result := `{"outcome":"questions","comment":"Who?","questions":[{"id":"q","title":"Who","body":"Who?"}]}`
+		fin := engine.RunFinished{StoppedByTokenLimit: live, Result: &result, Error: tc.delivery}
+		if live {
+			e.confirmPush(runner, start)
+			commit := pushIntent(start).Commit
+			if tc.delivery == nil {
+				fin.VerifiedPush = commit
+				fin.PushedCommit = &commit
+				fin.Pushed = new(true)
+			} else {
+				fin.FailedPushes = []string{commit}
+				fin.Result = nil
+			}
+
+		}
+		for range 2 {
+			if err := e.run(fin, start.RunID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		code := "run_token_limit"
+		if live {
+			code = "needs_attention.limit_reached"
+		}
+		var notices int
+		if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM comments WHERE task_id=$1 AND code=$2", task.Id, code).Scan(&notices); err != nil || notices != 1 {
+			t.Fatalf("notices %d %v", notices, err)
+		}
+		got := e.getTask(task.Id)
+		if live {
+			e.tick()
+			if e.confirmedPush(task.Id) != nil || got.BranchPushed != (tc.delivery == nil) || len(e.hub.starts) != 1 {
+				t.Fatal("unsettled push or automatic retry")
+			}
+			if got.AttentionReason == nil || *got.AttentionReason != gen.AttentionReasonLimitReached {
+				t.Fatalf("expected limit, got %v %v", got.State, got.AttentionDetail)
+			}
+			if tc.delivery != nil && (got.AttentionDetail == nil || !strings.Contains(*got.AttentionDetail, *tc.delivery)) {
+				t.Fatal("lost push refusal")
+			}
+			var stopped bool
+			if err := e.pool.QueryRow(t.Context(), "SELECT state='stopped' AND failure IS NULL AND stopped_by_token_limit FROM runs WHERE id=$1", start.RunID).Scan(&stopped); err != nil || !stopped {
+				t.Fatalf("stop %v %v", stopped, err)
+			}
+		} else if stepOf(got) != "answers" {
+			t.Fatalf("late usage lost outcome: %s %v", stepOf(got), got.AttentionDetail)
+		}
+	}
+}
+
+func TestTokenGateAcrossProviders(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(map[string]any{"provider": "codex"})
+	runner := e.runnerWith("host", true, capacity{"codex", "codex-a", 1})
+	setDefaultLimits(t, e.env, map[string]any{"runs": nil, "cost_usd": nil, "run_seconds": nil, "tokens": 7})
+	task := e.newTask(project.Id, "token gate")
+	e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
+	e.endedRunOfTask(runner, task.Id, 10, 0)
+	e.tick()
+	e.tick()
+	path := "/tasks/" + task.Id.String()
+	expectProblem(t, e.do(http.MethodPost, path+"/retry", nil), http.StatusConflict, gen.InvalidState)
+	got := e.getTask(task.Id)
+	if len(e.hub.starts) != 0 || got.LimitsEffective == nil || *got.LimitsEffective.UsedTokens != 7 || *got.LimitsEffective.Reached != "tokens" {
+		t.Fatalf("limits %+v starts %d", got.LimitsEffective, len(e.hub.starts))
+	}
+	report := decode[gen.TaskUsage](t, e.do(http.MethodGet, path+"/usage", nil), http.StatusOK)
+	if l := report.LimitsEffective; l == nil || l.Tokens == nil || *l.Tokens != 7 || l.UsedTokens == nil || *l.UsedTokens != 7 {
+		t.Fatalf("usage disagrees with task: %+v", l)
+	}
+	var notices int
+	if err := e.pool.QueryRow(t.Context(), "SELECT count(*) FROM comments WHERE task_id=$1 AND code='needs_attention.limit_reached'", task.Id).Scan(&notices); err != nil || notices != 1 {
+		t.Fatalf("notices %d %v", notices, err)
+	}
+	l := limits(nil, nil)
+	l["tokens"] = 8
+	decode[gen.Task](t, e.do(http.MethodPatch, path, map[string]any{"limits": l}), http.StatusOK)
+	decode[gen.Task](t, e.do(http.MethodPost, path+"/retry", nil), http.StatusOK)
+	e.tick()
+	if start := e.hub.startOf(t, task.Id); start.TaskLimitTokens != 8 || start.AgentType != "codex" {
+		t.Fatal("retry did not use new limit")
+	}
+}
+
+func TestTokenDefaultsChangeDuringSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after int
+	}{{"raise", 7, 8}, {"lower", 8, 7}, {"change", 9, 8}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newSchedEnv(t)
+			project := e.choiceFlow(map[string]any{"provider": "codex"})
+			runner := e.runnerWith("host", true, capacity{"codex", "codex-a", 1})
+			e.exec("UPDATE settings SET task_limit_tokens=$1", tc.before)
+			task := e.newTask(project.Id, "selection")
+			e.apply(task.Id, engine.Command{Kind: engine.CmdStart})
+			e.endedRunOfTask(runner, task.Id, 10, 0)
+			e.hub.onConnected = func() {
+				e.exec("UPDATE settings SET task_limit_tokens=$1, command_output_chars=4567,run_warning_tokens=123,run_stop_tokens=456", tc.after)
+			}
+			e.tick()
+			e.tick()
+			if tc.after == 7 {
+				if len(e.hub.starts) != 0 || e.getTask(task.Id).State != gen.TaskStateNeedsAttention {
+					t.Fatal("lowered allowance ignored")
+				}
+				return
+			}
+			if start := e.hub.startOf(t, task.Id); start.TaskLimitTokens != 8 || start.CommandOutputChars != 4567 || start.RunWarningTokens != 123 || start.RunStopTokens != 456 {
+				t.Fatal("stale thresholds")
+			}
+		})
+	}
+}
+
+func TestTaskTokenSumsRoundEachAttempt(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.choiceFlow(map[string]any{"provider": "codex"})
+	runner := e.runnerWith("host", true, capacity{"codex", "codex-a", 1})
+	task := e.newTask(project.Id, "rounding")
+	other := e.newTask(project.Id, "excluded")
+	e.endedRunOfTask(runner, other.Id, 10, 0)
+	e.endedRunOfTask(runner, task.Id, 10, 0)
+	e.exec("UPDATE runs SET not_sent=true")
+	e.endedRunOfTask(runner, other.Id, 10, 0)
+	var want int64
+	for i, r := range []usage.Report{{CacheReadTokens: 10}, {CacheReadTokens: 10}, {InputTokens: 1 << 50, OutputTokens: 1 << 48, CacheCreationTokens: 7, CacheReadTokens: 19}} {
+		e.endedRunOfTask(runner, task.Id, i+1, 0)
+		e.exec(`UPDATE runs SET usage_input_tokens=$1,usage_output_tokens=$2,usage_cache_creation_tokens=$3,usage_cache_read_tokens=$4 WHERE ended_at-started_at=make_interval(secs=>$5::int)`, r.InputTokens, r.OutputTokens, r.CacheCreationTokens, r.CacheReadTokens, i+1)
+		want += r.WeightedTokens()
+		got, err := sqlcgen.New(e.pool).TaskLimitSums(t.Context(), &task.Id)
+		if err != nil || got.Tokens != want || got.Runs != int64(i+1) {
+			t.Fatalf("sums %+v want %d err %v", got, want, err)
+		}
 	}
 }

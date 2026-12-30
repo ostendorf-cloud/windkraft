@@ -25,9 +25,18 @@ const status = computed<ViewStatus>(() =>
 )
 
 const limitLines = computed(() => {
-  const limits = props.limits
+  const limits = props.limits ?? usage.data.value?.limits_effective
   if (!limits) return []
   const lines: { key: string; text: string; reached: boolean }[] = []
+  if (limits.used_tokens != null && limits.tokens != null)
+    lines.push({
+      key: 'tokens',
+      text: t('limits.total', {
+        used: format.number(limits.used_tokens),
+        allowed: limits.tokens === 0 ? t('limits.off') : format.number(limits.tokens),
+      }),
+      reached: limits.tokens > 0 && limits.used_tokens >= limits.tokens,
+    })
   if (limits.runs !== null)
     lines.push({
       key: 'runs',

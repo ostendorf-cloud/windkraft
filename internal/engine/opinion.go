@@ -839,7 +839,7 @@ func (s *Service) startOpinion(ctx context.Context, jobID, projectID, runnerID u
 		if err := holdRunnerForRun(ctx, q, runnerID, s.now()); err != nil {
 			return err
 		}
-		if err := holdSettings(ctx, q, seen); err != nil {
+		if err := holdSettings(ctx, q, &seen); err != nil {
 			return err
 		}
 		if err := holdAllowed(ctx, q, projectID, runnerID); err != nil {

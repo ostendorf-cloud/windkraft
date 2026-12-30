@@ -752,6 +752,17 @@ test.describe('settings', () => {
     expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   })
 
+  test('a step warning must be below its stop', async ({ page }) => {
+    await page.goto('/en-US/settings?tab=work')
+    await page.getByLabel('Warn at weighted tokens').fill('300000')
+    await page.getByLabel('Stop at weighted tokens').fill('300000')
+    const result = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/settings'),
+    )
+    await page.getByRole('button', { name: 'Save limits' }).click()
+    expect((await result).ok()).toBe(false)
+    await expect(page.getByLabel('Warn at weighted tokens')).toHaveValue('300000')
+  })
   test('the project for suggestions is kept by the server', async ({ page }) => {
     const name = unique('ideas')
     await createProject(page, name)
@@ -882,4 +893,22 @@ test('the usage summary reads the selected step', async ({ page }) => {
   const request = page.waitForRequest((req) => new URL(req.url()).pathname === '/v1/usage/summary')
   await page.reload()
   expect(new URL((await request).url()).searchParams.get('step')).toBe('review')
+})
+
+test('a task keeps an explicit token allowance after reload', async ({ page }) => {
+  const name = unique('allowance')
+  const title = unique('Change allowance')
+  await createProject(page, name)
+  await createTask(page, name, title)
+  await page.getByRole('link', { name: new RegExp(title) }).click()
+  const edit = page.getByRole('button', { name: 'Edit the task' })
+  await edit.click()
+  const dialog = page.getByRole('dialog', { name: 'Edit task' })
+  const field = dialog.getByLabel('Weighted tokens per task')
+  await field.fill('8')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toBeHidden()
+  await page.reload()
+  await edit.click()
+  await expect(field).toHaveValue('8')
 })

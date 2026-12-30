@@ -67,6 +67,7 @@ var EnvTelemetryPrefixes = []string{"OTEL_", "CLAUDE_CODE_ENABLE_TELEMETRY"}
 
 // Spec describes one start of an agent.
 type Spec struct {
+	CommandOutputChars int
 	// Model is the model name of the choice. Empty is the default of the program,
 	// and the adapter passes no --model then.
 	Model string

@@ -406,7 +406,7 @@ func Update(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID
 	}
 	p := sqlcgen.UpdateTaskFieldsParams{
 		ID: row.ID, Title: row.Title, Description: row.Description, Priority: row.Priority, AskLevel: row.AskLevel,
-		LimitCostMicros: row.LimitCostMicros, LimitRuns: row.LimitRuns, LimitRunSeconds: row.LimitRunSeconds,
+		LimitCostMicros: row.LimitCostMicros, LimitRuns: row.LimitRuns, LimitRunSeconds: row.LimitRunSeconds, LimitTokens: row.LimitTokens,
 	}
 	if b.Description != nil && *b.Description != row.Description {
 		// One approval covers one text. Read under the lock of the task.
@@ -440,6 +440,9 @@ func Update(ctx context.Context, tx *engine.Tx, actor engine.Actor, id uuid.UUID
 			return gen.Task{}, problem.Invalid(fields...)
 		}
 		l := usagestore.LimitsFromAPI(*b.Limits)
+		if len(b.Limits.Tokens) > 0 {
+			p.LimitTokens = l.Tokens
+		}
 		p.LimitCostMicros, p.LimitRuns, p.LimitRunSeconds = l.CostMicros, l.Runs, l.RunSeconds
 	}
 	if err := q.UpdateTaskFields(ctx, p); err != nil {

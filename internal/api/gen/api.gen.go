@@ -1967,6 +1967,27 @@ func (e ReturnReason) Valid() bool {
 	}
 }
 
+// Defines values for RunTokenCheck.
+const (
+	RunTokenCheckCompletion  RunTokenCheck = "completion"
+	RunTokenCheckLive        RunTokenCheck = "live"
+	RunTokenCheckUnavailable RunTokenCheck = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the RunTokenCheck enum.
+func (e RunTokenCheck) Valid() bool {
+	switch e {
+	case RunTokenCheckCompletion:
+		return true
+	case RunTokenCheckLive:
+		return true
+	case RunTokenCheckUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunActivityBucket.
 const (
 	RunActivityBucketN15m RunActivityBucket = "15m"
@@ -2924,6 +2945,21 @@ const (
 func (e RunnerStopType) Valid() bool {
 	switch e {
 	case Stop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunnerTokenWarningType.
+const (
+	TokenWarning RunnerTokenWarningType = "token_warning"
+)
+
+// Valid indicates whether the value is a known member of the RunnerTokenWarningType enum.
+func (e RunnerTokenWarningType) Valid() bool {
+	switch e {
+	case TokenWarning:
 		return true
 	default:
 		return false
@@ -3989,6 +4025,9 @@ type AgentResultReturnReason string
 
 // AgentStep defines model for AgentStep.
 type AgentStep struct {
+	// CommandOutputChars Zero or 4000 through 128000 characters.
+	CommandOutputChars json.RawMessage `json:"command_output_chars,omitempty"`
+
 	// Fallbacks Choices the scheduler tries in this order when the account of `run` cannot take the run now: at its
 	// limit, below its reserve, paused, not signed in or not on a runner with a free slot. A fallback never
 	// uses paid usage by itself and never changes the rights, the budget or the round limits of the task.
@@ -4017,8 +4056,11 @@ type AgentStep struct {
 
 	// Run What runs the step. Without it, the step takes `default_run` of the settings, and without that any
 	// signed-in account of any provider with the default model of the program.
-	Run            *RunChoice `json:"run,omitempty"`
-	TimeoutSeconds *int       `json:"timeout_seconds,omitempty"`
+	Run              *RunChoice      `json:"run,omitempty"`
+	RunStopTokens    json.RawMessage `json:"run_stop_tokens,omitempty"`
+	RunWarningTokens json.RawMessage `json:"run_warning_tokens,omitempty"`
+	TaskLimitTokens  json.RawMessage `json:"task_limit_tokens,omitempty"`
+	TimeoutSeconds   *int            `json:"timeout_seconds,omitempty"`
 }
 
 // AgentType The agent program a runner starts.
@@ -7112,13 +7154,16 @@ type Run struct {
 	BriefBytes *int64 `json:"brief_bytes"`
 
 	// Cols Example: 200
-	Cols          int                `json:"cols"`
-	CreatedAt     time.Time          `json:"created_at"`
-	EndedAt       *time.Time         `json:"ended_at"`
-	ExitCode      *int               `json:"exit_code"`
-	Failure       *RunFailure        `json:"failure"`
-	FailureDetail *string            `json:"failure_detail"`
-	Id            openapi_types.UUID `json:"id"`
+	Cols int `json:"cols"`
+
+	// CommandOutputChars Zero or 4000 through 128000 characters.
+	CommandOutputChars *int               `json:"command_output_chars"`
+	CreatedAt          time.Time          `json:"created_at"`
+	EndedAt            *time.Time         `json:"ended_at"`
+	ExitCode           *int               `json:"exit_code"`
+	Failure            *RunFailure        `json:"failure"`
+	FailureDetail      *string            `json:"failure_detail"`
+	Id                 openapi_types.UUID `json:"id"`
 
 	// Outcome The outcome key the agent returned.
 	Outcome *string `json:"outcome"`
@@ -7140,8 +7185,10 @@ type Run struct {
 	Rows int `json:"rows"`
 
 	// RulesHash The SHA-256 of the rules and the instruction in the brief, 64 hexadecimal characters. `null` for older runs.
-	RulesHash *string            `json:"rules_hash"`
-	SessionId openapi_types.UUID `json:"session_id"`
+	RulesHash        *string            `json:"rules_hash"`
+	RunStopTokens    *int64             `json:"run_stop_tokens"`
+	RunWarningTokens *int64             `json:"run_warning_tokens"`
+	SessionId        openapi_types.UUID `json:"session_id"`
 
 	// Skills The names of the skills the run used, each once, sorted. An empty list is none. `null` is unknown: the agent program is not Claude Code, the runner collects no usage, the run reported no request, or the runner or the run is older.
 	//
@@ -7160,10 +7207,17 @@ type Run struct {
 	// State `lost`: the runner stayed away and did not report the run again.
 	//
 	// Example: running
-	State RunState `json:"state"`
+	State               RunState       `json:"state"`
+	StopReached         *bool          `json:"stop_reached,omitempty"`
+	StoppedByTokenLimit *bool          `json:"stopped_by_token_limit,omitempty"`
+	TaskLimitTokens     *int64         `json:"task_limit_tokens"`
+	TokenCheck          *RunTokenCheck `json:"token_check,omitempty"`
 
 	// Usage What the agent used in this run. `null` when the runner reported nothing, for example an agent type that exports no usage or a runner that does not collect it.
-	Usage *RunUsage `json:"usage"`
+	Usage             *RunUsage `json:"usage"`
+	WarningReached    *bool     `json:"warning_reached,omitempty"`
+	WarningTokensUsed *int64    `json:"warning_tokens_used"`
+	WeightedTokens    *int64    `json:"weighted_tokens"`
 
 	// WorkflowId The workflow of the run. `null` for a turn of the orchestrator, an old turn of a chat, an old sorting and older runs.
 	WorkflowId *openapi_types.UUID `json:"workflow_id"`
@@ -7173,6 +7227,9 @@ type Run struct {
 	// Example: 3
 	WorkflowRevision *int `json:"workflow_revision"`
 }
+
+// RunTokenCheck defines model for Run.TokenCheck.
+type RunTokenCheck string
 
 // RunActivity defines model for RunActivity.
 type RunActivity struct {
@@ -7830,9 +7887,10 @@ type RunnerFinished struct {
 	RunId  openapi_types.UUID `json:"run_id"`
 
 	// Stopped The run ended because of a stop frame.
-	Stopped  *bool              `json:"stopped,omitempty"`
-	TimedOut *bool              `json:"timed_out,omitempty"`
-	Type     RunnerFinishedType `json:"type"`
+	Stopped             *bool              `json:"stopped,omitempty"`
+	StoppedByTokenLimit *bool              `json:"stopped_by_token_limit,omitempty"`
+	TimedOut            *bool              `json:"timed_out,omitempty"`
+	Type                RunnerFinishedType `json:"type"`
 
 	// UsageLimit The agent stopped at a usage limit.
 	UsageLimit *bool `json:"usage_limit,omitempty"`
@@ -7841,7 +7899,8 @@ type RunnerFinished struct {
 	UsageLimitUntil *time.Time `json:"usage_limit_until"`
 
 	// VerifiedPush Confirmed commit verified on origin.
-	VerifiedPush *string `json:"verified_push,omitempty"`
+	VerifiedPush      *string `json:"verified_push,omitempty"`
+	WarningTokensUsed *int64  `json:"warning_tokens_used"`
 }
 
 // RunnerFinishedType defines model for RunnerFinished.Type.
@@ -8376,8 +8435,11 @@ type RunnerStart struct {
 	Brief string `json:"brief"`
 
 	// Cols Example: 200
-	Cols          int     `json:"cols"`
-	DefaultBranch *string `json:"default_branch,omitempty"`
+	Cols int `json:"cols"`
+
+	// CommandOutputChars Zero or 4000 through 128000 characters.
+	CommandOutputChars *int    `json:"command_output_chars"`
+	DefaultBranch      *string `json:"default_branch,omitempty"`
 
 	// IndexRepositories Repositories whose decision records and concept the server asks for: the own one and the one
 	// of the global records. The runner reports those this run prepared with `repository_index`. A
@@ -8432,18 +8494,21 @@ type RunnerStart struct {
 	Resume bool `json:"resume"`
 
 	// Rows Example: 50
-	Rows      int                `json:"rows"`
-	RunId     openapi_types.UUID `json:"run_id"`
-	SessionId openapi_types.UUID `json:"session_id"`
+	Rows             int                `json:"rows"`
+	RunId            openapi_types.UUID `json:"run_id"`
+	RunStopTokens    *int64             `json:"run_stop_tokens"`
+	RunWarningTokens *int64             `json:"run_warning_tokens"`
+	SessionId        openapi_types.UUID `json:"session_id"`
 
 	// StepKey Stable identity of a step inside its workflow. `next`, `done`, `canceled` and `backlog` are reserved.
 	//
 	// Example: review
-	StepKey        StepKey             `json:"step_key"`
-	TaskId         *openapi_types.UUID `json:"task_id,omitempty"`
-	TaskNumber     *int                `json:"task_number,omitempty"`
-	TimeoutSeconds int                 `json:"timeout_seconds"`
-	Type           RunnerStartType     `json:"type"`
+	StepKey         StepKey             `json:"step_key"`
+	TaskId          *openapi_types.UUID `json:"task_id,omitempty"`
+	TaskLimitTokens *int64              `json:"task_limit_tokens"`
+	TaskNumber      *int                `json:"task_number,omitempty"`
+	TimeoutSeconds  int                 `json:"timeout_seconds"`
+	Type            RunnerStartType     `json:"type"`
 }
 
 // RunnerStartType defines model for RunnerStart.Type.
@@ -8455,6 +8520,9 @@ type RunnerStarted struct {
 	Lease *int64             `json:"lease,omitempty"`
 	RunId openapi_types.UUID `json:"run_id"`
 	Type  RunnerStartedType  `json:"type"`
+
+	// UsageEnabled Whether this runner collects usage for this run and watches Claude thresholds.
+	UsageEnabled *bool `json:"usage_enabled,omitempty"`
 }
 
 // RunnerStartedType defines model for RunnerStarted.Type.
@@ -8468,6 +8536,17 @@ type RunnerStop struct {
 
 // RunnerStopType defines model for RunnerStop.Type.
 type RunnerStopType string
+
+// RunnerTokenWarning defines model for RunnerTokenWarning.
+type RunnerTokenWarning struct {
+	Lease int64                  `json:"lease"`
+	RunId openapi_types.UUID     `json:"run_id"`
+	Type  RunnerTokenWarningType `json:"type"`
+	Used  int64                  `json:"used"`
+}
+
+// RunnerTokenWarningType defines model for RunnerTokenWarning.Type.
+type RunnerTokenWarningType string
 
 // RunnerWelcome defines model for RunnerWelcome.
 type RunnerWelcome struct {
@@ -8625,6 +8704,9 @@ type SetTargetRelease struct {
 
 // Settings defines model for Settings.
 type Settings struct {
+	// CommandOutputChars Zero or 4000 through 128000 characters.
+	CommandOutputChars *int `json:"command_output_chars"`
+
 	// DecisionsProject The project whose decision records bind every project, or `null`.
 	DecisionsProject json.RawMessage `json:"decisions_project"`
 
@@ -8641,7 +8723,9 @@ type Settings struct {
 	// round starts by itself. Otherwise 2 to 5 different choices: one alone is `too_short`,
 	// two equal ones are `not_unique`. Replacing the settings keeps the current list when the field is
 	// missing, and `[]` empties it.
-	OpinionRuns *[]RunChoice `json:"opinion_runs,omitempty"`
+	OpinionRuns      *[]RunChoice `json:"opinion_runs,omitempty"`
+	RunStopTokens    *int64       `json:"run_stop_tokens"`
+	RunWarningTokens *int64       `json:"run_warning_tokens"`
 
 	// SuggestionProjects The project that receives the suggestions of a target. `null` keeps them as comments only.
 	SuggestionProjects SuggestionProjects `json:"suggestion_projects"`
@@ -8656,6 +8740,9 @@ type Settings struct {
 
 // SettingsWrite The fields of the settings to change. A missing field keeps its value.
 type SettingsWrite struct {
+	// CommandOutputChars Zero or 4000 through 128000 characters.
+	CommandOutputChars json.RawMessage `json:"command_output_chars,omitempty"`
+
 	// DecisionsProject The project whose decision records bind every project, or `null` for none. The project must exist
 	// and must not be archived.
 	DecisionsProject json.RawMessage `json:"decisions_project"`
@@ -8669,7 +8756,9 @@ type SettingsWrite struct {
 
 	// OpinionRuns The models that give their view when a person asks several models about a task, and on each new text of
 	// a concept. `[]` empties the list. Otherwise 2 to 5 different choices.
-	OpinionRuns *[]RunChoice `json:"opinion_runs,omitempty"`
+	OpinionRuns      *[]RunChoice    `json:"opinion_runs,omitempty"`
+	RunStopTokens    json.RawMessage `json:"run_stop_tokens,omitempty"`
+	RunWarningTokens json.RawMessage `json:"run_warning_tokens,omitempty"`
 
 	// SuggestionProjects The project that receives the suggestions of a target. `null` keeps them as comments only.
 	SuggestionProjects *SuggestionProjects `json:"suggestion_projects,omitempty"`
@@ -9512,7 +9601,7 @@ type TaskLevelSet struct {
 
 // TaskLimits The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
 // `limit_reached`. The cost is the estimate at list price and counts only runs that report usage.
-// On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
+// On a task, `null` means "use the default of the settings". In the settings, `null` means no limit except for tokens, which inherit 9000000. Zero disables a token limit.
 type TaskLimits struct {
 	// CostUsd Example: 5
 	CostUsd *float64 `json:"cost_usd"`
@@ -9525,17 +9614,21 @@ type TaskLimits struct {
 	// Runs The agent runs of the task, failed ones included.
 	//
 	// Example: 12
-	Runs *int `json:"runs"`
+	Runs   *int            `json:"runs"`
+	Tokens json.RawMessage `json:"tokens,omitempty"`
 }
 
 // TaskLimitsEffective The limits that apply to a task now, with what the task used.
 type TaskLimitsEffective struct {
 	CostUsd        *float64 `json:"cost_usd"`
+	Reached        *string  `json:"reached,omitempty"`
 	RunSeconds     *int     `json:"run_seconds"`
 	Runs           *int     `json:"runs"`
+	Tokens         *int64   `json:"tokens"`
 	UsedCostUsd    float64  `json:"used_cost_usd"`
 	UsedRunSeconds int64    `json:"used_run_seconds"`
 	UsedRuns       int64    `json:"used_runs"`
+	UsedTokens     *int64   `json:"used_tokens"`
 }
 
 // TaskList defines model for TaskList.
@@ -9795,6 +9888,9 @@ type TaskUpdate struct {
 
 // TaskUsage The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage.
 type TaskUsage struct {
+	// LimitsEffective The limits that apply to a task now, with what the task used.
+	LimitsEffective *TaskLimitsEffective `json:"limits_effective,omitempty"`
+
 	// Plugins The plugins of the ended runs, without versions. `null` when no run has a known value.
 	Plugins *TaskRunNames `json:"plugins"`
 
@@ -10721,7 +10817,7 @@ type WebhookSecret struct {
 // Workflow defines model for Workflow.
 type Workflow struct {
 	// BuiltIn The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
-	// `run`, `fallbacks` and `timeout_seconds` of its agent steps.
+	// output and token limits, `run`, `fallbacks` and `timeout_seconds` of its agent steps.
 	BuiltIn   bool               `json:"built_in"`
 	CreatedAt time.Time          `json:"created_at"`
 	Id        openapi_types.UUID `json:"id"`
@@ -10738,7 +10834,7 @@ type Workflow struct {
 	Release *string `json:"release"`
 
 	// Revision The newest revision: the rules and steps as they are now. A change of the rules or steps adds one, a change
-	// of only `run`, `fallbacks` or `timeout_seconds` does not.
+	// of only output and token limits, `run`, `fallbacks` or `timeout_seconds` does not.
 	//
 	//
 	// Example: 2

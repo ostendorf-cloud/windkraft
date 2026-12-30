@@ -273,10 +273,26 @@ func TestHeadlessBrokenResumeStartsFresh(t *testing.T) {
 	t.Parallel()
 	g := headlessRig(t)
 	first, _ := runOne(t, g, "mode=noresult\nevents=session:thread-9\n")
-	second := newStart("mode=resume_fail\n", func(s *wire.Start) {
+	g.srv.ack(first.RunID)
+	gate := filepath.Join(t.TempDir(), "finish")
+	second := newStart("mode=resume_fail\ngate="+gate+"\n", func(s *wire.Start) {
+		s.Lease = 4
 		s.TaskID, s.SessionID, s.Resume = first.TaskID, first.SessionID, true
 	})
 	g.srv.send(second)
+	g.srv.waitFor("resumed agent started", func() bool { return g.srv.started[second.RunID] == 1 })
+	g.srv.dropCurrent()
+	g.srv.waitConns(2)
+	g.srv.mu.Lock()
+	runs := g.srv.conns[1].hello.Runs
+	g.srv.mu.Unlock()
+	if len(runs) != 1 || runs[0].RunID != second.RunID || runs[0].State != wire.RunRunning ||
+		runs[0].Lease != second.Lease || runs[0].UsageEnabled == nil || !*runs[0].UsageEnabled {
+		t.Fatalf("reconnected runs = %+v, want lease 4 and usage enabled", runs)
+	}
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	fin := g.srv.waitFinished(second.RunID, 1)
 	if fin.Result == nil || !strings.Contains(*fin.Result, "fresh session") || fin.Error != nil {
 		t.Fatalf("got %+v error %v", fin, fin.Error)

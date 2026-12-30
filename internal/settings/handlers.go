@@ -68,7 +68,12 @@ func toAPI(s sqlcgen.Setting) (gen.Settings, error) {
 	}
 	review.Run = run
 	out.UsageReview = &review
-	limits := usagestore.LimitsToAPI(usagestore.Limits{CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds})
+	if s.CommandOutputChars != nil {
+		n := int(*s.CommandOutputChars)
+		out.CommandOutputChars = &n
+	}
+	out.RunWarningTokens, out.RunStopTokens = s.RunWarningTokens, s.RunStopTokens
+	limits := usagestore.LimitsToAPI(usagestore.Limits{Tokens: s.TaskLimitTokens, CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds})
 	out.TaskLimits = &limits
 	return out, nil
 }
@@ -215,15 +220,31 @@ func (h *Handlers) ReplaceSettings(ctx context.Context, req gen.ReplaceSettingsR
 			return problem.Invalid(fields...)
 		}
 		// A body without task_limits keeps the current limits.
-		limits := usagestore.Limits{CostMicros: current.TaskLimitCostMicros, Runs: current.TaskLimitRuns, RunSeconds: current.TaskLimitRunSeconds}
+		limits := usagestore.Limits{Tokens: current.TaskLimitTokens, CostMicros: current.TaskLimitCostMicros, Runs: current.TaskLimitRuns, RunSeconds: current.TaskLimitRunSeconds}
 		if req.Body.TaskLimits != nil {
 			if fields := usagestore.ValidateLimits("task_limits", *req.Body.TaskLimits); len(fields) > 0 {
 				return problem.Invalid(fields...)
 			}
 			limits = usagestore.LimitsFromAPI(*req.Body.TaskLimits)
+			if len(req.Body.TaskLimits.Tokens) == 0 {
+				limits.Tokens = current.TaskLimitTokens
+			}
 		}
 		// A missing choice keeps its current value and null clears it.
+		if raw := req.Body.CommandOutputChars; len(raw) > 0 && json.Unmarshal(raw, &current.CommandOutputChars) != nil {
+			return problem.Invalid(problem.Field("command_output_chars", gen.OutOfRange))
+		}
+		if raw := req.Body.RunWarningTokens; len(raw) > 0 && json.Unmarshal(raw, &current.RunWarningTokens) != nil {
+			return problem.Invalid(problem.Field("run_warning_tokens", gen.OutOfRange))
+		}
+		if raw := req.Body.RunStopTokens; len(raw) > 0 && json.Unmarshal(raw, &current.RunStopTokens) != nil {
+			return problem.Invalid(problem.Field("run_stop_tokens", gen.OutOfRange))
+		}
+		if err := workflow.ValidateTokenDefaults(ctx, q, current); err != nil {
+			return err
+		}
 		params := sqlcgen.UpdateSettingsParams{
+			CommandOutputChars: current.CommandOutputChars, RunWarningTokens: current.RunWarningTokens, RunStopTokens: current.RunStopTokens, TaskLimitTokens: limits.Tokens,
 			Tool: current.SuggestionProjectTool, Prompt: current.SuggestionProjectPrompt, Skill: current.SuggestionProjectSkill,
 			LimitCostMicros: limits.CostMicros, LimitRuns: limits.Runs, LimitRunSeconds: limits.RunSeconds,
 			IndependentFamily:  current.IndependentFamily,

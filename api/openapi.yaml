@@ -1221,7 +1221,8 @@ paths:
       summary: Replace a workflow
       description: |
         Replaces name, rules and steps. A step keeps its identity through its `key`.
-        On a built-in workflow only `run`, `fallbacks` and `timeout_seconds` of
+        Omitted output and token limits stay unchanged. Null restores inheritance and zero disables a limit.
+        On a built-in workflow only the output and token limits, `run`, `fallbacks` and `timeout_seconds` of
         the agent steps may differ: any other change answers `built_in_workflow`.
         A task that has started keeps its revision. An active task that has not
         started and stands on a step whose key no longer exists moves to
@@ -6457,6 +6458,10 @@ components:
       type: object
       required: [instruction]
       properties:
+        command_output_chars: { type: integer, minimum: 0, maximum: 128000, description: "Zero or 4000 through 128000 characters.", nullable: true, x-go-type: json.RawMessage, x-go-type-skip-optional-pointer: true, x-omitempty: true }
+        run_warning_tokens: { type: integer, format: int64, minimum: 0, nullable: true, x-go-type: json.RawMessage, x-go-type-skip-optional-pointer: true, x-omitempty: true }
+        run_stop_tokens: { type: integer, format: int64, minimum: 0, nullable: true, x-go-type: json.RawMessage, x-go-type-skip-optional-pointer: true, x-omitempty: true }
+        task_limit_tokens: { type: integer, format: int64, minimum: 0, nullable: true, x-go-type: json.RawMessage, x-go-type-skip-optional-pointer: true, x-omitempty: true }
         run:
           allOf:
             - { $ref: "#/components/schemas/RunChoice" }
@@ -6574,7 +6579,7 @@ components:
           type: integer
           description: |
             The newest revision: the rules and steps as they are now. A change of the rules or steps adds one, a change
-            of only `run`, `fallbacks` or `timeout_seconds` does not.
+            of only output and token limits, `run`, `fallbacks` or `timeout_seconds` does not.
           example: 2
         origin:
           nullable: true
@@ -6588,7 +6593,7 @@ components:
           type: boolean
           description: |
             The workflow comes with the release. Its name, rules and steps are read only: a replace may change only
-            `run`, `fallbacks` and `timeout_seconds` of its agent steps.
+            output and token limits, `run`, `fallbacks` and `timeout_seconds` of its agent steps.
         release:
           type: string
           nullable: true
@@ -8865,6 +8870,16 @@ components:
       type: object
       required: [id, session_id, attempt, state, cols, rows, recording_size, created_at, brief_bytes, plugins, skills]
       properties:
+        warning_tokens_used: { type: integer, format: int64, minimum: 0, nullable: true }
+        stopped_by_token_limit: { type: boolean }
+        weighted_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
+        warning_reached: { type: boolean }
+        stop_reached: { type: boolean }
+        token_check: { type: string, enum: [live, completion, unavailable] }
+        command_output_chars: { type: integer, minimum: 0, maximum: 128000, description: "Zero or 4000 through 128000 characters.", nullable: true }
+        run_warning_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
+        run_stop_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
+        task_limit_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
         id: { type: string, format: uuid }
         session_id: { type: string, format: uuid }
         attempt: { type: integer, example: 1 }
@@ -10251,6 +10266,7 @@ components:
       description: The usage of the runs of one task that ended. `runs` counts every run that ended, with or without usage.
       required: [total, steps]
       properties:
+        limits_effective: { $ref: "#/components/schemas/TaskLimitsEffective" }
         total: { $ref: "#/components/schemas/UsageSums" }
         steps:
           type: array
@@ -10273,9 +10289,10 @@ components:
       description: |
         The limits of a task. A task that reaches one stops at the next step boundary with the attention reason
         `limit_reached`. The cost is the estimate at list price and counts only runs that report usage.
-        On a task, `null` means "use the default of the settings". In the settings, `null` means no limit.
+        On a task, `null` means "use the default of the settings". In the settings, `null` means no limit except for tokens, which inherit 9000000. Zero disables a token limit.
       required: [cost_usd, runs, run_seconds]
       properties:
+        tokens: { type: integer, format: int64, minimum: 0, nullable: true, x-go-type: json.RawMessage, x-go-type-skip-optional-pointer: true, x-omitempty: true }
         cost_usd: { type: number, format: double, nullable: true, exclusiveMinimum: true, minimum: 0, maximum: 1000000000, example: 5 }
         runs: { type: integer, nullable: true, minimum: 1, maximum: 100000, example: 12, description: "The agent runs of the task, failed ones included." }
         run_seconds: { type: integer, nullable: true, minimum: 1, maximum: 31536000, example: 7200, description: The time between start and end of the runs of the task. }
@@ -10284,6 +10301,9 @@ components:
       description: The limits that apply to a task now, with what the task used.
       required: [cost_usd, runs, run_seconds, used_cost_usd, used_runs, used_run_seconds]
       properties:
+        tokens: { type: integer, format: int64, minimum: 0, nullable: true }
+        used_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
+        reached: { type: string }
         cost_usd: { type: number, format: double, nullable: true }
         runs: { type: integer, nullable: true }
         run_seconds: { type: integer, nullable: true }
@@ -10872,6 +10892,9 @@ components:
       type: object
       required: [suggestion_projects, independent_family]
       properties:
+        command_output_chars: { type: integer, minimum: 0, maximum: 128000, description: "Zero or 4000 through 128000 characters.", nullable: true }
+        run_warning_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
+        run_stop_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
         task_limits:
           allOf:
             - { $ref: "#/components/schemas/TaskLimits" }
@@ -10930,6 +10953,9 @@ components:
       type: object
       description: The fields of the settings to change. A missing field keeps its value.
       properties:
+        command_output_chars: { type: integer, minimum: 0, maximum: 128000, description: "Zero or 4000 through 128000 characters.", nullable: true, x-go-type: json.RawMessage, x-go-type-skip-optional-pointer: true, x-omitempty: true }
+        run_warning_tokens: { type: integer, format: int64, minimum: 0, nullable: true, x-go-type: json.RawMessage, x-go-type-skip-optional-pointer: true, x-omitempty: true }
+        run_stop_tokens: { type: integer, format: int64, minimum: 0, nullable: true, x-go-type: json.RawMessage, x-go-type-skip-optional-pointer: true, x-omitempty: true }
         task_limits:
           allOf:
             - { $ref: "#/components/schemas/TaskLimits" }
@@ -11240,6 +11266,10 @@ components:
         runner prepares an empty scratch directory without a repository.
       required: [type, run_id, lease, session_id, step_key, resume, push, agent_type, model, account, brief, timeout_seconds, cols, rows]
       properties:
+        command_output_chars: { type: integer, minimum: 0, maximum: 128000, description: "Zero or 4000 through 128000 characters.", nullable: true }
+        run_warning_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
+        run_stop_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
+        task_limit_tokens: { type: integer, format: int64, minimum: 0, nullable: true }
         type: { type: string, enum: [start] }
         run_id: { type: string, format: uuid }
         lease:
@@ -11403,10 +11433,21 @@ components:
         type: { type: string, enum: [started] }
         run_id: { type: string, format: uuid }
         lease: { type: integer, format: int64, description: The lease of the `start` frame. }
+        usage_enabled: { type: boolean, description: Whether this runner collects usage for this run and watches Claude thresholds. }
+    RunnerTokenWarning:
+      type: object
+      required: [type, run_id, lease, used]
+      properties:
+        type: { type: string, enum: [token_warning] }
+        run_id: { type: string, format: uuid }
+        lease: { type: integer, format: int64 }
+        used: { type: integer, format: int64, minimum: 1 }
     RunnerFinished:
       type: object
       required: [type, run_id, output_size]
       properties:
+        warning_tokens_used: { type: integer, format: int64, minimum: 0, nullable: true }
+        stopped_by_token_limit: { type: boolean }
         type: { type: string, enum: [finished] }
         run_id: { type: string, format: uuid }
         lease: { type: integer, format: int64, description: The lease of the `start` frame. The server drops the result of a lower lease and still confirms the frame. }

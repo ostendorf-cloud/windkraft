@@ -822,7 +822,7 @@
     },
     "limits": {
       "title": "Aufgabenlimits",
-      "text": "Lege fest, welche Limits für alle Aufgaben gelten. Erreicht eine Aufgabe ein Limit, wartet sie vor dem nächsten Lauf im Posteingang. Für die Kostenschätzung zählen nur Agenten, die ihren Verbrauch melden. Ein leeres Feld bedeutet kein Limit. Für einzelne Aufgaben kannst du eigene Limits festlegen.",
+      "text": "Lege fest, wann eine Aufgabe vor dem nächsten Lauf wartet. Ohne eigene Vorgabe gelten 9.000.000 gewichtete Token pro Aufgabe und 30.000 Zeichen pro Ausgabe. Kosten, Laufzeit und Anzahl der Läufe bleiben bei leeren Feldern unbegrenzt.",
       "save": "Limits speichern",
       "done": "Limits gespeichert"
     },
@@ -1965,7 +1965,7 @@
   },
   "limits": {
     "title": "Limits",
-    "taskText": "Erreicht die Aufgabe eines dieser Limits, startet kein weiterer Lauf. Wenn ein Feld leer bleibt, gilt der Standard aus den Einstellungen.",
+    "taskText": "Beim Erreichen eines Limits wartet die Aufgabe vor ihrem nächsten Lauf. Ohne eigenen Wert gilt für Tokens das Limit des nächsten Schritts oder der Einstellungen.",
     "cost": "Kosten (USD)",
     "runs": "Läufe",
     "minutes": "Laufzeit (Minuten)",
@@ -1974,8 +1974,29 @@
     "problem": {
       "cost": "Gib einen Betrag größer als null ein.",
       "runs": "Gib eine ganze Zahl größer als null ein.",
-      "minutes": "Gib eine Dauer größer als null ein."
-    }
+      "minutes": "Gib eine Dauer größer als null ein.",
+      "tokens": "Gib eine ganze Zahl ab 0 ein."
+    },
+    "tokens": "Gewichtete Token pro Aufgabe",
+    "command": "Zeichen pro Befehlsausgabe",
+    "commandHint": "4.000 bis 128.000 Zeichen. Je nach Programm gilt eine Näherung.",
+    "warn": "Warnung ab so vielen gewichteten Token",
+    "stop": "Stopp ab so vielen gewichteten Token",
+    "weight": "Neue Eingabe zählt einfach, Schreiben in den Cache 1,25-fach, Lesen daraus 0,05-fach und Ausgabe fünffach.",
+    "taskHint": "Leer übernimmt die Vorgabe. 0 schaltet das Limit aus.",
+    "inherit": "Leere Felder übernehmen die Vorgaben. 0 schaltet das jeweilige Limit aus. Die Warnung muss vor dem Stopp liegen.",
+    "total": "Gewichtete Tokens verwendet: {used} von {allowed}",
+    "used": "{used} gewichtete Token verbraucht",
+    "crossed": "Bei {used} gewichteten Token gewarnt",
+    "thresholds": "Warnung bei {warn}, Stopp bei {stop}",
+    "off": "aus",
+    "stopped": "Das Token-Limit hat den Lauf gestoppt. Prüfe den Arbeitsstand und das Limit vor dem nächsten Versuch.",
+    "completed": "Beim Abschluss war die Stoppschwelle erreicht. Ein gültiges Ergebnis zählt weiterhin.",
+    "warning": "Die Warnschwelle für Token ist erreicht.",
+    "unavailable": "Für diesen Lauf fehlen Verbrauchsdaten.",
+    "live": "Claude Code meldet den Verbrauch während des Laufs. Die Grenze kann dabei überschritten werden.",
+    "late": "Windkraft prüft die Token erst nach dem Lauf.",
+    "codex": "Das Token-Limit stoppt keinen laufenden Codex-Lauf. Windkraft prüft den Verbrauch erst danach."
   },
   "provider": {
     "family": {

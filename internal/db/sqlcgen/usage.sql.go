@@ -1264,6 +1264,8 @@ func (q *Queries) SummaryRuns(ctx context.Context, arg SummaryRunsParams) ([]Sum
 
 const taskLimitSums = `-- name: TaskLimitSums :one
 SELECT
+    LEAST(9223372036854775807, COALESCE(sum(round(r.usage_input_tokens::numeric +
+        1.25 * r.usage_cache_creation_tokens + 0.05 * r.usage_cache_read_tokens + 5.0 * r.usage_output_tokens)), 0))::bigint AS tokens,
     count(*)::bigint AS runs,
     COALESCE(sum(r.usage_cost_micros), 0)::bigint AS cost_micros,
     COALESCE(sum(EXTRACT(EPOCH FROM (r.ended_at - r.started_at))) FILTER (WHERE r.started_at IS NOT NULL AND r.ended_at IS NOT NULL), 0)::float8 AS run_seconds
@@ -1273,6 +1275,7 @@ WHERE s.task_id = $1 AND NOT r.not_sent
 `
 
 type TaskLimitSumsRow struct {
+	Tokens     int64
 	Runs       int64
 	CostMicros int64
 	RunSeconds float64
@@ -1285,7 +1288,12 @@ type TaskLimitSumsRow struct {
 func (q *Queries) TaskLimitSums(ctx context.Context, taskID *uuid.UUID) (TaskLimitSumsRow, error) {
 	row := q.db.QueryRow(ctx, taskLimitSums, taskID)
 	var i TaskLimitSumsRow
-	err := row.Scan(&i.Runs, &i.CostMicros, &i.RunSeconds)
+	err := row.Scan(
+		&i.Tokens,
+		&i.Runs,
+		&i.CostMicros,
+		&i.RunSeconds,
+	)
 	return i, err
 }
 

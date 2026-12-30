@@ -101,7 +101,7 @@ func (c Claude) Command(spec Spec) (Command, error) {
 	} else {
 		args = append(args, "--session-id", spec.SessionID)
 	}
-	settings, err := claudeSettings(c.StatusLineCommand, c.TurnFile)
+	settings, err := claudeSettings(c.StatusLineCommand, c.TurnFile, spec.CommandOutputChars)
 	if err != nil {
 		return Command{}, fmt.Errorf("settings: %w", err)
 	}
@@ -129,8 +129,11 @@ func (c Claude) Command(spec Spec) (Command, error) {
 // command is a shell line.
 //
 // A turn file that is not empty sets the hooks of the end of a turn, see TurnReporter.
-func claudeSettings(command, turnFile string) (string, error) {
+func claudeSettings(command, turnFile string, chars int) (string, error) {
 	settings := map[string]any{"attribution": map[string]any{"commit": "", "pr": ""}}
+	if chars > 0 {
+		settings["bashOutputMaxChars"] = chars
+	}
 	if command != "" {
 		settings["statusLine"] = map[string]any{"type": "command", "command": command}
 	}

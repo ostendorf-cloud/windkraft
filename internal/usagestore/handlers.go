@@ -4,9 +4,11 @@ package usagestore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -134,6 +136,9 @@ func optMicros(v *float64) *int64 {
 // LimitsToAPI converts limits to the contract.
 func LimitsToAPI(l Limits) gen.TaskLimits {
 	out := gen.TaskLimits{CostUsd: optUSD(l.CostMicros)}
+	if l.Tokens != nil {
+		out.Tokens = json.RawMessage(strconv.FormatInt(*l.Tokens, 10))
+	}
 	if l.Runs != nil {
 		v := int(*l.Runs)
 		out.Runs = &v
@@ -148,6 +153,9 @@ func LimitsToAPI(l Limits) gen.TaskLimits {
 // LimitsFromAPI converts limits of the contract.
 func LimitsFromAPI(l gen.TaskLimits) Limits {
 	out := Limits{CostMicros: optMicros(l.CostUsd)}
+	if len(l.Tokens) > 0 {
+		_ = json.Unmarshal(l.Tokens, &out.Tokens)
+	}
 	if l.Runs != nil {
 		v := int32(*l.Runs) //nolint:gosec // The contract bounds it to 100000.
 		out.Runs = &v
@@ -164,6 +172,10 @@ func LimitsFromAPI(l gen.TaskLimits) Limits {
 // contract. The field is the prefix of the three fields.
 func ValidateLimits(prefix string, l gen.TaskLimits) []gen.FieldError {
 	var out []gen.FieldError
+	var tokens *int64
+	if len(l.Tokens) > 0 && (json.Unmarshal(l.Tokens, &tokens) != nil || tokens != nil && *tokens < 0) {
+		out = append(out, problem.Field(prefix+".tokens", gen.OutOfRange))
+	}
 	if l.CostUsd != nil && toMicros(*l.CostUsd) <= 0 {
 		out = append(out, problem.Field(prefix+".cost_usd", gen.OutOfRange))
 	}
@@ -179,7 +191,13 @@ func ValidateLimits(prefix string, l gen.TaskLimits) []gen.FieldError {
 // LimitsEffectiveToAPI converts the limits that apply with what a task used.
 func LimitsEffectiveToAPI(l Limits, used Used) gen.TaskLimitsEffective {
 	base := LimitsToAPI(l)
+	var reached *string
+	if st := CheckLimits(used, l); st.Reached {
+		k := string(st.Kind)
+		reached = &k
+	}
 	return gen.TaskLimitsEffective{
+		Tokens: l.Tokens, UsedTokens: &used.Tokens, Reached: reached,
 		CostUsd: base.CostUsd, Runs: base.Runs, RunSeconds: base.RunSeconds,
 		UsedCostUsd: usd(used.CostMicros), UsedRuns: used.Runs, UsedRunSeconds: int64(used.RunSeconds),
 	}
@@ -346,7 +364,9 @@ func toRunNames(n *RunNames) *gen.TaskRunNames {
 
 // GetTaskUsage reports the usage of one task by step.
 func (h *Handlers) GetTaskUsage(ctx context.Context, req gen.GetTaskUsageRequestObject) (gen.GetTaskUsageResponseObject, error) {
-	if _, err := sqlcgen.New(h.store.pool).GetTask(ctx, req.TaskId); db.IsNoRows(err) {
+	q := sqlcgen.New(h.store.pool)
+	row, err := q.GetTask(ctx, req.TaskId)
+	if db.IsNoRows(err) {
 		return nil, problem.ErrNotFound
 	} else if err != nil {
 		return nil, fmt.Errorf("get the task: %w", err)
@@ -355,7 +375,12 @@ func (h *Handlers) GetTaskUsage(ctx context.Context, req gen.GetTaskUsageRequest
 	if err != nil {
 		return nil, err
 	}
-	out := gen.TaskUsage{Total: ToSums(u.Total), Steps: make([]gen.StepUsage, 0, len(u.Steps))}
+	limits, used, err := EffectiveLimits(ctx, q, row)
+	if err != nil {
+		return nil, err
+	}
+	state := LimitsEffectiveToAPI(limits, used)
+	out := gen.TaskUsage{LimitsEffective: &state, Total: ToSums(u.Total), Steps: make([]gen.StepUsage, 0, len(u.Steps))}
 	for _, st := range u.Steps {
 		step := gen.StepUsage{StepKey: st.StepKey, StepName: st.StepName, LiveRuns: st.LiveRuns, Sums: ToSums(st.Sums)}
 		if st.BriefRuns > 0 {

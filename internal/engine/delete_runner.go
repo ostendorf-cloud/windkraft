@@ -264,9 +264,10 @@ func holdUnpaused(ctx context.Context, q *sqlcgen.Queries) (sqlcgen.Setting, err
 	return settings, nil
 }
 
-// holdSettings is holdUnpaused for the start of an agent run. It also answers
+// holdSettings refreshes the defaults used for the dispatch snapshot.
+// Like holdUnpaused, it skips a paused scheduler. It also answers
 // errSkip when a setting the choice of the tick depends on is another one now.
-func holdSettings(ctx context.Context, q *sqlcgen.Queries, seen sqlcgen.Setting) error {
+func holdSettings(ctx context.Context, q *sqlcgen.Queries, seen *sqlcgen.Setting) error {
 	now, err := holdUnpaused(ctx, q)
 	if err != nil {
 		return err
@@ -274,6 +275,7 @@ func holdSettings(ctx context.Context, q *sqlcgen.Queries, seen sqlcgen.Setting)
 	if now.IndependentFamily != seen.IndependentFamily || !bytes.Equal(now.DefaultRun, seen.DefaultRun) {
 		return errSkip
 	}
+	*seen = now
 	return nil
 }
 

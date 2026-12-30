@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 	"github.com/ostendorf-cloud/windkraft/internal/usage"
@@ -77,7 +78,11 @@ func TestFinishedWithUsageStoresTheSumsAndTheRequests(t *testing.T) {
 	frame := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, ExitCode: &exit, Usage: usageReport(e.clock.Now())}
 	finish(t, e, c, frame)
 
-	got := e.sessionRun(s).Usage
+	run := e.sessionRun(s)
+	if run.WeightedTokens == nil || *run.WeightedTokens != 365 {
+		t.Fatalf("weighted usage %v", run.WeightedTokens)
+	}
+	got := run.Usage
 	if got == nil {
 		t.Fatal("the run has no usage")
 	}
@@ -229,5 +234,123 @@ func TestExpireUsageDeletesOldRequestsAndKeepsTheSums(t *testing.T) {
 	}
 	if got := e.sessionRun(s).Usage; got == nil || got.Requests != 2 || got.InputTokens != 120 {
 		t.Errorf("the sums changed: %+v", got)
+	}
+}
+
+func TestFinishedWithUnstorableUsage(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		constraint string
+	}{
+		{"clean text", ""},
+		{"data error", "CHECK (usage_requests IS NULL OR 1 / (usage_requests - 2) > 0)"},
+		{"constraint violation", "CHECK (usage_requests IS NULL)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnvWith(t, 0, func(o *runnerhub.Options) {
+				o.Reports = engine.NewService(engine.Options{Pool: o.Pool, Bus: o.Bus, Logger: o.Logger}).Reports()
+			})
+			c, _ := e.connect(wire.Hello{Version: "1"})
+			if tc.constraint != "" {
+				e.exec("ALTER TABLE runs ADD CONSTRAINT unavailable " + tc.constraint)
+			}
+			s := e.seedRun(e.runnerID, "running")
+			u := usageReport(e.clock.Now())
+			u.Models[0] = "bad\x00model"
+			u.Events[0].RequestID = "req\x001"
+			u.Events[0].Model = u.Models[0]
+			u.Events[0].QuerySource = "bad\x00source"
+			u.Events[0].Speed = "bad\x00speed"
+			for _, id := range []uuid.UUID{s.RunID, e.seedRun(e.runnerID, "running").RunID} {
+				frame := wire.Finished{Type: wire.TypeFinished, RunID: id}
+				if id == s.RunID {
+					frame.Usage = u
+				}
+				c.sendJSON(frame)
+				if ack := expect[*wire.FinishedAck](c); ack.RunID != id {
+					t.Fatalf("ack for %v, want %v", ack.RunID, id)
+				}
+			}
+			r := e.sessionRun(s)
+			if r.EndedAt == nil {
+				t.Fatal("run still open")
+			}
+			if tc.constraint != "" {
+				if r.Usage != nil || e.usageRows(s.RunID) != 0 {
+					t.Fatal("partial usage stored")
+				}
+				return
+			}
+			if r.WeightedTokens == nil || *r.WeightedTokens != 365 || r.Usage == nil || strings.Join(r.Usage.Models, ",") != "claude-opus-5-5" || e.usageRows(s.RunID) != 2 {
+				t.Fatalf("usage after cleaning: %+v", r.Usage)
+			}
+		})
+	}
+}
+
+func TestFinishedRetriesUsageBeforeAcknowledging(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	s := e.seedRun(e.runnerID, "running")
+	e.exec("ALTER TABLE usage_events RENAME TO unavailable")
+	c, _ := e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	frame := wire.Finished{Type: wire.TypeFinished, RunID: s.RunID, Usage: usageReport(e.clock.Now()), StoppedByTokenLimit: true}
+	c.sendJSON(frame)
+	recv(t, e.reports.disconnected, "failed write")
+	select {
+	case <-e.reports.finished:
+		t.Fatal("finished before storing usage")
+	default:
+	}
+	e.exec("ALTER TABLE unavailable RENAME TO usage_events")
+	c, _ = e.connect(wire.Hello{Version: "1"})
+	recv(t, e.reports.hellos, "hello")
+	finish(t, e, c, frame)
+	if r := e.sessionRun(s); r.WeightedTokens == nil || *r.WeightedTokens != 365 || e.usageRows(s.RunID) != 2 {
+		t.Fatal("usage missing or repeated")
+	}
+}
+
+func TestStartedReportsTokenTiming(t *testing.T) {
+	yes, no := true, false
+	for _, tc := range []struct {
+		name    string
+		enabled *bool
+		lease   int64
+		want    gen.RunTokenCheck
+	}{
+		{"legacy", nil, 4, gen.RunTokenCheckCompletion},
+		{"off", &no, 4, gen.RunTokenCheckUnavailable},
+		{"watching", &yes, 4, gen.RunTokenCheckLive},
+		{"stale", &yes, 3, gen.RunTokenCheckCompletion},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			s := e.seedRun(e.runnerID, "running")
+			e.exec("UPDATE runs SET run_stop_tokens=20 WHERE id=$1", s.RunID)
+			e.exec("UPDATE tasks SET current_run_id=$1,lease=4 WHERE id=$2", s.RunID, s.TaskID)
+			c, _ := e.connect(wire.Hello{Version: "1"})
+			recv(t, e.reports.hellos, "hello")
+			if tc.enabled != nil {
+				e.exec("ALTER TABLE runs ADD CONSTRAINT unavailable CHECK (usage_enabled IS NULL)")
+			}
+			c.sendJSON(wire.Started{Type: wire.TypeStarted, RunID: s.RunID, Lease: 4, UsageEnabled: tc.enabled})
+			if tc.enabled == nil {
+				recv(t, e.reports.startedLease, "legacy start")
+			} else {
+				recv(t, e.reports.disconnected, "failed timing write")
+				e.exec("ALTER TABLE runs DROP CONSTRAINT unavailable")
+				e.connect(wire.Hello{Version: "1", Runs: []wire.RunReport{{
+					RunID: s.RunID, State: wire.RunRunning, Lease: tc.lease, UsageEnabled: tc.enabled,
+				}}})
+				recv(t, e.reports.hellos, "reconnected")
+			}
+			if r := e.sessionRun(s); r.TokenCheck == nil || *r.TokenCheck != tc.want {
+				t.Fatalf("timing %v, want %v", r.TokenCheck, tc.want)
+			}
+		})
 	}
 }

@@ -12,10 +12,12 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 // Limits are the limits of a task. A nil value is no limit.
 type Limits struct {
+	Tokens *int64
 	// CostMicros is the estimated cost at list price in millionths of a US dollar.
 	CostMicros *int64
 	// Runs is the number of agent runs of the task, failed ones included.
@@ -28,6 +30,9 @@ type Limits struct {
 // one of the default.
 func Effective(task, def Limits) Limits {
 	out := def
+	if task.Tokens != nil {
+		out.Tokens = task.Tokens
+	}
 	if task.CostMicros != nil {
 		out.CostMicros = task.CostMicros
 	}
@@ -42,6 +47,7 @@ func Effective(task, def Limits) Limits {
 
 // Used is what a task used so far.
 type Used struct {
+	Tokens     int64
 	Runs       int64
 	CostMicros int64
 	RunSeconds float64
@@ -52,6 +58,7 @@ type LimitKind string
 
 // The limits of a task.
 const (
+	LimitTokens     LimitKind = "tokens"
 	LimitRuns       LimitKind = "runs"
 	LimitCost       LimitKind = "cost"
 	LimitRunSeconds LimitKind = "run_seconds"
@@ -74,7 +81,7 @@ func (s *Store) TaskLimitState(ctx context.Context, taskID uuid.UUID, limits Lim
 	if err != nil {
 		return LimitState{}, fmt.Errorf("sum the usage of the task: %w", err)
 	}
-	return CheckLimits(Used{Runs: row.Runs, CostMicros: row.CostMicros, RunSeconds: row.RunSeconds}, limits), nil
+	return CheckLimits(Used{Tokens: row.Tokens, Runs: row.Runs, CostMicros: row.CostMicros, RunSeconds: row.RunSeconds}, limits), nil
 }
 
 // CheckLimits compares what a task used with its limits.
@@ -90,6 +97,9 @@ func CheckLimits(used Used, limits Limits) LimitState {
 	case limits.RunSeconds != nil && used.RunSeconds >= float64(*limits.RunSeconds):
 		st.Reached, st.Kind = true, LimitRunSeconds
 		st.Detail = fmt.Sprintf("The task ran for %s of %s.", formatSeconds(int64(used.RunSeconds)), formatSeconds(int64(*limits.RunSeconds)))
+	case limits.Tokens != nil && *limits.Tokens > 0 && used.Tokens >= *limits.Tokens:
+		st.Reached, st.Kind = true, LimitTokens
+		st.Detail = fmt.Sprintf("The task used %d of %d weighted tokens.", used.Tokens, *limits.Tokens)
 	}
 	return st
 }
@@ -346,4 +356,38 @@ func (s *Store) Series(ctx context.Context, from, to time.Time, bucket Bucket, g
 		out.Groups = groupsOf(rows)
 	}
 	return out, nil
+}
+
+// Overrides returns only values set on the task itself.
+func Overrides(t sqlcgen.Task) Limits {
+	return Limits{Tokens: t.LimitTokens, CostMicros: t.LimitCostMicros, Runs: t.LimitRuns, RunSeconds: t.LimitRunSeconds}
+}
+
+// Defaults returns the installation settings before resolving the upcoming step.
+func Defaults(s sqlcgen.Setting) Limits {
+	return Limits{Tokens: s.TaskLimitTokens, CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds}
+}
+
+// Consumption sums all attempts in the transaction of the caller.
+func Consumption(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task) (Used, error) {
+	sums, err := q.TaskLimitSums(ctx, &row.ID)
+	if err != nil {
+		return Used{}, fmt.Errorf("sum the usage of the task: %w", err)
+	}
+	return Used{Tokens: sums.Tokens, Runs: sums.Runs, CostMicros: sums.CostMicros, RunSeconds: sums.RunSeconds}, nil
+}
+
+// EffectiveLimits resolves the same task allowance for display and retry.
+func EffectiveLimits(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task) (Limits, Used, error) {
+	s, err := q.GetSettings(ctx)
+	if err != nil {
+		return Limits{}, Used{}, fmt.Errorf("read settings: %w", err)
+	}
+	limits := Effective(Overrides(row), Defaults(s))
+	limits.Tokens, err = workflow.TaskAllowance(ctx, q, row, s)
+	if err != nil {
+		return Limits{}, Used{}, err
+	}
+	used, err := Consumption(ctx, q, row)
+	return limits, used, err
 }

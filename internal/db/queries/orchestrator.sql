@@ -136,7 +136,7 @@ SELECT github_login FROM users WHERE id = @id;
 -- name: LinkRestoredTask :exec
 UPDATE tasks
 SET parent_task_id = @parent_task_id, limit_cost_micros = @limit_cost_micros, limit_runs = @limit_runs,
-    limit_run_seconds = @limit_run_seconds, updated_at = now()
+    limit_run_seconds = @limit_run_seconds, limit_tokens = @limit_tokens, updated_at = now()
 WHERE id = @id;
 
 -- The names of what an entry mentions by ID.

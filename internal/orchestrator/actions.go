@@ -237,11 +237,12 @@ func (g *Gate) planComment(ctx context.Context, tx *engine.Tx, a Action) (plan, 
 // fieldValues are the fields of a task an update changes. A field that stays is
 // nil.
 type fieldValues struct {
-	Title       *string         `json:"title,omitempty"`
-	Description *string         `json:"description,omitempty"`
-	Priority    *gen.Priority   `json:"priority,omitempty"`
-	BlockedBy   *[]uuid.UUID    `json:"blocked_by,omitempty"`
-	Limits      *gen.TaskLimits `json:"limits,omitempty"`
+	Title           *string         `json:"title,omitempty"`
+	Description     *string         `json:"description,omitempty"`
+	Priority        *gen.Priority   `json:"priority,omitempty"`
+	BlockedBy       *[]uuid.UUID    `json:"blocked_by,omitempty"`
+	EffectiveTokens *int64          `json:"effective_tokens,omitempty"`
+	Limits          *gen.TaskLimits `json:"limits,omitempty"`
 }
 
 // valuesOf reads the current values of the fields the update names.
@@ -267,13 +268,24 @@ func valuesOf(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, b gen.T
 	}
 	if b.Limits != nil {
 		l := usagestore.LimitsToAPI(ownLimits(row))
+		defaults, err := q.GetSettings(ctx)
+		if err != nil {
+			return out, fmt.Errorf("read token defaults: %w", err)
+		}
+		out.EffectiveTokens, err = workflow.TaskAllowance(ctx, q, row, defaults)
+		if err != nil {
+			return out, err
+		}
+		if l.Tokens == nil {
+			l.Tokens = json.RawMessage("null")
+		}
 		out.Limits = &l
 	}
 	return out, nil
 }
 
 func ownLimits(row sqlcgen.Task) usagestore.Limits {
-	return usagestore.Limits{CostMicros: row.LimitCostMicros, Runs: row.LimitRuns, RunSeconds: row.LimitRunSeconds}
+	return usagestore.Limits{Tokens: row.LimitTokens, CostMicros: row.LimitCostMicros, Runs: row.LimitRuns, RunSeconds: row.LimitRunSeconds}
 }
 
 func finished(state string) bool { return state == engine.StateDone || state == engine.StateCanceled }
@@ -359,7 +371,24 @@ func checkRaise(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, to ge
 	def := usagestore.Limits{CostMicros: s.TaskLimitCostMicros, Runs: s.TaskLimitRuns, RunSeconds: s.TaskLimitRunSeconds}
 	old := usagestore.Effective(ownLimits(row), def)
 	next := usagestore.Effective(usagestore.LimitsFromAPI(to), def)
-	if !raises(compare(old.CostMicros, next.CostMicros), compare(old.Runs, next.Runs), compare(old.RunSeconds, next.RunSeconds)) {
+	old.Tokens, err = workflow.TaskAllowance(ctx, q, row, s)
+	if err != nil {
+		return err
+	}
+	if len(to.Tokens) > 0 {
+		row.LimitTokens = next.Tokens
+	}
+	next.Tokens, err = workflow.TaskAllowance(ctx, q, row, s)
+	if err != nil {
+		return err
+	}
+	if old.Tokens != nil && *old.Tokens == 0 {
+		old.Tokens = nil
+	}
+	if next.Tokens != nil && *next.Tokens == 0 {
+		next.Tokens = nil
+	}
+	if !raises(compare(old.Tokens, next.Tokens), compare(old.CostMicros, next.CostMicros), compare(old.Runs, next.Runs), compare(old.RunSeconds, next.RunSeconds)) {
 		return closed("The orchestrator only raises or removes a limit.")
 	}
 	return nil

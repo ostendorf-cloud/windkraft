@@ -287,8 +287,9 @@ type taskUsageStep struct {
 }
 
 type taskUsageOut struct {
-	Total usageSums       `json:"total"`
-	Steps []taskUsageStep `json:"steps"`
+	LimitsEffective *gen.TaskLimitsEffective `json:"limits_effective,omitempty"`
+	Total           usageSums                `json:"total"`
+	Steps           []taskUsageStep          `json:"steps"`
 }
 
 func (s *Server) taskUsage(ctx context.Context, in refIn) (any, error) {
@@ -300,7 +301,7 @@ func (s *Server) taskUsage(ctx context.Context, in refIn) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := taskUsageOut{Total: sumsOf(u.Total), Steps: []taskUsageStep{}}
+	out := taskUsageOut{LimitsEffective: u.LimitsEffective, Total: sumsOf(u.Total), Steps: []taskUsageStep{}}
 	for _, st := range u.Steps {
 		out.Steps = append(out.Steps, taskUsageStep{StepKey: st.StepKey, StepName: st.StepName, LiveRuns: st.LiveRuns, usageSums: sumsOf(st.Sums)})
 	}

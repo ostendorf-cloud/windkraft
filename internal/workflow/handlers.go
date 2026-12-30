@@ -120,6 +120,17 @@ func lockAccounts(ctx context.Context, q *sqlcgen.Queries) error {
 
 // check validates the steps against the accounts that exist.
 func check(ctx context.Context, q *sqlcgen.Queries, steps []gen.Step) error {
+	defaults, err := q.GetSettingsForShare(ctx)
+	if err != nil {
+		return fmt.Errorf("read token defaults: %w", err)
+	}
+	for i, step := range steps {
+		if step.Agent != nil {
+			if err := ResolveTokens(step.Key, step.Agent, defaults, nil).validate(fmt.Sprintf("steps[%d].agent.", i)); err != nil {
+				return err
+			}
+		}
+	}
 	names := AccountNames(steps)
 	accounts := make(map[string]string, len(names))
 	if len(names) > 0 {
@@ -266,6 +277,7 @@ func (h *Handlers) replace(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID
 		rules = *body.Rules
 	}
 	steps := Normalize(body.Steps)
+	preserveLimits(steps, v.settings)
 	var limits map[string]int
 	if current.Builtin != nil {
 		limits = agentTimeouts(v.text)

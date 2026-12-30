@@ -270,3 +270,18 @@ func TestClaudeTelemetryEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeOutputLimit(t *testing.T) {
+	t.Parallel()
+	for _, resume := range []bool{false, true} {
+		spec := agent.Spec{CommandOutputChars: 4003, Resume: resume, AgentSessionID: uuid.NewString(), SessionID: uuid.NewString()}
+		c, err := (agent.Codex{}).HeadlessCommand(spec)
+		if err != nil || !slices.Contains(c.Args, "tool_output_token_limit=1000") {
+			t.Fatalf("Codex resume %v: %v %v", resume, c.Args, err)
+		}
+		c, err = (agent.Claude{}).Command(spec)
+		if err != nil || !strings.Contains(strings.Join(c.Args, " "), `"bashOutputMaxChars":4003`) {
+			t.Fatalf("Claude resume %v: %v %v", resume, c.Args, err)
+		}
+	}
+}

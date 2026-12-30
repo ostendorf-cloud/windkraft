@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/page"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/usage"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
@@ -72,7 +73,7 @@ func NewHandlers(o HandlerOptions) *Handlers {
 	}
 }
 
-func runToAPI(r sqlcgen.Run) gen.Run {
+func runToAPI(r sqlcgen.Run, provider string) gen.Run {
 	var failure *gen.RunFailure
 	if r.Failure != nil {
 		f := gen.RunFailure(*r.Failure)
@@ -83,8 +84,32 @@ func runToAPI(r sqlcgen.Run) gen.Run {
 		e := int(*r.ExitCode)
 		exit = &e
 	}
+	timing := gen.RunTokenCheckUnavailable
+	if r.RunStopTokens != nil && (r.UsageRequests != nil || r.EndedAt == nil && (r.UsageEnabled == nil || *r.UsageEnabled)) {
+		switch provider {
+		case "claude":
+			timing = gen.RunTokenCheckCompletion
+			if r.UsageEnabled != nil && *r.UsageEnabled || r.WarningTokensUsed != nil || r.StoppedByTokenLimit {
+				timing = gen.RunTokenCheckLive
+			}
+		case "codex", "antigravity":
+			timing = gen.RunTokenCheckCompletion
+		}
+	}
+	var weight *int64
+	if r.UsageRequests != nil {
+		n := usage.StoredWeight(r.UsageInputTokens, r.UsageCacheCreationTokens, r.UsageCacheReadTokens, r.UsageOutputTokens)
+		weight = &n
+	}
+	crossed := func(limit *int64) bool { return weight != nil && limit != nil && *limit > 0 && *weight >= *limit }
+	warning, stop := r.WarningTokensUsed != nil || crossed(r.RunWarningTokens), crossed(r.RunStopTokens)
 	return gen.Run{
-		Id: r.ID, SessionId: r.SessionID, Attempt: int(r.Attempt), State: gen.RunState(r.State),
+		CommandOutputChars: int32Of(r.CommandOutputChars), RunWarningTokens: r.RunWarningTokens, RunStopTokens: r.RunStopTokens,
+		TaskLimitTokens: r.TaskLimitTokens,
+		WeightedTokens:  weight, WarningTokensUsed: r.WarningTokensUsed, WarningReached: &warning, StopReached: &stop,
+		StoppedByTokenLimit: &r.StoppedByTokenLimit,
+		TokenCheck:          &timing,
+		Id:                  r.ID, SessionId: r.SessionID, Attempt: int(r.Attempt), State: gen.RunState(r.State),
 		Outcome: r.Outcome, Failure: failure, FailureDetail: r.FailureDetail, ExitCode: exit,
 		Cols: int(r.Cols), Rows: int(r.Rows), RecordingSize: r.RecordingSize,
 		StartedAt: r.StartedAt, EndedAt: r.EndedAt, CreatedAt: r.CreatedAt,
@@ -216,7 +241,10 @@ func (h *Handlers) runsOf(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID][
 			BriefBytes: r.BriefBytes, Plugins: r.Plugins, Skills: r.Skills,
 			SkillsRepositoryUrl: r.SkillsRepositoryUrl, SkillsCommit: r.SkillsCommit,
 			WorkflowID: r.WorkflowID, WorkflowRevision: r.WorkflowRevision, Release: r.Release, RulesHash: r.RulesHash,
-		}))
+			CommandOutputChars: r.CommandOutputChars, RunWarningTokens: r.RunWarningTokens, RunStopTokens: r.RunStopTokens,
+			UsageEnabled: r.UsageEnabled, TaskLimitTokens: r.TaskLimitTokens, WarningTokensUsed: r.WarningTokensUsed,
+			StoppedByTokenLimit: r.StoppedByTokenLimit,
+		}, r.AgentType))
 	}
 	return out, nil
 }
@@ -329,7 +357,10 @@ func (h *Handlers) getRun(ctx context.Context, id uuid.UUID) (gen.Run, error) {
 		BriefBytes: row.BriefBytes, Plugins: row.Plugins, Skills: row.Skills,
 		SkillsRepositoryUrl: row.SkillsRepositoryUrl, SkillsCommit: row.SkillsCommit,
 		WorkflowID: row.WorkflowID, WorkflowRevision: row.WorkflowRevision, Release: row.Release, RulesHash: row.RulesHash,
-	}), nil
+		CommandOutputChars: row.CommandOutputChars, RunWarningTokens: row.RunWarningTokens, RunStopTokens: row.RunStopTokens,
+		UsageEnabled: row.UsageEnabled, TaskLimitTokens: row.TaskLimitTokens, WarningTokensUsed: row.WarningTokensUsed,
+		StoppedByTokenLimit: row.StoppedByTokenLimit,
+	}, row.AgentType), nil
 }
 
 // Run returns one run.

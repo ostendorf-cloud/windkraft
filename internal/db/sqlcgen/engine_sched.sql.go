@@ -433,7 +433,7 @@ func (q *Queries) GetPushSubscription(ctx context.Context, id uuid.UUID) (GetPus
 }
 
 const getRunForUpdate = `-- name: GetRunForUpdate :one
-SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.opinion_job_id, s.orchestrator_turn_id, s.usage_review_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account
+SELECT r.id, r.session_id, r.attempt, r.state, s.task_id, s.initiative_id, s.message_id, s.opinion_job_id, s.orchestrator_turn_id, s.usage_review_id, s.runner_id, s.step_key, s.agent_type, s.ended, r.account, r.run_stop_tokens, r.usage_requests, r.usage_input_tokens, r.usage_output_tokens, r.usage_cache_creation_tokens, r.usage_cache_read_tokens
 FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.id = $1
@@ -441,21 +441,27 @@ FOR UPDATE OF r
 `
 
 type GetRunForUpdateRow struct {
-	ID                 uuid.UUID
-	SessionID          uuid.UUID
-	Attempt            int32
-	State              string
-	TaskID             *uuid.UUID
-	InitiativeID       *uuid.UUID
-	MessageID          *uuid.UUID
-	OpinionJobID       *uuid.UUID
-	OrchestratorTurnID *uuid.UUID
-	UsageReviewID      *uuid.UUID
-	RunnerID           uuid.UUID
-	StepKey            string
-	AgentType          string
-	Ended              bool
-	Account            *string
+	ID                       uuid.UUID
+	SessionID                uuid.UUID
+	Attempt                  int32
+	State                    string
+	TaskID                   *uuid.UUID
+	InitiativeID             *uuid.UUID
+	MessageID                *uuid.UUID
+	OpinionJobID             *uuid.UUID
+	OrchestratorTurnID       *uuid.UUID
+	UsageReviewID            *uuid.UUID
+	RunnerID                 uuid.UUID
+	StepKey                  string
+	AgentType                string
+	Ended                    bool
+	Account                  *string
+	RunStopTokens            *int64
+	UsageRequests            *int64
+	UsageInputTokens         *int64
+	UsageOutputTokens        *int64
+	UsageCacheCreationTokens *int64
+	UsageCacheReadTokens     *int64
 }
 
 func (q *Queries) GetRunForUpdate(ctx context.Context, id uuid.UUID) (GetRunForUpdateRow, error) {
@@ -477,6 +483,12 @@ func (q *Queries) GetRunForUpdate(ctx context.Context, id uuid.UUID) (GetRunForU
 		&i.AgentType,
 		&i.Ended,
 		&i.Account,
+		&i.RunStopTokens,
+		&i.UsageRequests,
+		&i.UsageInputTokens,
+		&i.UsageOutputTokens,
+		&i.UsageCacheCreationTokens,
+		&i.UsageCacheReadTokens,
 	)
 	return i, err
 }
@@ -569,21 +581,25 @@ func (q *Queries) InsertCaughtSecret(ctx context.Context, arg InsertCaughtSecret
 }
 
 const insertRun = `-- name: InsertRun :one
-INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_revision, release, rules_hash)
+INSERT INTO runs (session_id, attempt, state, account, family, workflow_id, workflow_revision, release, rules_hash, command_output_chars, run_warning_tokens, run_stop_tokens, task_limit_tokens)
 VALUES ($1, $2, 'starting', $3, $4, $5, $6,
-        $7::text, $8::text)
+        $7::text, $8::text, $9, $10, $11, $12)
 RETURNING id
 `
 
 type InsertRunParams struct {
-	SessionID        uuid.UUID
-	Attempt          int32
-	Account          *string
-	Family           *string
-	WorkflowID       *uuid.UUID
-	WorkflowRevision *int32
-	Release          string
-	RulesHash        string
+	SessionID          uuid.UUID
+	Attempt            int32
+	Account            *string
+	Family             *string
+	WorkflowID         *uuid.UUID
+	WorkflowRevision   *int32
+	Release            string
+	RulesHash          string
+	CommandOutputChars *int32
+	RunWarningTokens   *int64
+	RunStopTokens      *int64
+	TaskLimitTokens    *int64
 }
 
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID, error) {
@@ -596,6 +612,10 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (uuid.UUID
 		arg.WorkflowRevision,
 		arg.Release,
 		arg.RulesHash,
+		arg.CommandOutputChars,
+		arg.RunWarningTokens,
+		arg.RunStopTokens,
+		arg.TaskLimitTokens,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -1539,7 +1559,7 @@ func (q *Queries) ListTasksWithWorkspaceOnRunner(ctx context.Context, arg ListTa
 const listWaitingTasks = `-- name: ListWaitingTasks :many
 WITH w AS (
     SELECT t.id, t.number, t.project_id, t.runner_id, t.step_key, t.priority_rank, t.created_at, t.created_by,
-           t.limit_cost_micros, t.limit_runs, t.limit_run_seconds,
+           t.limit_cost_micros, t.limit_runs, t.limit_run_seconds, t.limit_tokens,
            NOT EXISTS (SELECT 1 FROM sessions s WHERE s.task_id = t.id) AS not_ran,
            (CASE WHEN t.priority_rank = 0 THEN -1 ELSE g.group_number + t.priority_rank - 2 END)::int AS place,
            COALESCE(t.workflow_revision_id, pw.revision_id) AS revision_id, p.repository_url
@@ -1550,7 +1570,7 @@ WITH w AS (
     WHERE t.state = 'active' AND t.step_status = 'waiting'
 )
 SELECT id, number, project_id, runner_id, step_key, place, created_at, created_by, not_ran, revision_id,
-       limit_cost_micros, limit_runs, limit_run_seconds, repository_url
+       limit_cost_micros, limit_runs, limit_run_seconds, limit_tokens, repository_url
 FROM w
 WHERE (place, not_ran, created_at, id) > ($1::int, $2::boolean, $3::timestamptz, $4::uuid)
 ORDER BY place, not_ran, created_at, id
@@ -1579,6 +1599,7 @@ type ListWaitingTasksRow struct {
 	LimitCostMicros *int64
 	LimitRuns       *int32
 	LimitRunSeconds *int32
+	LimitTokens     *int64
 	RepositoryUrl   string
 }
 
@@ -1615,6 +1636,7 @@ func (q *Queries) ListWaitingTasks(ctx context.Context, arg ListWaitingTasksPara
 			&i.LimitCostMicros,
 			&i.LimitRuns,
 			&i.LimitRunSeconds,
+			&i.LimitTokens,
 			&i.RepositoryUrl,
 		); err != nil {
 			return nil, err

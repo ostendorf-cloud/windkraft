@@ -101,7 +101,7 @@ func TestUsageSeriesQuery(t *testing.T) {
 			_, _ = io.WriteString(w, `{"items":[{"id":"`+project+`","name":"shop"}]}`)
 			return
 		}
-		_, _ = io.WriteString(w, `{}`)
+		_, _ = io.WriteString(w, `{"limits_effective":{"tokens":7,"used_tokens":7}}`)
 	}))
 	t.Cleanup(srv.Close)
 	c := NewClient(Config{Server: srv.URL, Token: "t"}, "test")
@@ -137,7 +137,7 @@ func TestUsageSeriesQuery(t *testing.T) {
 	}
 
 	id := uuid.MustParse("0192f0a0-0000-7000-8000-000000000001")
-	if _, err := c.TaskUsage(t.Context(), id); err != nil || !slices.Equal(calls, []string{"/v1/tasks/" + id.String() + "/usage?"}) {
+	if u, err := c.TaskUsage(t.Context(), id); err != nil || u.LimitsEffective == nil || u.LimitsEffective.UsedTokens == nil || *u.LimitsEffective.UsedTokens != 7 || !slices.Equal(calls, []string{"/v1/tasks/" + id.String() + "/usage?"}) {
 		t.Errorf("task usage: %v %v", calls, err)
 	}
 }

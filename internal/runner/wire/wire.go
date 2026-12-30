@@ -54,6 +54,7 @@ const (
 	TypeWelcome           = "welcome"
 	TypeHeartbeat         = "heartbeat"
 	TypeStart             = "start"
+	TypeTokenWarning      = "token_warning"
 	TypeStarted           = "started"
 	TypeRefused           = "refused"
 	TypeReady             = "ready"
@@ -142,8 +143,10 @@ type Boundary struct {
 
 // RunReport is a run of the hello.
 type RunReport struct {
-	RunID uuid.UUID `json:"run_id"`
-	State string    `json:"state"`
+	Lease        int64     `json:"lease,omitempty"`
+	UsageEnabled *bool     `json:"usage_enabled,omitempty"`
+	RunID        uuid.UUID `json:"run_id"`
+	State        string    `json:"state"`
 }
 
 // Welcome answers the hello.
@@ -234,6 +237,11 @@ type Metrics struct {
 // initiative, exactly one: a turn of an initiative has no repository, no task
 // number and no default branch.
 type Start struct {
+	CommandOutputChars int   `json:"command_output_chars,omitempty"`
+	RunWarningTokens   int64 `json:"run_warning_tokens,omitempty"`
+	RunStopTokens      int64 `json:"run_stop_tokens,omitempty"`
+	TaskLimitTokens    int64 `json:"task_limit_tokens,omitempty"`
+
 	Type         string    `json:"type"`
 	RunID        uuid.UUID `json:"run_id"`
 	SessionID    uuid.UUID `json:"session_id"`
@@ -463,9 +471,10 @@ type RepositoryIndex struct {
 
 // Started tells that the agent runs.
 type Started struct {
-	Type  string    `json:"type"`
-	RunID uuid.UUID `json:"run_id"`
-	Lease int64     `json:"lease"`
+	UsageEnabled *bool     `json:"usage_enabled,omitempty"`
+	Type         string    `json:"type"`
+	RunID        uuid.UUID `json:"run_id"`
+	Lease        int64     `json:"lease"`
 }
 
 // Refused tells that the runner will not start the agent of a run: its host or
@@ -531,9 +540,11 @@ const MaxRefusedReason = 2000
 
 // Finished tells that a run ended.
 type Finished struct {
-	SignedOut bool      `json:"signed_out,omitempty"`
-	Type      string    `json:"type"`
-	RunID     uuid.UUID `json:"run_id"`
+	WarningTokensUsed   int64     `json:"warning_tokens_used,omitempty"`
+	StoppedByTokenLimit bool      `json:"stopped_by_token_limit,omitempty"`
+	SignedOut           bool      `json:"signed_out,omitempty"`
+	Type                string    `json:"type"`
+	RunID               uuid.UUID `json:"run_id"`
 	// Lease is the lease of the start frame. The server drops a result of a
 	// lower lease than the lease of the task.
 	Lease          int64      `json:"lease"`
@@ -881,6 +892,12 @@ func onlyDots(s string) bool { return strings.Trim(s, ".") == "" }
 // Validate checks a start frame. Its values end up in paths and command lines.
 func (s *Start) Validate(policy Policy) error {
 	var errs []error
+	if s.CommandOutputChars != 0 && (s.CommandOutputChars < 4000 || s.CommandOutputChars > 128000) {
+		errs = append(errs, errors.New("command_output_chars out of range"))
+	}
+	if s.RunWarningTokens < 0 || s.RunStopTokens < 0 || s.TaskLimitTokens < 0 || s.RunStopTokens > 0 && s.RunWarningTokens >= s.RunStopTokens {
+		errs = append(errs, errors.New("invalid token limits"))
+	}
 	if s.PendingPushCommit != "" && !ValidCommit(s.PendingPushCommit) {
 		errs = append(errs, errors.New("invalid pending push commit"))
 	}
@@ -1055,4 +1072,12 @@ func (c *Check) Validate() error {
 		errs = append(errs, fmt.Errorf("unknown action %q", c.Action))
 	}
 	return errors.Join(errs...)
+}
+
+// TokenWarning reports the first crossing of a run warning.
+type TokenWarning struct {
+	Type  string    `json:"type"`
+	RunID uuid.UUID `json:"run_id"`
+	Lease int64     `json:"lease"`
+	Used  int64     `json:"used"`
 }

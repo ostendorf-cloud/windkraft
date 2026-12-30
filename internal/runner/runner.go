@@ -703,8 +703,8 @@ func (r *Runner) buildHello(ctx context.Context) wire.Hello {
 	}
 	r.mu.Lock()
 	for _, run := range r.runs {
-		if state := run.reportState(); state != "" {
-			h.Runs = append(h.Runs, wire.RunReport{RunID: run.id, State: state})
+		if report := run.report(); report.State != "" {
+			h.Runs = append(h.Runs, report)
 		}
 	}
 	for id := range r.checkJobs {

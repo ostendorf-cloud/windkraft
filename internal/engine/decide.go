@@ -1854,6 +1854,9 @@ func (d *decision) runStopped() error {
 	}
 	d.t.CurrentRunID = nil
 	d.clearInterruptions()
+	if d.c.Reason == ReasonLimitReached {
+		return d.attention(ReasonLimitReached, d.c.Detail)
+	}
 	return d.attention(ReasonStopped, "A person stopped the run.")
 }
 

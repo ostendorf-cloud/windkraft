@@ -364,6 +364,7 @@ func runText(raw json.RawMessage, none string) (string, error) {
 }
 
 func (a *app) providersDefault() *cobra.Command {
+	var limits cli.TokenChange
 	var (
 		set, clearIt                       bool
 		provider, account, model, thinking string
@@ -403,9 +404,15 @@ func (a *app) providersDefault() *cobra.Command {
 				return err
 			}
 			var s gen.Settings
-			if set || clearIt {
+			switch {
+			case limits != (cli.TokenChange{}):
+				if set || clearIt {
+					return usagef("change limits separately from the provider")
+				}
+				s, err = c.SetDefaultLimits(cmd.Context(), limits)
+			case set || clearIt:
 				s, err = c.SetDefaultRun(cmd.Context(), change)
-			} else {
+			default:
 				s, err = c.GetSettings(cmd.Context())
 			}
 			if err != nil {
@@ -415,6 +422,7 @@ func (a *app) providersDefault() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
+	limitFlags(cmd, &limits)
 	f.BoolVar(&set, "set", false, "set the choice from --provider, --account, --model and --thinking")
 	f.BoolVar(&clearIt, "clear", false, "remove the choice")
 	runFlags(cmd, &provider, &account, &model, &thinking)
@@ -427,9 +435,21 @@ func (a *app) printDefaults(s gen.Settings) error {
 		return err
 	}
 	if a.output == "json" {
-		return a.json(map[string]any{"default_run": orNull(s.DefaultRun)})
+		return a.json(map[string]any{"default_run": orNull(s.DefaultRun), "command_output_chars": s.CommandOutputChars, "run_warning_tokens": s.RunWarningTokens, "run_stop_tokens": s.RunStopTokens, "task_limits": s.TaskLimits})
 	}
 	_, _ = fmt.Fprintf(a.stdout, "default_run: %s\n", def)
+	if s.CommandOutputChars != nil {
+		_, _ = fmt.Fprintln(a.stdout, "command_output_chars:", *s.CommandOutputChars)
+	}
+	if s.RunWarningTokens != nil {
+		_, _ = fmt.Fprintln(a.stdout, "run_warning_tokens:", *s.RunWarningTokens)
+	}
+	if s.RunStopTokens != nil {
+		_, _ = fmt.Fprintln(a.stdout, "run_stop_tokens:", *s.RunStopTokens)
+	}
+	if s.TaskLimits != nil && len(s.TaskLimits.Tokens) > 0 {
+		_, _ = fmt.Fprintln(a.stdout, "task_limit_tokens:", string(s.TaskLimits.Tokens))
+	}
 	return nil
 }
 

@@ -601,3 +601,33 @@ func TestTheTokenOfTheOrchestratorEnrollsNoHost(t *testing.T) {
 		t.Errorf("status = %d, want 401", resp.StatusCode)
 	}
 }
+
+func TestTaskTokensNeedApprovalAndKeepTheirEffectiveValue(t *testing.T) {
+	t.Parallel()
+	e, project, token := actingEnv(t)
+	task := decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": "Review", "state": "backlog"}), http.StatusCreated)
+	path := "/tasks/" + task.Id.String()
+	propose := func() gen.OrchestratorLogEntry {
+		t.Helper()
+		l := limits(nil, nil)
+		l["tokens"] = 10000000
+		return decode[gen.OrchestratorLogEntry](t, e.asToken(token, http.MethodPatch, path, "raise", map[string]any{"limits": l}), http.StatusAccepted)
+	}
+	proposal := propose()
+	decode[gen.OrchestratorLogEntry](t, e.decide(proposal.Id, "decline", map[string]any{"comment": "Keep the default."}), http.StatusOK)
+	if got := e.getTask(task.Id); *got.LimitsEffective.Tokens != 9000000 {
+		t.Fatal("decline changed allowance")
+	}
+	proposal = propose()
+	e.exec("UPDATE settings SET task_limit_tokens=9500000")
+	expectProblem(t, e.decide(proposal.Id, "accept", nil), http.StatusConflict, gen.Conflict)
+	e.exec("UPDATE settings SET task_limit_tokens=NULL")
+	accepted := decode[gen.OrchestratorLogEntry](t, e.decide(proposal.Id, "accept", nil), http.StatusOK)
+	if got := e.getTask(task.Id); *got.LimitsEffective.Tokens != 10000000 {
+		t.Fatal("raise not applied")
+	}
+	decode[gen.OrchestratorLogEntry](t, e.decide(accepted.Id, "take-back", nil), http.StatusOK)
+	if got := e.getTask(task.Id); *got.LimitsEffective.Tokens != 9000000 {
+		t.Fatal("take-back did not restore inheritance")
+	}
+}
