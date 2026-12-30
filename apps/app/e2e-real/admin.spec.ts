@@ -559,9 +559,7 @@ test.describe('what blocks runs', () => {
           await expect(link).toHaveAttribute('href', (await read()).pull_request_url)
           if (draft) {
             await expect(page.getByText('Waiting for the draft to be ready.')).toBeVisible()
-            expect(
-              (await call(page, 'POST', path + '/cancel', { reason: 'End the draft test.' })).status,
-            ).toBe(200)
+            expect((await call(page, 'POST', path + '/cancel')).status).toBe(200)
           }
         }
       }
