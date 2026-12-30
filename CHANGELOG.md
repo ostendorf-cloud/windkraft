@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.18.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.17.0...v0.18.0) (2026-12-30)
+
+### Features
+
+- **runner:** publish reviewed work without a model ([#586](https://github.com/ostendorf-cloud/windkraft/pull/586))
+- limit command output and weighted token usage ([#583](https://github.com/ostendorf-cloud/windkraft/pull/583))
+- **usage:** show completion costs and what agents read ([#581](https://github.com/ostendorf-cloud/windkraft/pull/581))
+
+### Bug Fixes
+
+- **engine:** name task branches before push-enabled work ([#585](https://github.com/ostendorf-cloud/windkraft/pull/585))
+- **app:** fit runner assignment and clarify budget blocks ([#582](https://github.com/ostendorf-cloud/windkraft/pull/582))
+- stabilize runner and browser checks ([#578](https://github.com/ostendorf-cloud/windkraft/pull/578))
+
+### Performance
+
+- **brief:** budget task run context and shorten workflows ([#579](https://github.com/ostendorf-cloud/windkraft/pull/579))
+
 ## [v0.17.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.16.0...v0.17.0) (2026-12-29)
 
 ### Breaking Changes
