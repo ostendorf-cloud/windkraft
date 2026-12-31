@@ -131,7 +131,16 @@ func TestHostOfACommand(t *testing.T) {
 	if token != "" {
 		host.shell(t, "echo '# changed by the test' >> /etc/systemd/system/windkraft-runner.service; systemctl daemon-reload")
 	}
-	expect(t, operate(t, client, created.Id, token, "update", gen.HostOperationStart{Kind: gen.HostOperationKindUpdate}))
+	checked := operate(t, client, created.Id, token, "check", gen.HostOperationStart{Kind: gen.HostOperationKindCheck})
+	succeeded(t, checked)
+	if !slices.ContainsFunc(checked.Steps, func(s gen.HostStep) bool { return s.Key == "runner-check" }) {
+		t.Fatal("no managed plugin check")
+	}
+	updated := operate(t, client, created.Id, token, "update", gen.HostOperationStart{Kind: gen.HostOperationKindUpdate})
+	expect(t, updated)
+	if !slices.ContainsFunc(updated.Steps, func(s gen.HostStep) bool { return s.Key == "plugins" && s.State == gen.HostStepStateSucceeded }) {
+		t.Fatal("no plugin sync during update")
+	}
 	if token != "" {
 		connectedNow(t, client)
 	}

@@ -199,7 +199,7 @@ func (r *rig) run(body gen.HostSetup) ([]gen.HostStep, bool) {
 // update runs an update.
 func (r *rig) update(ctx context.Context) ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(ctx, func(t ops.Target, id uuid.UUID) ([]ops.Step, error) { return r.setup.UpdateSteps(t, id, nil) })
+	return r.runOp(ctx, func(t ops.Target, id uuid.UUID) ([]ops.Step, error) { return r.setup.UpdateSteps(t, id, nil, nil) })
 }
 
 // remove runs a remove.

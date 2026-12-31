@@ -53,7 +53,7 @@ func (st *state) nativeList(ctx context.Context, a download) ([]plugins.Plugin, 
 		return nil, err
 	}
 	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("%s cannot list plugins (exit %d): %s", a.name, res.ExitCode, st.h.output(res))
+		return nil, fmt.Errorf("%s cannot list plugins (exit %d)", a.name, res.ExitCode)
 	}
 	return plugins.ParseInstalled(a.name, res.Stdout)
 }
@@ -173,7 +173,9 @@ func (st *state) pluginsApply(ctx context.Context) error {
 	}
 	st.nativeApplied = true
 	if claudeChosen(st.body.Agents) {
-		return st.claudePluginsApply(ctx)
+		if err := st.claudePluginsApply(ctx); err != nil {
+			return fmt.Errorf("claude plugins: %w", err)
+		}
 	}
 	return nil
 }
@@ -233,6 +235,10 @@ func (st *state) pluginCommand(ctx context.Context, cmd string) (string, error) 
 		return "", err
 	}
 	if res.ExitCode != 0 {
+		// Without a login snapshot we cannot redact stored values in tool output.
+		if st.sync.pluginsOnly {
+			return "", fmt.Errorf("plugin command failed (exit %d)", res.ExitCode)
+		}
 		return "", fmt.Errorf("plugin command failed (exit %d): %s", res.ExitCode, st.h.output(res))
 	}
 	return strings.TrimSpace(res.Stdout), nil

@@ -18,7 +18,8 @@ import (
 // storeSync is what an operation takes from the stored login.
 type storeSync struct {
 	// Keep ownership conservative when any program already had the plugin.
-	personal []string
+	personal    []string
+	pluginsOnly bool
 	// on is set when the operation brings the host to the store.
 	on    bool
 	login ops.HostLogin
@@ -286,7 +287,7 @@ func (st *state) claude(ctx context.Context, what, cmd, done string) error {
 		return err
 	}
 	if res.ExitCode != 0 && (done == "" || !strings.Contains(strings.ToLower(st.h.output(res)), done)) {
-		return fmt.Errorf("%s failed (exit %d): %s", what, res.ExitCode, st.h.output(res))
+		return fmt.Errorf("%s failed (exit %d)", what, res.ExitCode)
 	}
 	return nil
 }
@@ -345,7 +346,7 @@ func (st *state) addPlugins(ctx context.Context, plugins []gen.HostSetupPlugin) 
 		if ref := str(p.Ref); ref != "" {
 			source += "#" + ref
 		}
-		if err := st.claude(ctx, "add the marketplace "+p.Marketplace, "marketplace add "+ops.Quote(source)+" --scope user", "already"); err != nil {
+		if err := st.claude(ctx, "add the marketplace "+p.Marketplace+" for "+p.Plugin, "marketplace add "+ops.Quote(source)+" --scope user", "already"); err != nil {
 			return err
 		}
 		if err := st.refuseUnpinnable(ctx, p); err != nil {
@@ -382,6 +383,9 @@ func (st *state) sent(ctx context.Context) error {
 				return err
 			}
 		}
+	}
+	if st.sync.pluginsOnly {
+		return nil
 	}
 	if err := reg.LoginSent(ctx, st.hostID, st.sync.login.Login.Version); err != nil {
 		return err

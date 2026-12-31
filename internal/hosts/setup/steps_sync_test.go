@@ -14,6 +14,8 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
@@ -357,7 +359,7 @@ func TestUpdateBringsAnOutdatedHostUp(t *testing.T) {
 	})
 	login := r.hostLogin()
 	steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]ops.Step, error) {
-		return r.setup.UpdateSteps(target, id, &login)
+		return r.setup.UpdateSteps(target, id, &login, nil)
 	})
 	if !ok {
 		t.Fatalf("update failed: %+v", failedStep(steps))
@@ -919,5 +921,76 @@ func TestAntigravityConflictingNames(t *testing.T) {
 	steps, ok := r.run(body)
 	if ok || !strings.Contains(failedStep(steps).Message, "antigravity plugins one@a and one@b") || r.fake.AgyPlugin || r.fake.CodexPlugin {
 		t.Fatalf("conflict: %+v", failedStep(steps))
+	}
+}
+
+func TestUpdateRestoresNativePluginsWithoutLogin(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	r.store = fullStore(t)
+	r.store.Plugins = listOf("one@skills")
+	body := baseBody()
+	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
+	r.mustSetUp(body)
+	r.fake.CodexPlugin, r.fake.AgyPlugin = false, false
+	update := func() ([]gen.HostStep, bool) {
+		return r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]ops.Step, error) {
+			return r.setup.UpdateSteps(target, id, nil, &hostwire.PluginPlan{Entries: r.store.Plugins, Installed: r.reg.loginPlugins})
+		})
+	}
+	version := r.reg.loginVersion
+	r.fake.FailPlugin = "cannot install with " + storedToken
+	failed, success := update()
+	if success || !strings.Contains(failedStep(failed).Message, "Send login") || !strings.Contains(failedStep(failed).Message, ops.RunnerStaysDisabled) {
+		t.Fatalf("install: %+v", failedStep(failed))
+	}
+	noSecret(t, failed, storedToken)
+	r.fake.FailPlugin = ""
+	for range 2 {
+		steps, ok := update()
+		if !ok || !r.fake.CodexPlugin || !r.fake.AgyPlugin || r.reg.loginVersion != version {
+			t.Fatalf("update failed: %+v", failedStep(steps))
+		}
+		var keys []string
+		for _, s := range steps {
+			keys = append(keys, s.Key)
+		}
+		if slices.Contains(keys, "logins") || slices.Index(keys, "plugins") != slices.Index(keys, "agents")+1 || slices.Index(keys, "runner-binary") != slices.Index(keys, "plugins")+1 {
+			t.Fatal(keys)
+		}
+	}
+	r.fake.NativeDisabled = true
+	steps, ok := update()
+	if ok || !strings.Contains(failedStep(steps).Message, "Send login") {
+		t.Fatalf("disabled: %+v", failedStep(steps))
+	}
+}
+
+func TestManagedCheckKeepsWarningsWhenUpdateFails(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, pinned("v1.0.0", "one@skills"))
+	r.fake.Installed = strings.Replace(r.fake.Installed, `"plugins":{`, `"plugins":{"hand@skills":[{"scope":"user"}],`, 1)
+	plan := &hostwire.PluginPlan{Entries: pinned("v2.0.0", "one@skills", "two@skills"), Installed: r.reg.loginPlugins}
+	r.fake.PluginCheck = func([]byte) hoststest.Answer {
+		return hoststest.Answer{Out: `{"Warnings":["codex account work kept plugins"],"Problems":["claude requires two@skills"]}`}
+	}
+	steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]ops.Step, error) {
+		return r.setup.UpdateSteps(target, id, nil, plan)
+	})
+	failed := failedStep(steps)
+	if ok || failed.Key != "runner-check" || step(steps, "enable").State == gen.HostStepStateSucceeded {
+		t.Fatalf("failure: %+v", failed)
+	}
+	for _, part := range []string{"warning: codex account work", "claude requires two@skills", "Send login", ops.RunnerStaysDisabled} {
+		if !strings.Contains(failed.Message, part) {
+			t.Errorf("missing %s from %s", part, failed.Message)
+		}
+	}
+	r.fake.PluginCheck = func([]byte) hoststest.Answer {
+		return hoststest.Answer{Out: `{"Warnings":["codex account work kept plugins"]}`}
+	}
+	steps, ok = r.runOp(t.Context(), func(ops.Target, uuid.UUID) ([]ops.Step, error) { return []ops.Step{r.setup.PluginCheckStep(plan)}, nil })
+	if !ok || !strings.Contains(steps[0].Message, "warning: codex account work") {
+		t.Fatal(steps)
 	}
 }

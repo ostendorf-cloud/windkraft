@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
@@ -46,17 +47,26 @@ const msgRunStillActive = "A run is still active on the runner. Pause the runner
 
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
 // server: the system check, the guard, the box of the agents, the wait for the runs, then the
-// packages, uv, mise, gh, the agents, the runner binary, the git access to GitHub and the unit of the runner,
+// packages, uv, mise, gh, the agents, the plugins, the runner binary, the git access to GitHub and the unit of the runner,
 // the restart, the check of the runner, the enable, the removal of the old build cache, the wait
 // for the connection of the runner and the smoke run of the agent programs. It changes neither the configuration nor the other units,
 // and no drop-in. Of the logins it rewrites only the git credential file, when the setup had
 // written one.
-// When the host is out of date, login holds the store and the update brings the host to it.
-func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin) ([]ops.Step, error) {
+// The plugin snapshot is independent of delivery of an outdated Git login.
+func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin, plan *hostwire.PluginPlan) ([]ops.Step, error) {
 	st := &state{s: s, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
-	if login != nil {
+	if login != nil || plan != nil {
+		var store ops.HostLogin
+		if login != nil {
+			store = *login
+		}
+		if plan != nil {
+			store.Login.Plugins, store.Installed = plan.Entries, plan.Installed
+			st.plan = plan
+		}
 		st.sync.gitOnly = true
-		st.useStore(*login)
+		st.useStore(store)
+		st.sync.pluginsOnly = login == nil
 	}
 	steps := ops.CheckSteps()
 	steps = append(steps,
@@ -80,9 +90,13 @@ func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin
 		st.runnerCheckStep(),
 		st.step("enable", st.enableCheck, st.enableApply),
 	}
-	if login != nil {
-		// Between agents and runner-binary.
-		after = slices.Insert(after, 5, st.loginSteps()...)
+	if st.sync.on {
+		syncSteps := st.loginSteps()
+		if st.sync.pluginsOnly {
+			syncSteps = syncSteps[1:]
+		}
+		syncSteps[len(syncSteps)-1] = pluginRecovery(syncSteps[len(syncSteps)-1])
+		after = slices.Insert(after, 5, syncSteps...)
 	}
 	for _, a := range after {
 		steps = append(steps, runnerStaysDisabled(a))
@@ -552,4 +566,25 @@ func (st *state) connectedApply(ctx context.Context, restart bool) error {
 		return err
 	}
 	return fmt.Errorf("the runner is not paused, but it did not connect to this server within %s. State of the unit: %s. See journalctl -u windkraft-runner on the host", cfg.limit, p.state)
+}
+
+func pluginRecovery(step ops.Step) ops.Step {
+	check, apply := step.Check, step.Apply
+	step.Check = func(ctx context.Context, s *ops.Session) (bool, string, error) {
+		ok, msg, err := check(ctx, s)
+		if err != nil {
+			return false, "", fmt.Errorf("%w.%s", err, pluginRetry)
+		}
+		if !ok {
+			msg += pluginRetry
+		}
+		return ok, msg, nil
+	}
+	step.Apply = func(ctx context.Context, s *ops.Session) error {
+		if err := apply(ctx, s); err != nil {
+			return fmt.Errorf("%w.%s", err, pluginRetry)
+		}
+		return nil
+	}
+	return step
 }

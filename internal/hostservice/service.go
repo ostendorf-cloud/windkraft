@@ -27,6 +27,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/accounts"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/link"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -309,8 +310,33 @@ func (s *Service) steps(f *hostwire.HostOperation, reg ops.Registrar) ([]ops.Ste
 		return nil, err
 	}
 	target := ops.Target{Prove: s.prove, WSL: s.WSL}
+	if f.Kind == "check" && f.Login != nil {
+		return nil, errors.New("a check cannot take a login")
+	}
+	if p := f.Plugins; p != nil {
+		if len(form.PluginErrors("plugins", p.Entries)) > 0 || len(p.Accounts) > wire.MaxAccounts {
+			return nil, errors.New("invalid plugin plan")
+		}
+		for _, ids := range [][]string{p.Required, p.Installed} {
+			for _, id := range ids {
+				if !form.ValidPluginID(id) {
+					return nil, errors.New("invalid plugin ID")
+				}
+			}
+		}
+		for _, a := range p.Accounts {
+			if !accounts.Supported(a.AgentType) || !wire.ValidLogin(a.Login) {
+				return nil, errors.New("invalid plugin account")
+			}
+		}
+	}
 	var login ops.HostLogin
 	if f.Login != nil {
+		for _, id := range f.Login.Installed {
+			if !form.ValidPluginID(id) {
+				return nil, errors.New("invalid installed plugin ID")
+			}
+		}
 		if fields := loginErrors(f.Login.Login); len(fields) > 0 {
 			return nil, fmt.Errorf("the stored login is not valid: %s", strings.Join(fields, ", "))
 		}
@@ -323,7 +349,11 @@ func (s *Service) steps(f *hostwire.HostOperation, reg ops.Registrar) ([]ops.Ste
 		if s.WSL {
 			steps = append(steps, setup.WSLSteps()...)
 		}
-		return append(steps, built.LoginCheckStep(host)), nil
+		steps = append(steps, built.LoginCheckStep(host))
+		if f.Plugins != nil {
+			steps = append(steps, built.PluginCheckStep(f.Plugins))
+		}
+		return steps, nil
 	case gen.HostOperationKindSetup:
 		if f.Setup == nil {
 			return nil, errors.New("the set-up has no form")
@@ -338,9 +368,9 @@ func (s *Service) steps(f *hostwire.HostOperation, reg ops.Registrar) ([]ops.Ste
 		return built.Steps(target, host, *f.Setup, login)
 	case gen.HostOperationKindUpdate:
 		if f.Login == nil {
-			return built.UpdateSteps(target, host, nil)
+			return built.UpdateSteps(target, host, nil, f.Plugins)
 		}
-		return built.UpdateSteps(target, host, &login)
+		return built.UpdateSteps(target, host, &login, f.Plugins)
 	case gen.HostOperationKindLogins:
 		return built.LoginSteps(target, host, login)
 	case gen.HostOperationKindRemove:

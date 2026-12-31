@@ -4,10 +4,14 @@ package setup
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
 
 	"go.yaml.in/yaml/v4"
 
@@ -271,6 +275,19 @@ func (st *state) runnerCheckCheck(context.Context) (bool, string, error) {
 // runnerCheckApply runs the check and starts the service when it is not running. It never stops
 // a service, so a failed check ends no live run.
 func (st *state) runnerCheckApply(ctx context.Context) error {
+	var inventory string
+	if st.plan != nil {
+		ok, msg, err := st.verifyPlugins(ctx, true)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errors.New(msg)
+		}
+		if msg != "" {
+			inventory = "\n" + msg
+		}
+	}
 	active, err := st.runnerActive(ctx)
 	if err != nil {
 		return err
@@ -289,7 +306,7 @@ func (st *state) runnerCheckApply(ctx context.Context) error {
 		if active {
 			state = "the service keeps running"
 		}
-		return fmt.Errorf("the check of the runner failed, %s: %s", state, st.h.output(res))
+		return fmt.Errorf("the check of the runner failed, %s: %s", state, st.h.output(res)+inventory)
 	}
 	note := "The check of the runner passed and the service is running (already done)."
 	if !active {
@@ -307,7 +324,7 @@ func (st *state) runnerCheckApply(ctx context.Context) error {
 	if len(warnings) > 0 {
 		note += "\n" + strings.Join(warnings, "\n")
 	}
-	st.checked, st.checkNote = true, note
+	st.checked, st.checkNote = true, note+inventory
 	return nil
 }
 
@@ -331,13 +348,17 @@ func (st *state) hideEnvValues(ctx context.Context) error {
 // no login gets into a command line, and ends the command after limit, also when the connection of
 // windkraft is gone.
 func serviceCommand(limit time.Duration, args ...string) string {
+	return serviceProgram(limit, optDir+"/current/windkraft-runner", args...)
+}
+
+func serviceProgram(limit time.Duration, program string, args ...string) string {
 	cmd := []string{"systemd-run", "--quiet", "--collect", "--wait", "--pipe"}
 	properties := append(serviceEnvironment(), serviceRestrictions()...)
 	properties = append(properties, fmt.Sprintf("RuntimeMaxSec=%d", int(limit.Seconds())), "TimeoutStopSec=30")
 	for _, p := range properties {
 		cmd = append(cmd, "--property="+ops.Quote(p))
 	}
-	cmd = append(cmd, optDir+"/current/windkraft-runner")
+	cmd = append(cmd, program)
 	cmd = append(cmd, args...)
 	return strings.Join(cmd, " ")
 }
@@ -500,4 +521,62 @@ func (h host) smokeMessage(res ops.Result, err error, limit time.Duration, timed
 	}
 	lines = append(lines, `The service keeps running. Fix the cause, then run "windkraft-runner check --run" as the user `+runnerUser+", or run Update.")
 	return strings.Join(lines, "\n")
+}
+
+// PluginCheckStep inspects a linked runner without starting its service.
+func (s *Setup) PluginCheckStep(plan *hostwire.PluginPlan) ops.Step {
+	st := &state{s: s, plan: plan}
+	st.sync.gitOnly = true
+	return st.step("runner-check", func(ctx context.Context) (bool, string, error) {
+		if err := st.pluginPrograms(ctx); err != nil {
+			return false, "", err
+		}
+		ok, msg, err := st.verifyPlugins(ctx, false)
+		if ok && msg == "" {
+			msg = "The installed programs have the required plugins."
+		}
+		return ok, msg, err
+	}, nil)
+}
+
+const pluginRetry = " Check the plugin settings, then use Send login and retry Update."
+
+func (st *state) verifyPlugins(ctx context.Context, prepare bool) (bool, string, error) {
+	c := runner.PluginCheck{Accounts: st.plan.Accounts, Required: st.plan.Required, Prepare: prepare}
+	for _, p := range st.plan.Entries {
+		c.Required = append(c.Required, p.Plugin)
+	}
+	if claudeChosen(st.body.Agents) {
+		c.Programs = append(c.Programs, gen.Claude)
+	}
+	for _, a := range st.chosenAgents() {
+		c.Programs = append(c.Programs, gen.AgentType(a.name))
+	}
+	if len(c.Programs) == 0 {
+		return true, "", nil
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return false, "", fmt.Errorf("encode plugin check: %w", err)
+	}
+	// Run the verified service binary. The installed runner may predate this check.
+	cmd := serviceProgram(checkLimit, ops.Quote(st.s.opt.SelfProgram), "host-service", "plugin-check")
+	res, err := st.h.sudo(ctx, cmd, data)
+	if err != nil {
+		return false, "", fmt.Errorf("check plugins: %w.%s", err, pluginRetry)
+	}
+	var report runner.PluginReport
+	if res.ExitCode != 0 || json.Unmarshal([]byte(res.Stdout), &report) != nil {
+		return false, "The runner could not check plugins." + pluginRetry, nil
+	}
+	var lines []string
+	for _, warning := range report.Warnings {
+		lines = append(lines, "warning: "+warning)
+	}
+	lines = append(lines, report.Problems...)
+	msg := strings.Join(lines, "\n")
+	if len(report.Problems) > 0 {
+		return false, msg + pluginRetry, nil
+	}
+	return true, msg, nil
 }

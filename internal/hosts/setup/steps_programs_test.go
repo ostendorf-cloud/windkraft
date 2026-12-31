@@ -155,7 +155,7 @@ func TestUpdateWithAnOutdatedLoginKeepsTheOrderOfTheSteps(t *testing.T) {
 	r := earlierRelease(t)
 	login := r.hostLogin()
 	steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]ops.Step, error) {
-		return r.setup.UpdateSteps(target, id, &login)
+		return r.setup.UpdateSteps(target, id, &login, nil)
 	})
 	if !ok {
 		t.Fatalf("update failed: %+v", failedStep(steps))

@@ -22,6 +22,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin/form"
 )
 
@@ -49,10 +50,15 @@ func TestTheServiceRefusesWhatItDoesNotKnow(t *testing.T) {
 		"a plugin with a command": {Kind: "update", Login: login(func(l *form.Login) {
 			l.Plugins = []gen.HostSetupPlugin{{Marketplace: "a/b; rm -rf /", Plugin: "p@m"}}
 		})},
-		"a free command":        {Kind: "exec"},
-		"a set-up without form": {Kind: "setup"},
-		"a bad form":            {Kind: "setup", Setup: bad},
-		"an unknown kind":       {Kind: "move"},
+		"a login during check":   {Kind: "check", Login: &hostwire.HostLogin{}},
+		"a bad account":          {Kind: "check", Plugins: &hostwire.PluginPlan{Accounts: []wire.AccountRef{{AgentType: gen.Codex, Login: "../outside"}}}},
+		"an unsupported program": {Kind: "update", Plugins: &hostwire.PluginPlan{Accounts: []wire.AccountRef{{AgentType: gen.Antigravity, Login: "work"}}}},
+		"a bad requirement":      {Kind: "check", Plugins: &hostwire.PluginPlan{Required: []string{"invalid"}}},
+		"a bad source":           {Kind: "update", Plugins: &hostwire.PluginPlan{Entries: []gen.HostSetupPlugin{{Marketplace: "../outside", Plugin: "p@m"}}}},
+		"a free command":         {Kind: "exec"},
+		"a set-up without form":  {Kind: "setup"},
+		"a bad form":             {Kind: "setup", Setup: bad},
+		"an unknown kind":        {Kind: "move"},
 	} {
 		if _, err := service().steps(f, nil); err == nil {
 			t.Errorf("%s was taken", name)

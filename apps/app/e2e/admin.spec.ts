@@ -1872,6 +1872,10 @@ test.describe('hosts', () => {
   })
 
   test('a smoke run keeps the lines of its message apart at phone width', async ({ page }) => {
+    const inventory = [
+      'warning: codex account work: /home/runner/.windkraft-accounts/codex/work/plugins is a private plugin folder.',
+      'codex account work requires skills@local. The plugin is missing or disabled.',
+    ]
     const lines = [
       'warning: smoke run of codex failed: the agent wrote no result file',
       `  ${'x'.repeat(80)}`,
@@ -1889,13 +1893,18 @@ test.describe('hosts', () => {
         host_id: '0192f0a0-0000-7000-8000-000000000005',
         kind: 'update',
         state: 'running',
-        steps: [{ key: 'smoke-run', state: 'succeeded', message: lines.join('\n') }],
+        steps: [
+          { key: 'runner-check', state: 'failed', message: inventory.join('\n') },
+          { key: 'smoke-run', state: 'succeeded', message: lines.join('\n') },
+        ],
         started_at: '2026-12-20T10:00:00Z',
       },
     }
     await page.route(/\/v1\/hosts(\?|$)/, (route) => route.fulfill({ json: { items: [host] } }))
     await page.setViewportSize({ width: 375, height: 800 })
     await page.goto('/en-US/hosts')
+    const check = page.getByTestId('host-step-runner-check')
+    expect((await check.getByText('skills@local').innerText()).split('\n')).toEqual(inventory)
     const step = page.getByTestId('host-step-smoke-run')
     await expect(step).toContainText('Try each agent program')
     // innerText holds the line breaks the browser draws.

@@ -5,6 +5,7 @@ package form
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"regexp"
 	"unicode/utf8"
 
@@ -68,6 +69,9 @@ func SigningKeyError(field, key string) *gen.FieldError {
 	return nil
 }
 
+// ValidPluginID checks a stored plugin name without a repository or ref.
+func ValidPluginID(id string) bool { return len(id) <= maxRepository && pluginID.MatchString(id) }
+
 // PluginErrors checks a list of plugins. field is the name of the list.
 func PluginErrors(field string, list []gen.HostSetupPlugin) []gen.FieldError {
 	var out []gen.FieldError
@@ -76,14 +80,14 @@ func PluginErrors(field string, list []gen.HostSetupPlugin) []gen.FieldError {
 		bad(field, gen.TooLong)
 	}
 	for i, p := range list {
-		if len(p.Marketplace) > maxRepository || !marketplaceID.MatchString(p.Marketplace) {
+		if len(p.Marketplace) > maxRepository || !marketplaceID.MatchString(p.Marketplace) || !fs.ValidPath(p.Marketplace) {
 			bad(fmt.Sprintf("%s[%d].marketplace", field, i), gen.InvalidFormat)
 		}
 		// A pin is a tag or a full commit. Without one the plugin follows the default branch.
 		if p.Ref != nil && (len(*p.Ref) > 100 || !wire.ValidPinnedRef(*p.Ref)) {
 			bad(fmt.Sprintf("%s[%d].ref", field, i), gen.InvalidRef)
 		}
-		if len(p.Plugin) > maxRepository || !pluginID.MatchString(p.Plugin) {
+		if !ValidPluginID(p.Plugin) {
 			bad(fmt.Sprintf("%s[%d].plugin", field, i), gen.InvalidFormat)
 		}
 	}

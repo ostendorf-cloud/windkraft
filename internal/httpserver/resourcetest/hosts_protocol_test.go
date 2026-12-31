@@ -127,7 +127,7 @@ func TestAHostCallsOnlyWhatItsOperationNeeds(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	started := e.check(created.Id)
 	op := next[*hostwire.HostOperation](p)
-	if op.Kind != string(gen.HostOperationKindCheck) {
+	if op.Kind != string(gen.HostOperationKindCheck) || op.Login != nil || op.Plugins != nil {
 		t.Fatalf("operation = %+v", op)
 	}
 

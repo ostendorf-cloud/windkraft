@@ -13,6 +13,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
 )
 
@@ -104,4 +106,25 @@ func (r registrar) SetHasLogin(ctx context.Context, hostID uuid.UUID, has bool) 
 // LoginRemoved notes that a remove took the logins with the runner user.
 func (r registrar) LoginRemoved(ctx context.Context, hostID uuid.UUID) error {
 	return r.bookkeeping(hostID, "forget the login of the host", sqlcgen.New(r.h.pool).ForgetHostLogin(ctx, hostID))
+}
+
+func pluginPlan(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.GetHostRow, login HostLogin, kind gen.HostOperationKind) (*hostwire.PluginPlan, error) {
+	plan := &hostwire.PluginPlan{}
+	if kind == gen.HostOperationKindUpdate {
+		plan.Entries, plan.Installed = login.Login.Plugins, login.Installed
+	} else {
+		for _, p := range login.Login.Plugins {
+			plan.Required = append(plan.Required, p.Plugin)
+		}
+	}
+	if row.RunnerID != nil {
+		rows, err := q.ListFurtherAccounts(ctx, *row.RunnerID)
+		if err != nil {
+			return nil, fmt.Errorf("read assigned accounts: %w", err)
+		}
+		for _, r := range rows {
+			plan.Accounts = append(plan.Accounts, wire.AccountRef{AgentType: gen.AgentType(r.AgentType), Login: r.Login})
+		}
+	}
+	return plan, nil
 }
