@@ -29,7 +29,7 @@ export function isOpenReview(review: Pick<Review, 'state'>): boolean {
   return review.state === 'waiting' || review.state === 'running'
 }
 
-const rowKinds = [
+export const rowKinds = [
   'totals',
   'account',
   'step',

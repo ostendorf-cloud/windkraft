@@ -2,7 +2,7 @@
 
 import type { Schemas } from '@windkraft/api-client'
 import type { TaskPick } from './dependencies'
-import { parseRelease } from './releases'
+import { parseRelease } from './releases.ts'
 
 // The rules of the task forms. Components show the result and send the request.
 

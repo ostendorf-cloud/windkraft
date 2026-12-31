@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { Schemas } from '@windkraft/api-client'
-import { titleMaxLength } from './task-forms'
+import { titleMaxLength } from './task-forms.ts'
 
 // The rules of the conversation and its field. Components show the result and send the requests.
 

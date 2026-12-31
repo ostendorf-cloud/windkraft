@@ -364,3 +364,266 @@ export const eventNames = [
   // The server lost events for this client. Read everything again.
   'resync',
 ] as const
+
+export const hostOperationStates = listOf<Schemas['HostOperationState']>({
+  failed: true,
+  running: true,
+  succeeded: true,
+})
+
+export const hostOperationKinds = listOf<Schemas['HostOperationKind']>({
+  check: true,
+  logins: true,
+  remove: true,
+  setup: true,
+  update: true,
+})
+
+export const hostStepStates = listOf<Schemas['HostStepState']>({
+  failed: true,
+  pending: true,
+  running: true,
+  skipped: true,
+  succeeded: true,
+})
+
+export const statisticsMetrics = listOf<Schemas['StatisticsMetric']>({
+  check_failed: true,
+  check_repeated: true,
+  failed: true,
+  finding: true,
+  not_first_pass: true,
+  repeated: true,
+  returned: true,
+  rounds: true,
+})
+
+export const taskActivityKinds = listOf<Schemas['TaskActivityKind']>({
+  checking: true,
+  dependency: true,
+  limit: true,
+  orchestrator: true,
+  other: true,
+  person: true,
+  runner: true,
+  running: true,
+})
+
+export const runGroupings = listOf<Schemas['RunGroupBy']>({
+  account: true,
+  runner: true,
+  step: true,
+})
+
+export const activityFindingKeys = listOf<Schemas['ActivityFindingKey']>({
+  dependency: true,
+  limit: true,
+  little_work: true,
+  more_slots: true,
+  not_recorded: true,
+  nothing_stands_out: true,
+  orchestrator: true,
+  paused: true,
+  person: true,
+  runner_missing: true,
+  slots_full_host_busy: true,
+  slots_full_host_unknown: true,
+  too_little_history: true,
+})
+
+export const statisticsGroupings = listOf<Schemas['StatisticsGroupBy']>({
+  agent_type: true,
+  model: true,
+  project: true,
+  step: true,
+})
+
+export const orchestratorTurnStages = listOf<Schemas['OrchestratorTurnStage']>({
+  decide: true,
+  sort: true,
+})
+
+export const orchestratorTurnStates = listOf<Schemas['OrchestratorTurnState']>({
+  done: true,
+  dropped: true,
+  failed: true,
+  performing: true,
+  running: true,
+  waiting: true,
+})
+
+export const questionEffectStates = listOf<
+  NonNullable<Schemas['OrchestratorQuestion']['options'][number]['effects'][number]['state']>
+>({
+  applied: true,
+  skipped: true,
+})
+
+export const orchestratorQuestionStates = listOf<Schemas['OrchestratorQuestionState']>({
+  answered: true,
+  closed: true,
+  open: true,
+})
+
+export const strongRunKinds = listOf<Schemas['OpinionStrongRun']['kind']>({
+  recommendation: true,
+  summary: true,
+})
+
+export const opinionLeftOutReasons = listOf<Schemas['OpinionLeftOut']>({
+  failed: true,
+  limit: true,
+  no_account: true,
+  no_runner: true,
+  repository_not_allowed: true,
+  runner_paused: true,
+  stopped: true,
+})
+
+export const opinionReactionKinds = listOf<Schemas['OpinionReactionKind']>({
+  agree: true,
+  disagree: true,
+  open: true,
+})
+
+export const opinionRunStates = listOf<Schemas['OpinionRunState']>({
+  canceled: true,
+  failed: true,
+  left_out: true,
+  pending: true,
+  running: true,
+  succeeded: true,
+})
+
+export const opinionStages = listOf<Schemas['OpinionStage']>({
+  opinions: true,
+  reactions: true,
+  recommendation: true,
+  summary: true,
+})
+
+export const opinionRoundStates = listOf<Schemas['OpinionRoundState']>({
+  canceled: true,
+  done: true,
+  failed: true,
+  running: true,
+})
+
+export const orchestratorNotReactingCauses = listOf<Schemas['OrchestratorNotReactingCause']>({
+  daily_limit: true,
+  failed_turns: true,
+  no_call: true,
+})
+
+export const providerLimitUnavailableReasons = listOf<Schemas['ProviderLimitUnavailable']>({
+  api_key: true,
+  not_reported: true,
+  program_has_no_reading: true,
+  read_failed: true,
+})
+
+export const releaseTagCheckFailures = listOf<NonNullable<Schemas['ReleaseTagCheckFailure']>>({
+  no_permission: true,
+  no_tag: true,
+  not_installed: true,
+  too_large: true,
+  unreadable: true,
+})
+
+export const releaseTagSkipReasons = listOf<Schemas['ReleaseTagSkipReason']>({
+  no_pull_request: true,
+  not_merged: true,
+  other_repository: true,
+  unreadable: true,
+})
+
+export const thinkingLevels = listOf<Schemas['ThinkingLevel']>({
+  high: true,
+  low: true,
+  medium: true,
+})
+
+export const runnerMetricsRanges = listOf<Schemas['RunnerMetricsRange']>({
+  '1h': true,
+  '24h': true,
+  '30d': true,
+  '365d': true,
+  '7d': true,
+})
+
+export const runnerPlatforms = listOf<Schemas['RunnerPlatform']>({
+  kubernetes: true,
+  linux: true,
+  wsl: true,
+})
+
+export const webhookDeliveryStatuses = listOf<Schemas['WebhookDelivery']['status']>({
+  delivered: true,
+  failed: true,
+  pending: true,
+})
+
+export const runnerLoginFields = listOf<Schemas['RunnerLoginField']>({
+  gh_token: true,
+  git_email: true,
+  git_name: true,
+  signing_key: true,
+})
+
+export const hostKeySources = listOf<Schemas['HostKeySource']>({
+  generate: true,
+  paste: true,
+})
+
+export const apiTokenAccessModes = listOf<Schemas['ApiTokenAccess']>({
+  create_tasks: true,
+  full: true,
+  read: true,
+})
+
+export const usageSessions = listOf<Schemas['UsageSessions']>({
+  all: true,
+  external: true,
+  runs: true,
+})
+
+export const usageReviewProposalKinds = listOf<Schemas['UsageReviewProposalKind']>({
+  check: true,
+  model: true,
+  other: true,
+  skill_rule: true,
+  skip_step: true,
+})
+
+export const usageReviewStates = listOf<Schemas['UsageReviewState']>({
+  done: true,
+  failed: true,
+  running: true,
+  waiting: true,
+})
+
+export const resultSchemas = listOf<Schemas['ResultSchema']>({
+  judgment: true,
+  work: true,
+})
+
+export const workflowDiffLineKinds = listOf<Schemas['WorkflowDiffLine']['kind']>({
+  added: true,
+  removed: true,
+  same: true,
+})
+
+export const signInProgressStates = listOf<Schemas['SignInProgress']>({
+  canceled: true,
+  expired: true,
+  failed: true,
+  starting: true,
+  succeeded: true,
+  waiting: true,
+})
+
+export const runnerBoundaryStates = listOf<Schemas['RunnerBoundary']['state']>({
+  active: true,
+  off: true,
+  unavailable: true,
+})

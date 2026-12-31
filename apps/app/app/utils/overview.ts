@@ -3,7 +3,7 @@
 import type { Schemas } from '@windkraft/api-client'
 import type { ChartPoint } from './chart'
 import type { MetricsRange } from './runner-metrics'
-import { costIsEstimated } from './usage-report'
+import { costIsEstimated } from './usage-report.ts'
 
 type Bucket = Schemas['UsageSeries']['bucket']
 
