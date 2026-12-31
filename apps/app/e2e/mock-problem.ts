@@ -24,6 +24,7 @@ const titles: Record<Schemas['ErrorCode'], string> = {
   forbidden: 'This token may not use this route',
   not_found: 'The resource does not exist',
   validation_failed: 'The request is not valid',
+  program_missing: 'The runner lacks the agent program',
   conflict: 'The request conflicts with the current state',
   invalid_state: 'The action is not valid in the current state',
   commits_may_be_lost: 'Commits that were never pushed could be lost',

@@ -114,7 +114,7 @@ func mapSignInError(err error) error {
 	case errors.Is(err, engine.ErrRunnerGone):
 		return problem.Conflict("The runner is not connected")
 	case errors.Is(err, runnerhub.ErrProgramMissing):
-		return &problem.Error{Code: gen.ProgramMissing, Status: http.StatusUnprocessableEntity, Title: "The runner lacks the agent program", Detail: "Install the program and reconnect the runner before signing in."}
+		return &problem.Error{Code: gen.ProgramMissing, Title: "The runner lacks the agent program", Detail: "Install the program and reconnect the runner before signing in."}
 	case errors.Is(err, runnerhub.ErrSignInBusy):
 		return problem.Conflict("A sign-in of this account runs already")
 	case errors.Is(err, runnerhub.ErrSignInUnsupported):

@@ -22,6 +22,7 @@ var StatusByCode = map[gen.ErrorCode]int{
 	gen.Forbidden:         http.StatusForbidden,
 	gen.NotFound:          http.StatusNotFound,
 	gen.ValidationFailed:  http.StatusBadRequest,
+	gen.ProgramMissing:    http.StatusUnprocessableEntity,
 	gen.Conflict:          http.StatusConflict,
 	gen.InvalidState:      http.StatusConflict,
 	gen.CommitsMayBeLost:  http.StatusConflict,

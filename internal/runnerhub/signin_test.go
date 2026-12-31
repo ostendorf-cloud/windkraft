@@ -618,10 +618,21 @@ func TestSignInCheckEndsWithoutAnAnswer(t *testing.T) {
 func TestMissingProgramAtSignIn(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
+	e.exec(`INSERT INTO provider_accounts(name,family) VALUES ('acc','openai')`)
+	e.exec(`INSERT INTO runner_capacities(runner_id,agent_type,slots,account,sign_in_state,sign_in_kind) VALUES ($1,'codex',1,'acc','signed_in','subscription')`, e.runnerID)
 	e.connect(wire.Hello{Version: "1", AgentTypes: []gen.AgentType{gen.Claude}})
 	recv(t, e.reports.hellos, "hello")
 	status, _, data := e.do(http.MethodPost, "/v1/runners/"+e.runnerID.String()+"/sign-ins", `{"agent_type":"codex"}`, "")
 	if status != http.StatusUnprocessableEntity || !strings.Contains(string(data), "program_missing") {
 		t.Errorf("missing program = %d %s", status, data)
+	}
+	for _, path := range []string{"/v1/runners/" + e.runnerID.String(), "/v1/provider-accounts"} {
+		status, _, data = e.do(http.MethodGet, path, "", "")
+		if status != http.StatusOK || !strings.Contains(string(data), "program_missing") || strings.Contains(string(data), `"state":"signed_in"`) || strings.Contains(string(data), "codex login") {
+			t.Errorf("unexpected missing program response on %s: %d", path, status)
+		}
+	}
+	if state, _, _, _, _ := e.signInRow("codex"); state != "signed_in" {
+		t.Fatal("the report overwrote the login")
 	}
 }
