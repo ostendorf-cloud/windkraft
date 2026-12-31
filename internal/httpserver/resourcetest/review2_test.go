@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
 
@@ -368,72 +369,37 @@ func TestAnUnsentStartUndoesTheBinding(t *testing.T) {
 func TestACreatedTaskLocksTheProject(t *testing.T) {
 	t.Parallel()
 	e, project, _ := reportsEnv(t)
-	_, start := e.running(project.Id)
-
-	tx, err := e.pool.Begin(t.Context())
+	parent, start := e.running(project.Id)
+	ctx := t.Context()
+	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
-	// A foreign key can take KEY SHARE here. Only the explicit SHARE must wait.
-	if _, err := tx.Exec(t.Context(), "SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE", project.Id); err != nil {
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+	// Foreign key checks take KEY SHARE, which can pass this lock. FOR SHARE cannot.
+	if _, err := tx.Exec(ctx, "SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE", project.Id); err != nil {
 		t.Fatal(err)
 	}
-	holder := tx.Conn().PgConn().PID()
-	ctx := t.Context()
-	done := make(chan error, 1)
-	go func() {
-		defer close(done)
+	done, waitErr := dbtest.WaitForBlocked(ctx, e.pool, tx.Conn().PgConn().PID(), "GetProjectForShareTask", func() error {
 		result := `{"outcome":"no_questions","comment":"x","new_tasks":[{"title":"More"}]}`
 		zero := 0
-		done <- e.svc.Reports().RunFinished(ctx, start.RunID, engine.RunFinished{Lease: start.Lease, ExitCode: &zero, Result: &result})
-	}()
-	t.Cleanup(func() {
-		if err := <-done; err != nil {
-			t.Logf("report at cleanup: %v", err)
-		}
+		return e.svc.Reports().RunFinished(ctx, start.RunID, engine.RunFinished{Lease: start.Lease, ExitCode: &zero, Result: &result})
 	})
-
-	wait, stop := context.WithTimeout(ctx, 10*time.Second)
-	defer stop()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		var blocked bool
-		err := e.pool.QueryRow(wait, `SELECT EXISTS (
-			SELECT 1 FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'
-			AND query LIKE '-- name: GetProjectForShareTask %'
-			AND $1 = ANY(pg_blocking_pids(pid))
-			)`, holder).Scan(&blocked)
-		if err != nil {
-			t.Fatalf("waiting for GetProjectForShareTask blocked by %d: %v", holder, err)
-		}
-		if blocked {
-			break
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("report ended before GetProjectForShareTask waited on %d: %v", holder, err)
-		case <-ticker.C:
-		case <-wait.Done():
-			t.Fatalf("no GetProjectForShareTask wait on %d: %v", holder, wait.Err())
-		}
+	if waitErr != nil {
+		t.Error(waitErr)
+		_ = tx.Rollback(ctx)
+	} else if err := tx.Commit(ctx); err != nil {
+		t.Error(err)
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := recv(t, done, "task creation"); err != nil {
 		t.Fatal(err)
-	}
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatalf("report stalled after GetProjectForShareTask was unblocked by %d", holder)
 	}
 	children := e.search("More", "").Items
 	if len(children) != 1 || children[0].Title != "More" || children[0].ProjectId != project.Id {
 		t.Fatalf("want More in project %s, got %+v", project.Id, children)
+	}
+	if child := e.getTask(children[0].Id); child.ParentTaskId == nil || *child.ParentTaskId != parent.Id {
+		t.Errorf("want More below task %s, got %+v", parent.Id, child)
 	}
 }
 

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
 
 // An agent result that creates tasks locks its task and then takes the project
@@ -34,20 +36,7 @@ func TestPublishDoesNotBlockAnAgentResult(t *testing.T) {
 		done <- e.do(http.MethodPost, "/projects/"+project.Id.String()+"/releases/1.0.0/publish", map[string]any{})
 	}()
 	// The publication now waits for the lock of the task.
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		var waiting int
-		if err := e.pool.QueryRow(ctx,
-			"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-		).Scan(&waiting); err != nil {
-			t.Fatalf("count the waiting: %v", err)
-		}
-		if waiting > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the publication does not wait for the task")
-		}
-	}
+	dbtest.WaitForLocks(t, e.pool, report, 10*time.Second, 1, false)
 
 	// The query of createAgentTask.
 	if _, err := report.Exec(ctx, "SELECT id, archived FROM projects WHERE id = $1 FOR SHARE", project.Id); err != nil {

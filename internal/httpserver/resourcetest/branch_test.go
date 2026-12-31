@@ -590,7 +590,7 @@ func TestDispatchRetriesAConcurrentBranchClaim(t *testing.T) {
 	}
 	ticked := make(chan error, 1)
 	go func() { ticked <- e.svc.Tick(t.Context()) }()
-	e.waitForLocks(1)
+	e.waitForLocks(tx, 1)
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}

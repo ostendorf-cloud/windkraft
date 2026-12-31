@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
 
@@ -67,16 +68,9 @@ func (e *schedEnv) holdTask(task uuid.UUID) pgx.Tx {
 }
 
 // waitForLocks returns when this many connections wait for a lock.
-func (e *schedEnv) waitForLocks(want int) {
+func (e *schedEnv) waitForLocks(tx pgx.Tx, want int) {
 	e.t.Helper()
-	conn := e.ownConn()
-	ctx, cancel := context.WithTimeout(e.t.Context(), 10*time.Second)
-	defer cancel()
-	for waiting := 0; waiting < want; time.Sleep(10 * time.Millisecond) {
-		if err := conn.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'").Scan(&waiting); err != nil {
-			e.t.Fatalf("%d of %d connections wait for a lock: %v", waiting, want, err)
-		}
-	}
+	dbtest.WaitForLocks(e.t, e.ownConn(), tx, 10*time.Second, want, false)
 }
 
 func TestALateTimeoutKeepsTheResultOfACheck(t *testing.T) {
@@ -89,9 +83,9 @@ func TestALateTimeoutKeepsTheResultOfACheck(t *testing.T) {
 	go func() {
 		answered <- e.svc.Reports().CheckFinished(t.Context(), check, lease, "failed", "lint is red", false, nil)
 	}()
-	e.waitForLocks(1)
+	e.waitForLocks(tx, 1)
 	go func() { ticked <- e.svc.Tick(t.Context()) }()
-	e.waitForLocks(2)
+	e.waitForLocks(tx, 2)
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +107,7 @@ func TestALateTimeoutLeavesACheckThatGotMoreTime(t *testing.T) {
 	tx := e.holdTask(task.Id)
 	ticked := make(chan error, 1)
 	go func() { ticked <- e.svc.Tick(t.Context()) }()
-	e.waitForLocks(1)
+	e.waitForLocks(tx, 1)
 	// What a heartbeat stores for a check that waited for the limit of GitHub.
 	e.exec("UPDATE checks SET limit_waited_seconds = 3600 WHERE id = $1", check)
 	if err := tx.Commit(t.Context()); err != nil {
@@ -174,7 +168,7 @@ func TestALateTimeoutLeavesAnUnsentCheckOfARunnerOutsideItsHours(t *testing.T) {
 	tx := e.holdTask(task.Id)
 	ticked := make(chan error, 1)
 	go func() { ticked <- e.svc.Tick(t.Context()) }()
-	e.waitForLocks(1)
+	e.waitForLocks(tx, 1)
 	// The hours of the runner end after the check was listed.
 	e.exec("UPDATE runners SET outside_hours_until = now() + interval '1 hour' WHERE id = $1", runner)
 	if err := tx.Commit(t.Context()); err != nil {

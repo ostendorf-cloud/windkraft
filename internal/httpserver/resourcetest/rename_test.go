@@ -15,6 +15,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
@@ -377,22 +378,12 @@ func TestRenameAccountKeepsTheLoginOnTheHost(t *testing.T) {
 // waiting polls until a transaction waits for an advisory lock of this database.
 // It returns an error: a test that stops inside a transaction would never end it.
 func (e *env) waiting() error {
-	deadline := time.After(10 * time.Second)
-	for {
+	return dbtest.Wait(e.t.Context(), 10*time.Second, "an advisory lock wait", func(ctx context.Context) (bool, int, error) {
 		var n int
-		if err := e.pool.QueryRow(e.t.Context(), `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
-			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&n); err != nil {
-			return err
-		}
-		if n > 0 {
-			return nil
-		}
-		select {
-		case <-deadline:
-			return errors.New("nothing waits for the lock")
-		case <-time.After(10 * time.Millisecond):
-		}
-	}
+		err := e.pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&n)
+		return n > 0, n, err
+	})
 }
 
 // behind sends a request while a transaction holds a lock, and returns the answer

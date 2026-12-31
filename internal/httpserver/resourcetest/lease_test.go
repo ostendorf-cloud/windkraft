@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
 
@@ -391,20 +392,7 @@ func TestConfirmAnswersUnderTheLockOfTheTask(t *testing.T) {
 		done <- answer{ok, err}
 	}()
 	// Confirm now waits for the lock of the task.
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		var waiting int
-		if err := e.pool.QueryRow(ctx,
-			"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-		).Scan(&waiting); err != nil {
-			t.Fatalf("count the waiting: %v", err)
-		}
-		if waiting > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("Confirm does not wait for the task")
-		}
-	}
+	dbtest.WaitForLocks(t, e.pool, other, 10*time.Second, 1, false)
 	if err := other.Commit(ctx); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
