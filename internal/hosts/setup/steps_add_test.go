@@ -3,8 +3,9 @@
 package setup
 
 import (
-	"go.yaml.in/yaml/v4"
 	"testing"
+
+	"go.yaml.in/yaml/v4"
 )
 
 func TestAddPreservesRunnerSettings(t *testing.T) {

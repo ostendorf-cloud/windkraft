@@ -119,6 +119,9 @@ func TestReadHostSetupFile(t *testing.T) {
 		"array":           {`["ghp_SECRET"]`, []string{"not one JSON object"}},
 		"two objects":     {`{"runner_name":"r"} {"gh_token":"ghp_SECRET"}`, []string{"more than one JSON value"}},
 		"empty":           {" \n", []string{"is empty"}},
+		"mixed":           {`{"add_agent":"codex","gh_token":"ghp_SECRET"}`, []string{"add_agent"}},
+		"unsupported":     {`{"add_agent":"opencode"}`, []string{"add_agent"}},
+		"no choice":       {`{}`, []string{"agents"}},
 		"wrong type root": {`{"agents":"ghp_SECRET"}`, []string{"agents"}},
 	} {
 		p := write(tc.content)

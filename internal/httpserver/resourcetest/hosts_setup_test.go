@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -139,6 +140,12 @@ func TestHostSetupRefusesWhatIsWrong(t *testing.T) {
 	hostID, _ := setupHost(t, e)
 	path := "/hosts/" + hostID.String() + "/operations"
 
+	for _, form := range []map[string]any{{}, {"add_agent": "codex", "agents": map[string]any{}}, {"add_agent": "codex", "codex_slots": 2}, {"add_agent": "opencode"}} {
+		if rec := e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": form}); rec.Code != http.StatusBadRequest {
+			t.Errorf("invalid form = %d", rec.Code)
+		}
+	}
+	expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": map[string]any{"add_agent": "codex"}}), http.StatusConflict, gen.Conflict)
 	// A setup without a form, and a check with one.
 	expectField(t, expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup"}), http.StatusBadRequest, gen.ValidationFailed), "setup", gen.Required)
 	expectField(t, expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "check", "setup": setupBody()}), http.StatusBadRequest, gen.ValidationFailed), "setup", gen.InvalidFormat)
@@ -419,10 +426,13 @@ func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 		t.Errorf("CutOff without a runner = %v, dropped %v", err, hub.dropped)
 	}
 
-	// Connection: empty without a runner and without a connection, else with the reason of the runner.
+	// A disconnected runner still has its identity.
 	connection := func(of uuid.UUID, want hosts.RunnerConnection) {
 		t.Helper()
-		if got, err := reg.Connection(ctx, of); err != nil || got != want {
+		if of == hostID {
+			want.RunnerID = runnerID
+		}
+		if got, err := reg.Connection(ctx, of); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("Connection = %+v, %v, want %+v", got, err, want)
 		}
 	}
