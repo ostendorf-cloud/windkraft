@@ -152,6 +152,11 @@ func (a *API) Orchestrator() *orchestrator.Gate { return a.gate }
 // APIOption changes the API NewAPI builds.
 type APIOption func(*API)
 
+// WithServerVersion supplies the running binary version to authenticated users.
+func WithServerVersion(version string) APIOption {
+	return func(a *API) { a.ServerVersion = version }
+}
+
 // WithInstance gives the API the label of this installation.
 func WithInstance(in config.Instance) APIOption {
 	return func(a *API) { a.Instance = in }

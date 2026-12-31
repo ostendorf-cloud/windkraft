@@ -4331,6 +4331,13 @@ export interface components {
          * @enum {string}
          */
         FieldErrorCode: "required" | "invalid_format" | "too_long" | "too_short" | "out_of_range" | "not_unique" | "not_readable" | "unknown_step" | "unknown_provider_account" | "name_in_history" | "provider_account_mismatch" | "invalid_model" | "invalid_thinking" | "unknown_runner" | "unknown_workflow" | "unknown_priority_group" | "reserved_key" | "outcomes_do_not_fit" | "not_a_queue_step" | "not_in_repository" | "in_use" | "unknown_project" | "archived_project" | "invalid_repository_url" | "invalid_ref" | "unknown_task" | "task_canceled" | "dependency_cycle" | "step_cycle";
+        CurrentUser: components["schemas"]["User"] & {
+            /**
+             * @description Version of the running API server, omitted when unknown.
+             * @example 0.7.2
+             */
+            server_version?: string;
+        };
         User: {
             /** Format: uuid */
             id: string;
@@ -10054,7 +10061,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["CurrentUser"];
                 };
             };
             default: components["responses"]["Problem"];

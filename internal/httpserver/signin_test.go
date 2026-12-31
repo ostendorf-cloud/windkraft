@@ -170,6 +170,7 @@ type signInEnv struct {
 }
 
 type envOptions struct {
+	version   string
 	insecure  bool
 	logins    []string
 	ipHeader  string
@@ -237,7 +238,7 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 		Metrics:        httpserver.NewMetrics(),
 		AllowedOrigins: []string{webOrigin},
 		AllowedHosts:   []string{"127.0.0.1"},
-		API:            httpserver.Server{Auth: svc},
+		API:            httpserver.Server{Auth: svc, ServerVersion: o.version},
 		Sessions:       svc,
 		Tokens:         svc,
 		RunnerAuth:     o.runnerAPI,
@@ -365,6 +366,36 @@ func TestSignIn(t *testing.T) {
 	t.Cleanup(pool.Close)
 
 	// The subtests share one database and run one after the other.
+	for name, version := range map[string]string{
+		"release": " 1.2.3 ", "main": "0.7.2-main.42.g45f9680", "empty": "", "blank": " \t",
+	} {
+		t.Run("server version "+name, func(t *testing.T) {
+			e := newSignInEnv(t, pool, envOptions{version: version})
+			b := e.newBrowser()
+			e.signIn(b, "/")
+			me := e.me(b)
+			var user gen.CurrentUser
+			if err := json.Unmarshal([]byte(me.Body), &user); err != nil || user.GithubLogin != "octocat" || user.AvatarUrl == "" || user.Name == nil || *user.Name != "Mona Lisa" {
+				t.Fatalf("me = %s", me.Body)
+			}
+			token, _, err := e.svc.CreateAPIToken(t.Context(), auth.User{ID: user.Id}, "version-"+name, nil, gen.AccessRead)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bearer := e.newBrowser().do(http.MethodGet, "/v1/me", map[string]string{"Authorization": "Bearer " + token})
+			if me.StatusCode != http.StatusOK || bearer.StatusCode != http.StatusOK || bearer.Body != me.Body {
+				t.Fatalf("session and token disagree: %d %s, %d %s", me.StatusCode, me.Body, bearer.StatusCode, bearer.Body)
+			}
+			if want := strings.TrimSpace(version); want == "" {
+				if strings.Contains(me.Body, "server_version") {
+					t.Errorf("unexpected version in %s", me.Body)
+				}
+			} else if user.ServerVersion == nil || *user.ServerVersion != want {
+				t.Errorf("want version %q in %s", want, me.Body)
+			}
+		})
+	}
+
 	t.Run("success", func(t *testing.T) {
 		e := newSignInEnv(t, pool, envOptions{})
 		b := e.newBrowser()
@@ -1296,7 +1327,7 @@ func newSignInEnvOn(t *testing.T, e *signInEnv, o envOptions) *signInEnv {
 		Metrics:        httpserver.NewMetrics(),
 		AllowedOrigins: []string{webOrigin},
 		AllowedHosts:   []string{"127.0.0.1"},
-		API:            httpserver.Server{Auth: svc},
+		API:            httpserver.Server{Auth: svc, ServerVersion: o.version},
 		Sessions:       svc,
 		Tokens:         svc,
 	})

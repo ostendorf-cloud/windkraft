@@ -526,7 +526,11 @@ func (s Server) GetMe(ctx context.Context, _ gen.GetMeRequestObject) (gen.GetMeR
 	if !ok {
 		return nil, ErrUnauthenticated
 	}
-	return gen.GetMe200JSONResponse{Id: u.ID, GithubLogin: u.Login, Name: u.Name, AvatarUrl: u.AvatarURL}, nil
+	me := gen.GetMe200JSONResponse{Id: u.ID, GithubLogin: u.Login, Name: u.Name, AvatarUrl: u.AvatarURL}
+	if version := strings.TrimSpace(s.ServerVersion); version != "" {
+		me.ServerVersion = &version
+	}
+	return me, nil
 }
 
 func deref(s *string) string {

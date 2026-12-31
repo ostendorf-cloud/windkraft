@@ -20,7 +20,8 @@ type Server struct {
 	// Auth answers the sign-in operations. Without it they answer 501.
 	Auth *auth.Service
 	// Instance holds the label of this installation. It may be empty.
-	Instance config.Instance
+	Instance      config.Instance
+	ServerVersion string
 }
 
 var _ gen.StrictServerInterface = (*Server)(nil)

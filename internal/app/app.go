@@ -184,6 +184,7 @@ func New(o Options) (*App, error) {
 		app = append(app, httpserver.WithTagCheck(tags.Wake))
 	}
 	resources, err := httpserver.NewAPI(o.Pool, o.Auth, o.Logger, engineService, append(app,
+		httpserver.WithServerVersion(o.Version),
 		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub), httpserver.WithHostsKey(cfg.Hosts.Key()), httpserver.WithInstance(cfg.Instance),
 		httpserver.WithUsageRetention(cfg.Usage.Retention),
 		httpserver.WithIncoming(incomingService, o.Pool),
