@@ -128,6 +128,7 @@ func New(opts Options) (http.Handler, error) {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
+	opts.Logger = RequestLogger(opts.Logger)
 	if opts.NewID == nil {
 		opts.NewID = NewRequestID
 	}

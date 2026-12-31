@@ -95,7 +95,7 @@ func execute(ctx context.Context, command string) error {
 	if err != nil {
 		return err
 	}
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+	logger := httpserver.RequestLogger(slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel})))
 	logger.InfoContext(ctx, "starting", "command", command, "version", version, "revision", revision)
 
 	if command == "migrate" {

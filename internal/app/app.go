@@ -100,6 +100,7 @@ func New(o Options) (*App, error) {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
+	o.Logger = httpserver.RequestLogger(o.Logger)
 	if cfg.Recordings.DataDir == "" {
 		return nil, errors.New("app: the data directory is required")
 	}

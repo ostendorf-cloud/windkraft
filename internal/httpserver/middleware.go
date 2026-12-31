@@ -126,7 +126,7 @@ func requestIDMiddleware(logger *slog.Logger, newID func() string) Middleware {
 			}
 			w.Header().Set(headerRequestID, id)
 			ctx := context.WithValue(r.Context(), keyRequestID, id)
-			ctx = context.WithValue(ctx, keyLogger, logger.With("request_id", id))
+			ctx = context.WithValue(ctx, keyLogger, logger)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
