@@ -70,3 +70,48 @@ tests:
     asserts:
       - equal: { path: spec.activeDeadlineSeconds, value: 240 }
         template: templates/job-migrate.yaml
+
+  - it: keeps the default log level and omits volumes and mounts
+    template: templates/job-migrate.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: WINDKRAFT_LOG_LEVEL, value: info }
+      - notExists: { path: 'spec.template.spec.containers[0].volumeMounts' }
+      - notExists: { path: spec.template.spec.volumes }
+
+  - it: appends the API environment and mounts the database CA read-only
+    template: templates/job-migrate.yaml
+    set:
+      api.extraEnv:
+        - name: WINDKRAFT_DATABASE_WAIT
+          value: "180s"
+        - name: FROM_SECRET
+          valueFrom: { secretKeyRef: { name: example, key: setting } }
+      api.extraVolumes:
+        - name: db-ca
+          secret: { secretName: database-ca }
+      api.extraVolumeMounts:
+        - name: db-ca
+          mountPath: /etc/db-ca
+          readOnly: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[2]
+          value: { name: WINDKRAFT_DATABASE_WAIT, value: "180s" }
+      - equal:
+          path: spec.template.spec.containers[0].env[3]
+          value:
+            name: FROM_SECRET
+            valueFrom: { secretKeyRef: { name: example, key: setting } }
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: db-ca
+              secret: { secretName: database-ca }
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: db-ca
+              mountPath: /etc/db-ca
+              readOnly: true
