@@ -65,6 +65,48 @@ class Cluster:
 
 @patch.dict(os.environ, clear=True)
 class RunTest(unittest.TestCase):
+    def test_current_runner_upgrade(self) -> None:
+        helm = " ".join(check.upgrade_steps("work")[0].command[:2])
+        for language, heading, action, host, chart, interruption, restart in [
+            (
+                "",
+                "Upgrade the runner",
+                "Update",
+                "update-a-runner-host",
+                "update-it",
+                "interrupts",
+                "restart",
+            ),
+            (
+                "de",
+                "Den Runner aktualisieren",
+                "Aktualisieren",
+                "einen-runner-host-aktualisieren",
+                "aktualisieren",
+                "unterbricht",
+                "neu.",
+            ),
+        ]:
+            with self.subTest(language=language):
+                page = ROOT / "docs" / language / "05.operations/1.upgrade.md"
+                text = page.read_text(encoding="utf-8")
+                current = text.split(f"### {heading}\n")[1].split("\n## ")[0]
+                paths = [line for line in current.splitlines() if line.startswith("- ")]
+                self.assertEqual(len(paths), 3)
+                managed, cluster, manual = paths
+                self.assertIn(f"[{action}]", managed)
+                self.assertIn("Dienst" if language else "service", managed)
+                self.assertIn("Host-Karte" if language else "host card", managed)
+                self.assertIn(f"(/guides/add-a-host-with-one-command#{host})", managed)
+                self.assertIn(f"`{helm}`", cluster)
+                self.assertIn(f"(/guides/run-a-runner-in-kubernetes#{chart})", cluster)
+                self.assertIn(interruption, cluster)
+                self.assertIn("einzigen Pod" if language else "single pod", cluster)
+                self.assertIn("`windkraft-runner`", manual)
+                self.assertIn("ersetze" if language else "replace", manual)
+                self.assertIn(restart, manual)
+                self.assertIn("`SIGTERM`", current)
+
     def test_postgres_follows_compose(self) -> None:
         digest = "a" * 64
         target = "localhost/windkraft-ci-postgres:local"

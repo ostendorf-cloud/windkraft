@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Elastic-2.0
+suite: HTTP access for the release test
+templates:
+  - templates/tests/test-health.yaml
+  - templates/networkpolicy-api.yaml
+  - templates/networkpolicy-app.yaml
+  - templates/sites.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+set:
+  docs.enabled: true
+  landing.enabled: true
+  networkPolicyEnabled: true
+tests:
+  - it: allows the test pod without additional peers
+    set:
+      networkPolicyIngressFrom: []
+    asserts: &testAccess
+      - isSubset:
+          path: metadata.labels
+          content: &pod
+            app.kubernetes.io/name: windkraft
+            app.kubernetes.io/instance: wk
+            app.kubernetes.io/component: test
+        template: templates/tests/test-health.yaml
+      - equal: &rule
+          path: spec.ingress[0]
+          value:
+            ports: [{ port: http, protocol: TCP }]
+            from: [{ podSelector: { matchLabels: *pod } }]
+        template: templates/networkpolicy-api.yaml
+      - equal: *rule
+        template: templates/networkpolicy-app.yaml
+      - equal: *rule
+        template: templates/sites.yaml
+        documentIndex: 4
+      - equal: *rule
+        template: templates/sites.yaml
+        documentIndex: 9
+  - it: still allows the test pod with a custom peer
+    set:
+      networkPolicyIngressFrom:
+        - namespaceSelector:
+            matchLabels: { role: ingress }
+    asserts: *testAccess

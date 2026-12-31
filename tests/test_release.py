@@ -504,6 +504,24 @@ class ReleaseImageTest(unittest.TestCase):
 
 
 class ArchiveTest(unittest.TestCase):
+    def test_installed_runner_commands(self) -> None:
+        with tarfile.open(
+            fileobj=io.BytesIO(release.archive_bytes(b"binary", b"license"))
+        ) as archive:
+            (binary,) = set(archive.getnames()) - {"LICENSE"}
+        with zipfile.ZipFile(io.BytesIO(release.zip_bytes(b"binary", b"license"))) as windows:
+            (executable,) = set(windows.namelist()) - {"LICENSE"}
+        for language in ("", "de"):
+            with self.subTest(language=language):
+                page = ROOT / "docs" / language / "04.reference/5.runner-cli.md"
+                text = page.read_text(encoding="utf-8")
+                self.assertIn(f"`{executable}`", text)
+                self.assertIn("`task build:runner`", text)
+                self.assertIn("`bin/runner`", text)
+                self.assertNotRegex(text, r"(?m)(?:^|`)runner[ `]")
+                for example in ("[command]", "run --server", "check [", "sign-in claude"):
+                    self.assertIn(f"\n{binary} {example}", text)
+
     def test_the_same_input_gives_the_same_bytes(self) -> None:
         first = release.archive_bytes(b"binary", b"license")
         self.assertEqual(first, release.archive_bytes(b"binary", b"license"))

@@ -3,6 +3,7 @@
 
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -20,6 +21,54 @@ FIXTURE = (ROOT / "charts" / "windkraft" / "ci" / "postgres-fixture.yaml").read_
 TEST_IMAGE = chart_install.test_image_of(
     (ROOT / "charts" / "windkraft" / "values.yaml").read_text()
 )
+
+
+class OperatorDocsTest(unittest.TestCase):
+    def test_helm_pod_access(self) -> None:
+        for language, advice in [("", "no extra"), ("de", "keine zusätzlichen")]:
+            with self.subTest(language=language):
+                page = ROOT / "docs" / language / "05.operations/4.troubleshooting.md"
+                row = next(
+                    line
+                    for line in page.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("| `helm test`")
+                )
+                for term in (
+                    advice,
+                    "networkPolicyIngressFrom",
+                    "HTTP",
+                    "API",
+                    "App" if language else "app",
+                    "Service",
+                    "Pod",
+                    "Logs" if language else "logs",
+                ):
+                    self.assertIn(term, row)
+
+    def test_local_landing_port(self) -> None:
+        compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
+        landing = re.split(r"\n  \w+:", compose.split("\n  landing:\n")[1], maxsplit=1)[0]
+        mapping = re.search(r'"(127\.0\.0\.1):\$\{(\w+):-(\d+)\}:(\d+)"', landing)
+        self.assertIsNotNone(mapping)
+        host, variable, port, container = mapping.groups()
+        with self.subTest(source="header"):
+            header = compose.split("services:")[0]
+            self.assertIn(f"landing {port}", header)
+            self.assertIn(f"{variable}, container port {container}", header)
+            self.assertIn(host, header)
+        dev = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8").split("\n  dev:landing:")[1]
+        self.assertIn(f'{variable} | default "{port}"', dev.split("\n\n")[0])
+        for language, label in [("", "landing page"), ("de", "Landingpage")]:
+            with self.subTest(language=language):
+                page = ROOT / "docs" / language / "04.reference/1.server-configuration.md"
+                heading = "Lokale Ports" if language else "Local ports"
+                summary = (
+                    page.read_text(encoding="utf-8").split(f"## {heading}\n")[1].split("\n## ")[0]
+                )
+                self.assertIn(f"{label} `{host}:{port}`", summary)
+                self.assertIn(f"`{variable}`", summary)
+                self.assertIn("Container" if language else "container", summary)
+                self.assertIn(f"`{container}`", summary.split(variable)[-1])
 
 
 class Recorder:
