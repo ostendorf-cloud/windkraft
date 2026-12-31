@@ -63,7 +63,7 @@ const modelError = computed(() => props.errors[`${props.prefix}.model`])
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2" :class="{ 'lg:grid-cols-4': !compact }">
+  <div class="grid grid-cols-1 gap-3" :class="{ 'sm:grid-cols-2 lg:grid-cols-4': !compact }">
     <SelectField
       v-model="provider"
       :label="t('runChoice.provider')"

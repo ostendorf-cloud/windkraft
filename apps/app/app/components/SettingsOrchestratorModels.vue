@@ -136,7 +136,12 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
             <UiFieldDescription>{{ t(`orchestrator.settings.models.${stage}Hint`) }}</UiFieldDescription>
           </UiFieldContent>
         </CustomSettingsRow>
-        <div v-if="choices[stage]" role="group" :aria-label="t(`orchestrator.settings.models.${stage}`)">
+        <div
+          v-if="choices[stage]"
+          class="mt-auto"
+          role="group"
+          :aria-label="t(`orchestrator.settings.models.${stage}`)"
+        >
           <RunChoiceFields
             compact
             :model-value="choices[stage]!"

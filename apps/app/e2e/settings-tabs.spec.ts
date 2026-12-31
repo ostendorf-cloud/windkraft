@@ -416,3 +416,33 @@ test('notification replies keep unfinished times and restored values clear error
   }
   await expect(from).toHaveValue('20:30')
 })
+
+test('model tiles share a row on desktop and stack on a phone', async ({ page }) => {
+  const result = await page.request.patch(apiOrigin + '/v1/orchestrator', {
+    data: {
+      mode: 'built-in',
+      sort_run: { provider: 'claude', model: 'haiku' },
+      decide_run: { provider: 'claude', model: 'sonnet' },
+    },
+  })
+  expect(result.ok()).toBe(true)
+  await page.goto('/en-US/settings?tab=orchestrator')
+  const small = page.getByRole('group', { name: 'Own choice for the small model' })
+  const strong = page.getByRole('group', { name: 'Own choice for the strong model' })
+  await expect(small.getByLabel('Model', { exact: true })).toHaveValue('haiku')
+  await expect(strong.getByLabel('Model', { exact: true })).toHaveValue('sonnet')
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 })
+    const left = (await small.boundingBox())!
+    const right = (await strong.boundingBox())!
+    if (width === 1440) {
+      expect(left.x + left.width).toBeLessThan(right.x)
+      expect(left.y).toBeCloseTo(right.y, 0)
+    } else {
+      expect(left.y + left.height).toBeLessThan(right.y)
+    }
+    for (const tile of [small, strong]) {
+      expect(await tile.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    }
+  }
+})
