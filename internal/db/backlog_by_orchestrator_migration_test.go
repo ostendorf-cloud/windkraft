@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,25 +12,10 @@ import (
 // orchestrator filed into the backlog and that never left it.
 func TestBacklogByOrchestratorMigration(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), query); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-	}
-	if _, err := provider.UpTo(t.Context(), 20261224234618); err != nil {
-		t.Fatalf("migrate up to the version before: %v", err)
-	}
-	exec(`
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, 20261224234618)
+	execAll(t, conn, `
 		INSERT INTO workflows (name) VALUES ('flow');
 		INSERT INTO projects (name, repository_url, workflow_id)
 		SELECT 'shop', 'https://github.com/example/shop', id FROM workflows WHERE name = 'flow';
@@ -55,9 +35,7 @@ func TestBacklogByOrchestratorMigration(t *testing.T) {
 		INSERT INTO task_stays (task_id, state, audience, started_at)
 		SELECT id, 'backlog', '', created_at + interval '2 minutes' FROM tasks WHERE title = 'came back';`)
 
-	if _, err := provider.UpTo(t.Context(), 20261225020124); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
+	upTo(t, provider, 20261225020124)
 	var got string
 	if err := conn.QueryRowContext(t.Context(),
 		`SELECT COALESCE(string_agg(title, ',' ORDER BY title), '') FROM tasks WHERE backlog_by_orchestrator`).Scan(&got); err != nil {

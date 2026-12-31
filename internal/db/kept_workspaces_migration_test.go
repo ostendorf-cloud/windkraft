@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,26 +12,11 @@ import (
 // in its own one.
 func TestKeptWorkspacesMigrationUpAndDown(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	const version = 20261225143213
-	exec := func(query string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), query); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := provider.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("migrate to %d: %v", version, err)
-	}
-	exec(`
+	upTo(t, provider, version)
+	execAll(t, conn, `
 		WITH w AS (INSERT INTO workflows (name, document) VALUES ('w', '{"steps":[{"key":"a"}]}') RETURNING id),
 		     p AS (INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/example/r', id FROM w RETURNING id),
 		     t AS (INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 't', 'new', 'agent' FROM p RETURNING id),
@@ -45,8 +25,6 @@ func TestKeptWorkspacesMigrationUpAndDown(t *testing.T) {
 	if _, err := provider.DownTo(t.Context(), version-1); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	if _, err := provider.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("migrate up again: %v", err)
-	}
-	exec(`INSERT INTO kept_workspaces (task_id, runner_id) SELECT t.id, r.id FROM tasks t, runners r`)
+	upTo(t, provider, version)
+	execAll(t, conn, `INSERT INTO kept_workspaces (task_id, runner_id) SELECT t.id, r.id FROM tasks t, runners r`)
 }

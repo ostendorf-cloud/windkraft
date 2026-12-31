@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,26 +12,11 @@ import (
 // sources have an owner. All stay, and all go to the person who signed in first.
 func TestSourceOwnerMigration(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	const before, after = 20261225194339, 20261226132119
-	if _, err := provider.UpTo(t.Context(), before); err != nil {
-		t.Fatalf("migrate to %d: %v", before, err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), query); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-	}
-	for _, q := range []string{
+	upTo(t, provider, before)
+	execAll(t, conn,
 		// The second to sign in has the lower ID and name, so only the time decides.
 		`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES
 		 ('00000000-0000-7000-8000-000000000001', 2, 'aaron', '', now() - interval '1 day', now()),
@@ -49,12 +29,8 @@ func TestSourceOwnerMigration(t *testing.T) {
 		`INSERT INTO incoming_items (source_id, kind, external_id, number_label, url, title, state, task_id)
 		 SELECT s.id, s.kind, v.state, '#1', 'u', 't', v.state, CASE WHEN v.state = 'started' THEN t.id END
 		 FROM sources s, tasks t, (VALUES ('waiting'), ('started'), ('ignored')) AS v(state) WHERE s.name = 'on'`,
-	} {
-		exec(q)
-	}
-	if _, err := provider.UpTo(t.Context(), after); err != nil {
-		t.Fatalf("migrate to %d: %v", after, err)
-	}
+	)
+	upTo(t, provider, after)
 	for query, want := range map[string]string{
 		`SELECT string_agg(s.name || ' ' || u.github_login, ', ' ORDER BY s.name) FROM sources s JOIN users u ON u.id = s.owner_user_id`:          "off zora, on zora",
 		`SELECT string_agg(i.state || ' ' || u.github_login, ', ' ORDER BY i.state) FROM incoming_items i JOIN users u ON u.id = i.owner_user_id`: "ignored zora, started zora, waiting zora",
@@ -78,11 +54,7 @@ func TestSourceOwnerMigration(t *testing.T) {
 // An empty database has no user to give anything to, and migrates all the same.
 func TestSourceOwnerMigrationOnAnEmptyDatabase(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.NewMigrated(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := open(t, dbtest.NewMigrated(t))
 	var n int
 	if err := conn.QueryRowContext(t.Context(), `SELECT count(owner_user_id) FROM sources`).Scan(&n); err != nil || n != 0 {
 		t.Errorf("sources = %d, %v", n, err)

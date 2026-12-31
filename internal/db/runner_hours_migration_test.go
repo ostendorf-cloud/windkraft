@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,15 +12,8 @@ import (
 func TestRunnerHoursMigration(t *testing.T) {
 	t.Parallel()
 	const version = 20261225074429
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	// Everything before this migration.
 	var before int64
 	for _, s := range provider.ListSources() {
@@ -33,15 +21,7 @@ func TestRunnerHoursMigration(t *testing.T) {
 			before = s.Version
 		}
 	}
-	if _, err := provider.UpTo(t.Context(), before); err != nil {
-		t.Fatalf("migrate to %d: %v", before, err)
-	}
-	exec := func(q string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("%q: %v", q, err)
-		}
-	}
+	upTo(t, provider, before)
 	takes := func(name string, want bool) {
 		t.Helper()
 		var got bool
@@ -49,14 +29,12 @@ func TestRunnerHoursMigration(t *testing.T) {
 			t.Errorf("takes_work of %s = %v, %v, want %v", name, got, err, want)
 		}
 	}
-	exec(`INSERT INTO runners (name, enabled, token_hash) VALUES ('on', true, sha256('on'::bytea)), ('off', false, sha256('off'::bytea))`)
+	execAll(t, conn, `INSERT INTO runners (name, enabled, token_hash) VALUES ('on', true, sha256('on'::bytea)), ('off', false, sha256('off'::bytea))`)
 
-	if _, err := provider.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
+	upTo(t, provider, version)
 	takes("on", true)
 	takes("off", false)
-	exec(`UPDATE runners SET outside_hours_until = now() + interval '1 hour'`)
+	execAll(t, conn, `UPDATE runners SET outside_hours_until = now() + interval '1 hour'`)
 	takes("on", false)
 	takes("off", false)
 
@@ -72,6 +50,8 @@ func TestRunnerHoursMigration(t *testing.T) {
 			t.Errorf("%q still works after down", query)
 		}
 	}
-	exec(`SELECT * FROM runners_public`)
-	exec(`SELECT * FROM waiting_tasks`)
+	execAll(t, conn,
+		`SELECT * FROM runners_public`,
+		`SELECT * FROM waiting_tasks`,
+	)
 }

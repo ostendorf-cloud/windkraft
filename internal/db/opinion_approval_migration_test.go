@@ -3,11 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -19,23 +15,8 @@ func TestOpinionApprovalRoundsMigration(t *testing.T) {
 	t.Parallel()
 	const before, version = 20261224044738, 20261224054830
 	ctx := t.Context()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec := func(queries ...string) {
-		t.Helper()
-		for _, q := range queries {
-			if _, err := conn.ExecContext(ctx, q); err != nil {
-				t.Fatalf("%s: %v", q, err)
-			}
-		}
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	count := func(query string) int {
 		t.Helper()
 		var n int
@@ -44,10 +25,8 @@ func TestOpinionApprovalRoundsMigration(t *testing.T) {
 		}
 		return n
 	}
-	if _, err := provider.UpTo(ctx, before); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
-	exec(
+	upTo(t, provider, before)
+	execAll(t, conn,
 		`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES (uuidv7(), 1, 'octocat', 'https://example.com/a.png', now(), now())`,
 		`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{"key":"plan"}]}')`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/o/r', id FROM workflows`,
@@ -55,13 +34,11 @@ func TestOpinionApprovalRoundsMigration(t *testing.T) {
 		`INSERT INTO notifications (kind, reason, task_id, project_id, task_number, title, created_at, audience)
 			SELECT 'needs_person', 'human_step', id, project_id, number, title, now(), 'person' FROM tasks`,
 	)
-	if _, err := provider.UpTo(ctx, version); err != nil {
-		t.Fatalf("migrate to %d: %v", version, err)
-	}
+	upTo(t, provider, version)
 	if n := count(`SELECT count(*) FROM notifications WHERE expanded_at IS NULL AND held_until IS NULL`); n != 1 {
 		t.Errorf("%d open notifications without a hold, want 1", n)
 	}
-	exec(
+	execAll(t, conn,
 		`INSERT INTO opinion_rounds (task_id, requested_by_user_id, subject, state) SELECT t.id, u.id, 'person', 'canceled' FROM tasks t, users u`,
 		`INSERT INTO opinion_rounds (task_id, text_sha256, subject, state) SELECT id, 'x', 'approval', 'canceled' FROM tasks`,
 		`INSERT INTO opinion_jobs (round_id, kind, number, state) SELECT id, 'opinion', 1, 'canceled' FROM opinion_rounds`,
@@ -83,7 +60,5 @@ func TestOpinionApprovalRoundsMigration(t *testing.T) {
 			t.Errorf("%d rows in %s, want 1", n, table)
 		}
 	}
-	if _, err := provider.UpTo(ctx, version); err != nil {
-		t.Fatalf("migrate up again: %v", err)
-	}
+	upTo(t, provider, version)
 }

@@ -3,14 +3,9 @@
 package db_test
 
 import (
-	"database/sql"
 	"fmt"
-	"os"
 	"testing"
 	"time"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
@@ -21,35 +16,22 @@ import (
 // it with provider.SplitCost at dates whose prices never change.
 func TestUsageCostSplitMigration(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	migrations, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := open(t, dbtest.New(t))
+	schema := migrations(t, conn)
 	const version, before = 20261225182232, 20261225143213
-	if _, err := migrations.UpTo(t.Context(), before); err != nil {
-		t.Fatal(err)
-	}
-	exec := func(q string, args ...any) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), q, args...); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	exec(`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{"key":"plan"}]}')`)
-	exec(`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/o/r', id FROM workflows WHERE name = 'w'`)
-	exec(`INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 't', 'new', 'agent' FROM projects`)
-	exec(`INSERT INTO runners (name, token_hash) VALUES ('r', sha256('r'::bytea))`)
-	exec(`INSERT INTO sessions (task_id, step_key, step_name, agent_type, model, runner_id) SELECT tasks.id, 'plan', 'Plan', 'claude', 'm', runners.id FROM tasks, runners`)
+	upTo(t, schema, before)
+	execAll(t, conn,
+		`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{"key":"plan"}]}')`,
+		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/o/r', id FROM workflows WHERE name = 'w'`,
+		`INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 't', 'new', 'agent' FROM projects`,
+		`INSERT INTO runners (name, token_hash) VALUES ('r', sha256('r'::bytea))`,
+		`INSERT INTO sessions (task_id, step_key, step_name, agent_type, model, runner_id) SELECT tasks.id, 'plan', 'Plan', 'claude', 'm', runners.id FROM tasks, runners`,
+	)
 
 	attempt := 0
 	run := func(requests any) int {
 		attempt++
-		exec(`INSERT INTO runs (session_id, attempt, state, ended_at, usage_requests, usage_costed_requests, usage_cost_micros)
+		execSQL(t, conn, `INSERT INTO runs (session_id, attempt, state, ended_at, usage_requests, usage_costed_requests, usage_cost_micros)
 			SELECT id, $1, 'succeeded', now(), $2, $2, 0 FROM sessions`, attempt, requests)
 		return attempt
 	}
@@ -60,7 +42,7 @@ func TestUsageCostSplitMigration(t *testing.T) {
 		cost   any
 	}
 	add := func(run int, id string, r request) {
-		exec(`INSERT INTO usage_events (run_id, request_id, model, input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens, cost_micros, occurred_at)
+		execSQL(t, conn, `INSERT INTO usage_events (run_id, request_id, model, input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens, cost_micros, occurred_at)
 			SELECT id, $2, $3, $4, $5, $6, $7, $8, $9 FROM runs WHERE attempt = $1`,
 			run, id, r.model, r.tokens[0], r.tokens[1], r.tokens[2], r.tokens[3], r.cost, r.at)
 	}
@@ -135,9 +117,7 @@ func TestUsageCostSplitMigration(t *testing.T) {
 		}
 	}
 
-	if _, err := migrations.UpTo(t.Context(), version); err != nil {
-		t.Fatal(err)
-	}
+	upTo(t, schema, version)
 	for n, want := range wants {
 		var got string
 		if err := conn.QueryRowContext(t.Context(), `SELECT COALESCE(concat_ws('/', usage_split_requests, usage_input_cost_micros,
@@ -153,7 +133,7 @@ func TestUsageCostSplitMigration(t *testing.T) {
 		}
 	}
 
-	if _, err := migrations.DownTo(t.Context(), before); err != nil {
+	if _, err := schema.DownTo(t.Context(), before); err != nil {
 		t.Fatal(err)
 	}
 	var left int
@@ -167,7 +147,5 @@ func TestUsageCostSplitMigration(t *testing.T) {
 	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM runs`).Scan(&runs); err != nil || runs != attempt {
 		t.Errorf("runs after down = %d, %v; want %d", runs, err, attempt)
 	}
-	if _, err := migrations.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("up again: %v", err)
-	}
+	upTo(t, schema, version)
 }

@@ -4,53 +4,18 @@ package db_test
 
 import (
 	"context"
-	"database/sql"
 	"net/url"
-	"os"
 	"strings"
 	"testing"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
-
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
-
-func open(t *testing.T, url string) *sql.DB {
-	t.Helper()
-	conn, err := sql.Open("pgx", url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
-}
-
-func migrations(t *testing.T, conn *sql.DB) *goose.Provider {
-	t.Helper()
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return provider
-}
-
-func execAll(t *testing.T, conn *sql.DB, queries ...string) {
-	t.Helper()
-	for _, q := range queries {
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-}
 
 func TestTaskSearchMigration(t *testing.T) {
 	t.Parallel()
 	conn := open(t, dbtest.New(t))
 	provider := migrations(t, conn)
-	if _, err := provider.UpTo(t.Context(), 80); err != nil {
-		t.Fatal(err)
-	}
+	upTo(t, provider, 80)
 	execAll(t, conn,
 		`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{"key":"plan"}]}')`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/o/r', id FROM workflows WHERE name = 'w'`,

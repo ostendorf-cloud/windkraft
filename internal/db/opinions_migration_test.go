@@ -3,11 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -18,19 +14,10 @@ import (
 func TestOpinionsMigration(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, 102); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
-	for _, q := range []string{
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, 102)
+	execAll(t, conn,
 		`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES (uuidv7(), 1, 'octocat', 'https://example.com/a.png', now(), now())`,
 		`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{"key":"plan"}]}')`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/o/r', id FROM workflows`,
@@ -40,11 +27,7 @@ func TestOpinionsMigration(t *testing.T) {
 		`INSERT INTO runners (name, token_hash) VALUES ('r', decode(repeat('ab', 32), 'hex'))`,
 		`INSERT INTO opinion_rounds (task_id, requested_by_user_id, subject) SELECT t.id, u.id, 's' FROM tasks t, users u`,
 		`INSERT INTO opinion_jobs (round_id, kind, number) SELECT id, 'opinion', 1 FROM opinion_rounds`,
-	} {
-		if _, err := conn.ExecContext(ctx, q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
+	)
 	if _, err := conn.ExecContext(ctx, `INSERT INTO opinion_rounds (task_id, requested_by_user_id, subject) SELECT t.id, u.id, 's' FROM tasks t, users u`); err == nil {
 		t.Error("a second running round of one task was accepted")
 	}
@@ -73,16 +56,12 @@ func TestOpinionsMigration(t *testing.T) {
 			t.Errorf("%s: the database took a session with the wrong owners", name)
 		}
 	}
-	if _, err := conn.ExecContext(ctx, `INSERT INTO runs (session_id, attempt, state) SELECT id, 1, 'running' FROM sessions`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := conn.ExecContext(ctx, `UPDATE opinion_jobs SET run_id = (SELECT id FROM runs)`); err != nil {
-		t.Fatal(err)
-	}
+	execAll(t, conn,
+		`INSERT INTO runs (session_id, attempt, state) SELECT id, 1, 'running' FROM sessions`,
+		`UPDATE opinion_jobs SET run_id = (SELECT id FROM runs)`,
+	)
 	if _, err := provider.DownTo(ctx, 101); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	if _, err := provider.UpTo(ctx, 102); err != nil {
-		t.Fatalf("migrate up again: %v", err)
-	}
+	upTo(t, provider, 102)
 }

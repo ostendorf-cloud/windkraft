@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -18,21 +13,8 @@ import (
 func TestUsageReviewsMigration(t *testing.T) {
 	t.Parallel()
 	const before, after = 20261224145352, 20261224181523
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), query); err != nil {
-			t.Fatalf("exec: %v", err)
-		}
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	count := func(query string) int {
 		t.Helper()
 		var n int
@@ -41,10 +23,8 @@ func TestUsageReviewsMigration(t *testing.T) {
 		}
 		return n
 	}
-	if _, err := provider.UpTo(t.Context(), before); err != nil {
-		t.Fatalf("migrate to %d: %v", before, err)
-	}
-	exec(`
+	upTo(t, provider, before)
+	execAll(t, conn, `
 		INSERT INTO workflows (name) VALUES ('flow');
 		INSERT INTO projects (name, repository_url, workflow_id)
 		SELECT 'shop', 'https://github.com/example/shop', id FROM workflows WHERE name = 'flow';
@@ -54,10 +34,8 @@ func TestUsageReviewsMigration(t *testing.T) {
 		INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_type, model, ended)
 		SELECT t.id, 'build', 'Build', r.id, 'claude', 'opus', true FROM tasks t, runners r;
 		INSERT INTO runs (session_id, attempt, state, ended_at) SELECT id, 1, 'succeeded', now() FROM sessions;`)
-	if _, err := provider.UpTo(t.Context(), after); err != nil {
-		t.Fatalf("migrate to %d: %v", after, err)
-	}
-	exec(`
+	upTo(t, provider, after)
+	execAll(t, conn, `
 		INSERT INTO usage_reviews (scheduled_for, range_start, range_end) VALUES (now(), now() - interval '7 days', now());
 		INSERT INTO sessions (usage_review_id, step_key, step_name, runner_id, agent_type, model, ended)
 		SELECT u.id, 'usage_review', 'Usage review', r.id, 'claude', 'opus', true FROM usage_reviews u, runners r;
@@ -76,7 +54,5 @@ func TestUsageReviewsMigration(t *testing.T) {
 	if got := count(`SELECT count(*) FROM runs`); got != 1 {
 		t.Errorf("runs = %d", got)
 	}
-	if _, err := provider.UpTo(t.Context(), after); err != nil {
-		t.Fatalf("migrate up again: %v", err)
-	}
+	upTo(t, provider, after)
 }

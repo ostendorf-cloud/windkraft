@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -18,21 +13,8 @@ import (
 // exist above the migration.
 func TestRunnerDisconnectedMigration(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), query); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	value := func(query string) string {
 		t.Helper()
 		var got string
@@ -42,20 +24,16 @@ func TestRunnerDisconnectedMigration(t *testing.T) {
 		return got
 	}
 	const before, version = 20261224234618, 20261225023912
-	if _, err := provider.UpTo(t.Context(), before); err != nil {
-		t.Fatalf("migrate to %d: %v", before, err)
-	}
-	exec(`
+	upTo(t, provider, before)
+	execAll(t, conn, `
 		INSERT INTO runners (name, token_hash) VALUES ('box', sha256('a'));
 		INSERT INTO notifications (kind, reason, runner_id, title, audience)
 		SELECT 'runner_not_ready', 'login', id, name, 'person' FROM runners;
 		INSERT INTO notifications (kind, title, audience) VALUES ('usage_review', 'Usage review', 'person');`)
 	const kinds = `SELECT string_agg(kind, ',' ORDER BY kind) FROM notifications`
 
-	if _, err := provider.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
-	exec(`
+	upTo(t, provider, version)
+	execAll(t, conn, `
 		UPDATE runners SET disconnected_since = now(), disconnected_reported_at = now(), disconnected_audience = 'person';
 		INSERT INTO notifications (kind, runner_id, title, audience, since)
 		SELECT 'runner_disconnected', id, name, 'person', now() FROM runners;
@@ -74,7 +52,5 @@ func TestRunnerDisconnectedMigration(t *testing.T) {
 	if got := value(kinds); got != "runner_not_ready,usage_review,usage_review" {
 		t.Errorf("notifications after down = %q", got)
 	}
-	if _, err := provider.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("migrate up again: %v", err)
-	}
+	upTo(t, provider, version)
 }

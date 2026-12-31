@@ -4,11 +4,7 @@ package db_test
 
 import (
 	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,30 +13,15 @@ import (
 // target release and back.
 func TestTargetReleaseMigrationUpAndDown(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 69); err != nil {
-		t.Fatalf("migrate to 69: %v", err)
-	}
-	for _, q := range []string{
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, 69)
+	execAll(t, conn,
 		`INSERT INTO workflows (name, document) VALUES ('flow', '{"name":"flow","steps":[{"key":"a"}]}')`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'shop', 'https://github.com/example/shop', id FROM workflows`,
 		`INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 't', 'done', 'agent' FROM projects`,
-	} {
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("seed %q: %v", q, err)
-		}
-	}
-	if _, err := provider.UpTo(t.Context(), 70); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
+	)
+	upTo(t, provider, 70)
 	var target, released sql.NullString
 	if err := conn.QueryRowContext(t.Context(), `SELECT target_release, released_in FROM tasks`).Scan(&target, &released); err != nil {
 		t.Fatal(err)
