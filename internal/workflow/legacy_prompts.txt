@@ -1,5 +1,5 @@
 # SHA-256 of the default prompt of each step, in the releases and before the change.
-# One line per prompt: the step key and the hash. Written by scripts/legacy_prompts.py.
+# One line per prompt: the step key and the hash.
 implement 0a867616e0f0e7ed0ce5a4bc25421e2bb4948537b8b0694441d5865a24ddc568
 implement 4326f1cd9e1838c9016e16fa5932015ba617b5ed968b932f799e8dc683745f85
 implement c5a01d865ca8b616ed8fccc56930cc3d977c3108fe2aa0fc724fd9f7d0365ae3

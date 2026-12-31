@@ -546,10 +546,6 @@ def build_binary_command(binary: Binary, version: str, revision: str, output: st
     return ["go", "build", "-trimpath", "-ldflags", ldflags, "-o", output, binary.package]
 
 
-def runner_build_command(version: str, revision: str, output: str) -> list[str]:
-    return build_binary_command(RUNNER, version, revision, output)
-
-
 def subprocess_runner(
     command: Sequence[str], env: Mapping[str, str] | None = None, stdin: str | None = None
 ) -> str:

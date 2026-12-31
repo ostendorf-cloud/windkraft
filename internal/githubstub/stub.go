@@ -54,13 +54,12 @@ type Stub struct {
 	cfg Config
 	now func() time.Time
 
-	mu         sync.Mutex
-	user       User
-	failToken  bool
-	codes      map[string]grant
-	tokens     map[string]User
-	authorized int
-	app        appState
+	mu        sync.Mutex
+	user      User
+	failToken bool
+	codes     map[string]grant
+	tokens    map[string]User
+	app       appState
 	// heads are the branches with checks, commits counts the changes.
 	heads   map[string]branchHead
 	commits int
@@ -86,13 +85,6 @@ func (s *Stub) FailTokenExchange(fail bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failToken = fail
-}
-
-// Approvals is the number of authorize requests the stub approved.
-func (s *Stub) Approvals() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.authorized
 }
 
 // Handler serves the endpoints of the stub.
@@ -147,7 +139,6 @@ func (s *Stub) authorize(w http.ResponseWriter, r *http.Request) {
 
 	code := random()
 	s.mu.Lock()
-	s.authorized++
 	s.codes[code] = grant{
 		challenge: q.Get("code_challenge"), redirectURI: redirect,
 		user: s.user, expires: s.now().Add(codeTTL),

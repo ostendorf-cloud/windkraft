@@ -17,7 +17,7 @@ import (
 // legacyPrompts lists the SHA-256 of the default prompt of every step of every
 // release before the rules came from a skills repository, one line each:
 // the key of the step, a space and the hash. The prompts themselves are not
-// kept. scripts/legacy_prompts.py writes the file.
+// kept.
 //
 //go:embed legacy_prompts.txt
 var legacyPrompts string
