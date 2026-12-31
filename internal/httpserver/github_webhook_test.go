@@ -50,7 +50,7 @@ func TestGitHubWebhook(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			woken := ""
-			opts := httpserver.Options{Sessions: refuseAll{}, Metrics: httpserver.NewMetrics(), AllowedHosts: []string{"api.example.com"}}
+			opts := httpserver.Options{API: &httpserver.API{}, Sessions: refuseAll{}, Metrics: httpserver.NewMetrics(), AllowedHosts: []string{"api.example.com"}}
 			if tt.mounted {
 				opts.Routes = []httpserver.Route{{
 					Pattern: httpserver.PatternGitHubChecksWebhook,

@@ -62,23 +62,43 @@ func withReadToken(tok string) map[string]string {
 func TestReadTokenOpensTheListedReadRoutes(t *testing.T) {
 	t.Parallel()
 
-	h := readHandler(t, &readAuth{good: goodReadToken, run: uuid.New()})
+	h, _, _ := newTestHandler(t, func(o *httpserver.Options) {
+		o.Sessions = noSession{}
+		o.RunReadAuth = &readAuth{good: goodReadToken, run: uuid.New()}
+		o.API = tokenAPI(t, openPool(t), nil)
+	})
 	id := uuid.NewString()
-	for _, path := range []string{
-		"/v1/priority-groups", "/v1/projects", "/v1/projects/" + id, "/v1/projects/" + id + "/board",
-		"/v1/workflows", "/v1/workflows/" + id, "/v1/workflows/" + id + "/export",
-		"/v1/runners", "/v1/runners/" + id,
-		"/v1/tasks", "/v1/tasks/similar?title=x", "/v1/tasks/" + id, "/v1/tasks/" + id + "/comments",
-		"/v1/inbox", "/v1/sessions", "/v1/sessions/" + id, "/v1/scheduler",
-		"/v1/releases",
-		"/v1/projects/" + id + "/releases", "/v1/projects/" + id + "/releases/next",
+	for _, tt := range []struct {
+		path    string
+		status  int
+		content string
+	}{
+		{"/v1/priority-groups", http.StatusOK, `"items":[]`},
+		{"/v1/projects", http.StatusOK, `"items":[]`},
+		{"/v1/projects/" + id, http.StatusNotFound, `"code":"not_found"`},
+		{"/v1/projects/" + id + "/board", http.StatusNotFound, `"code":"not_found"`},
+		{"/v1/workflows", http.StatusOK, `"items":[]`},
+		{"/v1/workflows/" + id, http.StatusNotFound, `"code":"not_found"`},
+		{"/v1/workflows/" + id + "/export", http.StatusNotFound, `"code":"not_found"`},
+		{"/v1/runners", http.StatusOK, `"items":[]`},
+		{"/v1/runners/" + id, http.StatusNotFound, `"code":"not_found"`},
+		{"/v1/tasks", http.StatusOK, `"items":[]`},
+		{"/v1/tasks/similar?title=x", http.StatusOK, `"items":[]`},
+		{"/v1/tasks/" + id, http.StatusNotFound, `"code":"not_found"`},
+		{"/v1/tasks/" + id + "/comments", http.StatusNotFound, `"code":"not_found"`},
+		{"/v1/inbox", http.StatusOK, `"items":[]`},
+		{"/v1/sessions", http.StatusOK, `"items":[]`},
+		{"/v1/sessions/" + id, http.StatusNotFound, `"code":"not_found"`},
+		{"/v1/scheduler", http.StatusOK, `"agent_types":[`},
+		{"/v1/releases", http.StatusOK, `"items":[]`},
+		{"/v1/projects/" + id + "/releases", http.StatusNotFound, `"code":"not_found"`},
+		{"/v1/projects/" + id + "/releases/next", http.StatusNotFound, `"code":"not_found"`},
 	} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
-			rec := do(h, method, path, nil, withReadToken(goodReadToken))
-			// The test API implements nothing: 501 shows that the request passed.
-			if rec.Code != http.StatusNotImplemented {
-				t.Errorf("%s %s with a read token: status %d, want 501 (past the check)", method, path, rec.Code)
-			}
+			t.Run(method+" "+tt.path, func(t *testing.T) {
+				rec := do(h, method, tt.path, nil, withReadToken(goodReadToken))
+				checkResponse(t, rec, tt.status, tt.content)
+			})
 		}
 	}
 }

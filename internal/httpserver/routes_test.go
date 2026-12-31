@@ -83,47 +83,6 @@ func toString(v any) string {
 	return string(raw)
 }
 
-// TestEveryGeneratedRouteAnswers501 walks every operation of the contract and
-// proves it answers 501 as problem+json until a step implements it. Replace
-// the case of an operation here when its handler lands.
-func TestEveryGeneratedRouteAnswers501(t *testing.T) {
-	t.Parallel()
-	h, _, _ := newTestHandler(t, nil)
-
-	spec, err := gen.GetSpec()
-	if err != nil {
-		t.Fatalf("load the embedded spec: %v", err)
-	}
-
-	var tested int
-	for path, item := range spec.Paths.Map() {
-		for method, op := range item.Operations() {
-			if slices.Contains(handByHand, op.OperationID) {
-				continue
-			}
-			// Server answers this one itself, from a setting: see TestGetInstance.
-			if op.OperationID == "getInstance" {
-				continue
-			}
-			t.Run(op.OperationID, func(t *testing.T) {
-				target, body, header := buildRequest(t, path, item, op)
-				rec := do(h, method, target, body, header)
-
-				if rec.Code != http.StatusNotImplemented {
-					t.Fatalf("%s %s = %d, want 501: %s", method, target, rec.Code, rec.Body.String())
-				}
-				if p := decodeProblem(t, rec); p.Code != gen.Internal {
-					t.Errorf("code = %s, want internal", p.Code)
-				}
-			})
-			tested++
-		}
-	}
-	if tested < 40 {
-		t.Errorf("walked only %d operations, the contract has more", tested)
-	}
-}
-
 func TestHandByHandRoutesAreNotMounted(t *testing.T) {
 	t.Parallel()
 	h, _, _ := newTestHandler(t, nil)
@@ -139,7 +98,8 @@ func TestMetricsUseRouteTemplatesAndBoundedMethods(t *testing.T) {
 	t.Parallel()
 	h, _, metrics := newTestHandler(t, nil)
 
-	do(h, http.MethodGet, "/v1/projects/0190a000-0000-7000-8000-000000000000", nil, nil)
+	project := do(h, http.MethodGet, "/v1/projects/0190a000-0000-7000-8000-000000000000", nil, nil)
+	checkResponse(t, project, http.StatusOK, `"id":"0190a000-0000-7000-8000-000000000000"`)
 	do(h, http.MethodGet, "/random/0190a000", nil, nil)
 	do(h, "MADE-UP-METHOD", "/v1/projects", nil, nil)
 	do(h, "ANOTHER", "/healthz", nil, nil)
@@ -149,7 +109,7 @@ func TestMetricsUseRouteTemplatesAndBoundedMethods(t *testing.T) {
 	out := rec.Body.String()
 
 	for _, want := range []string{
-		`windkraft_http_requests_total{method="GET",route="GET /v1/projects/{project_id}",status="501"} 1`,
+		`windkraft_http_requests_total{method="GET",route="GET /v1/projects/{project_id}",status="200"} 1`,
 		`windkraft_http_requests_total{method="GET",route="unmatched",status="404"} 1`,
 		`windkraft_http_requests_total{method="other",route="unmatched",status="405"} 2`,
 		`windkraft_http_request_duration_seconds_bucket{method="GET",route="GET /v1/projects/{project_id}"`,

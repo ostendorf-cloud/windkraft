@@ -49,17 +49,6 @@ type errRow struct{}
 
 func (errRow) Scan(...any) error { return errNoDB }
 
-// signInOperations are the operations that need no session.
-var signInOperations = []string{"startGithubLogin", "finishGithubLogin"}
-
-// openOperations are all operations that need no session: the sign-in, the
-// label of the instance and what the command of a host calls.
-var openOperations = append([]string{"getInstance", "getHostInstallScript", "enrollHost"}, signInOperations...)
-
-func isOpenOperation(id string) bool {
-	return slices.ContainsFunc(openOperations, func(s string) bool { return strings.EqualFold(s, id) })
-}
-
 // TestEveryRouteRequiresASession walks every operation of the contract with
 // the real session middleware and proves each one answers 401 without a
 // session, except the public and enrollment operations. The manual routes
@@ -67,10 +56,21 @@ func isOpenOperation(id string) bool {
 func TestEveryRouteRequiresASession(t *testing.T) {
 	t.Parallel()
 
+	openOperations := map[string]struct {
+		status  int
+		content string
+	}{
+		"startGithubLogin":     {http.StatusFound, ""},
+		"finishGithubLogin":    {http.StatusFound, ""},
+		"getInstance":          {http.StatusOK, `"label":null`},
+		"getHostInstallScript": {http.StatusOK, "test"},
+		"enrollHost":           {http.StatusCreated, `"host_id":`},
+	}
+	db := &noDB{}
 	svc, err := auth.New(auth.Options{
 		Config: config.Auth{AllowedLogins: []string{"octocat"}, SessionLifetime: time.Hour, SessionIdleTimeout: time.Hour},
 		Origin: testOrigin,
-		DB:     &noDB{},
+		DB:     db,
 	})
 	if err != nil {
 		t.Fatalf("auth.New: %v", err)
@@ -80,7 +80,7 @@ func TestEveryRouteRequiresASession(t *testing.T) {
 		Metrics:        httpserver.NewMetrics(),
 		AllowedOrigins: []string{testOrigin},
 		AllowedHosts:   []string{testHost},
-		API:            httpserver.Server{Auth: svc},
+		API:            openAPI{&httpserver.API{Server: httpserver.Server{Auth: svc}}},
 		Sessions:       svc,
 	})
 	if err != nil {
@@ -101,9 +101,10 @@ func TestEveryRouteRequiresASession(t *testing.T) {
 				target, reqBody, header := buildRequest(t, path, item, op)
 				rec := do(h, method, target, reqBody, header)
 
-				if isOpenOperation(op.OperationID) {
-					if rec.Code == http.StatusUnauthorized {
-						t.Errorf("%s %s = 401, the operation needs no session", method, target)
+				if want, ok := openOperations[op.OperationID]; ok {
+					checkResponse(t, rec, want.status, want.content)
+					if want.status == http.StatusFound && rec.Header().Get("Location") == "" {
+						t.Error("missing login redirect")
 					}
 					return
 				}
@@ -114,12 +115,15 @@ func TestEveryRouteRequiresASession(t *testing.T) {
 					t.Errorf("code = %s, want unauthenticated", p.Code)
 				}
 			})
-			if isOpenOperation(op.OperationID) {
+			if _, ok := openOperations[op.OperationID]; ok {
 				open++
 			} else {
 				protectedRoutes++
 			}
 		}
+	}
+	if db.calls != 0 {
+		t.Errorf("unauthenticated requests made %d database calls", db.calls)
 	}
 	if open != len(openOperations) {
 		t.Errorf("found %d open routes, want %d", open, len(openOperations))
@@ -190,6 +194,7 @@ func TestRunnerConnectHook(t *testing.T) {
 				AllowedOrigins: []string{testOrigin},
 				AllowedHosts:   []string{testHost},
 				Sessions:       svc,
+				API:            &httpserver.API{},
 				RunnerAuth:     tt.runner,
 			})
 			if err != nil {
@@ -202,11 +207,39 @@ func TestRunnerConnectHook(t *testing.T) {
 	}
 }
 
+func TestNewRequiresAPI(t *testing.T) {
+	t.Parallel()
+	h, err := httpserver.New(httpserver.Options{
+		AllowedOrigins: []string{testOrigin}, AllowedHosts: []string{testHost}, Sessions: allowAll{},
+	})
+	if h != nil || err == nil || err.Error() != "httpserver: API is required" {
+		t.Errorf("New returned handler %T and error %v, want nil handler and missing API error", h, err)
+	}
+}
+
 func TestNewRequiresSessions(t *testing.T) {
 	t.Parallel()
-	if _, err := httpserver.New(httpserver.Options{AllowedOrigins: []string{testOrigin}, AllowedHosts: []string{testHost}}); err == nil {
-		t.Error("New accepted a missing session check")
+	h, err := httpserver.New(httpserver.Options{
+		AllowedOrigins: []string{testOrigin}, AllowedHosts: []string{testHost}, API: &httpserver.API{},
+	})
+	if h != nil || err == nil || err.Error() != "httpserver: Sessions is required" {
+		t.Errorf("New returned handler %T and error %v, want nil handler and missing Sessions error", h, err)
 	}
+}
+
+type openAPI struct{ *httpserver.API }
+
+func (openAPI) EnrollHost(context.Context, gen.EnrollHostRequestObject) (gen.EnrollHostResponseObject, error) {
+	return gen.EnrollHost201JSONResponse{}, nil
+}
+
+func (openAPI) GetHostInstallScript(context.Context, gen.GetHostInstallScriptRequestObject) (gen.GetHostInstallScriptResponseObject, error) {
+	return gen.GetHostInstallScript200TextxShellscriptResponse{Body: strings.NewReader("test"), ContentLength: 4}, nil
+}
+
+func (openAPI) StartGithubLogin(context.Context, gen.StartGithubLoginRequestObject) (gen.StartGithubLoginResponseObject, error) {
+	location := testOrigin + "/login"
+	return gen.StartGithubLogin302Response{Headers: gen.StartGithubLogin302ResponseHeaders{Location: &location}}, nil
 }
 
 func TestDocumentedRoutesWithoutSession(t *testing.T) {
