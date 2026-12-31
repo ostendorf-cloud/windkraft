@@ -22,6 +22,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -212,7 +213,7 @@ func TestRunnerEndsASignInWhenTheConnectionDrops(t *testing.T) {
 
 func TestRunnerLogsNeitherLinkNorCode(t *testing.T) {
 	t.Parallel()
-	logs := &syncBuffer{}
+	logs := &testutil.LogBuffer{}
 	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: signInScript(t, `echo '{"OPENAI_API_KEY":"test"}' > "$CODEX_HOME/auth.json"; sleep 1`)}}, func(o *runner.Options) {
 		o.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	})

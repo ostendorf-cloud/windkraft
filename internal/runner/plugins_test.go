@@ -5,7 +5,6 @@
 package runner_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -23,26 +22,9 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
-
-// syncBuffer is a log destination that several goroutines write.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
 
 // enablePlugin commits .claude/settings.json to the default branch of the remote.
 func enablePlugin(t *testing.T, g *rig) {
@@ -68,9 +50,9 @@ func commitSettings(t *testing.T, g *rig, settings string) {
 }
 
 // pluginRig is a rig whose host answers `plugin list` with list. calls counts the answers.
-func pluginRig(t *testing.T, list string, require bool) (*rig, *syncBuffer, *int) {
+func pluginRig(t *testing.T, list string, require bool) (*rig, *testutil.LogBuffer, *int) {
 	t.Helper()
-	logs, calls := &syncBuffer{}, new(int)
+	logs, calls := &testutil.LogBuffer{}, new(int)
 	var mu sync.Mutex
 	g := newRig(t, func(o *runner.Options) {
 		o.Logger = slog.New(slog.NewJSONHandler(logs, nil))

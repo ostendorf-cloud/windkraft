@@ -33,6 +33,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/incoming"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
@@ -150,7 +151,7 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 	e := &env{t: t, pool: pool, user: user}
 	e.exec(`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES ($1, 1, 'tester', 'https://example.com/a.png', now(), now())`, user.ID)
 	bus := events.NewMemory()
-	logs := &syncBuffer{}
+	logs := &testutil.LogBuffer{}
 	logger := slog.New(slog.NewJSONHandler(logs, nil))
 	eng := engine.NewService(engine.Options{Pool: pool, Bus: bus, Logger: logger, AppURL: origin})
 

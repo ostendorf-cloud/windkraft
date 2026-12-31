@@ -49,9 +49,9 @@ func stillTimes(end time.Duration) rigOption {
 	}
 }
 
-func stillRig(t *testing.T, opts ...rigOption) (*rig, *logBuffer) {
+func stillRig(t *testing.T, opts ...rigOption) (*rig, *testutil.LogBuffer) {
 	t.Helper()
-	logs := &logBuffer{}
+	logs := &testutil.LogBuffer{}
 	g := newRig(t, append([]rigOption{func(o *runner.Options) {
 		o.Adapters = []agent.Adapter{fakeTurns{fakeAdapter: fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}}}
 		o.Logger = slogText(logs)
@@ -196,9 +196,9 @@ func TestAnAgentThatStandsStillInABoxIsNoticed(t *testing.T) {
 	}
 }
 
-func headlessStillRig(t *testing.T) (*rig, *logBuffer) {
+func headlessStillRig(t *testing.T) (*rig, *testutil.LogBuffer) {
 	t.Helper()
-	logs := &logBuffer{}
+	logs := &testutil.LogBuffer{}
 	g := newRig(t, stillTimes(time.Second), func(o *runner.Options) {
 		o.Adapters = []agent.Adapter{fakeHeadless{fakeAdapter{bin: testutil.BuildTool(t, "fakeagent")}}}
 		o.Usage, o.Logger = true, slogText(logs)

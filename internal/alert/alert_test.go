@@ -20,6 +20,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/alert"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
 type request struct {
@@ -221,7 +222,7 @@ func TestFullQueueDropsWithoutBlocking(t *testing.T) {
 	}))
 	defer srv.Close()
 	defer close(release)
-	logs := &syncBuffer{}
+	logs := &testutil.LogBuffer{}
 	s := newSender(t, srv.URL, "", logs)
 
 	done := make(chan struct{})
@@ -263,7 +264,7 @@ func TestURLIsNeverLogged(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	url := srv.URL + "/hook/SECRETPATH?token=SECRETQUERY"
-	logs := &syncBuffer{}
+	logs := &testutil.LogBuffer{}
 	s := newSender(t, url, "", logs)
 	s.Alert(t.Context(), sample())
 	waitFor(t, "the warning", func() bool { return strings.Contains(logs.String(), "not delivered") })
@@ -278,23 +279,6 @@ func TestURLIsNeverLogged(t *testing.T) {
 	if !strings.Contains(out, "http://127.0.0.1") {
 		t.Errorf("the log names no host: %s", out)
 	}
-}
-
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
 }
 
 func TestBodyOfARunnerThatIsNotReady(t *testing.T) {

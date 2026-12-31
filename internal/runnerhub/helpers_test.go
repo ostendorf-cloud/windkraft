@@ -3,7 +3,6 @@
 package runnerhub_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -412,7 +411,7 @@ type env struct {
 	clock   *fakeClock
 	stopper *fakeStopper
 	srv     *httptest.Server
-	logs    *syncBuffer
+	logs    *testutil.LogBuffer
 	// failedAuth is the limiter of the failed token checks.
 	runnerID uuid.UUID
 	token    string
@@ -420,23 +419,6 @@ type env struct {
 	shutdown chan struct{}
 	// handled gets a value after the hub handled a frame of a runner.
 	handled chan uuid.UUID
-}
-
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
 }
 
 func newEnv(t *testing.T) *env { return newEnvWith(t, 0, nil) }
@@ -463,7 +445,7 @@ func newEnvWith(t *testing.T, limit int64, mutate func(*runnerhub.Options)) *env
 
 	e := &env{
 		t: t, pool: pool, store: store, reports: newFakeReports(), bus: &recordBus{},
-		clock: newFakeClock(), stopper: &fakeStopper{}, logs: &syncBuffer{}, shutdown: make(chan struct{}),
+		clock: newFakeClock(), stopper: &fakeStopper{}, logs: &testutil.LogBuffer{}, shutdown: make(chan struct{}),
 	}
 	logger := slog.New(slog.NewJSONHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	e.handled = make(chan uuid.UUID, 256)
