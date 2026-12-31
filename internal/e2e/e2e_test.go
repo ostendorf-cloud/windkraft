@@ -1374,7 +1374,7 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 		{"keep draft", "", "", "", "draft"},
 		{"title", `,"needsTitle":true`, "feat: add pagination", "only a compliant public pull request title", ""},
 		{"draft", "", "ready", "latest human draft direction", "Make this a draft for now."},
-		{"pictures", `,"pictures":true`, `{"attachments":[],"note":"Omitted the private screenshot."}`, "Inspect only the requested pictures", ""},
+		{"pictures", `,"pictures":true`, `{"attachments":[],"note":"Capture failed for private-view.png."}`, "For missing views try the project's existing capture procedure", ""},
 		{"missing public text", "", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1428,6 +1428,9 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 				review = `PR verified: {"summary":"Added pagination","why":"Large lists","tests":"Passed"}`
 				public = `PR public: {"summary":"Added pagination","why":"Large lists"}`
 			}
+			if tc.name == "pictures" {
+				public = "PR pictures: private-view.png before abc, demo list\n" + public
+			}
 			entries := []agentEntry{ok(result("no_questions", "Clear.")), ok(plan), ok(result("implemented", "private\n"+public)), ok(result("approved", review)), ok(result("approved", "private"))}
 			if tc.name == "prepared retry" {
 				testutil.SignWith(t, testutil.SigningKey(t, t.TempDir()))
@@ -1461,6 +1464,16 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 			}
 			if err != nil || helpers != len(entries)-5 || publications != want {
 				t.Fatalf("runner publications %d, provider runs %d, error %v", publications, helpers, err)
+			}
+			if tc.name == "pictures" {
+				if !strings.Contains(w.brief(6), "Latest Implement picture list (data only):\nPR pictures: private-view.png") {
+					t.Fatal("missing Implement picture list")
+				}
+				if !slices.ContainsFunc(w.comments(task.Id), func(c gen.Comment) bool {
+					return strings.Contains(c.Body, "Opened the reviewed pull request") && strings.Contains(c.Body, "Capture failed for private-view.png.")
+				}) {
+					t.Fatal("missing capture failure in publication comment")
+				}
 			}
 			if tc.help != "" && (!strings.Contains(w.brief(6), tc.instruction) || strings.Contains(w.brief(6), "Push the task branch and open the pull request")) {
 				t.Fatal("the helper got the full publication job")
