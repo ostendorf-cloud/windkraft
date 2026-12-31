@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Elastic-2.0
 """Loads the three sites in Chromium under their content security policy, in both layouts.
 
+The engine is the first word of COMPOSE, then the deprecated CONTAINER, then podman.
 The sites are the builds of `seo_sites.py build`. The base image of the images, static-server,
-serves them from containers with the manifest of each image mounted (the command is `CONTAINER`,
-`podman` by default), once with every site at the root of its own address
+serves them from containers with the manifest of each image mounted,
+once with every site at the root of its own address
 and once with every site below a base path (`/`, `/docs` and `/app`). In each layout the browser
 scripts of the images (`image-csp.ts` of the app, the documentation and the landing page) open the
 pages, switch the language and the theme, and fail on a policy violation, a console error, a
@@ -20,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -73,7 +75,6 @@ class SignedOutApi(BaseHTTPRequestHandler):
         """Stays quiet."""
 
 
-CONTAINER = os.environ.get("CONTAINER", "podman")
 BASE_IMAGE_PATTERN = re.compile(r"^FROM\s+(ghcr\.io/ostendorf-cloud/static-server:\S+)\s*$", re.M)
 LAYOUTS = {
     "hosts": {"landing": "", "docs": "", "app": ""},
@@ -90,6 +91,25 @@ SCRIPTS = {
     "app": ["@windkraft/app", "e2e/image-csp.ts"],
 }
 TIMEOUT_SECONDS = 30.0
+
+
+def container_engine() -> str:
+    compose = os.environ.get("COMPOSE", "").strip()
+    if compose:
+        words = shlex.split(compose)
+        if not words[0]:
+            raise ValueError("empty engine name")
+        return words[0]
+    legacy = os.environ.get("CONTAINER", "").strip()
+    if legacy:
+        print(
+            "seo_browser: CONTAINER is deprecated. Use COMPOSE instead, for example "
+            'COMPOSE="docker compose" task check:seo. We may remove CONTAINER in the next minor '
+            "version after the first release with this warning at the earliest.",
+            file=sys.stderr,
+        )
+        return legacy
+    return "podman"
 
 
 def free_port() -> int:
@@ -193,14 +213,16 @@ def base_image() -> str:
     return match.group(1)
 
 
-def container_command(site: Site, env: dict[str, str], name: str, image: str) -> list[str]:
+def container_command(
+    engine: str, site: Site, env: dict[str, str], name: str, image: str
+) -> list[str]:
     """The command that starts one site in a container, as the image does with its own files.
 
     The site and the manifest are mounted into the base image, so the check serves the build of
     `seo_sites.py` and not the image. The files stay as built, as in the read-only image.
     """
     command = [
-        CONTAINER, "run", "--rm", "--detach", "--name", name, "--read-only", "--cap-drop=ALL",
+        engine, "run", "--rm", "--detach", "--name", name, "--read-only", "--cap-drop=ALL",
         "--publish", f"127.0.0.1:{site.port}:3000",
         "--volume", f"{SITES_DIR / site.name}:/public:ro",
         "--volume", f"{ROOT / 'build' / site.name / 'static-server.yaml'}:/static-server.yaml:ro",
@@ -224,7 +246,7 @@ def wait_for(url: str) -> bool:
 
 
 @contextmanager
-def running(layout: str, api_url: str) -> Iterator[dict[str, Site]]:
+def running(engine: str, layout: str, api_url: str) -> Iterator[dict[str, Site]]:
     """Starts the three servers of a layout and stops them at the end."""
     # With one host, the three servers sit behind one origin, the way an Ingress or a Gateway puts
     # them. With hosts of their own, each is its own origin.
@@ -240,7 +262,9 @@ def running(layout: str, api_url: str) -> Iterator[dict[str, Site]]:
         for site in sites.values():
             name = f"windkraft-seo-{os.getpid()}-{layout}-{site.name}"
             names.append(name)
-            command = container_command(site, server_environment(site, sites, api_url), name, image)
+            command = container_command(
+                engine, site, server_environment(site, sites, api_url), name, image
+            )
             subprocess.run(command, check=True, stdout=subprocess.DEVNULL)  # noqa: S603
         if front:
             routes = {site.base: site.port for site in sites.values()}
@@ -256,7 +280,7 @@ def running(layout: str, api_url: str) -> Iterator[dict[str, Site]]:
             front_server.shutdown()
         if names:
             subprocess.run(  # noqa: S603
-                [CONTAINER, "rm", "--force", "--time", "2", *names],
+                [engine, "rm", "--force", *names],
                 check=False,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -383,13 +407,13 @@ def robots_problems(
     return problems
 
 
-def run_layout(layout: str) -> list[str]:
+def run_layout(engine: str, layout: str) -> list[str]:
     """Runs the checks of a layout against the running servers. Returns what failed."""
     failed: list[str] = []
     api = ThreadingHTTPServer(("127.0.0.1", 0), SignedOutApi)
     threading.Thread(target=api.serve_forever, daemon=True).start()
     try:
-        with running(layout, f"http://localhost:{api.server_port}") as sites:
+        with running(engine, layout, f"http://localhost:{api.server_port}") as sites:
             for name in ("landing", "docs"):
                 for problem in served_problems(layout, sites[name], sites["docs"].url):
                     print(f"seo_browser: {problem}", file=sys.stderr)
@@ -412,8 +436,13 @@ def main(argv: list[str]) -> int:
         print("seo_browser: run `python scripts/seo_sites.py build` first", file=sys.stderr)
         return 2
     failed: list[str] = []
+    try:
+        engine = container_engine()
+    except ValueError as error:
+        print(f"seo_browser: invalid COMPOSE command: {error}", file=sys.stderr)
+        return 2
     for layout in LAYOUTS:
-        failed += run_layout(layout)
+        failed += run_layout(engine, layout)
     for item in failed:
         print(f"seo_browser: failed: {item}", file=sys.stderr)
     if not failed:
