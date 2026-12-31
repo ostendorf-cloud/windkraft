@@ -10,14 +10,17 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 )
 
+type beginner interface {
+	Begin(context.Context) (pgx.Tx, error)
+}
+
 // InTx runs fn in one transaction. It commits when fn returns nil and rolls
 // back otherwise.
-func InTx(ctx context.Context, pool *pgxpool.Pool, fn func(q *sqlcgen.Queries) error) error {
+func InTx(ctx context.Context, pool beginner, fn func(q *sqlcgen.Queries) error) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)

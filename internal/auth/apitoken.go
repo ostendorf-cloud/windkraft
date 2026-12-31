@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
@@ -85,34 +86,34 @@ func (s *Service) CreateAPIToken(ctx context.Context, user User, name string, ex
 		return "", APIToken{}, fmt.Errorf("make an ID: %w", err)
 	}
 
-	tx, err := s.db.Begin(ctx)
-	if err != nil {
-		return "", APIToken{}, fmt.Errorf("begin: %w", err)
-	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	// The lock on the user serializes the count and the insert, so two
-	// requests at once cannot pass the limit.
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, user.ID); err != nil {
-		return "", APIToken{}, fmt.Errorf("lock the user: %w", err)
-	}
-	q := sqlcgen.New(tx)
-	n, err := q.CountAPITokens(ctx, user.ID)
-	if err != nil {
-		return "", APIToken{}, fmt.Errorf("count the API tokens: %w", err)
-	}
-	if n >= MaxAPITokens {
-		return "", APIToken{}, ErrTokenLimit
-	}
-	row, err := q.InsertAPIToken(ctx, sqlcgen.InsertAPITokenParams{
-		ID: id, UserID: user.ID, Name: name, Access: string(access), TokenHash: hash, ExpiresAt: expires, CreatedAt: now,
+	var result APIToken
+	err = db.InTx(ctx, s.db, func(q *sqlcgen.Queries) error {
+		// The lock on the user serializes the count and the insert, so two
+		// requests at once cannot pass the limit.
+		if err := q.LockUserForAPIToken(ctx, user.ID); err != nil {
+			return fmt.Errorf("lock the user: %w", err)
+		}
+
+		n, err := q.CountAPITokens(ctx, user.ID)
+		if err != nil {
+			return fmt.Errorf("count the API tokens: %w", err)
+		}
+		if n >= MaxAPITokens {
+			return ErrTokenLimit
+		}
+		row, err := q.InsertAPIToken(ctx, sqlcgen.InsertAPITokenParams{
+			ID: id, UserID: user.ID, Name: name, Access: string(access), TokenHash: hash, ExpiresAt: expires, CreatedAt: now,
+		})
+		if err != nil {
+			return fmt.Errorf("store the API token: %w", err)
+		}
+		result = apiTokenOf(row.ID, row.Name, row.Access, row.ExpiresAt, row.LastUsedAt, row.CreatedAt)
+		return nil
 	})
 	if err != nil {
-		return "", APIToken{}, fmt.Errorf("store the API token: %w", err)
+		return "", APIToken{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return "", APIToken{}, fmt.Errorf("commit: %w", err)
-	}
-	return tok, apiTokenOf(row.ID, row.Name, row.Access, row.ExpiresAt, row.LastUsedAt, row.CreatedAt), nil
+	return tok, result, nil
 }
 
 // ListAPITokens returns the tokens of the user, newest first.
