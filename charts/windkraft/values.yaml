@@ -104,7 +104,7 @@ api:
   extraEnv: []
   # -- More volumes for the API and the migration Job, for example a Secret that holds a file for a `_FILE` setting.
   extraVolumes: []
-  # -- More volume mounts for the API and the migration Job.
+  # -- More volume mounts for the API and the migration Job. Only the API mounts the built-in recordings volume `data`.
   extraVolumeMounts: []
   # -- Seconds the migration Job may run. Keep it below the timeout of `helm install --wait`, which is 5 minutes by default.
   migrationDeadlineSeconds: 240

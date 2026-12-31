@@ -45,7 +45,7 @@ Kubernetes: `>=1.30.0-0`
 | api.databaseUrlSecretKey | string | `"url"` | Key in that Secret. |
 | api.databaseUrlSecretName | string | `""` | Name of the existing Secret that holds the PostgreSQL connection string (`WINDKRAFT_DATABASE_URL`). |
 | api.extraEnv | list | `[]` | More environment variables for the API and the migration Job, in the form of a container `env` list. An entry may use `valueFrom`. It also takes the standard variables of OpenTelemetry: `OTEL_EXPORTER_OTLP_ENDPOINT`, for example `http://otel-collector:4318`, sends the metrics over OTLP. |
-| api.extraVolumeMounts | list | `[]` | More volume mounts for the API and the migration Job. |
+| api.extraVolumeMounts | list | `[]` | More volume mounts for the API and the migration Job. Only the API mounts the built-in recordings volume `data`. |
 | api.extraVolumes | list | `[]` | More volumes for the API and the migration Job, for example a Secret that holds a file for a `_FILE` setting. |
 | api.githubApiUrl | string | `""` | Base URL of the GitHub API, for GitHub Enterprise Server (`WINDKRAFT_GITHUB_API_URL`). Empty means `https://api.github.com`. |
 | api.githubAppId | string | `""` | ID of the GitHub App that reads issues (`WINDKRAFT_GITHUB_APP_ID`). It is not the OAuth App of the sign-in. Empty switches GitHub issues off. Set `githubAppSecretName` with it. |

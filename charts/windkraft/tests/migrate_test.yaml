@@ -2,6 +2,7 @@
 suite: migration hook
 templates:
   - templates/job-migrate.yaml
+  - templates/deployment-api.yaml
   - templates/serviceaccount-migrate.yaml
 values:
   - ../ci/minimal-values.yaml
@@ -115,3 +116,33 @@ tests:
             - name: db-ca
               mountPath: /etc/db-ca
               readOnly: true
+
+  - it: keeps recordings mounts on the API and shares the Secret mount
+    set:
+      api.extraVolumes:
+        - name: db-ca
+          secret: { secretName: database-ca }
+      api.extraVolumeMounts:
+        - { name: data, mountPath: /archive, subPath: archive }
+        - { name: db-ca, mountPath: /etc/db-ca, readOnly: true }
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - { name: db-ca, mountPath: /etc/db-ca, readOnly: true }
+        template: templates/job-migrate.yaml
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - { name: data, mountPath: /data }
+            - { name: data, mountPath: /archive, subPath: archive }
+            - { name: db-ca, mountPath: /etc/db-ca, readOnly: true }
+        template: templates/deployment-api.yaml
+
+  - it: omits volumeMounts when only the recordings volume has an extra mount
+    template: templates/job-migrate.yaml
+    set:
+      api.extraVolumeMounts:
+        - { name: data, mountPath: /archive, subPath: archive }
+    asserts:
+      - notExists: { path: 'spec.template.spec.containers[0].volumeMounts' }

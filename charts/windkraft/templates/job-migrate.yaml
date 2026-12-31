@@ -57,7 +57,13 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
-          {{- with .Values.api.extraVolumeMounts }}
+          {{- $mounts := list }}
+          {{- range .Values.api.extraVolumeMounts }}
+          {{- if ne .name "data" }}
+          {{- $mounts = append $mounts . }}
+          {{- end }}
+          {{- end }}
+          {{- with $mounts }}
           volumeMounts:
             {{- toYaml . | nindent 12 }}
           {{- end }}
