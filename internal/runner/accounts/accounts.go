@@ -69,19 +69,44 @@ var mu sync.Mutex
 // the onboarding as done and the work directory as trusted, so no dialog stops
 // a run. A warning names something of the host that was left as it is.
 func Prepare(home string, agentType gen.AgentType, login, workDir string) (dir string, warnings []string, err error) {
+	return prepare(home, agentType, login, workDir, false)
+}
+
+// PrepareCodexPlugins repairs only the shared plugin directory during Update.
+// PluginView reads the account's existing settings and marketplace links.
+func PrepareCodexPlugins(home, login string) error {
+	_, _, err := prepare(home, gen.Codex, login, "", true)
+	return err
+}
+
+func prepare(home string, agentType gen.AgentType, login, workDir string, pluginsOnly bool) (dir string, warnings []string, err error) {
 	dir, err = Path(home, agentType, login)
 	if err != nil {
 		return "", nil, err
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	for _, d := range privatePaths(home, dir, agentType) {
+	paths := privatePaths(home, dir, agentType)
+	if pluginsOnly {
+		paths = accountPaths(home, dir)
+	}
+	for _, d := range paths {
 		if err := privateDir(d); err != nil {
 			return "", nil, err
 		}
 	}
 	l := layouts[agentType]
+	if agentType == gen.Codex {
+		unlock, err := lockAccount(dir)
+		if err != nil {
+			return "", nil, fmt.Errorf("lock Codex account: %w", err)
+		}
+		defer unlock()
+	}
 	for _, name := range l.shared {
+		if pluginsOnly && name != "plugins" {
+			continue
+		}
 		target, local := filepath.Join(home, l.home, name), filepath.Join(dir, name)
 		if agentType == gen.Codex && name == "plugins" {
 			if handled, err := shareEmpty(target, local); err != nil || handled {
@@ -111,8 +136,12 @@ func Prepare(home string, agentType gen.AgentType, login, workDir string) (dir s
 	return dir, warnings, nil
 }
 
+func accountPaths(home, dir string) []string {
+	return []string{filepath.Join(home, Dir), filepath.Dir(dir), dir}
+}
+
 func privatePaths(home, dir string, program gen.AgentType) []string {
-	paths := []string{filepath.Join(home, Dir), filepath.Dir(dir), dir}
+	paths := accountPaths(home, dir)
 	if program == gen.Codex {
 		paths = append(paths, filepath.Join(dir, ".tmp"))
 	}

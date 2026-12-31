@@ -268,3 +268,42 @@ func TestClaudeCheckUsesAccountInstallRecord(t *testing.T) {
 		})
 	}
 }
+
+func TestCodexUpdateKeepsAccountLinks(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home)
+	if err := os.Symlink(fakeProgram(t, `{"installed":[]}`, 0), filepath.Join(home, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err := accounts.Prepare(home, gen.Codex, "work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"config.toml", ".tmp/marketplaces", "skills"}
+	for _, name := range append(names, "plugins") {
+		if err := os.MkdirAll(filepath.Join(home, ".codex", name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		local := filepath.Join(dir, name)
+		if name == "plugins" {
+			if err := os.Mkdir(local, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.Symlink("personal", local); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := runner.PluginCheck{Programs: []gen.AgentType{gen.Codex}, Accounts: []wire.AccountRef{{AgentType: gen.Codex, Login: "work"}}, Prepare: true}
+	if report := check.Run(t.Context(), home); len(report.Problems)+len(report.Warnings) != 0 {
+		t.Fatal(report)
+	}
+	for _, name := range names {
+		if got, err := os.Readlink(filepath.Join(dir, name)); err != nil || got != "personal" {
+			t.Errorf("%s link = %q, %v", name, got, err)
+		}
+	}
+	if got, err := os.Readlink(filepath.Join(dir, "plugins")); err != nil || got != filepath.Join(home, ".codex", "plugins") {
+		t.Errorf("plugins link = %q, %v", got, err)
+	}
+}

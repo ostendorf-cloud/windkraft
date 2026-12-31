@@ -70,7 +70,7 @@ func (r *PluginReport) inspect(ctx context.Context, a agent.Adapter, home, login
 			return
 		}
 		if c.Prepare && a.Type() == gen.Codex {
-			if _, _, err := accounts.Prepare(home, a.Type(), login, ""); err != nil {
+			if err := accounts.PrepareCodexPlugins(home, login); err != nil {
 				r.Problems = append(r.Problems, label+" cannot prepare plugins: "+err.Error())
 				return
 			}
