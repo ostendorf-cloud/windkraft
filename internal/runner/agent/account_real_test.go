@@ -168,6 +168,13 @@ func TestRealCodexAccountSharesThePluginsOfTheHost(t *testing.T) {
 	path := realProgram(t, "codex")
 	home := t.TempDir()
 	env := hostEnv(home)
+	early, _, err := accounts.Prepare(home, gen.Codex, "work-2", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(early, "plugins"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	run(t, env, path, "plugin", "marketplace", "add", localPlugin(t))
 	run(t, env, path, "plugin", "add", "shared@local")
 	dir, warnings, err := accounts.Prepare(home, gen.Codex, "work-2", t.TempDir())

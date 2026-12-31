@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -87,7 +88,16 @@ func Prepare(home string, agentType gen.AgentType, login, workDir string) (dir s
 		}
 	}
 	for _, name := range l.shared {
-		warning, err := link(filepath.Join(home, l.home, name), filepath.Join(dir, name))
+		target, local := filepath.Join(home, l.home, name), filepath.Join(dir, name)
+		if agentType == gen.Codex && name == "plugins" {
+			if handled, err := shareEmpty(target, local); err != nil || handled {
+				if err != nil {
+					return "", nil, err
+				}
+				continue
+			}
+		}
+		warning, err := link(target, local)
 		if err != nil {
 			return "", nil, err
 		}
@@ -204,4 +214,28 @@ func trust(path, workDir string) (warning string, err error) {
 		return "", fmt.Errorf("write %s: %w", path, err)
 	}
 	return "", nil
+}
+
+// A marketplace name or a remote receipt alone cannot establish that Codex
+// installed the contents automatically. Rmdir also refuses a concurrent addition.
+func shareEmpty(target, local string) (bool, error) {
+	info, err := os.Lstat(local)
+	if err != nil || !info.IsDir() {
+		return false, nil
+	}
+	shared, err := os.Stat(target)
+	if err != nil || !shared.IsDir() {
+		return false, nil
+	}
+	entries, err := os.ReadDir(local)
+	if err != nil || len(entries) != 0 || syscall.Rmdir(local) != nil {
+		return false, nil
+	}
+	if err := os.Symlink(target, local); err != nil {
+		if restore := os.Mkdir(local, info.Mode().Perm()); restore != nil {
+			return false, fmt.Errorf("restore %s after linking failed: %w", local, errors.Join(err, restore))
+		}
+		return false, fmt.Errorf("link %s: %w", local, err)
+	}
+	return true, nil
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -120,5 +121,52 @@ func TestAValidNameIsItsFolder(t *testing.T) {
 		if want := filepath.Join("/home/x", accounts.Dir, "codex", name); err != nil || got != want {
 			t.Errorf("%q: %q %v, want %q", name, got, err, want)
 		}
+	}
+}
+
+func TestCodexPluginsAfterLateInstall(t *testing.T) {
+	t.Parallel()
+	for _, entry := range []string{"", "unknown", "cache/openai-curated-remote/pages/1/personal", "link"} {
+		t.Run(entry, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			dir, _, err := accounts.Prepare(home, gen.Codex, "work", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "plugins")
+			if err := os.Mkdir(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, "auth.json"), "keep")
+			write(t, filepath.Join(home, ".codex", "plugins", "shared"), "installed")
+			switch entry {
+			case "":
+			case "link":
+				if err := os.Symlink(home, filepath.Join(path, entry)); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				write(t, filepath.Join(path, entry), "keep")
+			}
+			for range 2 {
+				_, warnings, err := accounts.Prepare(home, gen.Codex, "work", "")
+				if err != nil || read(t, filepath.Join(dir, "auth.json")) != "keep" {
+					t.Fatal(err)
+				}
+				if entry == "" {
+					if len(warnings) != 0 || read(t, filepath.Join(path, "shared")) != "installed" {
+						t.Fatal(warnings)
+					}
+				} else {
+					if len(warnings) != 1 || !strings.Contains(warnings[0], path) {
+						t.Fatal(warnings)
+					}
+					if _, err := os.Lstat(filepath.Join(path, entry)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		})
 	}
 }
