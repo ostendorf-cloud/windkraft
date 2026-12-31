@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -112,6 +113,15 @@ func TestPrepareRefusesANameOrAPathThatLeavesTheRoot(t *testing.T) {
 	if _, _, err := accounts.Prepare(home, gen.Codex, "work-2", ""); err == nil {
 		t.Error("a link that leaves the root was accepted")
 	}
+	if _, err := accounts.PluginView(home, gen.Codex, "work-2", t.TempDir()); err == nil || !strings.Contains(err.Error(), "not a directory") {
+		t.Errorf("view accepted link: %v", err)
+	}
+	if files, err := os.ReadDir(outside); err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+	if _, err := accounts.PluginView(home, gen.Codex, "absent", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAValidNameIsItsFolder(t *testing.T) {
@@ -168,5 +178,35 @@ func TestCodexPluginsAfterLateInstall(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestConcurrentCodexPreparation(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	dir, _, err := accounts.Prepare(home, gen.Codex, "work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "plugins"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "auth.json"), "keep")
+	write(t, filepath.Join(home, ".codex", "plugins", "shared"), "installed")
+	var group sync.WaitGroup
+	start := make(chan struct{})
+	for range 8 {
+		group.Go(func() {
+			<-start
+			_, warnings, err := accounts.Prepare(home, gen.Codex, "work", "")
+			if err != nil || len(warnings) != 0 {
+				t.Error(warnings, err)
+			}
+		})
+	}
+	close(start)
+	group.Wait()
+	if read(t, filepath.Join(dir, "auth.json")) != "keep" || read(t, filepath.Join(dir, "plugins", "shared")) != "installed" {
+		t.Fatal("unexpected account contents")
 	}
 }

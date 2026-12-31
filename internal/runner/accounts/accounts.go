@@ -75,18 +75,12 @@ func Prepare(home string, agentType gen.AgentType, login, workDir string) (dir s
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	root := filepath.Join(home, Dir)
-	for _, d := range []string{root, filepath.Dir(dir), dir} {
+	for _, d := range privatePaths(home, dir, agentType) {
 		if err := privateDir(d); err != nil {
 			return "", nil, err
 		}
 	}
 	l := layouts[agentType]
-	if agentType == gen.Codex {
-		if err := privateDir(filepath.Join(dir, ".tmp")); err != nil {
-			return "", nil, err
-		}
-	}
 	for _, name := range l.shared {
 		target, local := filepath.Join(home, l.home, name), filepath.Join(dir, name)
 		if agentType == gen.Codex && name == "plugins" {
@@ -115,6 +109,14 @@ func Prepare(home string, agentType gen.AgentType, login, workDir string) (dir s
 		}
 	}
 	return dir, warnings, nil
+}
+
+func privatePaths(home, dir string, program gen.AgentType) []string {
+	paths := []string{filepath.Join(home, Dir), filepath.Dir(dir), dir}
+	if program == gen.Codex {
+		paths = append(paths, filepath.Join(dir, ".tmp"))
+	}
+	return paths
 }
 
 // privateDir makes a directory of mode 0700. A link or a file in its place is
@@ -228,14 +230,39 @@ func shareEmpty(target, local string) (bool, error) {
 		return false, nil
 	}
 	entries, err := os.ReadDir(local)
-	if err != nil || len(entries) != 0 || syscall.Rmdir(local) != nil {
+	if err != nil || len(entries) != 0 {
 		return false, nil
 	}
-	if err := os.Symlink(target, local); err != nil {
-		if restore := os.Mkdir(local, info.Mode().Perm()); restore != nil {
-			return false, fmt.Errorf("restore %s after linking failed: %w", local, errors.Join(err, restore))
+	return replaceEmpty(target, local, os.Symlink)
+}
+
+func replaceEmpty(target, local string, symlink func(string, string) error) (bool, error) {
+	stage, err := os.MkdirTemp(filepath.Dir(local), ".plugins-")
+	if err != nil {
+		return false, fmt.Errorf("stage %s: %w", local, err)
+	}
+	defer func() { _ = os.Remove(stage) }()
+	saved := filepath.Join(stage, "original")
+	if err := os.Rename(local, saved); err != nil {
+		return false, fmt.Errorf("save %s: %w", local, err)
+	}
+	restore := func(cause error) (bool, error) {
+		if err := os.Rename(saved, local); err != nil {
+			return false, fmt.Errorf("restore %s from %s: %w", local, saved, errors.Join(cause, err))
 		}
-		return false, fmt.Errorf("link %s: %w", local, err)
+		return false, cause
+	}
+	if err := symlink(target, local); err != nil {
+		return restore(fmt.Errorf("link %s: %w", local, err))
+	}
+	if err := syscall.Rmdir(saved); err != nil {
+		if dest, readErr := os.Readlink(local); readErr != nil || dest != target {
+			return false, fmt.Errorf("link changed, original at %s: %w", saved, err)
+		}
+		if removeErr := os.Remove(local); removeErr != nil {
+			return false, fmt.Errorf("restore from %s: %w", saved, removeErr)
+		}
+		return restore(nil)
 	}
 	return true, nil
 }
@@ -246,6 +273,18 @@ func PluginView(home string, program gen.AgentType, login, view string) ([]strin
 	dir, err := Path(home, program, login)
 	if err != nil {
 		return nil, err
+	}
+	for _, path := range privatePaths(home, dir, program) {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("inspect %s: %w", path, err)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("%s is not a directory", path)
+		}
 	}
 	l := layouts[program]
 	var warnings []string

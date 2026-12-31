@@ -5,6 +5,7 @@
 package plugins
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -172,8 +173,9 @@ func Inventory(ctx context.Context, run checks.Exec, program, binary, dir string
 // ClaudeTree maps the plugin directories visible to Claude to their filtered
 // copy. The zero value reads installations on the host.
 type ClaudeTree struct {
-	Roots []string
-	Copy  string
+	RecordDir string
+	Roots     []string
+	Copy      string
 }
 
 // InventoryIn checks installations against the files of this session.
@@ -302,7 +304,7 @@ func (tree ClaudeTree) claudePlugins(data, dir string) ([]Plugin, error) {
 		path := e.InstallPath
 		if path == "" {
 			if installed == nil {
-				installed = installPaths(session, tree.Copy)
+				installed = installPaths(session, cmp.Or(tree.Copy, tree.RecordDir))
 			}
 			path = installed[e.ID]
 		}

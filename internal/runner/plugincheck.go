@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -59,6 +60,7 @@ func (c PluginCheck) Run(ctx context.Context, home string) PluginReport {
 }
 
 func (r *PluginReport) inspect(ctx context.Context, a agent.Adapter, home, login string, c PluginCheck) {
+	tree := plugins.ClaudeTree{RecordDir: filepath.Join(home, ".claude", "plugins")}
 	label := string(a.Type())
 	if login != "" {
 		label += " account " + login
@@ -91,16 +93,17 @@ func (r *PluginReport) inspect(ctx context.Context, a agent.Adapter, home, login
 			r.Problems = append(r.Problems, label+" cannot inspect plugins: "+err.Error())
 			return
 		}
+		tree.RecordDir = filepath.Join(view, "plugins")
 		a = multi.ForLogin(view)
 	}
 	env := loginEnv(a, statusEnv(os.Environ(), envAllow{own: a.EnvVars()}))
-	_, missing, err := plugins.Verify(ctx, checks.WithEnvironment(home, time.Minute, env), string(a.Type()), a.Program(), "", c.Required)
+	loaded, err := plugins.InventoryIn(ctx, checks.WithEnvironment(home, time.Minute, env), string(a.Type()), a.Program(), "", tree)
 	if err != nil {
 		// The program may include credentials in its diagnostics.
 		r.Problems = append(r.Problems, label+" cannot list plugins")
 		return
 	}
-	for _, id := range missing {
+	for _, id := range plugins.Missing(c.Required, loaded) {
 		r.Problems = append(r.Problems, fmt.Sprintf("%s requires %s. The plugin is missing or disabled.", label, id))
 	}
 }

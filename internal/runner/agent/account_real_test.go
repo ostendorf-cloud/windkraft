@@ -207,3 +207,42 @@ func TestRealCodexAccountSharesThePluginsOfTheHost(t *testing.T) {
 		t.Fatalf("inventory %s", out)
 	}
 }
+
+func TestClaudeCheckUsesAccountInstallRecord(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home)
+	program := fakeProgram(t, `[{"id":"shared@local","enabled":true}]`, 0)
+	if err := os.Symlink(program, filepath.Join(home, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(home, accounts.Dir, "claude", "work", "plugins")
+	for _, dir := range []string{filepath.Join(home, ".claude", "plugins"), private} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		record := `{"plugins":{"shared@local":[{"installPath":"` + filepath.Join(dir, "payload") + `"}]}}`
+		if err := os.WriteFile(filepath.Join(dir, "installed_plugins.json"), []byte(record), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if dir != private {
+			if err := os.Mkdir(filepath.Join(dir, "payload"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := runner.PluginCheck{Programs: []gen.AgentType{gen.Claude}, Accounts: []wire.AccountRef{{AgentType: gen.Claude, Login: "work"}}, Required: []string{"shared@local"}}
+	for _, ready := range []bool{false, true} {
+		if ready {
+			if err := os.Mkdir(filepath.Join(private, "payload"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, check.Prepare = range []bool{false, true} {
+			report := check.Run(t.Context(), home)
+			if ready && len(report.Problems) != 0 || !ready && (len(report.Problems) != 1 || !strings.Contains(report.Problems[0], "claude account work requires shared@local")) {
+				t.Fatalf("ready %v prepare %v: %+v", ready, check.Prepare, report)
+			}
+		}
+	}
+}
