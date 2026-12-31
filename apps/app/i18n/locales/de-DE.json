@@ -3111,8 +3111,7 @@
           "copied": "Regeln kopiert",
           "copyFailed": "Die Regeln wurden nicht kopiert. Markiere den Text und kopiere ihn."
         }
-      },
-      "receives": "Das kleine Modell erhält neue Nachrichten. Das starke Modell erhält Ereignisse und den Kontext für jede Entscheidung."
+      }
     },
     "proposals": "Wartet auf dich",
     "log": "Protokoll",

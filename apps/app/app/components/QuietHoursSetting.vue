@@ -15,6 +15,7 @@ const error = ref<string | null>(null)
 // The times last stored, which stay known while the switch is off.
 let saved = defaultQuietHours
 
+const editing = ref(false)
 // Every read of the settings hands over a new object. The fields follow only a change of the stored
 // times, so another save keeps what the person has typed.
 watch(
@@ -22,6 +23,8 @@ watch(
   () => {
     if (!props.hours) return
     saved = { from: props.hours.from, to: props.hours.to }
+    if (editing.value && (from.value !== saved.from || to.value !== saved.to)) return
+    editing.value = false
     from.value = saved.from
     to.value = saved.to
   },
@@ -29,7 +32,11 @@ watch(
 )
 
 function store() {
-  if (props.hours?.from === from.value && props.hours.to === to.value) return
+  error.value = null
+  if (props.hours?.from === from.value && props.hours.to === to.value) {
+    editing.value = false
+    return
+  }
   error.value = isQuietRange(from.value, to.value) ? null : 'settings.notifications.quiet.invalid'
   if (!error.value) emit('save', { from: from.value, to: to.value, time_zone: zone })
 }
@@ -37,6 +44,7 @@ function store() {
 function toggle(on: boolean) {
   error.value = null
   if (!on) {
+    editing.value = false
     emit('save', null)
     return
   }
@@ -62,25 +70,29 @@ function toggle(on: boolean) {
       ><UiFieldLabel for="quiet-hours">{{ t('settings.notifications.quiet.title') }}</UiFieldLabel>
     </CustomSettingsRow>
     <template v-if="hours">
-      <div class="flex flex-wrap gap-3">
-        <UiField class="w-36" :data-invalid="!!error">
+      <div class="grid gap-3">
+        <UiField class="sm:grid sm:grid-cols-2 sm:items-center" :data-invalid="!!error">
           <UiFieldLabel for="quiet-from">{{ t('settings.notifications.quiet.from') }}</UiFieldLabel>
           <UiInput
             id="quiet-from"
             v-model="from"
             type="time"
+            class="max-w-36 sm:justify-self-end"
             :aria-invalid="!!error"
+            @update:model-value="editing = true"
             @blur="store"
             @keydown.enter.prevent="store"
           />
         </UiField>
-        <UiField class="w-36" :data-invalid="!!error">
+        <UiField class="sm:grid sm:grid-cols-2 sm:items-center" :data-invalid="!!error">
           <UiFieldLabel for="quiet-to">{{ t('settings.notifications.quiet.to') }}</UiFieldLabel>
           <UiInput
             id="quiet-to"
             v-model="to"
             type="time"
+            class="max-w-36 sm:justify-self-end"
             :aria-invalid="!!error"
+            @update:model-value="editing = true"
             @blur="store"
             @keydown.enter.prevent="store"
           />

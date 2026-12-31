@@ -39,27 +39,30 @@ function setChoice(value: ChoiceValues | null) {
   choice.value = value
 }
 
-const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+const { edit, commitField, commit } = useSettingWrite(touched, () => {
   if (!touched.value) return
   if (!settings.data.value) return
   failure.value = null
   errors.value = choice.value ? validateChoice('usage_review.run', choice.value, accounts.value) : {}
   if (Object.keys(errors.value).length > 0) return
-  busy.value = true
-  try {
-    await mutations.replaceSettings.mutateAsync({
-      usage_review: { weekly: weekly.value, run: choice.value ? choiceBody(choice.value) : null },
-    })
-    if (!current()) return
-    touched.value = false
-    notify.success(t('settings.usageReview.done'))
-  } catch (error) {
-    if (!current()) return
-    const result = describeFailure(error)
-    failure.value = failureText(error, t)
-    errors.value = result.fields
-  } finally {
-    busy.value = false
+  const body = {
+    usage_review: { weekly: weekly.value, run: choice.value ? choiceBody(choice.value) : null },
+  }
+  return async (current) => {
+    busy.value = true
+    try {
+      await mutations.replaceSettings.mutateAsync(body)
+      if (!current()) return
+      touched.value = false
+      notify.success(t('settings.usageReview.done'))
+    } catch (error) {
+      if (!current()) return
+      const result = describeFailure(error)
+      failure.value = failureText(error, t)
+      errors.value = result.fields
+    } finally {
+      busy.value = false
+    }
   }
 })
 </script>

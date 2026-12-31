@@ -27,7 +27,7 @@ watch(
   { immediate: true },
 )
 
-const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+const { edit, commitField, commit } = useSettingWrite(touched, () => {
   if (!touched.value) return
   if (!settings.data.value) return
   failure.value = null
@@ -36,19 +36,22 @@ const { edit, commitField, commit } = useSettingWrite(touched, async (current) =
   tokenError.value = tokenDefaultProblem(controls.value)
   if (tokenError.value) return
   if (Object.keys(result.errors).length > 0) return
-  busy.value = true
-  try {
-    const saved = await mutations.replaceSettings.mutateAsync({ ...controls.value, task_limits: result.body })
-    if (!current()) return
-    controls.value = tokenFields(saved)
-    drafts.value = limitDrafts(saved.task_limits)
-    touched.value = false
-    notify.success(t('settings.limits.done'))
-  } catch (error) {
-    if (!current()) return
-    failure.value = failureText(error, t)
-  } finally {
-    busy.value = false
+  const body = { ...controls.value, task_limits: result.body }
+  return async (current) => {
+    busy.value = true
+    try {
+      const saved = await mutations.replaceSettings.mutateAsync(body)
+      if (!current()) return
+      controls.value = tokenFields(saved)
+      drafts.value = limitDrafts(saved.task_limits)
+      touched.value = false
+      notify.success(t('settings.limits.done'))
+    } catch (error) {
+      if (!current()) return
+      failure.value = failureText(error, t)
+    } finally {
+      busy.value = false
+    }
   }
 })
 </script>

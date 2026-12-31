@@ -46,7 +46,6 @@ const mode = computed({
           :options="modeOptions"
         />
 
-        <p class="text-sm text-muted-foreground">{{ t('orchestrator.settings.receives') }}</p>
         <SettingsOrchestratorModels :orchestrator="orchestrator.data.value" />
       </div>
     </ViewState>

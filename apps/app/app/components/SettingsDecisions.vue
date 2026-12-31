@@ -43,24 +43,27 @@ const options = computed(() => {
   ]
 })
 
-const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+const { edit, commitField, commit } = useSettingWrite(touched, () => {
   if (!touched.value) return
   failure.value = null
   error.value = undefined
-  busy.value = true
-  try {
-    // Only this field: the server keeps the others. `null` clears it.
-    await mutations.replaceSettings.mutateAsync({ decisions_project: choice.value || null })
-    if (!current()) return
-    touched.value = false
-    notify.success(t('settings.decisions.done'))
-  } catch (cause) {
-    if (!current()) return
-    const result = describeFailure(cause)
-    failure.value = failureText(cause, t)
-    error.value = result.fields.decisions_project
-  } finally {
-    busy.value = false
+  const body = { decisions_project: choice.value || null }
+  return async (current) => {
+    busy.value = true
+    try {
+      // Only this field: the server keeps the others. `null` clears it.
+      await mutations.replaceSettings.mutateAsync(body)
+      if (!current()) return
+      touched.value = false
+      notify.success(t('settings.decisions.done'))
+    } catch (cause) {
+      if (!current()) return
+      const result = describeFailure(cause)
+      failure.value = failureText(cause, t)
+      error.value = result.fields.decisions_project
+    } finally {
+      busy.value = false
+    }
   }
 })
 </script>

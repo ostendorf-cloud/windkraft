@@ -67,24 +67,26 @@ function remove(index: number) {
   edit(true)
 }
 
-const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+const { edit, commitField, commit } = useSettingWrite(touched, () => {
   if (!touched.value) return
   failure.value = null
   const result = budgetBody(drafts.value)
   problems.value = result.errors
   if (Object.keys(result.errors).length > 0) return
-  busy.value = true
-  try {
-    const saved = await mutations.replaceBudgets.mutateAsync(result.body)
-    if (!current()) return
-    drafts.value = budgetDrafts(saved)
-    touched.value = false
-    notify.success(t('settings.budgets.done'))
-  } catch (error) {
-    if (!current()) return
-    failure.value = failureText(error, t)
-  } finally {
-    busy.value = false
+  return async (current) => {
+    busy.value = true
+    try {
+      const saved = await mutations.replaceBudgets.mutateAsync(result.body)
+      if (!current()) return
+      drafts.value = budgetDrafts(saved)
+      touched.value = false
+      notify.success(t('settings.budgets.done'))
+    } catch (error) {
+      if (!current()) return
+      failure.value = failureText(error, t)
+    } finally {
+      busy.value = false
+    }
   }
 })
 </script>

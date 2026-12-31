@@ -44,7 +44,7 @@ function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
     },
     { immediate: true },
   )
-  const write = useSettingWrite(touched, async (current) => {
+  const write = useSettingWrite(touched, () => {
     if (!touched.value) return
     failure.value = undefined
     fieldError.value = undefined
@@ -58,22 +58,24 @@ function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
       fieldError.value = 'errors.field.out_of_range'
       return
     }
-    busy.value = true
-    try {
-      await mutations.update.mutateAsync(
-        key === 'daily_limit_usd'
-          ? { daily_limit_usd: blank ? null : amount }
-          : { no_reaction_minutes: amount },
-      )
-      if (!current()) return
-      touched.value = false
-      notify.success(t('orchestrator.settings.saved'))
-    } catch (error) {
-      if (!current()) return
-      fieldError.value = describeFailure(error).fields[key]
-      failure.value = failureText(error, t)
-    } finally {
-      busy.value = false
+    return async (current) => {
+      busy.value = true
+      try {
+        await mutations.update.mutateAsync(
+          key === 'daily_limit_usd'
+            ? { daily_limit_usd: blank ? null : amount }
+            : { no_reaction_minutes: amount },
+        )
+        if (!current()) return
+        touched.value = false
+        notify.success(t('orchestrator.settings.saved'))
+      } catch (error) {
+        if (!current()) return
+        fieldError.value = describeFailure(error).fields[key]
+        failure.value = failureText(error, t)
+      } finally {
+        busy.value = false
+      }
     }
   })
   return reactive({ draft, fieldError, failure, ...write })
@@ -111,7 +113,7 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
         >
           <TextField
             v-model="field.draft"
-            class="max-w-64"
+            setting
             type="number"
             :min="min"
             :max="max"

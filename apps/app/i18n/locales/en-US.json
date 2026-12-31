@@ -3111,8 +3111,7 @@
           "copied": "Rules copied",
           "copyFailed": "The rules could not be copied. Select the text and copy it."
         }
-      },
-      "receives": "The small model receives new messages. The strong model receives events and the context for each decision."
+      }
     },
     "proposals": "Waiting for you",
     "log": "Log",

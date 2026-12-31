@@ -353,9 +353,66 @@ test('the last two edits survive a delayed whole-object write', async ({ page })
   const minutes = page.getByLabel('Run time (minutes)')
   await minutes.fill('180')
   await minutes.blur()
+  const cost = page.getByLabel('Cost (USD)')
+  const storedCost = await cost.inputValue()
+  await cost.fill('unfinished')
+  const persisted = page.waitForResponse(
+    (response) =>
+      response.url().endsWith('/v1/settings') &&
+      response.request().method() === 'PUT' &&
+      response.request().postDataJSON().task_limits.runs === 19 &&
+      response.request().postDataJSON().task_limits.run_seconds === 180 * 60,
+  )
   gate.resolve(undefined)
-  await expect(page.getByText('Limits saved')).toBeVisible()
+  await persisted
+  await expect(cost).toHaveValue('unfinished')
   await page.reload()
   await expect(runs).toHaveValue('19')
   await expect(minutes).toHaveValue('180')
+  await expect(cost).toHaveValue(storedCost)
+})
+
+test('notification replies keep unfinished times and restored values clear errors', async ({ page }) => {
+  await page.goto('/en-US/settings')
+  await page.locator('#quiet-hours').click()
+  const from = page.locator('#quiet-from')
+  const to = page.locator('#quiet-to')
+  const away = page.locator('#away-until')
+  await expect(from).toHaveValue('22:00')
+  const endpoint = apiOrigin + '/v1/me/notifications'
+  const refreshed = () => page.waitForResponse((r) => r.url() === endpoint && r.request().method() === 'GET')
+  for (const [first, second, before, after, invalid] of [
+    [from, to, '20:30', '06:15', '20:30'],
+    [away, away, '2099-01-02T08:30', '2099-01-02T09:15', '2001-01-01T10:00'],
+  ] as const) {
+    const gate = Promise.withResolvers<undefined>()
+    const started = Promise.withResolvers<undefined>()
+    await page.route(endpoint, async (route) => {
+      if (route.request().method() === 'PUT') {
+        started.resolve(undefined)
+        await gate.promise
+      }
+      await route.continue()
+    })
+    await first.fill(before)
+    await first.blur()
+    await started.promise
+    await second.fill(after)
+    const read = refreshed()
+    gate.resolve(undefined)
+    await read
+    await expect(second).toHaveValue(after)
+    const saved = refreshed()
+    await second.blur()
+    await saved
+    await page.reload()
+    await expect(second).toHaveValue(after)
+    await second.fill(invalid)
+    await second.blur()
+    await expect(second).toHaveAttribute('aria-invalid', 'true')
+    await second.fill(after)
+    await second.blur()
+    await expect(second).toHaveAttribute('aria-invalid', 'false')
+  }
+  await expect(from).toHaveValue('20:30')
 })

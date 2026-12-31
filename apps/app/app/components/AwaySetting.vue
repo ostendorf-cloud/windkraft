@@ -9,22 +9,31 @@ const format = useFormat()
 const value = ref('')
 const error = ref<string | null>(null)
 
+const editing = ref(false)
 watch(
   () => props.until,
   (until) => {
-    value.value = toLocalInput(until)
+    const stored = toLocalInput(until)
+    if (editing.value && value.value !== stored) return
+    editing.value = false
+    value.value = stored
   },
   { immediate: true },
 )
 
 function store() {
-  if (value.value === toLocalInput(props.until)) return
+  error.value = null
+  if (value.value === toLocalInput(props.until)) {
+    editing.value = false
+    return
+  }
   const until = awayFromInput(value.value)
   error.value = until ? null : 'settings.notifications.away.invalid'
   if (until) emit('save', until)
 }
 
 function end() {
+  editing.value = false
   error.value = null
   emit('save', null)
 }
@@ -32,13 +41,15 @@ function end() {
 
 <template>
   <form class="flex flex-col gap-2" novalidate @submit.prevent="store">
-    <UiField class="max-w-64" :data-invalid="!!error">
+    <UiField class="sm:grid sm:grid-cols-2 sm:items-center" :data-invalid="!!error">
       <UiFieldLabel for="away-until">{{ t('settings.notifications.away.until') }}</UiFieldLabel>
       <UiInput
         id="away-until"
+        class="max-w-64 sm:justify-self-end"
         v-model="value"
         type="datetime-local"
         :aria-invalid="!!error"
+        @update:model-value="editing = true"
         @blur="store"
         @keydown.enter.prevent="store"
       />

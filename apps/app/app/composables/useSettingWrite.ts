@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
+import type { PrepareSetting } from '../utils/setting-write'
 
 /** A query refresh must not replace a draft while its write is in flight or failed. */
-export function useSettingWrite(touched: Ref<boolean>, write: (current: () => boolean) => Promise<void>) {
-  const queue = settingWrite(write)
+export function useSettingWrite(touched: Ref<boolean>, prepare: PrepareSetting) {
+  const queue = settingWrite(prepare)
   function edit(immediate = false) {
     touched.value = true
     queue.edit()

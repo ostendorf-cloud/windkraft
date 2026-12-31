@@ -6,10 +6,13 @@ it('serializes rapid edits and keeps a newer draft when the first reply arrives'
   const calls: string[] = []
   let value = 'first'
   const gate = Promise.withResolvers<undefined>()
-  const queue = settingWrite(async (current) => {
-    calls.push(value)
-    await gate.promise
-    if (current()) value = 'saved'
+  const queue = settingWrite(() => {
+    const snapshot = value
+    return async (current) => {
+      calls.push(snapshot)
+      await gate.promise
+      if (current()) value = 'saved'
+    }
   })
   const finished = queue.commit()
   for (const edit of ['second', 'third']) {
@@ -26,10 +29,36 @@ it('serializes rapid edits and keeps a newer draft when the first reply arrives'
 
 it('allows retry after a failed write', async () => {
   let attempts = 0
-  const queue = settingWrite(async () => {
+  const queue = settingWrite(() => async () => {
     if (++attempts === 1) throw new Error('offline')
   })
   await expect(queue.commit()).rejects.toThrow('offline')
   await queue.commit()
   expect(attempts).toBe(2)
+})
+
+it('sends the last valid commit while a newer invalid draft stays local', async () => {
+  let draft = 'first'
+  const sent: string[] = []
+  const gate = Promise.withResolvers<undefined>()
+  const queue = settingWrite(() => {
+    const value = draft
+    if (!value) return
+    return async (current) => {
+      sent.push(value)
+      await gate.promise
+      if (current()) draft = 'saved'
+    }
+  })
+  const finished = queue.commit()
+  draft = 'second'
+  queue.edit()
+  await queue.commit()
+  draft = ''
+  queue.edit()
+  await queue.commit()
+  gate.resolve(undefined)
+  await finished
+  expect(sent).toEqual(['first', 'second'])
+  expect(draft).toBe('')
 })

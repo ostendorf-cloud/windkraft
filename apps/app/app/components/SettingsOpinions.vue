@@ -31,25 +31,28 @@ function change(value: ChoiceValues[]) {
   models.value = value
 }
 
-const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+const { edit, commitField, commit } = useSettingWrite(touched, () => {
   if (!touched.value) return
   if (!settings.data.value) return
   failure.value = null
   errors.value = validateModels('opinion_runs', models.value, providers.data.value?.items ?? [], true)
   if (Object.keys(errors.value).length > 0) return
-  busy.value = true
-  try {
-    await mutations.replaceSettings.mutateAsync({ opinion_runs: models.value.map(choiceBody) })
-    if (!current()) return
-    touched.value = false
-    notify.success(t('settings.opinions.done'))
-  } catch (error) {
-    if (!current()) return
-    const result = describeFailure(error)
-    failure.value = failureText(error, t)
-    errors.value = result.fields
-  } finally {
-    busy.value = false
+  const body = { opinion_runs: models.value.map(choiceBody) }
+  return async (current) => {
+    busy.value = true
+    try {
+      await mutations.replaceSettings.mutateAsync(body)
+      if (!current()) return
+      touched.value = false
+      notify.success(t('settings.opinions.done'))
+    } catch (error) {
+      if (!current()) return
+      const result = describeFailure(error)
+      failure.value = failureText(error, t)
+      errors.value = result.fields
+    } finally {
+      busy.value = false
+    }
   }
 })
 </script>

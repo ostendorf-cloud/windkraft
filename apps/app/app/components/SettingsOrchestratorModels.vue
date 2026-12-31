@@ -55,7 +55,7 @@ function useSuggestion() {
   choices.decide_run = choiceValues(suggestion.value.decide)
 }
 
-const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+const { edit, commitField, commit } = useSettingWrite(touched, () => {
   if (!touched.value) return
   failure.value = null
   const found: FormErrors = {}
@@ -65,22 +65,25 @@ const { edit, commitField, commit } = useSettingWrite(touched, async (current) =
   }
   errors.value = found
   if (Object.keys(found).length > 0) return
-  busy.value = true
-  try {
-    await mutations.update.mutateAsync({
-      sort_run: choices.sort_run ? choiceBody(choices.sort_run) : null,
-      decide_run: choices.decide_run ? choiceBody(choices.decide_run) : null,
-    })
-    if (!current()) return
-    touched.value = false
-    notify.success(t('orchestrator.settings.saved'))
-  } catch (error) {
-    if (!current()) return
-    const result = describeFailure(error)
-    failure.value = failureText(error, t)
-    errors.value = result.fields
-  } finally {
-    busy.value = false
+  const body = {
+    sort_run: choices.sort_run ? choiceBody(choices.sort_run) : null,
+    decide_run: choices.decide_run ? choiceBody(choices.decide_run) : null,
+  }
+  return async (current) => {
+    busy.value = true
+    try {
+      await mutations.update.mutateAsync(body)
+      if (!current()) return
+      touched.value = false
+      notify.success(t('orchestrator.settings.saved'))
+    } catch (error) {
+      if (!current()) return
+      const result = describeFailure(error)
+      failure.value = failureText(error, t)
+      errors.value = result.fields
+    } finally {
+      busy.value = false
+    }
   }
 })
 </script>
@@ -112,36 +115,39 @@ const { edit, commitField, commit } = useSettingWrite(touched, async (current) =
         {{ t('orchestrator.settings.models.useSuggestion') }}
       </UiButton>
     </div>
-    <div
-      v-for="stage in stages"
-      :key="stage"
-      class="flex flex-col gap-3 rounded-xl border p-4"
-      data-layout-card
-    >
-      <CustomSettingsRow>
-        <template #control>
-          <UiSwitch
-            :id="`${id}-${stage}`"
-            :model-value="choices[stage] !== null"
-            @update:model-value="setOwn(stage, $event)"
-        /></template>
-        <UiFieldContent>
-          <UiFieldLabel :for="`${id}-${stage}`">{{
-            t(`orchestrator.settings.models.${stage}`)
-          }}</UiFieldLabel>
-          <UiFieldDescription>{{ t(`orchestrator.settings.models.${stage}Hint`) }}</UiFieldDescription>
-        </UiFieldContent>
-      </CustomSettingsRow>
-      <div v-if="choices[stage]" role="group" :aria-label="t(`orchestrator.settings.models.${stage}`)">
-        <RunChoiceFields
-          :model-value="choices[stage]!"
-          :prefix="stage"
-          :accounts="accounts"
-          :known-models="knownModels"
-          :thinking-levels="thinkingLevels"
-          :errors="errors"
-          @update:model-value="changeChoice(stage, $event)"
-        />
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div
+        v-for="stage in stages"
+        :key="stage"
+        class="flex flex-col min-w-0 gap-3 rounded-xl border p-4"
+        data-layout-card
+      >
+        <CustomSettingsRow>
+          <template #control>
+            <UiSwitch
+              :id="`${id}-${stage}`"
+              :model-value="choices[stage] !== null"
+              @update:model-value="setOwn(stage, $event)"
+          /></template>
+          <UiFieldContent>
+            <UiFieldLabel :for="`${id}-${stage}`">{{
+              t(`orchestrator.settings.models.${stage}`)
+            }}</UiFieldLabel>
+            <UiFieldDescription>{{ t(`orchestrator.settings.models.${stage}Hint`) }}</UiFieldDescription>
+          </UiFieldContent>
+        </CustomSettingsRow>
+        <div v-if="choices[stage]" role="group" :aria-label="t(`orchestrator.settings.models.${stage}`)">
+          <RunChoiceFields
+            compact
+            :model-value="choices[stage]!"
+            :prefix="stage"
+            :accounts="accounts"
+            :known-models="knownModels"
+            :thinking-levels="thinkingLevels"
+            :errors="errors"
+            @update:model-value="changeChoice(stage, $event)"
+          />
+        </div>
       </div>
     </div>
     <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
