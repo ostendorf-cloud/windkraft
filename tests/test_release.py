@@ -437,6 +437,26 @@ class ReleaseImageTest(unittest.TestCase):
         )
         self.assertIn(REVISION, run.commands[0])
 
+    def test_only_a_tagged_dispatch_can_skip_a_missing_containerfile(self) -> None:
+        path = "build/api/Containerfile"
+        files = self.files.replace(path, "")
+        dispatch = {**self.env, "GITHUB_EVENT_NAME": "workflow_dispatch"}
+        for step, env in (
+            ("pr-images", {**self.env, "GITHUB_SHA": REVISION}),
+            ("images", {**dispatch, "RELEASE_TAG": "", "BUILD_VERSION": MAIN_VERSION}),
+            ("images", {**self.env, "GITHUB_EVENT_NAME": "push"}),
+        ):
+            with self.subTest(step=step, env=env):
+                run = Recorder({"git ls-tree": files, "docker buildx": DIGEST})
+                with self.assertRaisesRegex(ValueError, path):
+                    release.image_outputs(run, env, step)
+                self.assertEqual(len(run.commands), 1)
+
+        run = Recorder({"git ls-tree": files}, ABSENT)
+        output = release.image_outputs(run, dispatch, "images")
+        images = json.loads(output.splitlines()[0].split("=", 1)[1])
+        self.assertEqual([image["file"] for image in images], files.split())
+
     def test_backfill_verifies_legacy_and_builds_only_missing_files_at_tag(self) -> None:
         files = "build/api/Containerfile\nbuild/landing/Containerfile"
         run = Recorder(
@@ -455,7 +475,8 @@ class ReleaseImageTest(unittest.TestCase):
                 + REPO
                 + " --certificate-github-workflow-ref refs/heads/main --certificate-identity native"
             ] = "wrong signer"
-            output = release.image_outputs(run, self.env, "images")
+            dispatch = {**self.env, "GITHUB_EVENT_NAME": "workflow_dispatch"}
+            output = release.image_outputs(run, dispatch, "images")
         self.assertIn(release.signer_identity(REPO), run.commands[3])
         self.assertEqual(
             json.loads(output.splitlines()[0].split("=", 1)[1]),

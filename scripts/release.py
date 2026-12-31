@@ -418,7 +418,13 @@ def native_signature(run: Runner, target: str, repository: str) -> bool:
 
 
 def image_records(
-    run: Runner, owner: str, version: str, revision: str, stage: bool
+    run: Runner,
+    owner: str,
+    version: str,
+    revision: str,
+    *,
+    stage: bool = False,
+    backfill: bool = False,
 ) -> list[dict[str, str]]:
     if not re.fullmatch("[0-9a-f]{40}", revision):
         raise ValueError("expected a full image commit")
@@ -429,7 +435,9 @@ def image_records(
     for name in ("api", "app", "runner") if stage else IMAGES:
         path = f"build/{name}/Containerfile"
         if path not in files:
-            continue
+            if backfill:
+                continue
+            raise ValueError(f"missing {path} at {revision}")
         args = f"VERSION={version}\nREVISION={revision}"
         if name == "landing":
             args += f"\nACTIVITY_OWNER={owner}"
@@ -448,7 +456,7 @@ def image_outputs(run: Runner, env: Mapping[str, str], step: str) -> str:
     owner = env["REPO_OWNER"]
     repository = env["GITHUB_REPOSITORY"]
     if step == "pr-images":
-        records = image_records(run, owner, "dev", env["GITHUB_SHA"], False)
+        records = image_records(run, owner, "dev", env["GITHUB_SHA"])
         return f"images={json.dumps(records)}\n"
     version = build_version(env)
     promoting = step == "promotions"
@@ -456,7 +464,8 @@ def image_outputs(run: Runner, env: Mapping[str, str], step: str) -> str:
         return "images=[]\n"
     stage = bool(env.get("BUILD_VERSION"))
     revision = env["BUILD_SHA"]
-    records = image_records(run, owner, version, revision, stage)
+    backfill = env.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and bool(env.get("RELEASE_TAG"))
+    records = image_records(run, owner, version, revision, stage=stage, backfill=backfill)
     selected = []
     for record in records:
         name = record["name"]
