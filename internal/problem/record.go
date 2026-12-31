@@ -13,9 +13,11 @@ func WithRecord(ctx context.Context, record func(error)) context.Context {
 }
 
 // Record hands the cause of an error answer to the edge. Without WithRecord it
-// does nothing.
-func Record(ctx context.Context, err error) {
+// returns false.
+func Record(ctx context.Context, err error) bool {
 	if record, ok := ctx.Value(recordKey{}).(func(error)); ok {
 		record(err)
+		return true
 	}
+	return false
 }

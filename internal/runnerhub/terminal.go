@@ -104,30 +104,29 @@ func (h *Handlers) ServeTerminal() http.Handler {
 
 func (h *Handlers) serveTerminal(w http.ResponseWriter, r *http.Request) {
 	if h.store == nil {
-		writeError(w, problem.ErrNotImplemented)
+		problem.Write(w, r, problem.ErrNotImplemented)
 		return
 	}
 	runID, err := uuid.Parse(r.PathValue("run_id"))
 	if err != nil {
-		writeError(w, problem.Invalid(problem.Field("run_id", gen.InvalidFormat)))
+		problem.Write(w, r, problem.Invalid(problem.Field("run_id", gen.InvalidFormat)))
 		return
 	}
 	var offset int64
 	if raw := r.URL.Query().Get("offset"); raw != "" {
 		offset, err = strconv.ParseInt(raw, 10, 64)
 		if err != nil || offset < 0 {
-			writeError(w, problem.Invalid(problem.Field("offset", gen.InvalidFormat)))
+			problem.Write(w, r, problem.Invalid(problem.Field("offset", gen.InvalidFormat)))
 			return
 		}
 	}
 	state, err := h.q.GetRunState(r.Context(), runID)
 	if db.IsNoRows(err) {
-		writeError(w, problem.ErrNotFound)
+		problem.Write(w, r, problem.ErrNotFound)
 		return
 	}
 	if err != nil {
-		problem.Record(r.Context(), problem.ErrInternal.WithCause(err))
-		writeError(w, problem.ErrInternal)
+		problem.Write(w, r, problem.ErrInternal.WithCause(err))
 		return
 	}
 
@@ -135,7 +134,7 @@ func (h *Handlers) serveTerminal(w http.ResponseWriter, r *http.Request) {
 	if live {
 		leave, err := h.join(r.Context(), runID)
 		if err != nil {
-			writeError(w, err)
+			problem.Write(w, r, err)
 			return
 		}
 		defer leave()

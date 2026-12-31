@@ -243,9 +243,41 @@ func TestTerminalLogsTheCause(t *testing.T) {
 			req := httptest.NewRequestWithContext(tt.ctx, http.MethodGet, "/v1/runs/0190a000-0000-7000-8000-000000000000/terminal", nil)
 			req.Host = testHost
 			req.Header.Set("Cookie", "__Host-session=x")
-			h.ServeHTTP(httptest.NewRecorder(), req)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if p := decodeProblem(t, rec); p.Code != gen.Internal || p.Detail != nil || strings.Contains(rec.Body.String(), tt.cause) {
+				t.Errorf("unsafe failure: %s", rec.Body)
+			}
+			if strings.Count(logs.String(), tt.cause) != 1 {
+				t.Errorf("want one cause: %s", logs)
+			}
 
 			checkOutcome(t, logs, metrics, tt.level, tt.status, tt.cause)
+		})
+	}
+}
+
+func TestTerminalValidation(t *testing.T) {
+	t.Parallel()
+	store, err := runnerhub.OpenStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	terminal := runnerhub.NewHandlers(runnerhub.HandlerOptions{Store: store}).ServeTerminal()
+	h, _, _ := newTestHandler(t, func(o *httpserver.Options) {
+		o.Routes = []httpserver.Route{{Pattern: "GET /v1/runs/{run_id}/terminal", Handler: terminal}}
+	})
+	const valid = "0190a000-0000-7000-8000-000000000000/terminal"
+	for _, tt := range []struct{ path, field string }{{"bad/terminal", "run_id"}, {valid + "?offset=bad", "offset"}, {valid + "?offset=-1", "offset"}} {
+		t.Run(tt.path, func(t *testing.T) {
+			rec := do(h, http.MethodGet, "/v1/runs/"+tt.path, nil, map[string]string{"Cookie": "__Host-session=x"})
+			t.Logf("%d %s", rec.Code, rec.Body)
+			p := decodeProblem(t, rec)
+			if rec.Code != http.StatusBadRequest || p.Code != gen.ValidationFailed ||
+				p.Errors == nil || len(*p.Errors) != 1 || (*p.Errors)[0].Field != tt.field || (*p.Errors)[0].Code != gen.InvalidFormat {
+				t.Errorf("want invalid_format for %s", tt.field)
+			}
 		})
 	}
 }

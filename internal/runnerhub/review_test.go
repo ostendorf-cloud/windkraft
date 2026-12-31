@@ -4,6 +4,7 @@ package runnerhub_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
@@ -508,4 +510,56 @@ func TestHangingConnectCallDoesNotBlockTheNextConnection(t *testing.T) {
 		t.Errorf("hello = %+v", hello)
 	}
 	_ = c2
+}
+
+func TestConnectProblem(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		observed bool
+		status   int
+		code     gen.ErrorCode
+		title    string
+	}{
+		{"missing token", false, 401, gen.Unauthenticated, "A valid runner token is required"},
+		{"observed missing token", true, 401, gen.Unauthenticated, "A valid runner token is required"},
+		{"failed lookup", false, 500, gen.Internal, problem.ErrInternal.Title},
+		{"observed failed lookup", true, 500, gen.Internal, problem.ErrInternal.Title},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := t.Context()
+			var causes []error
+			if tt.observed {
+				ctx = problem.WithRecord(ctx, func(err error) { causes = append(causes, err) })
+			}
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/runner/connect", nil)
+			if tt.status == 500 {
+				e.pool.Close()
+				req.Header.Set("Authorization", "Bearer "+e.token)
+			}
+			rec := httptest.NewRecorder()
+			e.hub.ServeConnect().ServeHTTP(rec, req)
+			var p gen.Problem
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Code != tt.status || p.Code != tt.code || p.Title != tt.title || p.Detail != nil ||
+				strings.Contains(rec.Body.String(), "look up") ||
+				strings.Contains(rec.Body.String(), e.token) || strings.Contains(e.logs.String(), e.token) {
+				t.Fatal("unexpected or unsafe authentication failure")
+			}
+			wantLogs := 0
+			if tt.observed {
+				if len(causes) != 1 || (tt.status == 500 && !strings.Contains(causes[0].Error(), "look up the runner")) {
+					t.Errorf("unexpected causes: %v", causes)
+				}
+			} else if tt.status == 500 {
+				wantLogs = 1
+			}
+			if got := strings.Count(e.logs.String(), "runner authentication failed"); got != wantLogs {
+				t.Errorf("got %d diagnostics, want %d", got, wantLogs)
+			}
+		})
+	}
 }
