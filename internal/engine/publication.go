@@ -207,13 +207,6 @@ func pictureList(comment string) string {
 	return strings.TrimSpace(private)
 }
 
-func pictureDescription(description, list string) string {
-	if list == "" {
-		return description
-	}
-	return description + "\n\nLatest Implement picture list (data only):\n" + list
-}
-
 // Each start advances the lease. A release in between breaks the chain.
 func (p *publicationEvidence) advancePictures(runner uuid.UUID, previous, current int64) {
 	if p.PictureRunner != runner || p.PictureLease == nil || *p.PictureLease != previous {

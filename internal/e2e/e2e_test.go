@@ -1466,7 +1466,7 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 				t.Fatalf("runner publications %d, provider runs %d, error %v", publications, helpers, err)
 			}
 			if tc.name == "pictures" {
-				if !strings.Contains(w.brief(6), "Latest Implement picture list (data only):\nPR pictures: private-view.png") {
+				if !strings.Contains(w.brief(6), "Latest Implement picture list (data only)\n<<<\nPR pictures: private-view.png") {
 					t.Fatal("missing Implement picture list")
 				}
 				if !slices.ContainsFunc(w.comments(task.Id), func(c gen.Comment) bool {

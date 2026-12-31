@@ -158,12 +158,28 @@ func TestPictureListSurvivesReviewHistory(t *testing.T) {
 		list += fmt.Sprintf("\nview-%d.png before abc after def demo", i)
 	}
 	p := publicationEvidence{PictureList: pictureList(strings.Repeat("checks\n", 1000) + list + "\nPR public: {}")}
-	in := brief.Input{StepKey: "open_pr", Description: pictureDescription("Approved views", p.PictureList)}
+	in := brief.Input{StepKey: "open_pr", Description: "Approved views", PictureList: p.PictureList}
 	for range 200 {
 		in.Comments = append(in.Comments, brief.Comment{Kind: "result", StepKey: "review", Body: strings.Repeat("review", 500)})
 	}
 	out, err := brief.Render(in)
 	if err != nil || len(out.Text) > brief.ServerBytes || !strings.Contains(out.Text, "Approved views") || !strings.Contains(out.Text, list) || strings.Contains(out.Text, "PR public:") {
 		t.Fatalf("missing capture context (%d bytes): %v", len(out.Text), err)
+	}
+}
+
+func TestLongPictureContext(t *testing.T) {
+	t.Parallel()
+	plan := strings.Repeat("Plan ", 3000) + "Approved before and after views"
+	details := "Before abc, after def\nbefore.png and after.png\nUse demo list"
+	for name, marker := range map[string]string{"marked": "PR pictures:\n", "legacy": ""} {
+		t.Run(name, func(t *testing.T) {
+			comment := marker + strings.Repeat("checks\n", 2400) + details + "\nPR public: {}"
+			in := brief.Input{StepKey: "open_pr", Description: plan, PictureList: pictureList(comment), Instruction: strings.Repeat("capture ", 200)}
+			out, err := brief.Render(in)
+			if err != nil || len(out.Text) > brief.ServerBytes || !strings.Contains(out.Text, plan) || !strings.Contains(out.Text, details) {
+				t.Fatalf("picture context missing or too long (%d bytes): %v", len(out.Text), err)
+			}
+		})
 	}
 }
