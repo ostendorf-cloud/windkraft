@@ -473,3 +473,12 @@ func (p Plugin) Matches(id string) bool {
 	name, _, _ := strings.Cut(id, "@")
 	return p.ID == id || p.ID == name
 }
+
+// Verify compares only active installations, using each program's native IDs.
+func Verify(ctx context.Context, run checks.Exec, program, binary, dir string, required []string) (loaded []Plugin, missing []string, err error) {
+	loaded, err = Inventory(ctx, run, program, binary, dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return loaded, Missing(required, loaded), nil
+}
