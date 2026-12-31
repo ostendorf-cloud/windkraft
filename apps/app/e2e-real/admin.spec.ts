@@ -2,6 +2,7 @@
 
 import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
+import type { components } from '@windkraft/api-client'
 import { chooseFromMenu, createProject, createTask, expect, test, unique } from './fixtures'
 
 // The server answers 400 (a field error) and 409 on purpose. The browser logs them.
@@ -830,6 +831,50 @@ test.describe('renaming an account', () => {
 })
 
 test.describe('removing an account', () => {
+  test('a retained budget prevents reuse in the create dialog', async ({ page }) => {
+    const account = unique('retired')
+    await page.goto('/en-US')
+    const budgets = await call(page, 'GET', '/budgets')
+    expect(budgets.status).toBe(200)
+    const previous = (budgets.body as components['schemas']['Budget'][]).map(
+      ({ account, monthly_usd, daily_usd }) => ({ account, monthly_usd, daily_usd }),
+    )
+    const created = await call(page, 'POST', '/provider-accounts', {
+      name: account,
+      family: 'anthropic',
+      billing: 'api',
+      reserve_percent: 0,
+      public_projects: false,
+    })
+    expect(created.status).toBe(201)
+    try {
+      expect((await call(page, 'PUT', '/budgets', [...previous, { account, monthly_usd: 10 }])).status).toBe(
+        200,
+      )
+      expect((await call(page, 'DELETE', `/provider-accounts/${account}`)).status).toBe(204)
+      await page.goto('/en-US/providers')
+      await page
+        .getByTestId('provider-claude')
+        .getByRole('button', { name: /Add account/ })
+        .click()
+      const dialog = page.getByRole('dialog')
+      const name = dialog.getByLabel('Account name')
+      await name.fill(account)
+      await dialog.getByRole('button', { name: 'Add account' }).click()
+      await expect(dialog).toContainText('Earlier records still use this name. Choose another one.')
+      await expect(name).toHaveValue(account)
+      await expect(page.getByTestId(`provider-account-${account}`)).toHaveCount(0)
+    } finally {
+      expect((await call(page, 'PUT', '/budgets', previous)).status).toBe(200)
+      const accounts = await call(page, 'GET', '/provider-accounts')
+      expect(accounts.status).toBe(200)
+      if (accounts.body.items.some((item: { name: string }) => item.name === account)) {
+        await call(page, 'DELETE', `/provider-accounts/${account}`)
+        throw new Error('The removed account still exists')
+      }
+    }
+  })
+
   test('a workflow that names the account is named in the refusal', async ({ page }) => {
     const account = unique('named')
     const workflow = unique('flow')
