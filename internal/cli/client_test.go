@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
 
 // Closing the idle connections of a shared transport can break a request of
@@ -78,5 +80,28 @@ func TestNewClientRecordsConcurrentRequests(t *testing.T) {
 	wg.Wait()
 	if got := len(seen()); got != 20 {
 		t.Errorf("recorded %d requests, want 20", got)
+	}
+}
+
+func TestAccountNameErrorDetail(t *testing.T) {
+	t.Parallel()
+	detail := "Choose another one."
+	for _, tc := range []struct {
+		name   string
+		code   gen.FieldErrorCode
+		detail *string
+		want   string
+	}{
+		{"history", gen.NameInHistory, &detail, "name_in_history. Choose another one."},
+		{"missing", gen.NameInHistory, nil, "name_in_history"},
+		{"empty", gen.NameInHistory, new(string), "name_in_history"},
+		{"duplicate", gen.NotUnique, &detail, "not_unique"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &ProblemError{Status: 400, Code: gen.ValidationFailed, Title: "Invalid", Fields: []gen.FieldError{{Field: "name", Code: tc.code, Detail: tc.detail}}}
+			if got, want := p.Error(), "the server answered 400 validation_failed: Invalid; name: "+tc.want; got != want {
+				t.Fatalf("got %q, want %q", got, want)
+			}
+		})
 	}
 }

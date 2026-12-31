@@ -83,11 +83,21 @@ func (e *ProblemError) Error() string {
 	if e.Detail != "" {
 		b.WriteString(". " + e.Detail)
 	}
-	for _, f := range e.Fields {
-		fmt.Fprintf(&b, "; %s: %s", f.Field, f.Code)
-	}
+	b.WriteString(e.FieldErrors())
 	if e.Status == http.StatusUnauthorized {
 		b.WriteString(". The token is not valid, expired or revoked")
+	}
+	return b.String()
+}
+
+// FieldErrors formats the validation errors for the command line and MCP.
+func (e *ProblemError) FieldErrors() string {
+	var b strings.Builder
+	for _, f := range e.Fields {
+		fmt.Fprintf(&b, "; %s: %s", f.Field, f.Code)
+		if f.Code == gen.NameInHistory && f.Detail != nil && *f.Detail != "" {
+			b.WriteString(". " + *f.Detail)
+		}
 	}
 	return b.String()
 }
