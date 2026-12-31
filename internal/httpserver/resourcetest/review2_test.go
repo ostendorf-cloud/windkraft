@@ -3,6 +3,7 @@
 package resourcetest
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -373,29 +374,66 @@ func TestACreatedTaskLocksTheProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A change of the project that must not interleave with the new task.
-	if _, err := tx.Exec(t.Context(), "SELECT id FROM projects WHERE id = $1 FOR UPDATE", project.Id); err != nil {
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	// A foreign key can take KEY SHARE here. Only the explicit SHARE must wait.
+	if _, err := tx.Exec(t.Context(), "SELECT id FROM projects WHERE id = $1 FOR NO KEY UPDATE", project.Id); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
+	holder := tx.Conn().PgConn().PID()
+	ctx := t.Context()
+	done := make(chan error, 1)
 	go func() {
 		defer close(done)
 		result := `{"outcome":"no_questions","comment":"x","new_tasks":[{"title":"More"}]}`
 		zero := 0
-		_ = e.run(engine.RunFinished{ExitCode: &zero, Result: &result}, start.RunID)
+		done <- e.svc.Reports().RunFinished(ctx, start.RunID, engine.RunFinished{Lease: start.Lease, ExitCode: &zero, Result: &result})
 	}()
-	select {
-	case <-done:
-		t.Error("the result created a task while the project was locked")
-	case <-time.After(500 * time.Millisecond):
+	t.Cleanup(func() {
+		if err := <-done; err != nil {
+			t.Logf("report at cleanup: %v", err)
+		}
+	})
+
+	wait, stop := context.WithTimeout(ctx, 10*time.Second)
+	defer stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		var blocked bool
+		err := e.pool.QueryRow(wait, `SELECT EXISTS (
+			SELECT 1 FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'
+			AND query LIKE '-- name: GetProjectForShareTask %'
+			AND $1 = ANY(pg_blocking_pids(pid))
+			)`, holder).Scan(&blocked)
+		if err != nil {
+			t.Fatalf("waiting for GetProjectForShareTask blocked by %d: %v", holder, err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("report ended before GetProjectForShareTask waited on %d: %v", holder, err)
+		case <-ticker.C:
+		case <-wait.Done():
+			t.Fatalf("no GetProjectForShareTask wait on %d: %v", holder, wait.Err())
+		}
 	}
-	if err := tx.Commit(t.Context()); err != nil {
+	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
 	case <-time.After(10 * time.Second):
-		t.Fatal("the result did not go on after the lock ended")
+		t.Fatalf("report stalled after GetProjectForShareTask was unblocked by %d", holder)
+	}
+	children := e.search("More", "").Items
+	if len(children) != 1 || children[0].Title != "More" || children[0].ProjectId != project.Id {
+		t.Fatalf("want More in project %s, got %+v", project.Id, children)
 	}
 }
 

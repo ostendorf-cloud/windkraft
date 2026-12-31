@@ -164,11 +164,19 @@ func TestNotificationsFollowTheTransitions(t *testing.T) {
 						return len(e.notifications())
 					},
 					func() int {
-						e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "hi"})
+						decode[gen.Comment](e.t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "hi"}), http.StatusCreated)
 						return len(e.notifications())
 					},
 					func() int {
-						e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/respond", map[string]any{"outcome": "approve"})
+						pending := e.getTask(task.Id).PendingRequest
+						if pending == nil || pending.Kind != gen.Approval {
+							e.t.Fatalf("want pending approval, got %+v", pending)
+						}
+						body := map[string]any{"outcome": "approve", "request_id": pending.Id}
+						moved := decode[gen.Task](e.t, e.do(http.MethodPost, respondPath(task), body), http.StatusOK)
+						if moved.StepKey == nil || *moved.StepKey != "ready" || moved.PendingRequest != nil {
+							e.t.Fatalf("want ready without a pending request, got step %v, request %+v", moved.StepKey, moved.PendingRequest)
+						}
 						return len(e.notifications())
 					},
 				}
@@ -186,7 +194,7 @@ func TestNotificationsFollowTheTransitions(t *testing.T) {
 						return len(e.notifications())
 					},
 					func() int {
-						e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/retry", nil)
+						decode[gen.Task](e.t, e.do(http.MethodPost, "/tasks/"+task.Id.String()+"/retry", nil), http.StatusOK)
 						return len(e.notifications())
 					},
 				}

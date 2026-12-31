@@ -14,6 +14,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 )
@@ -284,6 +285,7 @@ func (h *fakeHub) SyncAccounts(context.Context, uuid.UUID) {
 
 // schedEnv is a server with a fake hub and a clock.
 type schedEnv struct {
+	nextStart int
 	*env
 	hub   *fakeHub
 	clock *clock
@@ -328,11 +330,12 @@ func (e *schedEnv) tick() {
 	e.startedFrames()
 }
 
-// startedFrames sends the started frame of every run the hub got, like a runner does.
+// Keep the full start history for lease lookups, but report each start only once.
 func (e *schedEnv) startedFrames() {
 	e.t.Helper()
 	e.hub.mu.Lock()
-	starts := slices.Clone(e.hub.starts)
+	starts := slices.Clone(e.hub.starts[e.nextStart:])
+	e.nextStart = len(e.hub.starts)
 	e.hub.mu.Unlock()
 	for _, s := range starts {
 		if err := e.svc.Reports().RunStarted(e.t.Context(), s.RunID, s.Lease); err != nil {
@@ -406,3 +409,40 @@ func (e *schedEnv) state(id uuid.UUID) (string, string) {
 }
 
 func has(list []int64, n int64) bool { return slices.Contains(list, n) }
+
+func TestStartedFramesReportsEachRunOnce(t *testing.T) {
+	t.Parallel()
+	e, project, _ := reportsEnv(t)
+	dispatch := func() uuid.UUID {
+		t.Helper()
+		task := e.started(project.Id)
+		if err := e.svc.Tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		return e.hub.startOf(t, task.Id).RunID
+	}
+	report := func(want ...uuid.UUID) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		stream := e.bus.Subscribe(ctx)
+		e.startedFrames()
+		var got []uuid.UUID
+		for {
+			select {
+			case event := <-stream:
+				if event.Kind == events.KindRun {
+					got = append(got, event.ID)
+				}
+			default:
+				if !slices.Equal(got, want) {
+					t.Fatalf("run events = %v, want %v", got, want)
+				}
+				return
+			}
+		}
+	}
+	report(dispatch())
+	report()
+	report(dispatch())
+}
