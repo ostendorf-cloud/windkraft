@@ -13,7 +13,7 @@ import (
 func ptr[T any](v T) *T { return &v }
 
 func validSetup() gen.HostSetup {
-	return gen.HostSetup{RunnerName: ptr("build"), AllowedRepositories: &[]string{"acme/shop"}}
+	return gen.HostSetup{Agents: &gen.HostSetupAgents{}, RunnerName: ptr("build"), AllowedRepositories: &[]string{"acme/shop"}}
 }
 
 func TestValidateSetupBounds(t *testing.T) {
@@ -71,7 +71,7 @@ func TestValidateSetupBounds(t *testing.T) {
 		})
 	}
 	// The old body and the smallest one are both accepted.
-	for _, body := range []gen.HostSetup{{}, validSetup()} {
+	for _, body := range []gen.HostSetup{{Agents: &gen.HostSetupAgents{}}, validSetup(), {AddAgent: new(gen.AddCodex)}} {
 		if f := hosts.ValidateSetup(&body); len(f) != 0 {
 			t.Errorf("a setup has errors: %+v", f)
 		}
@@ -80,5 +80,14 @@ func TestValidateSetupBounds(t *testing.T) {
 	good.Plugins = &[]gen.HostSetupPlugin{{Marketplace: "a/b", Ref: ptr("v1.2.0"), Plugin: "p@m"}, {Marketplace: "a/b", Ref: ptr(strings.Repeat("a", 40)), Plugin: "q@m"}, {Marketplace: "a/b", Plugin: "r@m"}}
 	if f := hosts.ValidateSetup(&good); len(f) != 0 {
 		t.Errorf("a good setup has errors: %+v", f)
+	}
+}
+
+func TestSetupRejectsMixedOrUnknownPrograms(t *testing.T) {
+	t.Parallel()
+	for _, s := range []gen.HostSetup{{}, {AddAgent: new(gen.AddCodex), Agents: &gen.HostSetupAgents{}}, {AddAgent: new(gen.AddClaude), RunnerName: new("r")}, {AddAgent: new(gen.HostSetupAddAgent("opencode"))}} {
+		if len(hosts.ValidateSetup(&s)) == 0 {
+			t.Error("accepted invalid setup")
+		}
 	}
 }

@@ -43,9 +43,10 @@ const (
 
 // serviceConn is the live connection of the service of one host.
 type serviceConn struct {
-	hostID  uuid.UUID
-	version string
-	ws      *websocket.Conn
+	hostID   uuid.UUID
+	version  string
+	addAgent bool
+	ws       *websocket.Conn
 	// ctx ends with the connection.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -194,6 +195,7 @@ func (h *Handlers) ServeHost(ctx context.Context, hostID uuid.UUID, tokenHash []
 		_ = ws.Close(websocket.StatusProtocolError, "the first frame must be the hello of a host")
 		return
 	}
+	c.addAgent = hello.AddAgent
 	c.version = strings.TrimPrefix(hello.Version, "v")
 
 	q := sqlcgen.New(h.pool)
@@ -447,6 +449,9 @@ func (h *Handlers) runOnService(ctx context.Context, op serviceOperation, save f
 		return false
 	}
 	op.frame.Type, op.frame.ID = hostwire.TypeHostOperation, uuid.New()
+	if op.frame.Setup != nil && op.frame.Setup.AddAgent != nil && !conn.addAgent {
+		return fail("Update the host service before adding a program.")
+	}
 	if err := conn.send(op.frame); err != nil {
 		return fail(err.Error())
 	}

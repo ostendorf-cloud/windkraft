@@ -85,7 +85,7 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 		t.Fatalf("UpdateRunnerLogin: %v", err)
 	}
 	no := false
-	setup := start(gen.HostOperationStart{Kind: gen.HostOperationKindSetup, Setup: &gen.HostSetup{Agents: gen.HostSetupAgents{Claude: &no}}})
+	setup := start(gen.HostOperationStart{Kind: gen.HostOperationKindSetup, Setup: &gen.HostSetup{Agents: &gen.HostSetupAgents{Claude: &no}}})
 	if setup.State != gen.HostOperationStateSucceeded {
 		t.Fatalf("setup = %+v", setup.Steps)
 	}

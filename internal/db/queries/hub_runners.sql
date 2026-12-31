@@ -4,7 +4,9 @@
 -- GetRunnerByTokenHash that reads the hash: the caller compares it again in
 -- constant time.
 -- name: GetRunnerAuth :one
-SELECT id, name, enabled, token_hash
+SELECT id, name, enabled, token_hash,
+    EXISTS (SELECT 1 FROM hosts h JOIN host_operations o ON o.host_id = h.id
+            WHERE h.runner_id = runners.id AND o.kind = 'setup' AND o.state = 'running') AS setting_up
 FROM runners
 WHERE token_hash = @token_hash AND deleted_at IS NULL;
 

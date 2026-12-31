@@ -33,7 +33,8 @@ const canaryToken = "wkr_CANARY_RUNNER_TOKEN_1f9"
 type capacity = ops.Capacity
 
 type fakeRegistrar struct {
-	calls int
+	programs []string
+	calls    int
 	// capacity is what the last registration asked for.
 	capacity []capacity
 	// gone makes the registrar report that the runner of the host was deleted.
@@ -119,6 +120,9 @@ func (r *fakeRegistrar) SetEnabled(_ context.Context, _ uuid.UUID, on bool) (boo
 
 // Connection is connected when the runner is enabled, unless the test keeps it away.
 func (r *fakeRegistrar) Connection(ctx context.Context, id uuid.UUID) (ops.RunnerConnection, error) {
+	if r.programs != nil {
+		return ops.RunnerConnection{RunnerID: id, ConnectionID: uuid.New(), Connected: true, AgentTypes: r.programs}, nil
+	}
 	on, err := r.Enabled(ctx, id)
 	if err != nil || !on || (r.away && (r.comes == nil || !r.comes())) {
 		return ops.RunnerConnection{}, err
@@ -223,7 +227,7 @@ func (r *rig) runOp(ctx context.Context, build func(ops.Target, uuid.UUID) ([]op
 func ptr[T any](v T) *T { return &v }
 
 func baseBody() gen.HostSetup {
-	return gen.HostSetup{RunnerName: ptr("Build Host 1"), AllowedRepositories: &[]string{"acme/shop"}}
+	return gen.HostSetup{Agents: &gen.HostSetupAgents{}, RunnerName: ptr("Build Host 1"), AllowedRepositories: &[]string{"acme/shop"}}
 }
 
 func step(steps []gen.HostStep, key string) gen.HostStep {
@@ -259,7 +263,7 @@ func notSaidAlreadyDone(t *testing.T, steps []gen.HostStep) {
 func TestSetupThenRepeatChangesNothing(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Codex: ptr(true), Antigravity: ptr(true)}
+	body.Agents = &gen.HostSetupAgents{Codex: ptr(true), Antigravity: ptr(true)}
 	steps, ok := r.run(body)
 	if !ok {
 		t.Fatalf("setup failed: %+v", failedStep(steps))
@@ -800,5 +804,24 @@ func TestLinksInTheHomeAreNeverFollowedAsRoot(t *testing.T) {
 	}
 	if len(r.fake.Symlinks) > 0 {
 		t.Errorf("links left in place: %v", r.fake.Symlinks)
+	}
+}
+
+func TestAddProgramDrainsAndVerifiesTheNewReport(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setup.SetDrain(time.Millisecond, time.Second, 0)
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatal(failedStep(steps))
+	}
+	r.reg.live, r.reg.liveAfter = 1, []int{0}
+	r.reg.programs = []string{"claude"}
+	form := gen.HostSetup{AddAgent: new(gen.AddCodex)}
+	if steps, ok := r.run(form); ok || !strings.Contains(failedStep(steps).Message, "did not report codex") || !r.reg.enabled || r.reg.live != 0 {
+		t.Fatalf("missing report: %+v", failedStep(steps))
+	}
+	r.reg.enabled = false
+	r.reg.programs = []string{"claude", "codex"}
+	if steps, ok := r.run(form); !ok || r.reg.enabled || r.reg.calls != 1 {
+		t.Fatalf("retry: %+v", failedStep(steps))
 	}
 }

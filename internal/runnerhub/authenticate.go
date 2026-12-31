@@ -27,6 +27,7 @@ type runnerIdentity struct {
 	ID        uuid.UUID
 	Name      string
 	Enabled   bool
+	SettingUp bool
 	TokenHash []byte
 	// Host says that the token is the one of the service of a host: ID is the one of the host.
 	Host bool
@@ -108,7 +109,7 @@ func (h *Hub) authenticate(ctx context.Context, r *http.Request) (runnerIdentity
 	if subtle.ConstantTimeCompare(row.TokenHash, hash) != 1 {
 		return fail()
 	}
-	return runnerIdentity{ID: row.ID, Name: row.Name, Enabled: row.Enabled, TokenHash: row.TokenHash}, nil
+	return runnerIdentity{ID: row.ID, Name: row.Name, Enabled: row.Enabled, SettingUp: row.SettingUp, TokenHash: row.TokenHash}, nil
 }
 
 // AuthenticateRunner is the hook the router calls before the connection. It

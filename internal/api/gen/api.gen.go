@@ -707,6 +707,27 @@ func (e HostOperationState) Valid() bool {
 	}
 }
 
+// Defines values for HostSetupAddAgent.
+const (
+	AddAntigravity HostSetupAddAgent = "antigravity"
+	AddClaude      HostSetupAddAgent = "claude"
+	AddCodex       HostSetupAddAgent = "codex"
+)
+
+// Valid indicates whether the value is a known member of the HostSetupAddAgent enum.
+func (e HostSetupAddAgent) Valid() bool {
+	switch e {
+	case AddAntigravity:
+		return true
+	case AddClaude:
+		return true
+	case AddCodex:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HostStepState.
 const (
 	HostStepStateFailed    HostStepState = "failed"
@@ -4797,7 +4818,10 @@ type Host struct {
 	RunnerId *openapi_types.UUID `json:"runner_id"`
 
 	// ServiceVersion The version of the service on the machine.
-	ServiceVersion *string   `json:"service_version"`
+	ServiceVersion *string `json:"service_version"`
+
+	// SetupSucceeded Windkraft has successfully set up this host.
+	SetupSucceeded *bool     `json:"setup_succeeded,omitempty"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
@@ -4866,14 +4890,20 @@ type HostOperationStart struct {
 // HostOperationState defines model for HostOperationState.
 type HostOperationState string
 
-// HostSetup What the setup of a host needs. The logins (`writeOnly`) go to the host on
+// HostSetup Send only `{"add_agent":"codex"}` to install or repair one program on a host already
+// set up here. This waits for active runs and restarts the linked runner. Other settings
+// and logins stay unchanged. Empty, mixed and unsupported choices are refused.
+// For full setup send `agents`, for example `{"agents":{"claude":false,"codex":true}}`. The logins (`writeOnly`) go to the host on
 // the standard input of a command. The server keeps none of the values of
 // this form. A git login field or `plugins` that the form does not send
 // comes from the stored login (`/runner-login`). A sent value wins for this
 // setup, and the next change of the stored login overwrites it.
 type HostSetup struct {
+	// AddAgent Install only this program. Send no other field.
+	AddAgent *HostSetupAddAgent `json:"add_agent,omitempty"`
+
 	// Agents The agent programs the setup installs. Each one is a choice, also none.
-	Agents HostSetupAgents `json:"agents"`
+	Agents *HostSetupAgents `json:"agents,omitempty"`
 
 	// AllowedRepositories The repositories the runner serves. Missing keeps the list that is on the host, an empty list removes it. A host without a list serves every repository.
 	AllowedRepositories *[]string `json:"allowed_repositories,omitempty"`
@@ -4911,6 +4941,9 @@ type HostSetup struct {
 	// SigningKey OpenSSH private key for git SSH signing.
 	SigningKey *string `json:"signing_key,omitempty"`
 }
+
+// HostSetupAddAgent Install only this program. Send no other field.
+type HostSetupAddAgent string
 
 // HostSetupAgents The agent programs the setup installs. Each one is a choice, also none.
 type HostSetupAgents struct {

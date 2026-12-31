@@ -143,6 +143,9 @@ func (st *state) userApply(ctx context.Context) error {
 func (st *state) repositories() []Repository {
 	var out []Repository
 	for _, r := range st.s.v.Repositories {
+		if st.body.AddAgent != nil && r.Name != claudeRepository {
+			continue
+		}
 		if r.Name != claudeRepository || claudeChosen(st.body.Agents) {
 			out = append(out, r)
 		}
@@ -228,6 +231,9 @@ var oldSources = []string{
 
 // presentOldSources are the oldSources the host still has.
 func (st *state) presentOldSources(ctx context.Context) ([]string, error) {
+	if st.body.AddAgent != nil {
+		return nil, nil
+	}
 	states, err := st.h.fileStates(ctx, oldSources...)
 	if err != nil {
 		return nil, err
@@ -339,9 +345,15 @@ type wanted struct{ name, version string }
 func (st *state) wantedPackages() []wanted {
 	var out []wanted
 	for _, p := range st.s.v.Packages {
+		if st.body.AddAgent != nil && p.Name != claudePackage {
+			continue
+		}
 		if p.Name != claudePackage || claudeChosen(st.body.Agents) {
 			out = append(out, wanted{p.Name, p.Version})
 		}
+	}
+	if st.body.AddAgent != nil {
+		return out
 	}
 	for _, n := range st.s.v.Distribution {
 		out = append(out, wanted{n, ""})

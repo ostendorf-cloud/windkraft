@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
@@ -54,7 +55,7 @@ const msgRunStillActive = "A run is still active on the runner. Pause the runner
 // written one.
 // The plugin snapshot is independent of delivery of an outdated Git login.
 func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin, plan *hostwire.PluginPlan) ([]ops.Step, error) {
-	st := &state{s: s, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
+	st := &state{body: gen.HostSetup{Agents: &gen.HostSetupAgents{}}, s: s, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
 	if login != nil || plan != nil {
 		var store ops.HostLogin
 		if login != nil {

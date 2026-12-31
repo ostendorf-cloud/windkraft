@@ -525,7 +525,7 @@ func (h host) smokeMessage(res ops.Result, err error, limit time.Duration, timed
 
 // PluginCheckStep inspects a linked runner without starting its service.
 func (s *Setup) PluginCheckStep(plan *hostwire.PluginPlan) ops.Step {
-	st := &state{s: s, plan: plan}
+	st := &state{body: gen.HostSetup{Agents: &gen.HostSetupAgents{}}, s: s, plan: plan}
 	st.sync.gitOnly = true
 	return st.step("runner-check", func(ctx context.Context) (bool, string, error) {
 		if err := st.pluginPrograms(ctx); err != nil {

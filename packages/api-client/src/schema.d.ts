@@ -8858,6 +8858,8 @@ export interface components {
             service_version?: string | null;
             /** Format: uuid */
             runner_id?: string | null;
+            /** @description Windkraft has successfully set up this host. */
+            setup_succeeded?: boolean;
             /** @description The platform of the runner of the host, as that runner reported it when it connected last. `null` without a runner, or when the runner did not say it. */
             platform?: components["schemas"]["RunnerPlatform"] | null;
             last_operation?: components["schemas"]["HostOperation"] | null;
@@ -8939,18 +8941,26 @@ export interface components {
             plugin: string;
         };
         /**
-         * @description What the setup of a host needs. The logins (`writeOnly`) go to the host on
+         * @description Send only `{"add_agent":"codex"}` to install or repair one program on a host already
+         *     set up here. This waits for active runs and restarts the linked runner. Other settings
+         *     and logins stay unchanged. Empty, mixed and unsupported choices are refused.
+         *     For full setup send `agents`, for example `{"agents":{"claude":false,"codex":true}}`. The logins (`writeOnly`) go to the host on
          *     the standard input of a command. The server keeps none of the values of
          *     this form. A git login field or `plugins` that the form does not send
          *     comes from the stored login (`/runner-login`). A sent value wins for this
          *     setup, and the next change of the stored login overwrites it.
          */
         HostSetup: {
+            /**
+             * @description Install only this program. Send no other field.
+             * @enum {string}
+             */
+            add_agent?: "claude" | "codex" | "antigravity";
             /** @description Without it the runner is named like the host. */
             runner_name?: string;
             /** @description The repositories the runner serves. Missing keeps the list that is on the host, an empty list removes it. A host without a list serves every repository. */
             allowed_repositories?: string[];
-            agents: components["schemas"]["HostSetupAgents"];
+            agents?: components["schemas"]["HostSetupAgents"];
             /** @description 1 when missing. */
             claude_slots?: number;
             /** @description 1 when missing. */

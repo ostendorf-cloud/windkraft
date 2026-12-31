@@ -164,7 +164,7 @@ func (h *Handlers) toHost(r sqlcgen.GetHostRow, last *gen.HostOperation) gen.Hos
 	out := gen.Host{
 		Id: r.ID, Name: r.Name, Connected: h.Connected(r.ID), ServiceVersion: r.ServiceVersion,
 		RunnerId: r.RunnerID, LastOperation: last, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		HasLogin: r.HasLogin, LoginState: gen.HostLoginState(r.LoginState), LastSeenAt: r.LastSeenAt,
+		SetupSucceeded: &r.SetupSucceeded, HasLogin: r.HasLogin, LoginState: gen.HostLoginState(r.LoginState), LastSeenAt: r.LastSeenAt,
 	}
 	if r.RunnerPlatform != nil {
 		out.Platform = new(gen.RunnerPlatform(*r.RunnerPlatform))
@@ -421,7 +421,11 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		id := u.ID
 		startedBy = &id
 	}
-	if kind == "update" || kind == "remove" {
+	adding := kind == gen.HostOperationKindSetup && form.AddAgent != nil
+	if adding && row.RunnerID == nil {
+		return none, problem.Conflict(msgNotSetUpHere)
+	}
+	if adding || kind == "update" || kind == "remove" {
 		if err := h.checkSetUpHere(ctx, q, hostID, kind == "remove"); err != nil {
 			return none, err
 		}
@@ -432,7 +436,7 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 	switch kind {
 	case gen.HostOperationKindSetup:
 		copied := *form
-		if copied.RunnerName == nil {
+		if !adding && copied.RunnerName == nil {
 			copied.RunnerName = &row.Name
 		}
 		body = &copied
@@ -444,7 +448,7 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 	}
 	frame := hostwire.HostOperation{Kind: string(kind), Setup: body}
 	managed := kind == gen.HostOperationKindUpdate || (kind == gen.HostOperationKindCheck && row.RunnerID != nil)
-	if kind == gen.HostOperationKindSetup || kind == gen.HostOperationKindLogins || managed {
+	if (kind == gen.HostOperationKindSetup && !adding) || kind == gen.HostOperationKindLogins || managed {
 		of, err := h.loginOf(ctx, row)
 		if err != nil {
 			return none, err

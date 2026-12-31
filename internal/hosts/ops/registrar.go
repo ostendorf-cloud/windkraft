@@ -40,7 +40,9 @@ type Registration struct {
 
 // RunnerConnection is what the server knows about the connection of a runner.
 type RunnerConnection struct {
-	Connected bool
+	RunnerID, ConnectionID uuid.UUID
+	AgentTypes             []string
+	Connected              bool
 	// NotReady is the reason a connected runner gives for taking no work, empty when it gives none.
 	NotReady string
 	// OutsideHours is set while a connected runner takes no work because of its hours.

@@ -64,7 +64,9 @@ func (q *Queries) ClearRunnersDisconnected(ctx context.Context) ([]ClearRunnersD
 
 const getRunnerAuth = `-- name: GetRunnerAuth :one
 
-SELECT id, name, enabled, token_hash
+SELECT id, name, enabled, token_hash,
+    EXISTS (SELECT 1 FROM hosts h JOIN host_operations o ON o.host_id = h.id
+            WHERE h.runner_id = runners.id AND o.kind = 'setup' AND o.state = 'running') AS setting_up
 FROM runners
 WHERE token_hash = $1 AND deleted_at IS NULL
 `
@@ -74,6 +76,7 @@ type GetRunnerAuthRow struct {
 	Name      string
 	Enabled   bool
 	TokenHash []byte
+	SettingUp bool
 }
 
 // SPDX-License-Identifier: Elastic-2.0
@@ -88,6 +91,7 @@ func (q *Queries) GetRunnerAuth(ctx context.Context, tokenHash []byte) (GetRunne
 		&i.Name,
 		&i.Enabled,
 		&i.TokenHash,
+		&i.SettingUp,
 	)
 	return i, err
 }

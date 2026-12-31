@@ -432,7 +432,7 @@ func (st *state) loginSteps() []ops.Step {
 // LoginSteps returns the steps that write the stored login to a host: root, a guard, then
 // the git login and the plugins of the list. They restart nothing and leave config.yaml as it is.
 func (s *Setup) LoginSteps(_ ops.Target, hostID uuid.UUID, login ops.HostLogin) ([]ops.Step, error) {
-	st := &state{s: s, hostID: hostID}
+	st := &state{body: gen.HostSetup{Agents: &gen.HostSetupAgents{}}, s: s, hostID: hostID}
 	st.sync.gitOnly = true
 	st.useStore(login)
 	// The system check is for a setup: a login needs only root.
@@ -483,7 +483,7 @@ const loginProbe = `for k in user.name user.email user.signingkey; do git config
 // LoginCheckStep returns the step of a check that looks whether the runner user has a git name, an
 // email, a signing key and a GitHub login. It never fails: a host without them can still be set up.
 func (s *Setup) LoginCheckStep(hostID uuid.UUID) ops.Step {
-	st := &state{s: s, hostID: hostID}
+	st := &state{body: gen.HostSetup{Agents: &gen.HostSetupAgents{}}, s: s, hostID: hostID}
 	return st.step("login", func(ctx context.Context) (bool, string, error) {
 		res, err := st.h.user(ctx, loginProbe)
 		if err != nil {

@@ -97,6 +97,9 @@ type state struct {
 // A login field and the plugins that the form does not send come from the store.
 func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login ops.HostLogin) ([]ops.Step, error) {
 	st := &state{s: s, body: body, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
+	if body.AddAgent != nil {
+		return st.addSteps(), nil
+	}
 	st.useStore(login)
 	steps := ops.CheckSteps()
 	if t.WSL {
@@ -140,7 +143,7 @@ func (s *Setup) Steps(t ops.Target, hostID uuid.UUID, body gen.HostSetup, login 
 }
 
 // claudeChosen reports whether Claude Code is chosen. A missing value means yes.
-func claudeChosen(a gen.HostSetupAgents) bool { return a.Claude == nil || *a.Claude }
+func claudeChosen(a *gen.HostSetupAgents) bool { return a == nil || a.Claude == nil || *a.Claude }
 
 // SignInCommands lists the command to sign in for each chosen agent.
 func SignInCommands(body gen.HostSetup) []gen.HostSignIn {

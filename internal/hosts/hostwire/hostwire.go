@@ -50,9 +50,10 @@ const CloseDeleted = 4005
 
 // HostHello is the first frame of the service.
 type HostHello struct {
-	Type    string `json:"type"`
-	Role    string `json:"role"`
-	Version string `json:"version"`
+	AddAgent bool   `json:"add_agent,omitempty"`
+	Type     string `json:"type"`
+	Role     string `json:"role"`
+	Version  string `json:"version"`
 }
 
 // HostOperation asks the service to run one operation. It is one of the fixed kinds: there is no

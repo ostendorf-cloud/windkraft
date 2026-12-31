@@ -147,9 +147,20 @@ func (r registrar) Connection(ctx context.Context, hostID uuid.UUID) (RunnerConn
 	if err != nil {
 		return RunnerConnection{}, fmt.Errorf("get host runner: %w", err)
 	}
-	if id == nil || r.h.hub == nil || !slices.ContainsFunc(r.h.hub.Connected(), func(c engine.ConnectedRunner) bool { return c.ID == *id }) {
+	if id == nil {
 		return RunnerConnection{}, nil
 	}
+	out := RunnerConnection{RunnerID: *id}
+	if r.h.hub == nil {
+		return out, nil
+	}
+	connected := r.h.hub.Connected()
+	i := slices.IndexFunc(connected, func(c engine.ConnectedRunner) bool { return c.ID == *id })
+	if i < 0 {
+		return out, nil
+	}
+	out.AgentTypes = connected[i].AgentTypes
+	out.ConnectionID = connected[i].ConnectionID
 	row, err := q.GetRunner(ctx, *id)
 	if db.IsNoRows(err) {
 		return RunnerConnection{}, nil
@@ -157,7 +168,8 @@ func (r registrar) Connection(ctx context.Context, hostID uuid.UUID) (RunnerConn
 	if err != nil {
 		return RunnerConnection{}, fmt.Errorf("get runner: %w", err)
 	}
-	out := RunnerConnection{Connected: true, OutsideHours: row.OutsideHoursUntil != nil}
+	out.Connected = true
+	out.OutsideHours = row.OutsideHoursUntil != nil
 	if row.NotReadyReason != nil {
 		out.NotReady = *row.NotReadyReason
 	}
