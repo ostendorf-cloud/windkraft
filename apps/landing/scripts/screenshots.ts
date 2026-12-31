@@ -158,7 +158,7 @@ const scenes: Record<View, Scene> = {
   runners: { path: 'runners', layout: 1.15, contentOnly: true, ready: shown('text=cluster-pod') },
   usage: {
     path: 'usage?range=7d',
-    layout: 1.25,
+    layout: 0.93,
     contentOnly: true,
     ready: shown('[data-testid="usage-model-row"]'),
     // At the cards, so the tokens, the models and the chart over time all fit.
@@ -166,7 +166,7 @@ const scenes: Record<View, Scene> = {
   },
   limits: {
     path: 'usage?range=7d',
-    layout: 1.15,
+    layout: 0.94,
     contentOnly: true,
     ready: shown('[data-testid="usage-week-forecasts"]'),
     from: '[data-testid="usage-week"]',
@@ -174,7 +174,7 @@ const scenes: Record<View, Scene> = {
   'hold-ups': {
     // Eight days in buckets of six hours: fewer and wider bars than a day in quarter hours.
     path: 'activity?view=hold-ups&range=custom&from=2026-12-12&to=2026-12-19',
-    layout: 0.93,
+    layout: 0.78,
     contentOnly: true,
     ready: shown('[data-testid="activity-reading-findings"]'),
     // Below the filters: the numbers of today, what holds the work up and the open tasks by state.
@@ -274,7 +274,11 @@ try {
           for (const scale of shotScales) {
             const webp = await sharp(picture)
               .resize({ width: shotWidth * scale })
-              .webp({ quality: 82, effort: 6, smartSubsample: true })
+              .webp({
+                quality: view === 'task' || view === 'runners' ? 82 : 67,
+                effort: 6,
+                smartSubsample: true,
+              })
               .toBuffer()
             const name = shotName(view, locale, theme, scale)
             await writeFile(join(outDir, name), webp)
