@@ -184,6 +184,7 @@
     "docs/02.guides/3.run-a-runner.md",
     "docs/de/02.guides/3.run-a-runner.md",
     "build/runner/Containerfile",
+    "charts/windkraft-runner/templates/deployment.yaml",
     "skills/**",
     ".claude-plugin/**"
   ],
@@ -536,6 +537,8 @@
     "packages/**"
   ],
   "web-test": [
+    "internal/hosts/setup/setup.go",
+    "api/openapi.yaml",
     "package.json",
     "pnpm-lock.yaml",
     "pnpm-workspace.yaml",
