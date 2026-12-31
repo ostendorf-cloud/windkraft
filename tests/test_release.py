@@ -14,7 +14,6 @@ import tempfile
 import unittest
 import zipfile
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
 from pathlib import Path
 from unittest import mock
 
@@ -27,7 +26,6 @@ import release  # noqa: E402
 
 DIGEST = "sha256:" + "a" * 64
 REVISION = "b" * 40
-NOW = datetime(2026, 12, 17, 12, 0, 0, tzinfo=UTC)
 REPO = "Owner/windkraft"
 
 
@@ -53,9 +51,6 @@ class Recorder:
         for prefix, output in self.fail.items():
             if line.startswith(prefix):
                 raise subprocess.CalledProcessError(1, command, output=output)
-        if "--metadata-file" in command:
-            path = command[command.index("--metadata-file") + 1]
-            Path(path).write_text(json.dumps({"containerimage.digest": DIGEST}))
         if command[0] == "go":
             Path(command[command.index("-o") + 1]).write_bytes(b"binary")
         for prefix, answer in self.answers.items():
@@ -114,10 +109,6 @@ class MainVersionTest(unittest.TestCase):
 
     def test_it_is_never_stable_and_never_a_release_version(self) -> None:
         self.assertFalse(release.is_stable(MAIN_VERSION))
-        self.assertEqual(
-            release.image_tags("ghcr.io/o/windkraft-api", MAIN_VERSION, False),
-            [f"ghcr.io/o/windkraft-api:{MAIN_VERSION}"],
-        )
 
     def test_bad_input_is_refused(self) -> None:
         for chart_version in ("", "0.7", "0.7.1-rc.1", "v0.7.1"):
@@ -258,17 +249,10 @@ class RegistryTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.registry_path("", "x")
 
-    def test_latest_only_for_a_stable_release(self) -> None:
-        ref = "ghcr.io/o/i"
-        self.assertEqual(release.image_tags(ref, "1.0.0", True), [f"{ref}:1.0.0", f"{ref}:latest"])
-        self.assertEqual(release.image_tags(ref, "1.0.0", False), [f"{ref}:1.0.0"])
-
 
 class BuildCommandTest(unittest.TestCase):
-    def test_publishing_builds_both_platforms_with_sbom_labels_and_tags(self) -> None:
-        command = release.build_command(
-            "api", "1.0.0", REVISION, "Owner", "now", "m.json", True, True
-        )
+    def test_local_build_keeps_both_platforms_labels_and_version(self) -> None:
+        command = release.build_command("api", "1.0.0", REVISION, "Owner", "now")
         joined = " ".join(command)
         self.assertIn("--platform linux/amd64,linux/arm64", joined)
         self.assertIn("--file build/api/Containerfile", joined)
@@ -276,9 +260,7 @@ class BuildCommandTest(unittest.TestCase):
         self.assertIn(f"--build-arg REVISION={REVISION}", joined)
         self.assertIn("--label org.opencontainers.image.created=now", joined)
         self.assertIn("--tag ghcr.io/owner/windkraft-api:1.0.0", joined)
-        self.assertIn("--tag ghcr.io/owner/windkraft-api:latest", joined)
-        self.assertIn("--sbom generator=docker/buildkit-syft-scanner:1.9.0@sha256:", joined)
-        self.assertIn("--push", command)
+        self.assertNotIn(":latest", joined)
         self.assertEqual(command[-1], ".")
 
     def test_every_image_has_a_containerfile(self) -> None:
@@ -287,41 +269,29 @@ class BuildCommandTest(unittest.TestCase):
             self.assertTrue((release.ROOT / "build" / name / "Containerfile").is_file(), name)
 
     def test_the_docs_image_builds_from_its_own_containerfile(self) -> None:
-        command = release.build_command(
-            "docs", "1.0.0", REVISION, "Owner", "now", "m.json", True, False
-        )
+        command = release.build_command("docs", "1.0.0", REVISION, "Owner", "now")
         joined = " ".join(command)
         self.assertIn("--file build/docs/Containerfile", joined)
         self.assertIn("--tag ghcr.io/owner/windkraft-docs:1.0.0", joined)
 
     def test_the_landing_image_builds_from_its_own_containerfile(self) -> None:
-        command = release.build_command(
-            "landing", "1.0.0", REVISION, "Owner", "now", "m.json", True, False
-        )
+        command = release.build_command("landing", "1.0.0", REVISION, "Owner", "now")
         joined = " ".join(command)
         self.assertIn("--file build/landing/Containerfile", joined)
         self.assertIn("--build-arg ACTIVITY_OWNER=Owner", joined)
         self.assertIn("--tag ghcr.io/owner/windkraft-landing:1.0.0", joined)
 
     def test_without_latest_the_version_is_the_only_tag(self) -> None:
-        command = release.build_command("app", "1.0.0", "abc", "o", "now", "m", True, False)
+        command = release.build_command("app", "1.0.0", "abc", "o", "now")
         self.assertNotIn("latest", " ".join(command))
 
     def test_without_publish_nothing_is_pushed(self) -> None:
-        command = release.build_command("app", "1.0.0", "abc", "o", "now", "", False, False)
+        command = release.build_command("app", "1.0.0", "abc", "o", "now")
         for flag in ("--push", "--sbom", "--metadata-file"):
             self.assertNotIn(flag, command)
 
 
 class DigestTest(unittest.TestCase):
-    def test_reads_the_build_metadata(self) -> None:
-        text = json.dumps({"containerimage.digest": DIGEST})
-        self.assertEqual(release.digest_from_metadata(text), DIGEST)
-
-    def test_refuses_metadata_without_a_digest(self) -> None:
-        with self.assertRaises(ValueError):
-            release.digest_from_metadata("{}")
-
     def test_reads_the_digest_from_helm(self) -> None:
         self.assertEqual(release.digest_from_output(f"Pushed: x\nDigest: {DIGEST}\n"), DIGEST)
         with self.assertRaises(ValueError):
@@ -406,8 +376,7 @@ class DeniedLookupTest(unittest.TestCase):
             },
             answers={"git tag": "v1.0.0\n"},
         )
-        release.release_image(run, "api", "1.0.0", "Owner", REPO, REVISION, True, NOW)
-        self.assertTrue(any(c[:3] == ["docker", "buildx", "build"] for c in run.commands))
+        self.assertIsNone(release.published_digest(run, "Owner", "windkraft-api", "1.0.0"))
 
 
 class SigningTest(unittest.TestCase):
@@ -440,67 +409,99 @@ class ReleaseImageTest(unittest.TestCase):
             run = Recorder({"docker buildx imagetools": output, "git tag": "v1.0.0\n"})
             with self.subTest(output=output):
                 with self.assertRaises(ValueError):
-                    release.release_image(run, "api", "1.0.0", "Owner", REPO, REVISION, True, NOW)
+                    release.published_digest(run, "Owner", "windkraft-api", "1.0.0")
                 self.assertEqual(len(run.commands), 1)
                 self.assertEqual(run.commands[0][:4], ["docker", "buildx", "imagetools", "inspect"])
 
-    def built_tags(self, version: str, tags: str) -> list[str]:
-        run = Recorder({"git tag": tags}, ABSENT)
-        release.release_image(run, "api", version, "Owner", REPO, REVISION, True, NOW)
-        build = next(c for c in run.commands if c[:3] == ["docker", "buildx", "build"])
-        return [build[i + 1].rpartition(":")[2] for i, part in enumerate(build) if part == "--tag"]
+    env = {
+        "REPO_OWNER": "Owner",
+        "GITHUB_REPOSITORY": REPO,
+        "BUILD_SHA": REVISION,
+        "RELEASE_TAG": "v1.0.0",
+    }
+    files = "\n".join(f"build/{name}/Containerfile" for name in release.IMAGES)
 
-    def test_an_older_release_gets_no_latest(self) -> None:
-        self.assertEqual(self.built_tags("0.9.0", "v0.10.0\nv0.9.0\n"), ["0.9.0"])
-
-    def test_the_highest_release_gets_latest(self) -> None:
-        self.assertEqual(self.built_tags("0.10.0", "v0.10.0\nv0.9.0\n"), ["0.10.0", "latest"])
-
-    def test_a_higher_pre_release_and_other_tags_do_not_count(self) -> None:
-        tags = "v0.10.0-rc.1\nv0.9.0\nvNext\nv1\n"
-        self.assertEqual(self.built_tags("0.9.0", tags), ["0.9.0", "latest"])
-
-    def test_a_pre_release_and_a_main_build_get_no_latest_without_a_lookup(self) -> None:
-        for version in ("1.0.0-rc.1", MAIN_VERSION):
-            with self.subTest(version=version):
-                run = Recorder(fail=ABSENT)
-                release.release_image(run, "api", version, "Owner", REPO, REVISION, True, NOW)
-                self.assertFalse(any(line.startswith("git tag") for line in run.lines()))
-                self.assertNotIn(":latest", " ".join(run.lines()))
-
-    def test_a_tag_list_without_the_own_tag_builds_nothing(self) -> None:
-        run = Recorder({"git tag": "v0.10.0\n"}, ABSENT)
-        with self.assertRaises(ValueError):
-            release.release_image(run, "api", "0.9.0", "Owner", REPO, REVISION, True, NOW)
-        self.assertFalse(any(c[:3] == ["docker", "buildx", "build"] for c in run.commands))
-
-    def test_publish_builds_and_signs_the_digest(self) -> None:
-        run = Recorder({"git tag": "v1.0.0\n"}, ABSENT)
-        release.release_image(run, "api", "1.0.0", "Owner", REPO, REVISION, True, NOW)
-        lines = run.lines()
-        build = next(c for c in run.commands if c[:3] == ["docker", "buildx", "build"])
-        self.assertIn("--push", build)
-        self.assertEqual(lines[-1], f"cosign sign --yes ghcr.io/owner/windkraft-api@{DIGEST}")
-
-    def test_an_image_that_exists_is_signed_not_built_again(self) -> None:
+    def test_pr_and_stage_inputs(self) -> None:
         run = Recorder(
-            {"docker buildx imagetools": DIGEST + "\n"}, {"cosign verify": "no signatures found"}
+            {"git ls-tree": self.files}, {"docker buildx": "ERROR: ghcr.io/o/i:1.0.0: not found"}
         )
-        release.release_image(run, "api", "1.0.0", "Owner", REPO, REVISION, True, NOW)
-        self.assertFalse(any(c[:3] == ["docker", "buildx", "build"] for c in run.commands))
-        self.assertEqual(run.lines()[-1], f"cosign sign --yes ghcr.io/owner/windkraft-api@{DIGEST}")
+        pr = release.image_outputs(run, {**self.env, "GITHUB_SHA": REVISION}, "pr-images")
+        self.assertEqual(len(json.loads(pr.split("=", 1)[1])), 5)
+        stage = {**self.env, "RELEASE_TAG": "", "BUILD_VERSION": MAIN_VERSION}
+        output = release.image_outputs(run, stage, "images")
+        images, tags = (json.loads(line.split("=", 1)[1]) for line in output.splitlines())
+        self.assertEqual(tags, [MAIN_VERSION])
+        self.assertEqual(
+            [x["name"] for x in images],
+            [f"ghcr.io/owner/windkraft-{n}" for n in ("api", "app", "runner")],
+        )
+        self.assertIn(REVISION, run.commands[0])
 
-    def test_an_image_that_is_signed_needs_nothing(self) -> None:
-        run = Recorder({"docker buildx imagetools": DIGEST + "\n"})
-        release.release_image(run, "api", "1.0.0", "Owner", REPO, REVISION, True, NOW)
-        self.assertFalse(any(c[0] == "cosign" and c[1] == "sign" for c in run.commands))
+    def test_backfill_verifies_legacy_and_builds_only_missing_files_at_tag(self) -> None:
+        files = "build/api/Containerfile\nbuild/landing/Containerfile"
+        run = Recorder(
+            {"git ls-tree": files, "docker buildx": DIGEST},
+            {
+                "docker buildx imagetools inspect ghcr.io/owner/windkraft-landing": ABSENT[
+                    "docker buildx imagetools"
+                ]
+            },
+        )
+        with mock.patch.object(release, "IMAGE_SIGNER", "native"):
+            run.fail[
+                "cosign verify --certificate-oidc-issuer "
+                + release.OIDC_ISSUER
+                + " --certificate-github-workflow-repository "
+                + REPO
+                + " --certificate-github-workflow-ref refs/heads/main --certificate-identity native"
+            ] = "wrong signer"
+            output = release.image_outputs(run, self.env, "images")
+        self.assertIn(release.signer_identity(REPO), run.commands[3])
+        self.assertEqual(
+            json.loads(output.splitlines()[0].split("=", 1)[1]),
+            [
+                {
+                    "name": "ghcr.io/owner/windkraft-landing",
+                    "file": "build/landing/Containerfile",
+                    "context": ".",
+                    "args": f"VERSION=1.0.0\nREVISION={REVISION}\nACTIVITY_OWNER=Owner",
+                }
+            ],
+        )
+        self.assertIn('tags=["1.0.0"]', output)
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.image_outputs(
+                Recorder(fail={"git ls-tree": "lookup failed"}), self.env, "images"
+            )
 
-    def test_without_publish_only_a_build_runs(self) -> None:
-        run = Recorder()
-        release.release_image(run, "app", "1.0.0", "Owner", REPO, REVISION, False, NOW)
-        self.assertEqual(len(run.commands), 1)
-        self.assertNotIn("--push", run.commands[0])
-        self.assertNotIn(":latest", " ".join(run.commands[0]))
+    def test_unsigned_or_unrelated_images_stop_without_signing(self) -> None:
+        for error in ("no signatures found", "unexpected identity"):
+            run = Recorder(
+                {"git ls-tree": self.files, "docker buildx": DIGEST}, {"cosign verify": error}
+            )
+            with self.assertRaises(subprocess.CalledProcessError):
+                release.image_outputs(run, self.env, "images")
+            self.assertEqual(
+                [cmd[1] for cmd in run.commands if cmd[0] == "cosign"], ["verify", "verify"]
+            )
+
+    def test_all_reused_and_promotion_rechecks_tags(self) -> None:
+        run = Recorder({"git ls-tree": self.files, "docker buildx": DIGEST, "git tag": "v1.0.0"})
+        self.assertTrue(release.image_outputs(run, self.env, "images").startswith("images=[]\n"))
+        self.assertIn(release.IMAGE_SIGNER, run.commands[2])
+        self.assertEqual(release.image_outputs(run, self.env, "promotions").count(DIGEST), 5)
+        run.answers["git tag"] = "v1.0.0\nv1.0.1"
+        self.assertEqual(release.image_outputs(run, self.env, "promotions"), "images=[]\n")
+        self.assertEqual(
+            release.image_outputs(run, {**self.env, "RELEASE_TAG": "v1.0.0-rc.1"}, "promotions"),
+            "images=[]\n",
+        )
+
+    def test_publish_option_is_rejected_even_inside_release(self) -> None:
+        with mock.patch.dict(
+            os.environ, {"GITHUB_ACTIONS": "true", "GITHUB_WORKFLOW": "release"}, clear=True
+        ):
+            self.assertEqual(release.main(["release.py", "--publish", "image", "api"]), 1)
 
 
 class ArchiveTest(unittest.TestCase):
@@ -910,17 +911,71 @@ SCRIPTS_STEP = "name: Take the release scripts from the commit of the run"
 
 class ReleaseWorkflowTest(unittest.TestCase):
     def test_the_scripts_of_the_run_come_right_after_the_checkout(self) -> None:
-        for job in ("images", "publish"):
-            with self.subTest(job=job):
-                steps = job_steps(job)
-                self.assertIn("actions/checkout@", steps[0])
-                self.assertIn(SCRIPTS_STEP, steps[1])
-                self.assertTrue(any("task release:" in step for step in steps[2:]))
+        steps = job_steps("publish")
+        self.assertIn("actions/checkout@", steps[0])
+        self.assertIn(SCRIPTS_STEP, steps[1])
+        self.assertTrue(any("task release:" in step for step in steps[2:]))
 
     def test_the_images_job_has_every_tag(self) -> None:
-        checkout = job_steps("images")[0]
+        checkout = job_steps("image-plan")[0]
         self.assertIn("fetch-depth: 0", checkout)
         self.assertIn("fetch-tags: true", checkout)
+
+    def test_native_workflow_contracts(self) -> None:
+        root = ROOT / ".github/workflows"
+        text = (root / "release.yaml").read_text()
+        check = (root / "check.yaml").read_text()
+
+        def job(name: str, workflow: str = text) -> str:
+            return re.split(r"^  [^ ]", workflow.split(f"\n  {name}:\n", 1)[1], flags=re.M)[0]
+
+        build = job("images")
+        promote = job("promote")
+        pr = job("native-images", check)
+        for block, suffix, extra in (
+            (build, "", ["packages: write", "id-token: write"]),
+            (pr, "-build", []),
+            (promote, "-promote", ["packages: write"]),
+        ):
+            self.assertIn(
+                f"ostendorf-cloud/workflows/.github/workflows/common-image{suffix}.yaml@"
+                "276a8791650b0023834d02d721ac3f2cc8f06e9b # v0.3.0",
+                block,
+            )
+            self.assertEqual(
+                [
+                    line.strip()
+                    for line in block.split("permissions:\n")[1].split("    uses:")[0].splitlines()
+                ],
+                ["contents: read", *extra],
+            )
+            self.assertNotIn("secrets", block)
+        self.assertIn("ref: ${{ github.sha }}", pr)
+        self.assertIn("needs.pr-images.result == 'success'", pr)
+        self.assertIn("ref: ${{ needs.image-plan.outputs.revision }}", build)
+        self.assertIn("publish: true", build)
+        self.assertIn("latest: false", build)
+        self.assertIn("needs.image-plan.outputs.images != '[]'", build)
+        self.assertNotIn("setup-qemu", text)
+        self.assertNotIn("run_attempt", build)
+        self.assertIn(
+            "needs.main-build.outputs.revision || needs.preflight.outputs.revision",
+            job("image-plan"),
+        )
+        self.assertIn("needs.image-plan.outputs.tags", build)
+        self.assertIn(release.IMAGE_SIGNER.removeprefix("https://github.com/"), build)
+        self.assertNotIn("ref:", job_steps("image-plan")[0])
+        for name in ("chart", "publish"):
+            self.assertIn(
+                "needs.image-plan.result == 'success' &&\n"
+                "      (needs.images.result == 'success' ||\n"
+                "      (needs.images.result == 'skipped' && "
+                "needs.image-plan.outputs.images == '[]'))",
+                job(name),
+            )
+        self.assertIn("needs.publish.result == 'success'", job("promotion-plan"))
+        self.assertIn("fetch-depth: 0", job("promotion-plan"))
+        self.assertIn("digest: ${{ matrix.digest }}", promote)
 
     def test_the_formulas_are_written_only_for_the_highest_release(self) -> None:
         steps = job_steps("homebrew")
@@ -939,9 +994,8 @@ class ReleaseWorkflowTest(unittest.TestCase):
             self.assertIn("if: steps.highest.outputs.highest == 'true'", step)
 
     def test_the_step_takes_the_scripts_and_leaves_head_on_the_tag(self) -> None:
-        for job in ("images", "publish"):
-            with self.subTest(job=job), tempfile.TemporaryDirectory() as tmp:
-                self.check_scripts_step(job, Path(tmp))
+        with tempfile.TemporaryDirectory() as tmp:
+            self.check_scripts_step("publish", Path(tmp))
 
     def check_scripts_step(self, job: str, root: Path) -> None:
         step = next((s for s in job_steps(job) if SCRIPTS_STEP in s), "")
@@ -1068,10 +1122,32 @@ class VerifyTagTest(unittest.TestCase):
             release.verify_tag(run, "v1.0.0", True)
         self.assertEqual(run.lines(), ["git merge-base --is-ancestor refs/tags/v1.0.0 origin/main"])
 
-    def test_a_manual_run_needs_a_release_for_the_tag(self) -> None:
-        run = Recorder({"gh release list": "v0.9.0\nv1.0.0\n", "git show": self.CHART})
+    def test_preflight_pins_the_validated_tag_commit(self) -> None:
+        run = Recorder({"git show": self.CHART, "git rev-parse": REVISION})
+        env = {"RELEASE_TAG": "v1.0.0", "GITHUB_ACTIONS": "true", "GITHUB_WORKFLOW": "release"}
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(release, "subprocess_runner", run),
+            mock.patch.object(release, "write_outputs") as outputs,
+        ):
+            self.assertEqual(release.main(["release.py", "verify"]), 0)
+            outputs.assert_called_once_with(os.environ, f"revision={REVISION}\n")
+        self.assertEqual(run.commands[-1], ["git", "rev-parse", "refs/tags/v1.0.0^{commit}"])
+
+    def test_a_manual_run_needs_a_public_release_for_the_tag(self) -> None:
+        run = Recorder(
+            {
+                "gh release view": json.dumps({"tagName": "v1.0.0", "isDraft": False}),
+                "git show": self.CHART,
+            }
+        )
         release.verify_tag(run, "v1.0.0", True)
-        run = Recorder({"gh release list": "v0.9.0\n", "git show": self.CHART})
+        run = Recorder(
+            {
+                "gh release view": json.dumps({"tagName": "v1.0.0", "isDraft": True}),
+                "git show": self.CHART,
+            }
+        )
         with self.assertRaises(ValueError):
             release.verify_tag(run, "v1.0.0", True)
 
@@ -1342,6 +1418,15 @@ class CleanupMainTest(unittest.TestCase):
         self.clean(run, True)
         ids = {int(d.rsplit("/", 1)[1]) for d in run.deleted()}
         self.assertNotIn(9001, ids)
+
+    def test_preview_keeps_shared_platform_attestation_and_signature_manifests(self) -> None:
+        run = self.registry(list(range(1, 7)))
+        run.indexes[digest_of(600)].extend([digest_of(110), digest_of(111)])
+        run.indexes[digest_of(601)].append(digest_of(120))
+        preview = self.clean(run, False)
+        self.assertEqual(len(preview), 2)
+        self.assertTrue(all("would delete" in line for line in preview))
+        self.assertEqual(run.deleted(), [])
 
     def test_a_child_that_a_version_that_stays_lists_too_is_kept(self) -> None:
         run = self.registry(list(range(1, 8)))

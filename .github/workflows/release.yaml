@@ -6,13 +6,10 @@
 # windkraft and the charts. Only when all of them
 # are there does it make the release public. Nobody runs a release by hand.
 #
-# A manual run with a tag repeats the publish for that existing tag, for example after a failure.
-# It works only on the default branch, and the tag must be on the default branch and have a
-# release. A repeat completes what is missing: an image or a chart that is in the registry is only
-# signed if it has no signature, and an asset that is on the release is not uploaded again. A
-# version in the registry is never overwritten. A repeat of an older tag leaves the Homebrew
-# formulas, the image tag `latest` and the mark "Latest" of GitHub where they are: all three belong
-# to the highest stable release.
+# For a draft, use Re-run failed jobs on the original run while both platform artifacts
+# exist. After expiry cut a new patch. Manual tagged runs only backfill public releases.
+# Existing images need a trusted signature. Only the highest stable public release can
+# advance latest, GitHub Latest and the Homebrew formulas.
 #
 # A manual run without a tag is a main build: it builds and signs the images api, app and runner, the charts and
 # the runner archives from the head of main, under the version X.Y.(Z+1)-main.<run>.g<commit>, and
@@ -37,7 +34,7 @@ on:
     inputs:
       tag:
         description: >-
-          The existing release tag to publish, for example v1.2.3. Empty builds the head of main
+          The public release tag to backfill, for example v1.2.3. Empty builds the head of main
           as a main build: nothing is released.
         required: false
         default: ""
@@ -139,6 +136,8 @@ jobs:
   # was started on the default branch. The release job is skipped on a manual run, so the
   # condition does not wait for it.
   preflight:
+    outputs:
+      revision: ${{ steps.verify.outputs.revision }}
     needs: release
     if: >-
       !cancelled() &&
@@ -161,17 +160,17 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: python task
-      - run: task release:verify
+      - id: verify
+        run: task release:verify
 
-  # Only a manual run with a tag: the tag must have a release. A draft release is listed only to a
-  # token with push access, so this job has contents: write. It writes nothing.
+  # A fresh dispatch cannot resume an unsigned draft index.
   release-exists:
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
+      contents: read
     env:
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
@@ -190,54 +189,62 @@ jobs:
   # The jobs images, runner and chart run on the release path (preflight and release-exists) or on
   # the path of a main build (main-build). Only one of the two paths runs. A main build builds the
   # commit that main-build fixed, with the version it made, and only the images api, app and runner.
-  images:
+  image-plan:
     needs: [release, main-build, preflight, release-exists]
     if: >-
-      !cancelled() && github.event_name != 'pull_request' &&
+      !cancelled() && github.ref_protected && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       ((needs.preflight.result == 'success' &&
-      (needs.release-exists.result == 'success' || needs.release-exists.result == 'skipped')) ||
+      (needs.release-exists.result == 'success' || (github.event_name == 'push' && needs.release-exists.result == 'skipped'))) ||
       needs.main-build.result == 'success')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 10
     permissions:
       contents: read
-      packages: write
-      id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ${{ fromJSON(needs.main-build.result == 'success' && '["api", "app", "runner"]' || '["api", "app", "docs", "landing", "runner"]') }}
+      packages: read
+    outputs:
+      images: ${{ steps.plan.outputs.images }}
+      tags: ${{ steps.plan.outputs.tags }}
+      revision: ${{ env.BUILD_SHA }}
     env:
+      BUILD_SHA: ${{ needs.main-build.outputs.revision || needs.preflight.outputs.revision }}
       RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
       BUILD_VERSION: ${{ needs.main-build.outputs.version }}
       REPO_OWNER: ${{ github.repository_owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.main-build.outputs.revision || format('refs/tags/{0}', env.RELEASE_TAG) }}
-          # The tags decide about latest.
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
-      # An older tag carries older scripts, which move latest back. HEAD stays on the tag.
-      - name: Take the release scripts from the commit of the run
-        run: git checkout "$GITHUB_SHA" -- Taskfile.yaml scripts/release.py scripts/upgrade_notes.py
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: python task cosign gh
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # The token asks the GitHub API whether the package exists, for a registry answer of denied.
-      # A repeat for an older tag has no Containerfile for an image that came later.
-      - run: task release:image IMAGE=${{ matrix.image }} PUBLISH=true
-        if: hashFiles(format('build/{0}/Containerfile', matrix.image)) != ''
+          password: ${{ github.token }}
+      - id: plan
+        run: task release:images
         env:
           GH_TOKEN: ${{ github.token }}
+
+  images:
+    needs: image-plan
+    if: >-
+      !cancelled() && needs.image-plan.result == 'success' && needs.image-plan.outputs.images != '[]'
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b # v0.3.0
+    with:
+      images: ${{ needs.image-plan.outputs.images }}
+      ref: ${{ needs.image-plan.outputs.revision }}
+      tags: ${{ needs.image-plan.outputs.tags }}
+      publish: true
+      latest: false
 
   # A main build has no release to attach the archives to: they are a workflow artifact that
   # expires after 14 days, with their checksums and signature bundles.
@@ -314,9 +321,11 @@ jobs:
 
   chart:
     # A chart comes after the images it points at.
-    needs: [release, main-build, images]
+    needs: [release, main-build, image-plan, images]
     if: >-
-      !cancelled() && github.event_name != 'pull_request' && needs.images.result == 'success'
+      !cancelled() && github.event_name != 'pull_request' && needs.image-plan.result == 'success' &&
+      (needs.images.result == 'success' ||
+      (needs.images.result == 'skipped' && needs.image-plan.outputs.images == '[]'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -393,10 +402,12 @@ jobs:
 
   # The release becomes public only when the images, the binaries and the chart are there.
   publish:
-    needs: [release, images, runner, cli, chart]
+    needs: [release, image-plan, images, runner, cli, chart]
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
-      needs.images.result == 'success' &&
+      needs.image-plan.result == 'success' &&
+      (needs.images.result == 'success' ||
+      (needs.images.result == 'skipped' && needs.image-plan.outputs.images == '[]')) &&
       needs.runner.result == 'success' &&
       needs.cli.result == 'success' &&
       needs.chart.result == 'success'
@@ -423,6 +434,61 @@ jobs:
       - run: task release:publish
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # Resolve each signed index separately. A batch has no single digest output.
+  promotion-plan:
+    needs: [release, publish, image-plan]
+    if: >-
+      !cancelled() && needs.publish.result == 'success' &&
+      !contains(inputs.tag || needs.release.outputs.tag, '-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      images: ${{ steps.plan.outputs.images }}
+    env:
+      BUILD_SHA: ${{ needs.image-plan.outputs.revision }}
+      RELEASE_TAG: ${{ inputs.tag || needs.release.outputs.tag }}
+      REPO_OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task cosign gh
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: plan
+        run: task release:promotions
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  promote:
+    needs: [release, promotion-plan]
+    if: >-
+      !cancelled() && needs.promotion-plan.result == 'success' &&
+      needs.promotion-plan.outputs.images != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.promotion-plan.outputs.images) }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image-promote.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b # v0.3.0
+    with:
+      image: ${{ matrix.name }}
+      tag: ${{ inputs.tag || needs.release.outputs.tag }}
+      digest: ${{ matrix.digest }}
 
   # The formulas of the runner and of the command line tool windkraft in the Homebrew tap. It runs
   # only after the release is public,

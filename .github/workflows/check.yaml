@@ -657,6 +657,37 @@ jobs:
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: task check:license-spdx
 
+  pr-images:
+    needs: affected
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'image-build')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      images: ${{ steps.plan.outputs.images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: python task
+      - id: plan
+        run: task release:pr-images
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+
+  native-images:
+    needs: pr-images
+    if: ${{ !cancelled() && needs.pr-images.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ostendorf-cloud/workflows/.github/workflows/common-image-build.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b # v0.3.0
+    with:
+      images: ${{ needs.pr-images.outputs.images }}
+      ref: ${{ github.sha }}
+
   image-build:
     needs: affected
     if: ${{ !cancelled() && (needs.affected.result != 'success' || contains(fromJSON(needs.affected.outputs.checks), 'image-build')) }}

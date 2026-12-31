@@ -515,7 +515,7 @@ tasks:
       - python scripts/release.py verify
 
   release:verify-release:
-    desc: The same as release:verify, and the tag must have a GitHub release, draft or not. For a manual run, with a token that has push access.
+    desc: The same as release:verify, and the tag must have a public GitHub release.
     cmds:
       - python scripts/release.py verify-release
 
@@ -531,8 +531,23 @@ tasks:
     cmds:
       - python scripts/release.py {{if eq .PUBLISH "true"}}--publish {{end}}cleanup-main
 
+  release:images:
+    desc: List missing images at BUILD_SHA and verify existing versions.
+    cmds:
+      - python scripts/release.py images
+
+  release:pr-images:
+    desc: List images at the pull request commit for native builds.
+    cmds:
+      - python scripts/release.py pr-images
+
+  release:promotions:
+    desc: Find signed image digests for latest after publication.
+    cmds:
+      - python scripts/release.py promotions
+
   release:image:
-    desc: Build one release image for amd64 and arm64. With PUBLISH=true push it with its SBOM and sign it, with `latest` only for the highest stable tag. Needs RELEASE_TAG, or BUILD_VERSION for a main build, and REPO_OWNER.
+    desc: Build one image locally for amd64 and arm64. Publishing is disabled. Set REPO_OWNER and RELEASE_TAG or BUILD_VERSION.
     vars:
       IMAGE: '{{.IMAGE | default "api"}}'
       PUBLISH: '{{.PUBLISH | default "false"}}'
