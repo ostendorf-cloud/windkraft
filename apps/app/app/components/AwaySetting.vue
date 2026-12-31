@@ -45,8 +45,8 @@ function end() {
       <UiFieldLabel for="away-until">{{ t('settings.notifications.away.until') }}</UiFieldLabel>
       <UiInput
         id="away-until"
-        class="max-w-64 sm:justify-self-end"
         v-model="value"
+        class="max-w-64 sm:justify-self-end"
         type="datetime-local"
         :aria-invalid="!!error"
         @update:model-value="editing = true"

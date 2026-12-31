@@ -135,16 +135,19 @@ for (const address of urls) {
         expect(result.ok()).toBe(true)
       }
       let url = address
-      if (address.endsWith('/compare')) {
+      if (address.endsWith('/compare') || address.endsWith('/edit')) {
         await page.goto(routes['workflows/[id]/index.vue'])
         await page.getByRole('button', { name: 'Customize' }).click()
         await expect(page.getByRole('heading', { name: 'Edit Default (own)', level: 1 })).toBeVisible()
-        const step = page.getByRole('group', { name: 'Step 3: Implement' })
-        await step.getByRole('button', { expanded: false }).click()
-        await step.getByLabel('Instruction').fill('Build it with tests.')
-        await page.getByRole('button', { name: 'Save workflow' }).click()
-        await expect(page.getByText('Saved as revision 2')).toBeVisible()
-        url = new URL(page.url()).pathname.replace(/edit$/, 'compare')
+        url = new URL(page.url()).pathname
+        if (address.endsWith('/compare')) {
+          const step = page.getByRole('group', { name: 'Step 3: Implement' })
+          await step.getByRole('button', { expanded: false }).click()
+          await step.getByLabel('Instruction').fill('Build it with tests.')
+          await page.getByRole('button', { name: 'Save workflow' }).click()
+          await expect(page.getByText('Saved as revision 2')).toBeVisible()
+          url = url.replace(/edit$/, 'compare')
+        }
       }
       const seed = address.startsWith('/en-US/decisions')
         ? 'decisions'
