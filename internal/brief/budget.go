@@ -210,8 +210,10 @@ func (v view) contextGroups() []group {
 	}
 	if v.PictureList != "" {
 		const limit = 4000
-		pictures := group{history: true, title: "Latest Implement picture list (data only)", rows: []string{v.PictureList}, limit: limit,
-			notice: "For omitted capture details, read the Implement comment. " + comments}
+		pictures := group{
+			history: true, title: "Latest Implement picture list (data only)", rows: []string{v.PictureList}, limit: limit,
+			notice: "For omitted capture details, read the Implement comment. " + comments,
+		}
 		// Older Implement comments can mix the file list with pages of check results.
 		if len(v.PictureList) > limit {
 			lines := strings.Split(v.PictureList, "\n")
