@@ -8,6 +8,7 @@ import {
   newAccount,
   preselectAccount,
   programState,
+  programMissing,
   runnerMissing,
   verdict,
 } from '../app/utils/host-runner'
@@ -203,4 +204,14 @@ describe('budgets', () => {
     expect(budgetsWith([old], 'new', { daily: '', monthly: '' }).problem).toBe('none')
     expect(budgetsWith([old], 'new', { daily: '-1', monthly: '' }).problem).toBe('daily')
   })
+})
+
+it('distinguishes registration, an empty report and recovery even while offline', () => {
+  const status = capacity({}, { state: 'signed_in' }).sign_in
+  const registered = runner({ connected: false, version: null, agent_types: [] })
+  expect(programMissing(registered, 'codex', status)).toBe(false)
+  const reported = { ...registered, version: '1' }
+  expect(programMissing(reported, 'codex', status)).toBe(true)
+  expect(programMissing({ ...reported, agent_types: ['codex'] }, 'codex', status)).toBe(false)
+  expect(programMissing(undefined, 'codex', { ...status, reason: 'program_missing' })).toBe(true)
 })

@@ -336,3 +336,26 @@ test('the only account of a program, with a login of its own, is replaced by the
   await expect(onRunner('next')).toBeVisible()
   await expect(onRunner('left')).toHaveCount(0)
 })
+
+test('one click adds only the missing program on a managed host', async ({ page, request }) => {
+  await setUpHost(request, {
+    missing: true,
+    accounts: [{ name: 'primary', provider: 'codex' }],
+    capacity: [{ agent_type: 'codex', account: 'primary' }],
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  for (const path of ['runners', 'hosts', 'providers']) {
+    await page.goto('/en-US/' + path)
+    const install = page.getByRole('button', { name: 'Install Codex' })
+    await expect(install).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+  }
+  const calls: unknown[] = []
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith('/operations')) calls.push(req.postDataJSON())
+  })
+  await page.getByRole('button', { name: 'Install Codex' }).press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: 'Host operation in progress' })).toBeVisible()
+  expect(calls).toEqual([{ kind: 'setup', setup: { add_agent: 'codex' } }])
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})

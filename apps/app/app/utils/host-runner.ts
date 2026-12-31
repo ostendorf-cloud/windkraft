@@ -102,18 +102,29 @@ export interface ProgramState {
   signIn: 'confirmed' | 'checking' | 'unknown' | 'none'
 }
 
+export function programMissing(
+  runner: Runner | undefined,
+  agent: Capacity['agent_type'],
+  status: Capacity['sign_in'],
+): boolean {
+  if (status.reason === 'program_missing') return true
+  return (
+    !!runner?.agent_types &&
+    (runner.version != null || runner.agent_types.length > 0) &&
+    !runner.agent_types.includes(agent)
+  )
+}
+
 export function programState(runner: Runner, capacity: Capacity, accounts: readonly Account[]): ProgramState {
   const account = accounts.find((item) => item.name === capacity.account) ?? null
   const login = hasSignIn(capacity.agent_type)
   const checking = login && capacity.sign_in.checking
   const missing: ProgramMissing[] = []
-  // A runner that is not connected did not say what its host has.
-  if (runner.connected && runner.agent_types && !runner.agent_types.includes(capacity.agent_type))
-    missing.push('notFound')
+  if (programMissing(runner, capacity.agent_type, capacity.sign_in)) missing.push('notFound')
   if (capacity.slots === 0) missing.push('noSlots')
   if (!account) missing.push('noAccount')
   // While a check runs, the stored state is an old one.
-  if (login && !checking) {
+  if (login && !checking && !missing.includes('notFound')) {
     if (capacity.sign_in.state === 'signed_out') missing.push('signedOut')
     else if (account && kindMismatch(account.billing, capacity.sign_in)) missing.push('signInKind')
   }

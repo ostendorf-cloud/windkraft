@@ -105,6 +105,8 @@ test.describe('hosts', () => {
     await expect(section.getByTestId('host-runner-verdict')).toHaveText('Not ready')
     await expect(section).toContainText('The runner is not connected.')
     const block = section.getByTestId('host-program-antigravity')
+    // Registration alone says nothing about installed programs.
+    await expect(block.getByText('The last runner report', { exact: false })).toHaveCount(0)
     await block.getByLabel('Account name').fill(account)
     await block.getByLabel('Kind').selectOption('api')
     await block.getByLabel('Daily budget (USD)').fill('5')

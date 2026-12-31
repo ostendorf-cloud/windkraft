@@ -231,7 +231,7 @@ async function copy(text: string) {
             >
           </h4>
           <UiBadge
-            v-if="hasSignIn(program.capacity.agent_type)"
+            v-if="!program.missing.includes('notFound') && hasSignIn(program.capacity.agent_type)"
             :variant="signInVariant(signInBadge(program.capacity.sign_in))"
             data-testid="host-program-sign-in"
             >{{ t(badgeKey[signInBadge(program.capacity.sign_in)]) }}</UiBadge
@@ -246,7 +246,13 @@ async function copy(text: string) {
             }}
           </li>
         </ul>
-        <p v-if="runnerOutdated(program.capacity.sign_in)" data-testid="runner-outdated">
+        <MissingProgram
+          v-if="program.missing.includes('notFound')"
+          :runner="runner"
+          :agent="program.capacity.agent_type"
+        />
+        <p v-else-if="program.capacity.sign_in.state === 'signed_out'">{{ t('signIn.wait') }}</p>
+        <p v-else-if="runnerOutdated(program.capacity.sign_in)" data-testid="runner-outdated">
           {{ t('runner.signIn.outdated') }}
         </p>
         <p v-else-if="program.signIn === 'unknown'" class="text-muted-foreground">
@@ -267,7 +273,13 @@ async function copy(text: string) {
           :fixed="several(program.capacity.agent_type)"
         />
 
-        <template v-if="hasSignIn(program.capacity.agent_type) && !runnerOutdated(program.capacity.sign_in)">
+        <template
+          v-if="
+            !program.missing.includes('notFound') &&
+            hasSignIn(program.capacity.agent_type) &&
+            !runnerOutdated(program.capacity.sign_in)
+          "
+        >
           <p v-if="program.signIn === 'checking'" role="status">{{ t('host.runner.checking') }}</p>
           <template v-else>
             <div v-if="command(program)" class="flex min-w-0 flex-col gap-2">

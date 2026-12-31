@@ -24,6 +24,9 @@ const startFailure = ref<unknown>(null)
 // A refusal says why. Otherwise the usual cause is a runner that is away.
 const startFailureText = computed(() => {
   const error = startFailure.value
+  if (error instanceof ApiError && error.code === 'program_missing')
+    return t('signIn.installFirst', { agent: agentName.value })
+  if (error instanceof ApiError && error.code === 'validation_failed') return t('signIn.unsupported')
   const refused = error instanceof ApiError && (error.code === 'conflict' || error.code === 'invalid_state')
   return refused && error.problem?.detail ? failureText(error, t) : t('signIn.startFailed')
 })
@@ -147,6 +150,8 @@ const endText = computed(() => {
   const state = signIn.value?.state
   if (!state || state === 'starting' || state === 'waiting' || state === 'succeeded') return ''
   const reason = signIn.value?.reason
+  if (reason === 'program_missing') return t('signIn.installFirst', { agent: agentName.value })
+  if (reason === 'start_failed') return t('signIn.startFailed')
   if (state === 'failed' && reason === 'no_prompt')
     return t('signIn.end.noPrompt', { agent: agentName.value })
   if (state === 'failed' && reason === 'runner_disconnected') return t('signIn.end.disconnected')

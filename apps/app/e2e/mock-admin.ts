@@ -77,6 +77,8 @@ const page = <T>(items: T[]) => ({ items, next_cursor: null })
 
 /** The runner of the host vm-managed right after a setup, and the accounts there are. */
 export interface HostScenario {
+  missing?: boolean
+  platform?: Schemas['RunnerPlatform']
   accounts: {
     name: string
     provider: Schemas['AgentType']
@@ -197,9 +199,15 @@ export function createAdmin(seed: Seed) {
     checksOnAttach = true
     budgets = (scenario.budgets ?? []).map((account) => budgetOf(account, null, 50))
     const host = runners[0]!
-    host.agent_types = scenario.capacity.map((item) => item.agent_type)
+    host.agent_types = scenario.missing ? [] : scenario.capacity.map((item) => item.agent_type)
+    if (scenario.missing) host.version = '1.0.0'
+    if (scenario.platform) host.platform = scenario.platform
     const signInFor = (item: HostScenario['capacity'][number]): Schemas['RunnerSignIn'] =>
-      item.outdated ? { ...signInOf('unknown'), reason: 'runner_outdated' } : signInOf('signed_out')
+      scenario.missing
+        ? { ...signInOf('unknown'), reason: 'program_missing' }
+        : item.outdated
+          ? { ...signInOf('unknown'), reason: 'runner_outdated' }
+          : signInOf('signed_out')
     const commandFor = (item: HostScenario['capacity'][number]) =>
       commandOf(item.agent_type, item.further ? item.account : null)
     host.capacity = scenario.capacity.map((item) => ({
@@ -290,7 +298,14 @@ export function createAdmin(seed: Seed) {
     }
     return [
       { ...base, id: id(900), name: 'vm-new' },
-      { ...base, id: id(901), name: 'vm-managed', runner_id: seed.runner.id, platform: seed.runner.platform },
+      {
+        ...base,
+        id: id(901),
+        name: 'vm-managed',
+        setup_succeeded: true,
+        runner_id: seed.runner.id,
+        platform: seed.runner.platform,
+      },
     ]
   }
   let sources: Schemas['Source'][] = []
