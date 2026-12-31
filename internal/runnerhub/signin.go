@@ -280,7 +280,7 @@ func (h *Hub) endRunnerSignIns(runnerID uuid.UUID) {
 
 // onSignInStatus stores the sign-in state a runner reported. Entries that do not
 // pass validation are left out. The state of an agent type the runner left out is
-// reset to unknown.
+// reset to unknown unless Codex is waiting for a positive sign-in.
 func (c *conn) onSignInStatus(f *wire.SignInStatus) bool {
 	h := c.h
 	entries := f.Valid()

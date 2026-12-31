@@ -72,19 +72,22 @@ WHERE token_hash = @token_hash AND deleted_at IS NULL;
 -- The sign-in state a runner reported for one login of an agent type. Nothing else is stored of it.
 UPDATE runner_capacities
 SET sign_in_state = @state, sign_in_kind = @kind, sign_in_ends_at = @ends_at, sign_in_reason = @reason, sign_in_checked_at = @checked_at
-WHERE runner_id = @runner_id AND agent_type = @agent_type AND login = @login;
+WHERE runner_id = @runner_id AND agent_type = @agent_type AND login = @login
+  AND NOT (agent_type = 'codex' AND sign_in_state = 'signed_out' AND @state = 'unknown');
 
 -- name: ResetCapacitySignIn :exec
--- A runner that does not report keeps no old state.
+-- Only a positive sign-in clears a known Codex sign-out.
 UPDATE runner_capacities
 SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = NULL, sign_in_checked_at = NULL
-WHERE runner_id = @runner_id AND NOT ((agent_type || '/' || login) = ANY(@reported::text[]));
+WHERE runner_id = @runner_id AND NOT ((agent_type || '/' || login) = ANY(@reported::text[]))
+  AND NOT (agent_type = 'codex' AND sign_in_state = 'signed_out');
 
 -- name: MarkCapacitiesOutdated :execrows
 -- A runner that cannot use a further login says nothing about it: the state names why.
 UPDATE runner_capacities
 SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = 'runner_outdated', sign_in_checked_at = @checked_at
-WHERE runner_id = @runner_id AND login <> '' AND sign_in_reason IS DISTINCT FROM 'runner_outdated';
+WHERE runner_id = @runner_id AND login <> '' AND sign_in_reason IS DISTINCT FROM 'runner_outdated'
+  AND NOT (agent_type = 'codex' AND sign_in_state = 'signed_out');
 
 -- name: ListFurtherAccounts :many
 -- The accounts of a runner that have a login of their own.

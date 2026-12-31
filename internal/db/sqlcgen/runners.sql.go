@@ -694,6 +694,7 @@ const markCapacitiesOutdated = `-- name: MarkCapacitiesOutdated :execrows
 UPDATE runner_capacities
 SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = 'runner_outdated', sign_in_checked_at = $1
 WHERE runner_id = $2 AND login <> '' AND sign_in_reason IS DISTINCT FROM 'runner_outdated'
+  AND NOT (agent_type = 'codex' AND sign_in_state = 'signed_out')
 `
 
 type MarkCapacitiesOutdatedParams struct {
@@ -731,6 +732,7 @@ const resetCapacitySignIn = `-- name: ResetCapacitySignIn :exec
 UPDATE runner_capacities
 SET sign_in_state = 'unknown', sign_in_kind = NULL, sign_in_ends_at = NULL, sign_in_reason = NULL, sign_in_checked_at = NULL
 WHERE runner_id = $1 AND NOT ((agent_type || '/' || login) = ANY($2::text[]))
+  AND NOT (agent_type = 'codex' AND sign_in_state = 'signed_out')
 `
 
 type ResetCapacitySignInParams struct {
@@ -738,7 +740,7 @@ type ResetCapacitySignInParams struct {
 	Reported []string
 }
 
-// A runner that does not report keeps no old state.
+// Only a positive sign-in clears a known Codex sign-out.
 func (q *Queries) ResetCapacitySignIn(ctx context.Context, arg ResetCapacitySignInParams) error {
 	_, err := q.db.Exec(ctx, resetCapacitySignIn, arg.RunnerID, arg.Reported)
 	return err
@@ -761,6 +763,7 @@ const setCapacitySignIn = `-- name: SetCapacitySignIn :exec
 UPDATE runner_capacities
 SET sign_in_state = $1, sign_in_kind = $2, sign_in_ends_at = $3, sign_in_reason = $4, sign_in_checked_at = $5
 WHERE runner_id = $6 AND agent_type = $7 AND login = $8
+  AND NOT (agent_type = 'codex' AND sign_in_state = 'signed_out' AND $1 = 'unknown')
 `
 
 type SetCapacitySignInParams struct {

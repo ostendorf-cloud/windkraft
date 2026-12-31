@@ -92,6 +92,13 @@ func TestSignInStatusIsStoredAndPublished(t *testing.T) {
 		t.Fatalf("an unchanged report published an event: %d, before %d", got, after)
 	}
 
+	for _, entries := range [][]wire.SignInStatusEntry{nil, {{AgentType: gen.Codex, State: "unknown", Reason: "status_failed"}}} {
+		c.reportSignIn(e, entries...)
+		if state, _, _, _, _ := e.signInRow("codex"); state != "signed_out" {
+			t.Errorf("Codex after inconclusive report = %q", state)
+		}
+	}
+
 	// An agent type that a later report leaves out goes back to unknown.
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedIn, Kind: wire.KindAPIKey})
 	if state, _, _, _, checked := e.signInRow("claude"); state != "unknown" || checked != nil {
