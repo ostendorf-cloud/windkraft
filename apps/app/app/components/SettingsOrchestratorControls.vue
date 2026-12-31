@@ -1,0 +1,180 @@
+<!-- SPDX-License-Identifier: Elastic-2.0 -->
+<script setup lang="ts">
+// The token shows once and is gone when its dialog closes.
+const { t } = useI18n()
+const format = useFormat()
+const notify = useNotify()
+const localePath = useLocalePath()
+const mutations = useOrchestratorMutations()
+const orchestrator = useOrchestratorQuery()
+const status = useViewState(orchestrator, () => (orchestrator.data.value ? 1 : 0))
+const busy = defineModel<boolean>('busy', { required: true })
+const replacing = ref(false)
+const revoking = ref(false)
+const token = ref('')
+const tokenOpen = computed({
+  get: () => token.value !== '',
+  set: (value: boolean) => {
+    if (!value) token.value = ''
+  },
+})
+
+async function run(action: () => Promise<unknown>, done: string) {
+  busy.value = true
+  try {
+    await action()
+    notify.success(done)
+  } catch (error) {
+    notify.failure(error)
+  } finally {
+    busy.value = false
+  }
+}
+
+// The field follows the server until the person types in it.
+const minutes = ref('')
+const minutesError = ref<string>()
+const touched = ref(false)
+watch(
+  () => orchestrator.data.value?.no_reaction_minutes,
+  (value) => {
+    if (value !== undefined && !touched.value) minutes.value = String(value)
+  },
+  { immediate: true },
+)
+const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+  if (!touched.value) return
+  if (
+    !Number.isInteger(Number(minutes.value)) ||
+    Number(minutes.value) < 5 ||
+    Number(minutes.value) > 10080
+  ) {
+    minutesError.value = 'errors.field.out_of_range'
+    return
+  }
+  minutesError.value = undefined
+  busy.value = true
+  try {
+    await mutations.update.mutateAsync({ no_reaction_minutes: Number(minutes.value) })
+    if (!current()) return
+    touched.value = false
+    notify.success(t('orchestrator.settings.saved'))
+  } catch (error) {
+    if (!current()) return
+    minutesError.value = describeFailure(error).fields.no_reaction_minutes
+    notify.failure(error)
+  } finally {
+    busy.value = false
+  }
+})
+
+const createToken = () =>
+  run(async () => {
+    token.value = await mutations.createToken()
+  }, t('orchestrator.settings.token.created'))
+
+const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestrator.settings.token.revoked'))
+</script>
+
+<template>
+  <CustomSettingsCard :title="t('orchestrator.settings.controls')">
+    <ViewState
+      :status="status"
+      :error="orchestrator.error.value"
+      shape="form"
+      @retry="orchestrator.refetch()"
+    >
+      <div v-if="orchestrator.data.value" class="flex flex-col gap-6">
+        <form
+          novalidate
+          class="flex flex-col items-start gap-3"
+          @submit.prevent="commit"
+          @change="commitField"
+          @keydown.enter="commitField"
+        >
+          <TextField
+            v-model="minutes"
+            class="max-w-64"
+            type="number"
+            :min="5"
+            :max="10080"
+            :label="t('orchestrator.settings.noReaction')"
+            :hint="t('orchestrator.settings.noReactionHint')"
+            :error="minutesError"
+            @update:model-value="edit()"
+          />
+          <UiButton v-if="minutesError" type="submit" :disabled="busy">{{
+            t('states.error.retry')
+          }}</UiButton>
+        </form>
+
+        <SettingsOrchestratorRules />
+        <section class="flex flex-col gap-3" :aria-label="t('orchestrator.settings.token.title')">
+          <h3 class="text-sm font-semibold">{{ t('orchestrator.settings.token.title') }}</h3>
+          <p class="text-sm text-muted-foreground">{{ t('orchestrator.settings.token.text') }}</p>
+          <dl
+            v-if="orchestrator.data.value.token"
+            class="grid grid-cols-[auto_1fr] gap-x-3 text-sm text-muted-foreground"
+          >
+            <dt>{{ t('settings.tokens.created') }}</dt>
+            <dd class="min-w-0 wrap-anywhere">
+              {{ format.dateTime(orchestrator.data.value.token.created_at) }} ·
+              {{ orchestrator.data.value.token.created_by }}
+            </dd>
+            <dt>{{ t('settings.tokens.lastUsed') }}</dt>
+            <dd>
+              {{
+                orchestrator.data.value.token.last_used_at
+                  ? format.dateTime(orchestrator.data.value.token.last_used_at)
+                  : t('settings.tokens.neverUsed')
+              }}
+            </dd>
+          </dl>
+          <p v-else class="text-sm">{{ t('orchestrator.settings.token.none') }}</p>
+          <div class="flex flex-wrap gap-2">
+            <template v-if="orchestrator.data.value.token">
+              <UiButton variant="outline" :disabled="busy" @click="replacing = true">
+                {{ t('orchestrator.settings.token.replace') }}
+              </UiButton>
+              <UiButton variant="outline" :disabled="busy" @click="revoking = true">
+                {{ t('orchestrator.settings.token.revoke') }}
+              </UiButton>
+            </template>
+            <UiButton v-else :disabled="busy" @click="createToken">
+              {{ t('orchestrator.settings.token.create') }}
+            </UiButton>
+          </div>
+        </section>
+        <NuxtLink
+          :to="localePath('/orchestrator')"
+          class="text-sm text-primary underline underline-offset-4"
+          >{{ t('orchestrator.settings.log') }}</NuxtLink
+        >
+      </div>
+    </ViewState>
+    <TokenDialog
+      v-model:open="tokenOpen"
+      :token="token"
+      :title="t('orchestrator.settings.token.dialogTitle')"
+      :hint="t('orchestrator.settings.token.dialogHint')"
+    />
+    <ConfirmDialog
+      v-model:open="replacing"
+      :title="t('orchestrator.settings.token.replaceTitle')"
+      :description="t('orchestrator.settings.token.lost')"
+      :confirm-label="t('orchestrator.settings.token.replace')"
+      :cancel-label="t('dialog.cancel')"
+      :busy="busy"
+      @confirm="createToken"
+    />
+    <ConfirmDialog
+      v-model:open="revoking"
+      :title="t('orchestrator.settings.token.revokeTitle')"
+      :description="t('orchestrator.settings.token.lost')"
+      :confirm-label="t('orchestrator.settings.token.revoke')"
+      :cancel-label="t('dialog.cancel')"
+      :busy="busy"
+      @confirm="revoke"
+    />
+  </CustomSettingsCard>
+</template>

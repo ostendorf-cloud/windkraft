@@ -31,7 +31,7 @@ const tabs: TabCase[] = [
   {
     value: 'orchestrator',
     names: { 'en-US': 'Orchestrator', 'de-DE': 'Orchestrator' },
-    cards: ['Orchestrator', 'Authority'],
+    cards: ['Orchestrator', 'Authority', 'Response time, rules and token'],
   },
   {
     value: 'usage',

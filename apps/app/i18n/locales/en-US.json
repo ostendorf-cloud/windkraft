@@ -3038,6 +3038,7 @@
         "dialogTitle": "Token of the orchestrator",
         "dialogHint": "Copy the token now. It shows only once."
       },
+      "controls": "Response time, rules and token",
       "noReaction": "Minutes without a reaction",
       "noReactionHint": "Choose after how many minutes an item the orchestrator does nothing with comes to you. From 5 to 10080.",
       "limit": "Daily limit in USD",

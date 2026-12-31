@@ -3,7 +3,7 @@
 export const settingsInventory = {
   general: ['notifications'],
   work: ['scheduler', 'task-limits', 'suggestions', 'global-decisions', 'opinions'],
-  orchestrator: ['orchestrator', 'orchestrator-authority'],
+  orchestrator: ['orchestrator', 'orchestrator-authority', 'orchestrator-controls'],
   usage: ['budgets', 'usage-review', 'usage-reporters'],
   connections: ['runner-login', 'sources'],
 } as const

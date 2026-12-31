@@ -28,6 +28,7 @@ const cardLabels = computed(() => ({
   opinions: t('settings.opinions.title'),
   orchestrator: t('orchestrator.name'),
   'orchestrator-authority': t('orchestrator.settings.authority'),
+  'orchestrator-controls': t('orchestrator.settings.controls'),
   budgets: t('settings.budgets.title'),
   'usage-review': t('settings.usageReview.title'),
   'usage-reporters': t('settings.reporters.title'),
@@ -54,6 +55,9 @@ const cardLabels = computed(() => ({
     <template #opinions><SettingsOpinions /></template>
     <template #orchestrator><SettingsOrchestrator v-model:busy="orchestratorBusy" /></template>
     <template #orchestrator-authority><SettingsAuthority v-model:busy="orchestratorBusy" /></template>
+    <template #orchestrator-controls
+      ><SettingsOrchestratorControls v-model:busy="orchestratorBusy"
+    /></template>
     <template #budgets><SettingsBudgets /></template>
     <template #usage-review><SettingsUsageReview /></template>
     <template #usage-reporters><SettingsUsageReporters /></template>

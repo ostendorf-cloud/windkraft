@@ -8,7 +8,7 @@ it('keeps the published group and card addresses in order', () => {
   expect(Object.entries(settingsInventory)).toEqual([
     ['general', ['notifications']],
     ['work', ['scheduler', 'task-limits', 'suggestions', 'global-decisions', 'opinions']],
-    ['orchestrator', ['orchestrator', 'orchestrator-authority']],
+    ['orchestrator', ['orchestrator', 'orchestrator-authority', 'orchestrator-controls']],
     ['usage', ['budgets', 'usage-review', 'usage-reporters']],
     ['connections', ['runner-login', 'sources']],
   ])

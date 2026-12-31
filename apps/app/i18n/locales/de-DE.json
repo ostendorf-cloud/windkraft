@@ -3038,6 +3038,7 @@
         "dialogTitle": "Token des Orchestrators",
         "dialogHint": "Kopiere das Token jetzt. Es wird nur einmal angezeigt."
       },
+      "controls": "Reaktionszeit, Regeln und Token",
       "noReaction": "Minuten ohne Reaktion",
       "noReactionHint": "Wähle, nach wie vielen Minuten ein Eintrag zu dir kommt, wenn der Orchestrator nichts damit tut. Möglich sind 5 bis 10080.",
       "limit": "Tageslimit in USD",
