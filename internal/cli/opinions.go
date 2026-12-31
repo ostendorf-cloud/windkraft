@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strconv"
 
 	"github.com/google/uuid"
 
@@ -24,22 +23,14 @@ func opinionsPath(task uuid.UUID) string { return "/tasks/" + task.String() + "/
 // ListOpinionRounds returns the rounds of a task, newest first.
 func (c *Client) ListOpinionRounds(ctx context.Context, task uuid.UUID) ([]gen.OpinionRound, error) {
 	out := []gen.OpinionRound{}
-	cursor := ""
-	for {
-		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.OpinionRoundList
-		if err := c.do(ctx, http.MethodGet, opinionsPath(task), q, nil, &page); err != nil {
-			return nil, err
-		}
+	err := walkPages(ctx, c, opinionsPath(task), url.Values{}, allPages, func(page gen.OpinionRoundList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil {
-			return out, nil
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // AskModels starts a round on a task. Without models the server asks those of

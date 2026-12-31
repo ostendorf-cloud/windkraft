@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -18,25 +17,18 @@ import (
 // when asked for.
 func (c *Client) ListProjects(ctx context.Context, archived bool) ([]gen.Project, error) {
 	var out []gen.Project
-	cursor := ""
-	for {
-		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
-		if archived {
-			q.Set("archived", "true")
-		}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.ProjectList
-		if err := c.do(ctx, http.MethodGet, "/projects", q, nil, &page); err != nil {
-			return nil, err
-		}
-		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" {
-			return out, nil
-		}
-		cursor = *page.NextCursor
+	q := url.Values{}
+	if archived {
+		q.Set("archived", "true")
 	}
+	err := walkPages(ctx, c, "/projects", q, allPages, func(page gen.ProjectList) (int, *string) {
+		out = append(out, page.Items...)
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // FindProject returns the project a person names by ID or by name, among the
@@ -97,20 +89,12 @@ func (c *Client) FindAnyProject(ctx context.Context, ref string) (gen.Project, e
 // ListWorkflows returns all workflows, following the cursor.
 func (c *Client) ListWorkflows(ctx context.Context) ([]gen.Workflow, error) {
 	var out []gen.Workflow
-	cursor := ""
-	for {
-		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.WorkflowList
-		if err := c.do(ctx, http.MethodGet, "/workflows", q, nil, &page); err != nil {
-			return nil, err
-		}
+	err := walkPages(ctx, c, "/workflows", url.Values{}, allPages, func(page gen.WorkflowList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			return out, nil
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }

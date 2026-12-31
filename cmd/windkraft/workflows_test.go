@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -419,5 +420,33 @@ func TestWorkflowsSetLimits(t *testing.T) {
 	a := lastPut(t, w).Steps[0].Agent
 	if string(a.TaskLimitTokens) != "0" || string(a.RunStopTokens) != "null" || a.Run == nil || len(*a.Fallbacks) != 2 {
 		t.Fatalf("step %+v", a)
+	}
+}
+
+func TestWorkflowsListAfterEmptyPage(t *testing.T) {
+	t.Parallel()
+	f, srv := newFake(t)
+	var requests atomic.Int32
+	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/v1/workflows" || r.Method != http.MethodGet {
+			return false
+		}
+		cursor := "later"
+		page := gen.WorkflowList{NextCursor: &cursor}
+		switch n := requests.Add(1); {
+		case n == 1 && !r.URL.Query().Has("cursor"):
+		case n == 2 && r.URL.Query().Get("cursor") == cursor:
+			page = gen.WorkflowList{Items: []gen.Workflow{{Id: workflowID, Name: "Readable"}}}
+		default:
+			t.Errorf("unexpected request %d: %s", n, r.URL)
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(page)
+		return true
+	}
+	r := run(t, envFor(srv), "", "workflows", "list")
+	if r.code != 0 || strings.Count(r.out, "Readable") != 1 {
+		t.Fatalf("code %d: %q %q", r.code, r.out, r.errOut)
 	}
 }

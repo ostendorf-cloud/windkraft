@@ -32,8 +32,8 @@ type SessionFilter struct {
 	Running bool
 }
 
-func (f SessionFilter) query(limit int, cursor string) url.Values {
-	q := url.Values{"limit": {strconv.Itoa(limit)}}
+func (f SessionFilter) query() url.Values {
+	q := url.Values{}
 	if f.TaskID != nil {
 		q.Set("task_id", f.TaskID.String())
 	}
@@ -46,9 +46,6 @@ func (f SessionFilter) query(limit int, cursor string) url.Values {
 	if f.Running {
 		q.Set("running", "true")
 	}
-	if cursor != "" {
-		q.Set("cursor", cursor)
-	}
 	return q
 }
 
@@ -56,17 +53,15 @@ func (f SessionFilter) query(limit int, cursor string) url.Values {
 // active first.
 func (c *Client) ListSessions(ctx context.Context, f SessionFilter, limit int) ([]gen.Session, error) {
 	var out []gen.Session
-	cursor := ""
-	for len(out) < limit {
-		var page gen.SessionList
-		if err := c.do(ctx, http.MethodGet, "/sessions", f.query(min(limit-len(out), pageSize), cursor), nil, &page); err != nil {
-			return nil, err
-		}
+	if limit <= 0 {
+		return out, nil
+	}
+	err := walkPages(ctx, c, "/sessions", f.query(), limit, func(page gen.SessionList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			break
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(out) > limit {
 		out = out[:limit]
@@ -85,26 +80,25 @@ func (c *Client) GetSession(ctx context.Context, id uuid.UUID) (gen.Session, err
 // the client walks the sessions, most recently active first, until it finds
 // the run.
 func (c *Client) FindRun(ctx context.Context, id uuid.UUID) (gen.Session, gen.Run, error) {
-	cursor := ""
-	for {
-		var page gen.SessionList
-		if err := c.do(ctx, http.MethodGet, "/sessions", SessionFilter{}.query(pageSize, cursor), nil, &page); err != nil {
-			return gen.Session{}, gen.Run{}, err
-		}
+	var session gen.Session
+	var run gen.Run
+	var found bool
+	err := walkPages(ctx, c, "/sessions", url.Values{}, allPages, func(page gen.SessionList) (int, *string) {
 		for _, s := range page.Items {
 			for _, r := range s.Runs {
 				if r.Id == id {
-					return s, r, nil
+					session, run, found = s, r, true
+					return 0, nil
 				}
 			}
 		}
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			break
-		}
-		if *page.NextCursor == cursor {
-			return gen.Session{}, gen.Run{}, errSamePage
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return gen.Session{}, gen.Run{}, err
+	}
+	if found {
+		return session, run, nil
 	}
 	return gen.Session{}, gen.Run{}, fmt.Errorf("no run with the ID %s", id)
 }

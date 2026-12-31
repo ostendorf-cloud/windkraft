@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -115,23 +114,21 @@ type OrchestratorLogFilter struct {
 // ListOrchestratorLog returns at most limit entries of the log, newest first.
 func (c *Client) ListOrchestratorLog(ctx context.Context, f OrchestratorLogFilter, limit int) ([]gen.OrchestratorLogEntry, error) {
 	var out []gen.OrchestratorLogEntry
-	cursor := ""
-	for len(out) < limit {
-		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}}
-		for name, value := range map[string]string{"state": f.State, "key": f.Key, "cursor": cursor} {
-			if value != "" {
-				q.Set(name, value)
-			}
+	q := url.Values{}
+	for name, value := range map[string]string{"state": f.State, "key": f.Key} {
+		if value != "" {
+			q.Set(name, value)
 		}
-		var page gen.OrchestratorLogList
-		if err := c.do(ctx, http.MethodGet, "/orchestrator/log", q, nil, &page); err != nil {
-			return nil, err
-		}
+	}
+	if limit <= 0 {
+		return out, nil
+	}
+	err := walkPages(ctx, c, "/orchestrator/log", q, limit, func(page gen.OrchestratorLogList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			break
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

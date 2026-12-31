@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -30,22 +29,14 @@ func hostPath(id uuid.UUID) string { return "/hosts/" + id.String() }
 // ListHosts returns all hosts, following the cursor.
 func (c *Client) ListHosts(ctx context.Context) ([]gen.Host, error) {
 	var out []gen.Host
-	cursor := ""
-	for {
-		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.HostList
-		if err := c.do(ctx, http.MethodGet, "/hosts", q, nil, &page); err != nil {
-			return nil, err
-		}
+	err := walkPages(ctx, c, "/hosts", url.Values{}, allPages, func(page gen.HostList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			return out, nil
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // GetHost returns one host by its ID.
