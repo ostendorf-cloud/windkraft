@@ -240,6 +240,8 @@ describe('landing page instructions', () => {
 describe('production translation families', () => {
   it.each([
     ['source.kind', 'linear'],
+    ['activity.behind.reason', 'first_pass'],
+    ['settings.runnerLogin.keySource', 'keep'],
     ['incoming.state', 'ignored'],
     ['host.operation.state', 'failed'],
     ['chat.notes.stage', 'sort'],
@@ -265,6 +267,9 @@ describe('production translation families', () => {
     '<template>{{ $t(`new.status.${state}`) }}</template>',
     'const key = `new.status.${state}`; return te(key) ? t(key) : state',
     "label('new.status', state)",
+    "const family = 'new.status'; label(family, value)",
+    "export type LabelFamily = 'task.state' | 'new.status'",
+    'const key = `new.status.${code}`; return hasMessage(key) ? { key } : null',
     "const render = useEnumLabel(); render('new.status', state)",
   ])('rejects unknown translation prefixes in %s', (source) => {
     expect(findUnknownFamilies('View.vue', source)).toEqual([

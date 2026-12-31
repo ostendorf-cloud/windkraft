@@ -407,8 +407,16 @@ export const families: Family[] = [
   { prefix: 'activity.behind.metric', values: contract.statisticsMetrics },
   {
     prefix: 'activity.behind.reason',
-    values: contract.cancelReasons,
-    extra: ['open', 'not_recorded', 'another_round', 'done', 'first_pass', 'rejected', 'after_failure'],
+    values: [
+      ...contract.cancelReasons,
+      'open',
+      'not_recorded',
+      'another_round',
+      'done',
+      'first_pass',
+      'rejected',
+      'after_failure',
+    ],
   },
   { prefix: 'activity.kind', values: contract.taskActivityKinds },
   { prefix: 'activity.live.by', values: contract.runGroupings },
@@ -442,7 +450,7 @@ export const families: Family[] = [
   { prefix: 'runners.platform', values: contract.runnerPlatforms },
   { prefix: 'settings.notifications.webhook', values: contract.webhookDeliveryStatuses, mixed: true },
   { prefix: 'settings.runnerLogin.field', values: contract.runnerLoginFields },
-  { prefix: 'settings.runnerLogin.keySource', values: contract.hostKeySources, extra: ['keep'] },
+  { prefix: 'settings.runnerLogin.keySource', values: [...contract.hostKeySources, 'keep'] },
   { prefix: 'settings.tokens.hints', values: contract.apiTokenAccessModes },
   { prefix: 'settings.tokens.kinds', values: contract.apiTokenAccessModes },
   { prefix: 'usage.sessions', values: contract.usageSessions, extra: ['label'] },
@@ -717,9 +725,9 @@ const openFamilies = new Set([
 
 export function findUnknownFamilies(file: string, source: string): Finding[] {
   const prefixes = new Set<string>()
-  const translation = /\b(?:t|te|tm|rt|messageKey)\s*\(\s*(?:[^()\n]*[?:]\s*)?$/
+  const translation = /\b(?:t|te|tm|rt|messageKey|hasMessage)\s*\(\s*(?:[^()\n]*[?:]\s*)?$/
   const argumentsUsed = new Set(
-    [...source.matchAll(/\b(?:t|te|tm|rt|messageKey)\s*\(\s*(\w+)/g)].map((match) => match[1]),
+    [...source.matchAll(/\b(?:t|te|tm|rt|messageKey|hasMessage)\s*\(\s*(\w+)/g)].map((match) => match[1]),
   )
   // The error and reason helpers return a key to callers in other files.
   for (const builder of source.matchAll(
@@ -745,8 +753,17 @@ export function findUnknownFamilies(file: string, source: string): Finding[] {
   }
   const helpers = new Set(['label', 'enumLabel'])
   for (const match of source.matchAll(/\b(\w+)\s*=\s*useEnumLabel\(\)/g)) helpers.add(match[1]!)
-  for (const match of source.matchAll(/\b(\w+)\s*\(\s*(['"`])([\w.-]+)\2\s*,/g)) {
-    if (helpers.has(match[1]!)) prefixes.add(match[3]!)
+  // Mapped arguments can come from another file. Check every member of the helper's input type.
+  const union = /\btype\s+LabelFamily\s*=((?:\s*\|?\s*['"][\w.-]+['"])+)/.exec(source)
+  for (const member of union?.[1]?.matchAll(/['"]([\w.-]+)['"]/g) ?? []) prefixes.add(member[1]!)
+  const bindings = new Map<string, string>()
+  for (const match of source.matchAll(/\bconst\s+(\w+)(?:\s*:\s*LabelFamily)?\s*=\s*(['"`])([\w.-]+)\2/g)) {
+    bindings.set(match[1]!, match[3]!)
+  }
+  for (const match of source.matchAll(/\b(\w+)\s*\(\s*(?:(['"`])([\w.-]+)\2|(\w+))\s*,/g)) {
+    if (!helpers.has(match[1]!)) continue
+    const family = match[3] ?? bindings.get(match[4]!)
+    if (family) prefixes.add(family)
   }
   return [...prefixes]
     .filter((prefix) => !registered.has(prefix) && !openFamilies.has(prefix))
