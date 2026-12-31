@@ -6,9 +6,20 @@ import (
 	"context"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
+
+func (s *Server) addUsageTools(readOnly mcp.ToolAnnotations) {
+	add(s, "usage", usageDescription+" The summary attributes tokens through completion, including retries, and reports reading and weekly notices.", readOnly, s.usage)
+	add(s, "usage_series", usageSeriesDescription+" Summary filters apply only to attribution, reading and weekly notices.", readOnly, s.usageSeries)
+	add(s, "usage_external", usageExternalDescription, readOnly, s.usageExternal)
+	add(s, "task_usage", taskUsageDescription, readOnly, s.taskUsage)
+	add(s, "budgets", "List the budgets of the provider accounts in US dollars at list price, with what they spent today and this month. exceeded means that no new run starts on the runners of the account.", readOnly, s.budgets)
+	add(s, "scheduler", "Show the state of the scheduler. Unlike status it shows the paused switch, the slots per agent program, the pauses after a usage limit and the accounts stopped by their budget, next to the tasks that run and wait.", readOnly, s.scheduler)
+}
 
 // cacheDescription defines the numbers about the cache.
 const cacheDescription = "cache_share is cache read / (input + cache read + cache write), 0 to 1, without output, and absent without such tokens. " +
