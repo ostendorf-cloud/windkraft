@@ -183,7 +183,13 @@ func TestAgentHookScope(t *testing.T) {
 				g, _ = boxedRig(t)
 				mode = "hook_scope"
 			} else {
-				g = newRigAt(t, filepath.Join(shortDir(t), "run [a]*?"))
+				root := shortDir(t)
+				// On macOS the temporary directory commonly starts with /var, a symlink to /private/var.
+				link := filepath.Join(root, "r")
+				if err := os.Symlink(".", link); err != nil {
+					t.Fatal(err)
+				}
+				g = newRigAt(t, filepath.Join(link, "[a] *?"))
 			}
 			g.srv.mu.Lock()
 			g.srv.confirmAnswer = func(wire.Confirm) bool { return false }

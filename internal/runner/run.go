@@ -1499,9 +1499,12 @@ func (r *Runner) agentCommand(ctx context.Context, run *run, f *wire.Start, adap
 	if f.PublicationHelper {
 		env = without(env, []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR", "SSH_AUTH_SOCK"})
 	}
-	env = hookEnv(env, prep, f.RepositoryURL)
+	env, err := hookEnv(env, prep, f.RepositoryURL, box != nil)
+	if err != nil {
+		done()
+		return nil, nil, false, err
+	}
 	var cmd *boundary.Command
-	var err error
 	if box != nil {
 		if f.AgentType == gen.Codex {
 			env = withCodexHome(env, home)

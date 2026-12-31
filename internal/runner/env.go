@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -100,22 +101,36 @@ func (r *Runner) logWithheld(environ []string) {
 	}
 }
 
-func hookEnv(env []string, prep workspace.Prepared, repository string) []string {
+func hookEnv(env []string, prep workspace.Prepared, repository string, boxed bool) ([]string, error) {
 	if prep.HooksDir == "" {
-		return env
+		return env, nil
 	}
 	escape := strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`)
-	gitDir := escape.Replace(filepath.Join(prep.Worktree, ".git"))
 	config := filepath.Join(prep.HooksDir, "config")
-	conditions := []string{"gitdir:" + gitDir, "gitdir:" + gitDir + "/worktrees/*"}
-	// Git keeps relative components in a local clone's fetch URL, even
-	// when the agent later sets a separate push URL for the project.
+	worktrees := []string{prep.Worktree}
+	if !boxed {
+		// Git can use the physical working directory for both gitdir and local clone URLs.
+		resolved, err := filepath.EvalSymlinks(prep.Worktree)
+		if err != nil {
+			return nil, fmt.Errorf("resolve worktree for Git hooks: %w", err)
+		}
+		if resolved != prep.Worktree {
+			worktrees = append(worktrees, resolved)
+		}
+	}
+	var conditions []string
 	const remote = "hasconfig:remote.*.url:"
-	worktree := escape.Replace(prep.Worktree)
-	for _, root := range []string{worktree, worktree + "/**/.."} {
-		for _, suffix := range []string{"", "/", "/.", "/.git"} {
-			path := root + suffix
-			conditions = append(conditions, remote+path, remote+"file://"+path)
+	for _, dir := range worktrees {
+		gitDir := escape.Replace(filepath.Join(dir, ".git"))
+		conditions = append(conditions, "gitdir:"+gitDir, "gitdir:"+gitDir+"/worktrees/*")
+		// Git keeps relative components in a local clone's fetch URL, even
+		// when the agent later sets a separate push URL for the project.
+		worktree := escape.Replace(dir)
+		for _, root := range []string{worktree, worktree + "/**/.."} {
+			for _, suffix := range []string{"", "/", "/.", "/.git"} {
+				path := root + suffix
+				conditions = append(conditions, remote+path, remote+"file://"+path)
+			}
 		}
 	}
 	sources := []string{repository}
@@ -130,5 +145,5 @@ func hookEnv(env []string, prep workspace.Prepared, repository string) []string 
 		index := strconv.Itoa(i)
 		env = append(env, "GIT_CONFIG_KEY_"+index+"=includeIf."+condition+".path", "GIT_CONFIG_VALUE_"+index+"="+config)
 	}
-	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(conditions)))
+	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(conditions))), nil
 }
