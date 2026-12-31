@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -142,12 +143,34 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 
 func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step) (bool, error) {
 	hub, ok := t.s.hub.(interface{ CanPublish(uuid.UUID) bool })
-	id := *w.RunnerID
-	if !ok || !hub.CanPublish(id) {
+	if !ok {
 		return false, nil
 	}
-	r := t.runners[id]
-	if r == nil || !r.connected || !r.takesWork || r.notReady || r.refusedProjects[w.ProjectID] || r.refusedUntil != nil && r.refusedUntil.After(t.now) {
+	var candidates []*runnerState
+	if w.RunnerID != nil {
+		candidates = []*runnerState{t.runners[*w.RunnerID]}
+	} else {
+		allowed, err := t.candidates(ctx, q, w.ProjectID, nil)
+		if err != nil {
+			return false, err
+		}
+		candidates = servingRepository(allowed, w.RepositoryUrl)
+	}
+	var r *runnerState
+	waiting := false
+	for _, c := range candidates {
+		if c == nil || !c.connected || !c.takesWork || c.notReady || c.refusedProjects[w.ProjectID] || c.refusedUntil != nil && c.refusedUntil.After(t.now) || !hub.CanPublish(c.id) {
+			continue
+		}
+		if c.publishing || c.spareSlots() <= 0 {
+			waiting = true
+			continue
+		}
+		if r == nil || cmp.Or(cmp.Compare(r.priority, c.priority), cmp.Compare(c.id.String(), r.id.String())) < 0 {
+			r = c
+		}
+	}
+	if r == nil && !waiting {
 		return false, nil
 	}
 	v, err := workflow.ByRevision(ctx, q, *w.RevisionID)
@@ -158,9 +181,10 @@ func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcg
 	if err != nil || p.Fallback {
 		return false, err
 	}
-	if r.publishing || r.spareSlots() <= 0 {
+	if r == nil {
 		return true, nil
 	}
+	id := r.id
 	busy, err := q.Publishing(ctx, id)
 	if err != nil || busy {
 		return true, err

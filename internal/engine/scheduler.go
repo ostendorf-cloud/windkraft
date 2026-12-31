@@ -1296,7 +1296,7 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		if stopped, err := t.limitReached(ctx, w, step); err != nil || stopped {
 			return err
 		}
-		if step.Key == "open_pr" && w.RunnerID != nil && publicationStep(steps) {
+		if step.Key == "open_pr" && publicationStep(steps) {
 			if placed, err := t.placePublication(ctx, q, w, step); placed || err != nil {
 				return err
 			}

@@ -138,7 +138,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 			}
 		}
 		if choice.agentType == wire.Publication {
-			if version.Builtin == nil || !publicationStep(steps) || row.RunnerID == nil || *row.RunnerID != runnerID {
+			if version.Builtin == nil || !publicationStep(steps) || row.RunnerID != nil && *row.RunnerID != runnerID {
 				return errSkip
 			}
 		} else if err := holdCapacity(ctx, q, runnerID, choice); err != nil {
