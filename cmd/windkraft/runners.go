@@ -151,7 +151,7 @@ func (a *app) runnersShow() *cobra.Command {
 		Use:   "show <id|name>",
 		Short: "Show a runner: state, metrics, capacities, sign-in and running work",
 		Long: "Shows what list shows, plus the version, when the runner was last seen, why it refuses work and until when, why it is not ready and what to do, the box its agents run in with the reason when there is none, the latest sample of its host, one row per account with its agent type, slots and sign-in state, and the work that runs on it now. The row hours says when the runner takes work, always without hours. Outside them (state outside hours) the row takes work again says when it does. A paused runner (state disabled) and a runner outside its hours have the row work left: what still runs, or that the machine can be switched off.\n" +
-			"The sign-in state is the one the runner reported. A state other than signed_in is fixed on the runner page of the web app.\n" +
+			"The reason program_missing means the latest runner report omitted the program. Install it and reconnect before signing in. A state other than signed_in is fixed on the runner page of the web app.\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners show workstation\n  windkraft runners show workstation -o json",
 		Args:    cobra.ExactArgs(1),

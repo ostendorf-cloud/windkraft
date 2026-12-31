@@ -98,6 +98,10 @@ func TestReadHostSetupFile(t *testing.T) {
 		}
 		return p
 	}
+	add, err := ReadHostSetupFile(write(`{"add_agent":"codex"}`))
+	if err != nil || add.AddAgent == nil || *add.AddAgent != "codex" || add.Agents != nil {
+		t.Fatalf("add Codex: %v", err)
+	}
 	p := write(`{"runner_name":"r","allowed_repositories":["o/r"],"agents":{"codex":true},"gh_token":"ghp_SECRET","plugins":[{"marketplace":"m","plugin":"p","ref":"v1"}]}`)
 	got, err := ReadHostSetupFile(p)
 	if err != nil || got.RunnerName == nil || *got.RunnerName != "r" || got.GhToken == nil || *got.GhToken != "ghp_SECRET" || got.Plugins == nil || (*got.Plugins)[0].Ref == nil || *(*got.Plugins)[0].Ref != "v1" {

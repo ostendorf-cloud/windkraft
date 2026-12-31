@@ -148,6 +148,9 @@ func (c *Client) AddProviderAccount(ctx context.Context, in gen.ProviderAccountW
 // SignInText is the sign-in state as a person reads it. While the server waits for the runner, the stored
 // state is an old one, so it says checking.
 func SignInText(s gen.RunnerSignIn) string {
+	if s.Reason != nil && *s.Reason == string(gen.ProgramMissing) {
+		return "program_missing (install the program on the runner)"
+	}
 	if s.Checking {
 		return "checking"
 	}
@@ -160,7 +163,7 @@ func SignInText(s gen.RunnerSignIn) string {
 // SignInHint returns the command a person runs on the host of a runner to sign in, or the empty text when
 // the host is signed in, its state is being checked or its program has no command.
 func SignInHint(r gen.ProviderAccountRunner) string {
-	if r.SignIn.Checking || r.SignIn.State == gen.RunnerSignInStateSignedIn || r.SignInCommand == nil {
+	if (r.SignIn.Reason != nil && *r.SignIn.Reason == string(gen.ProgramMissing)) || r.SignIn.Checking || r.SignIn.State == gen.RunnerSignInStateSignedIn || r.SignInCommand == nil {
 		return ""
 	}
 	return *r.SignInCommand

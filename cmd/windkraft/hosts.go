@@ -20,7 +20,7 @@ import (
 // hostPoll is how often `hosts operation --wait` reads the operation. A test shortens it.
 var hostPoll = 2 * time.Second
 
-const setupFileHelp = "The setup file holds secrets (gh_token, signing_key, claude_env, mise_env, claude_json, …). Keep it outside a repository, make it readable only by you (chmod 600) and delete it after the setup. The command does not check its mode and never prints a value of it. An error names the file and the field, never a value.\n" +
+const setupFileHelp = "To add one program on a managed host, use only {\"add_agent\":\"codex\"} (claude, codex or antigravity). The runner restarts after active work ends.\n" + "The setup file holds secrets (gh_token, signing_key, claude_env, mise_env, claude_json, …). Keep it outside a repository, make it readable only by you (chmod 600) and delete it after the setup. The command does not check its mode and never prints a value of it. An error names the file and the field, never a value.\n" +
 	"One JSON object. The smallest one is {\"agents\":{}}, which sets up the runner with Claude Code. All fields:\n" +
 	"  {\n" +
 	"    \"runner_name\": \"build-01\",\n" +
@@ -163,14 +163,21 @@ func (a *app) hostsShow() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			h, err := c.GetHost(ctx, found.Id)
+			h, err := c.HostDetails(ctx, found.Id)
 			if err != nil {
 				return err
 			}
 			if a.output == "json" {
 				return a.json(h)
 			}
-			a.printHost(h, hostRunnerNames(ctx, c))
+			names := map[uuid.UUID]string{}
+			if h.Runner != nil {
+				names[h.Runner.Id] = h.Runner.Name
+			}
+			a.printHost(h.Host, names)
+			if h.Runner != nil {
+				a.printSignIn(a.stdout, h.Runner.Capacity)
+			}
 			if h.LastOperation != nil {
 				_, _ = fmt.Fprintln(a.stdout)
 				a.printSteps(a.stdout, h.LastOperation.Steps)
@@ -405,7 +412,7 @@ func (a *app) hostsOperation() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if in.Setup != nil {
+			if in.Setup != nil && in.Setup.AddAgent == nil {
 				a.warnMissingLogin(ctx, c, host, *in.Setup)
 			}
 			op, err := c.StartHostOperation(ctx, host.Id, in)

@@ -1229,7 +1229,7 @@ var (
 
 func testHost() gen.Host {
 	version := "1.2.3"
-	return gen.Host{Id: hostID, Name: "build-01", Connected: true, ServiceVersion: &version, CreatedAt: at, UpdatedAt: at}
+	return gen.Host{Id: hostID, RunnerId: &runnerID, Name: "build-01", Connected: true, ServiceVersion: &version, CreatedAt: at, UpdatedAt: at}
 }
 
 func TestHostToolsReadAndHaveNoWriteCounterpart(t *testing.T) {
@@ -1241,7 +1241,7 @@ func TestHostToolsReadAndHaveNoWriteCounterpart(t *testing.T) {
 	}
 	for _, ref := range []string{"build-01", hostID.String()} {
 		res = callTool(t, cs, "host_show", map[string]any{"ref": ref})
-		if res.IsError || !strings.Contains(text(res), hostID.String()) {
+		if res.IsError || !strings.Contains(text(res), hostID.String()) || !strings.Contains(text(res), "workstation") {
 			t.Errorf("host_show %s: %v %s", ref, res.IsError, text(res))
 		}
 	}

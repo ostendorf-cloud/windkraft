@@ -15,6 +15,14 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/cli"
 )
 
+func accountSignIn(r gen.ProviderAccountRunner) string {
+	text := cli.SignInText(r.SignIn)
+	if r.SignIn.Reason != nil && *r.SignIn.Reason == string(gen.ProgramMissing) {
+		return oneLine(string(r.AgentType)) + " " + text
+	}
+	return text
+}
+
 func (a *app) providersCommand() *cobra.Command {
 	providers := &cobra.Command{
 		Use:   "providers",
@@ -109,7 +117,7 @@ func runnersText(runners []gen.ProviderAccountRunner) string {
 	}
 	parts := make([]string, len(runners))
 	for i, r := range runners {
-		parts[i] = fmt.Sprintf("%s (%s)", oneLine(r.RunnerName), cli.SignInText(r.SignIn))
+		parts[i] = fmt.Sprintf("%s (%s)", oneLine(r.RunnerName), accountSignIn(r))
 	}
 	return strings.Join(parts, ", ")
 }
@@ -179,7 +187,7 @@ func (a *app) printAdded(verb string, added cli.AddedProviderAccount) error {
 	}
 	_, _ = fmt.Fprintf(a.stdout, "%s account %s\n", verb, oneLine(added.Account.Name))
 	for _, r := range added.Runners {
-		_, _ = fmt.Fprintf(a.stdout, "on runner %s: %s\n", oneLine(r.RunnerName), cli.SignInText(r.SignIn))
+		_, _ = fmt.Fprintf(a.stdout, "on runner %s: %s\n", oneLine(r.RunnerName), accountSignIn(r))
 		a.printHint(added.Account.Name, r)
 		a.printCheckHint(r)
 	}
@@ -318,7 +326,7 @@ func (a *app) providerAttach(ctx context.Context, name, runner string, replace b
 	if a.output == "json" {
 		return a.json(out)
 	}
-	_, _ = fmt.Fprintf(a.stdout, "account %s is on runner %s: %s\n", oneLine(name), oneLine(out.RunnerName), cli.SignInText(out.SignIn))
+	_, _ = fmt.Fprintf(a.stdout, "account %s is on runner %s: %s\n", oneLine(name), oneLine(out.RunnerName), accountSignIn(out))
 	a.printHint(name, out)
 	a.printCheckHint(out)
 	return nil

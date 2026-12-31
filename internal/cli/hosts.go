@@ -178,6 +178,9 @@ func ReadHostSetupFile(path string) (gen.HostSetup, error) {
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return gen.HostSetup{}, fmt.Errorf("the setup file %s holds more than one JSON value: use one object", path)
 	}
+	if setup.AddAgent != nil && (!setup.AddAgent.Valid() || setup != (gen.HostSetup{AddAgent: setup.AddAgent})) || setup.AddAgent == nil && setup.Agents == nil {
+		return gen.HostSetup{}, fmt.Errorf("the setup file %s needs agents or only add_agent (claude, codex or antigravity)", path)
+	}
 	return setup, nil
 }
 
@@ -200,4 +203,22 @@ func setupFileError(path string, err error) error {
 		return fmt.Errorf("the setup file %s has the unknown field %s", path, name)
 	}
 	return fmt.Errorf("the setup file %s cannot be read as a setup", path)
+}
+
+// HostDetails keeps the host fields and includes the report of its linked runner when readable.
+type HostDetails struct {
+	gen.Host
+	Runner *gen.Runner `json:"runner,omitempty"`
+}
+
+// HostDetails reads the runner separately so a host stays readable without access to runners.
+func (c *Client) HostDetails(ctx context.Context, id uuid.UUID) (HostDetails, error) {
+	h, err := c.GetHost(ctx, id)
+	out := HostDetails{Host: h}
+	if err == nil && h.RunnerId != nil {
+		if r, e := c.GetRunner(ctx, *h.RunnerId); e == nil {
+			out.Runner = &r
+		}
+	}
+	return out, err
 }

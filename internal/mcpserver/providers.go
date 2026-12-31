@@ -46,7 +46,7 @@ type (
 )
 
 func (s *Server) addProviderTools(readOnly, writes, destructive mcp.ToolAnnotations) {
-	add(s, "list_provider_accounts", "List the provider accounts with their limits, tokens used and runners. A runner that is not signed in shows the command to run on its host.", readOnly, s.providersList)
+	add(s, "list_provider_accounts", "List the provider accounts with their limits, tokens used and runners. The reason program_missing means install the program before signing in. Signed-out accounts wait for sign-in.", readOnly, s.providersList)
 	add(s, "add_provider_account", "Add a provider account, and put it on runners. No login passes through Windkraft: a host that is not signed in needs its sign-in command, which the result names.", writes, s.providerAdd)
 	add(s, "update_provider_account", "Rename a provider account, or change its program, kind, reserve or public projects. A rename takes usage, limits, budgets, runners, workflows and settings along, and running work goes on.", writes, s.providerUpdate)
 	add(s, "remove_provider_account", "Remove a provider account. It is refused while a runner uses it, unless detach is true: that takes it off every runner in the same step. It is always refused while a workflow or a setting names it, and nothing changes then.", destructive, s.providerRemove)
