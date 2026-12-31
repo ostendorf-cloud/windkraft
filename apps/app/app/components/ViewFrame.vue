@@ -3,7 +3,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 
 // The frame every view has: back link (detail pages), title with the primary button beside it, intro,
-// filters and the four states of `ViewState`, in one of two widths, both left.
+// filters and the four states of `ViewState`, in a centered frame.
 withDefaults(
   defineProps<{
     title: string
@@ -33,7 +33,7 @@ const emit = defineEmits<{ retry: [] }>()
   <section class="flex flex-col gap-6" :aria-busy="status === 'loading'" data-testid="page-frame">
     <header class="flex flex-col gap-3">
       <BackLink v-if="back" v-bind="back" />
-      <div class="flex max-w-[800px] flex-wrap items-start gap-3">
+      <div class="flex flex-wrap items-start gap-3">
         <!-- As high as a button, so the title stands at the same height with and without one. -->
         <div class="flex min-h-9 min-w-0 flex-1 basis-24 flex-wrap content-center items-center gap-2">
           <h1 tabindex="-1" class="min-w-0 text-xl font-semibold wrap-anywhere outline-none">
@@ -41,7 +41,7 @@ const emit = defineEmits<{ retry: [] }>()
           </h1>
           <slot name="badge" />
         </div>
-        <slot name="action" />
+        <div v-if="$slots.action" class="flex max-w-full flex-wrap gap-2"><slot name="action" /></div>
       </div>
       <div v-if="$slots.intro" class="max-w-3xl text-sm text-muted-foreground empty:hidden">
         <slot name="intro" />
