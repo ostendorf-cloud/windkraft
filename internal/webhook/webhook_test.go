@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -50,7 +51,7 @@ func TestSign(t *testing.T) {
 	}
 }
 
-func TestSafeClientRefusesLoopbackAndRedirects(t *testing.T) {
+func TestSafeClientRefusesLoopback(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 	t.Cleanup(srv.Close)
@@ -58,5 +59,8 @@ func TestSafeClientRefusesLoopbackAndRedirects(t *testing.T) {
 	if err == nil {
 		_ = resp.Body.Close()
 		t.Fatal("the client reached a loopback address")
+	}
+	if !strings.Contains(err.Error(), "the address is not public") {
+		t.Fatalf("loopback refusal = %v", err)
 	}
 }

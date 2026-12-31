@@ -3,10 +3,14 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/ostendorf-cloud/windkraft/internal/demodata"
 )
 
 func TestUnknownCommandPrintsUsageWithoutConfiguration(t *testing.T) {
@@ -47,14 +51,18 @@ func TestServeRejectsMissingConfiguration(t *testing.T) {
 }
 
 func TestDemoDataIsRefusedWithoutTheOptIn(t *testing.T) {
-	// The database cannot be reached: a refusal must come before any connection.
-	t.Setenv("WINDKRAFT_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
-	t.Setenv("WINDKRAFT_DATABASE_WAIT", "0s")
-	for _, value := range []string{"", "false"} {
-		t.Setenv("WINDKRAFT_DEMO_DATA", value)
-		if got := run([]string{"demo-data"}); got != 1 {
-			t.Errorf("run(demo-data) with WINDKRAFT_DEMO_DATA=%q = %d, want 1", value, got)
-		}
+	t.Setenv("WINDKRAFT_DATABASE_URL", "postgres://localhost/demo")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, setting := range []string{"unset", "false"} {
+		t.Run(setting, func(t *testing.T) {
+			if setting == "false" {
+				t.Setenv("WINDKRAFT_DEMO_DATA", setting)
+			}
+			if err := execute(ctx, "demo-data"); !errors.Is(err, demodata.ErrDisabled) {
+				t.Fatalf("demo-data returned %v, want %v", err, demodata.ErrDisabled)
+			}
+		})
 	}
 }
 
