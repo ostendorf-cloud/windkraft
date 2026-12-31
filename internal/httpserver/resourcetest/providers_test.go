@@ -1023,3 +1023,44 @@ func TestStartRechecksRejectedLogin(t *testing.T) {
 	e.tick()
 	e.hub.startOf(t, second.Id)
 }
+
+func TestCreateProviderAccountRespectsRetainedBudget(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	post := func(name string) *httptest.ResponseRecorder {
+		return e.do(http.MethodPost, "/provider-accounts", providerBody(name, "anthropic", "api", 0))
+	}
+	remove := func(name string) {
+		t.Helper()
+		if rec := e.do(http.MethodDelete, "/provider-accounts/"+name, nil); rec.Code != http.StatusNoContent {
+			t.Fatalf("delete %s = %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	decode[gen.ProviderAccount](t, post("retired"), http.StatusCreated)
+	before := decode[[]gen.Budget](t, e.do(http.MethodPut, "/budgets", []map[string]any{{"account": "retired", "monthly_usd": 10}}), http.StatusOK)
+	if len(before) != 1 || before[0].Account != "retired" {
+		t.Fatalf("budget = %+v", before)
+	}
+	expectField(t, expectProblem(t, post("retired"), http.StatusBadRequest, gen.ValidationFailed), "name", gen.NotUnique)
+	remove("retired")
+
+	create := expectProblem(t, post("retired"), http.StatusBadRequest, gen.ValidationFailed)
+	expectField(t, create, "name", gen.NameInHistory)
+	if create.Errors == nil || len(*create.Errors) != 1 || (*create.Errors)[0].Detail == nil || *(*create.Errors)[0].Detail == "" {
+		t.Fatal("expected one field error with recovery advice")
+	}
+	decode[gen.ProviderAccount](t, post("fresh"), http.StatusCreated)
+	rename := expectProblem(t, e.do(http.MethodPatch, "/provider-accounts/fresh", map[string]any{"name": "retired"}), http.StatusBadRequest, gen.ValidationFailed)
+	if !reflect.DeepEqual(create.Errors, rename.Errors) {
+		t.Fatalf("create errors = %+v, rename errors = %+v", create.Errors, rename.Errors)
+	}
+	accounts := decode[gen.ProviderAccountList](t, e.do(http.MethodGet, "/provider-accounts", nil), http.StatusOK).Items
+	if len(accounts) != 1 || accounts[0].Name != "fresh" {
+		t.Fatalf("accounts = %+v", accounts)
+	}
+	if after := decode[[]gen.Budget](t, e.do(http.MethodGet, "/budgets", nil), http.StatusOK); !reflect.DeepEqual(before, after) {
+		t.Fatalf("budgets changed from %+v to %+v", before, after)
+	}
+	remove("fresh")
+	decode[gen.ProviderAccount](t, post("fresh"), http.StatusCreated)
+}
