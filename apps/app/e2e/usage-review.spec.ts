@@ -160,7 +160,7 @@ test('a long title stays inside a phone, in German and dark', async ({ page }) =
   }
   expect(await accessibilityFindings(page)).toEqual([])
   await page.goto('/de-DE/settings?tab=usage')
-  await expectFormFits(page, 'Verbrauchsprüfung speichern')
+  await expectFormFits(page, 'Den Verbrauch jeden Montag um 06:00 UTC prüfen', 'switch')
 })
 
 test('saved notices appear independently of findings', async ({ page }) => {
