@@ -703,7 +703,11 @@ export function createAdmin(seed: Seed) {
         seed.openTasks() &&
         found.id === seed.project.id
       ) {
-        return invalid([{ field: 'repository_url', code: 'in_use' }])
+        return problem(
+          409,
+          'invalid_state',
+          'The repository cannot change while a task of the project is open',
+        )
       }
       const { push_rule: rule, ...rest } = changes
       Object.assign(found, rest, { updated_at: now() })
