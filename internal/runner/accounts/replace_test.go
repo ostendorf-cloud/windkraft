@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -57,5 +58,41 @@ func TestRestoreOriginalPluginDirectory(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRollbackPreservesReplacementAfterInspection(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	stage := filepath.Join(dir, "stage")
+	local := filepath.Join(dir, "plugins")
+	target := t.TempDir()
+	saved := filepath.Join(stage, "original")
+	if err := os.MkdirAll(saved, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(saved, "personal"), []byte("added"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, local); err != nil {
+		t.Fatal(err)
+	}
+	link, err := os.Lstat(local)
+	if err != nil || link.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("inspect link", err)
+	}
+	if err := os.Remove(local); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local, []byte("replacement"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := removeSharedLink(local, stage, target, link); err == nil || !strings.Contains(err.Error(), "link changed") {
+		t.Error("rollback accepted a changed link")
+	}
+	for name, want := range map[string]string{"plugins": "replacement", "stage/original/personal": "added"} {
+		if data, err := fs.ReadFile(os.DirFS(dir), name); err != nil || string(data) != want {
+			t.Errorf("%s lost: %v", name, err)
+		}
 	}
 }

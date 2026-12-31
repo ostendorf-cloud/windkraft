@@ -256,15 +256,39 @@ func replaceEmpty(target, local string, symlink func(string, string) error) (boo
 		return restore(fmt.Errorf("link %s: %w", local, err))
 	}
 	if err := syscall.Rmdir(saved); err != nil {
-		if dest, readErr := os.Readlink(local); readErr != nil || dest != target {
+		link, inspectErr := os.Lstat(local)
+		if inspectErr != nil || link.Mode()&os.ModeSymlink == 0 {
 			return false, fmt.Errorf("link changed, original at %s: %w", saved, err)
 		}
-		if removeErr := os.Remove(local); removeErr != nil {
+		if removeErr := removeSharedLink(local, stage, target, link); removeErr != nil {
 			return false, fmt.Errorf("restore from %s: %w", saved, removeErr)
 		}
 		return restore(nil)
 	}
 	return true, nil
+}
+
+// Move the entry into private staging before unlinking it. A writer can
+// replace the inspected link while the account directory is still live.
+func removeSharedLink(local, stage, target string, link fs.FileInfo) error {
+	candidate := filepath.Join(stage, "candidate")
+	if err := os.Rename(local, candidate); err != nil {
+		return fmt.Errorf("stage link: %w", err)
+	}
+	info, err := os.Lstat(candidate)
+	if err == nil && os.SameFile(info, link) {
+		if dest, err := os.Readlink(candidate); err == nil && dest == target {
+			return os.Remove(candidate)
+		}
+	}
+	// Link refuses to overwrite a newer entry at the account path.
+	if err := os.Link(candidate, local); err != nil {
+		return fmt.Errorf("replacement saved at %s: %w", candidate, err)
+	}
+	if err := os.Remove(candidate); err != nil {
+		return fmt.Errorf("remove extra link at %s: %w", candidate, err)
+	}
+	return fmt.Errorf("link changed at %s", local)
 }
 
 // PluginView projects the links Prepare would create into a disposable home.
