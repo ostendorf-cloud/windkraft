@@ -135,7 +135,7 @@ func TestCodexPluginsAfterLateInstall(t *testing.T) {
 				t.Fatal(err)
 			}
 			path := filepath.Join(dir, "plugins")
-			if err := os.Mkdir(path, 0700); err != nil {
+			if err := os.Mkdir(path, 0o700); err != nil {
 				t.Fatal(err)
 			}
 			write(t, filepath.Join(dir, "auth.json"), "keep")

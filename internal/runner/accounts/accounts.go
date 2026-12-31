@@ -239,3 +239,40 @@ func shareEmpty(target, local string) (bool, error) {
 	}
 	return true, nil
 }
+
+// PluginView projects the links Prepare would create into a disposable home.
+// Existing account files take precedence, even before the first run.
+func PluginView(home string, program gen.AgentType, login, view string) ([]string, error) {
+	dir, err := Path(home, program, login)
+	if err != nil {
+		return nil, err
+	}
+	l := layouts[program]
+	var warnings []string
+	for _, name := range l.shared {
+		local := filepath.Join(dir, name)
+		source := local
+		info, err := os.Lstat(local)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			source = filepath.Join(home, l.home, name)
+			if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return warnings, fmt.Errorf("inspect %s: %w", source, err)
+			}
+		case err != nil:
+			return warnings, fmt.Errorf("inspect %s: %w", local, err)
+		case name == "plugins" && info.Mode()&fs.ModeSymlink == 0:
+			warnings = append(warnings, local+" is a private plugin folder. Windkraft left it in place.")
+		}
+		dst := filepath.Join(view, name)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return warnings, fmt.Errorf("prepare plugin view: %w", err)
+		}
+		if err := os.Symlink(source, dst); err != nil {
+			return warnings, fmt.Errorf("show %s: %w", local, err)
+		}
+	}
+	return warnings, nil
+}

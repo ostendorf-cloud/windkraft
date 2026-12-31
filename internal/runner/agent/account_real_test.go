@@ -14,8 +14,10 @@ import (
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/accounts"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // hostEnv is the environment of a host with an empty home and nothing else.
@@ -172,11 +174,30 @@ func TestRealCodexAccountSharesThePluginsOfTheHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(early, "plugins"), 0700); err != nil {
+	if err := os.Mkdir(filepath.Join(early, "plugins"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	run(t, env, path, "plugin", "marketplace", "add", localPlugin(t))
 	run(t, env, path, "plugin", "add", "shared@local")
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	check := runner.PluginCheck{Programs: []gen.AgentType{gen.Codex}, Required: []string{"shared@local"}, Accounts: []wire.AccountRef{{AgentType: gen.Codex, Login: "work-2"}, {AgentType: gen.Codex, Login: "new"}}}
+	before := check.Run(t.Context(), home)
+	if len(before.Warnings) != 1 || len(before.Problems) != 1 || !strings.Contains(before.Problems[0], "work-2 requires shared@local") {
+		t.Fatalf("before update: %+v", before)
+	}
+	if _, err := os.Lstat(filepath.Join(home, accounts.Dir, "codex", "new")); !os.IsNotExist(err) {
+		t.Fatal("check created an account")
+	}
+	if info, err := os.Lstat(filepath.Join(early, "plugins")); err != nil || !info.IsDir() {
+		t.Fatal("check changed the private directory")
+	}
+	check.Prepare = true
+	after := check.Run(t.Context(), home)
+	if len(after.Problems)+len(after.Warnings) != 0 {
+		t.Fatalf("after update: %+v", after)
+	}
 	dir, warnings, err := accounts.Prepare(home, gen.Codex, "work-2", t.TempDir())
 	if err != nil || len(warnings) > 0 {
 		t.Fatal(err, warnings)
