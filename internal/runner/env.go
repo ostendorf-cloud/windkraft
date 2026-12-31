@@ -5,6 +5,7 @@ package runner
 import (
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
@@ -106,15 +107,24 @@ func hookEnv(env []string, prep workspace.Prepared, repository string) []string 
 	escape := strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`)
 	gitDir := escape.Replace(filepath.Join(prep.Worktree, ".git"))
 	config := filepath.Join(prep.HooksDir, "config")
-	// A second clone has a different Git directory but still pushes to the project.
-	env = append(env,
-		"GIT_CONFIG_KEY_0=includeIf.gitdir:"+gitDir+".path", "GIT_CONFIG_VALUE_0="+config,
-		"GIT_CONFIG_KEY_1=includeIf.gitdir:"+gitDir+"/worktrees/*.path", "GIT_CONFIG_VALUE_1="+config,
-		"GIT_CONFIG_KEY_2=includeIf.hasconfig:remote.*.url:"+repository+".path", "GIT_CONFIG_VALUE_2="+config)
+	conditions := []string{"gitdir:" + gitDir, "gitdir:" + gitDir + "/worktrees/*"}
+	// Git matches remote URLs against the fetch URL even when the push URL differs.
+	// A clone of "." retains the trailing "/." in its origin.
+	sources := []string{repository}
+	for _, suffix := range []string{"", "/", "/.", "/.git"} {
+		path := prep.Worktree + suffix
+		sources = append(sources, path, "file://"+path)
+	}
 	// A host URL rewrite can contain credentials. Only pass local paths and validated GitHub URLs.
 	if _, err := wire.ParseRepository(prep.PushURL); prep.PushURL != repository && (err == nil || filepath.IsAbs(prep.PushURL)) {
-		return append(env, "GIT_CONFIG_COUNT=4",
-			"GIT_CONFIG_KEY_3=includeIf.hasconfig:remote.*.url:"+escape.Replace(prep.PushURL)+".path", "GIT_CONFIG_VALUE_3="+config)
+		sources = append(sources, prep.PushURL)
 	}
-	return append(env, "GIT_CONFIG_COUNT=3")
+	for _, source := range sources {
+		conditions = append(conditions, "hasconfig:remote.*.url:"+escape.Replace(source))
+	}
+	for i, condition := range conditions {
+		index := strconv.Itoa(i)
+		env = append(env, "GIT_CONFIG_KEY_"+index+"=includeIf."+condition+".path", "GIT_CONFIG_VALUE_"+index+"="+config)
+	}
+	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(conditions)))
 }
