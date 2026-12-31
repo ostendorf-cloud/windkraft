@@ -21,3 +21,21 @@ func TestFitsTakesOnlyTheFamilyOfTheProgram(t *testing.T) {
 		}
 	}
 }
+
+func TestSignInUsesLatestProgramReport(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		version  *string
+		programs []string
+		missing  bool
+	}{{nil, nil, false}, {new("1"), nil, true}, {new("1"), []string{"claude"}, true}, {new("2"), []string{"codex"}, false}} {
+		s, cmd := provider.SignIn(tc.version, tc.programs, "codex", "", true, "signed_in", new("subscription"), nil, nil, nil)
+		if tc.missing {
+			if s.State != "unknown" || s.Reason == nil || *s.Reason != "program_missing" || s.Kind != nil || s.Checking || cmd != nil {
+				t.Errorf("missing = %+v, %v", s, cmd)
+			}
+		} else if s.State != "signed_in" || s.Reason != nil || cmd == nil {
+			t.Errorf("available = %+v, %v", s, cmd)
+		}
+	}
+}

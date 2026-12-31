@@ -614,3 +614,14 @@ func TestSignInCheckEndsWithoutAnAnswer(t *testing.T) {
 		t.Fatal("the check runs on after the runner disconnected")
 	}
 }
+
+func TestMissingProgramAtSignIn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.connect(wire.Hello{Version: "1", AgentTypes: []gen.AgentType{gen.Claude}})
+	recv(t, e.reports.hellos, "hello")
+	status, _, data := e.do(http.MethodPost, "/v1/runners/"+e.runnerID.String()+"/sign-ins", `{"agent_type":"codex"}`, "")
+	if status != http.StatusUnprocessableEntity || !strings.Contains(string(data), "program_missing") {
+		t.Errorf("missing program = %d %s", status, data)
+	}
+}

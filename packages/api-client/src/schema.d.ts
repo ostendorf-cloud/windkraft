@@ -1019,7 +1019,7 @@ export interface paths {
          *     The server keeps the link and the code in memory for at most 15 minutes. They are never stored or logged.
          *     Only Codex has a sign-in from the app. The answer is `409` when the runner is not connected or a sign-in
          *     of this account runs, and `422` when the agent type has no sign-in from the app, the runner does not
-         *     have the agent program or the account or does not report sign-in state.
+         *     have the agent program (code `program_missing`, install it and reconnect) or the account or does not report sign-in state.
          */
         post: operations["startRunnerSignIn"];
         delete?: never;
@@ -4355,7 +4355,7 @@ export interface components {
          * @example invalid_state
          * @enum {string}
          */
-        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "forbidden" | "not_found" | "validation_failed" | "conflict" | "invalid_state" | "commits_may_be_lost" | "built_in_workflow" | "payload_too_large" | "rate_limited" | "internal";
+        ErrorCode: "unauthenticated" | "session_required" | "token_limit_reached" | "login_not_allowed" | "origin_not_allowed" | "forbidden" | "not_found" | "validation_failed" | "program_missing" | "conflict" | "invalid_state" | "commits_may_be_lost" | "built_in_workflow" | "payload_too_large" | "rate_limited" | "internal";
         FieldError: {
             /** @example steps[2].outcomes[0].to */
             field: string;
@@ -5001,7 +5001,7 @@ export interface components {
              * @description When the sign-in ends, when the program says so.
              */
             ends_at: string | null;
-            /** @description A fixed code that says why the state is not `signed_in`, such as `not_signed_in` (including a rejected login), `incomplete_credentials` (Codex has no usable stored access token or API key), `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account. */
+            /** @description A fixed code that says why the state is not `signed_in`, such as `program_missing` (the latest runner report omits this program, state `unknown`), `not_signed_in` (including a rejected login), `incomplete_credentials` (Codex has no usable stored access token or API key), `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account. */
             reason: string | null;
             /**
              * Format: date-time

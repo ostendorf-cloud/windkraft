@@ -117,20 +117,9 @@ func limitOrder(l []gen.ProviderLimit) {
 	})
 }
 
-func signIn(state string, kind *string, endsAt *time.Time, reason *string, checkedAt *time.Time) gen.RunnerSignIn {
-	out := gen.RunnerSignIn{State: gen.RunnerSignInState(state), EndsAt: endsAt, Reason: reason, CheckedAt: checkedAt}
-	if kind != nil {
-		k := gen.RunnerSignInKind(*kind)
-		out.Kind = &k
-	}
-	return out
-}
-
-func command(agentType, login string) *string {
-	if c := provider.AccountSignInCommand(agentType, login); c != "" {
-		return &c
-	}
-	return nil
+func assignment(r sqlcgen.ListAccountRunnersRow, checking bool) gen.ProviderAccountRunner {
+	state, cmd := provider.SignIn(r.Version, r.AgentTypes, r.AgentType, r.Login, checking, r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt)
+	return gen.ProviderAccountRunner{RunnerId: r.RunnerID, RunnerName: r.RunnerName, AgentType: gen.AgentType(r.AgentType), Slots: int(r.Slots), SignIn: state, SignInCommand: cmd}
 }
 
 func (h *Handlers) list(ctx context.Context, q *sqlcgen.Queries) ([]gen.ProviderAccount, error) {
@@ -192,12 +181,7 @@ func (h *Handlers) list(ctx context.Context, q *sqlcgen.Queries) ([]gen.Provider
 	}
 	runners := map[string][]gen.ProviderAccountRunner{}
 	for _, r := range runnerRows {
-		state := signIn(r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt)
-		state.Checking = h.checking(r.RunnerID)
-		runners[r.Account] = append(runners[r.Account], gen.ProviderAccountRunner{
-			RunnerId: r.RunnerID, RunnerName: r.RunnerName, AgentType: gen.AgentType(r.AgentType), Slots: int(r.Slots),
-			SignIn: state, SignInCommand: command(r.AgentType, r.Login),
-		})
+		runners[r.Account] = append(runners[r.Account], assignment(r, h.checking(r.RunnerID)))
 	}
 	out := make([]gen.ProviderAccount, 0, len(rows))
 	for _, r := range rows {
@@ -594,7 +578,9 @@ func (h *Handlers) AttachProviderAccount(ctx context.Context, req gen.AttachProv
 		// The runner learns its accounts first: a check before that would not cover the new one.
 		h.hub.SyncAccounts(ctx, req.RunnerId)
 		_ = h.hub.RequestSignInCheck(req.RunnerId)
-		out.SignIn.Checking = h.checking(req.RunnerId)
+		if out.SignIn.Reason == nil || *out.SignIn.Reason != string(gen.ProgramMissing) {
+			out.SignIn.Checking = h.checking(req.RunnerId)
+		}
 	}
 	h.changed(ctx, req.RunnerId)
 	return gen.AttachProviderAccount200JSONResponse(out), nil
@@ -697,11 +683,7 @@ func (h *Handlers) runnerOf(ctx context.Context, q *sqlcgen.Queries, account str
 	}
 	for _, r := range rows {
 		if r.Account == account && r.RunnerID == runnerID {
-			return gen.ProviderAccountRunner{
-				RunnerId: r.RunnerID, RunnerName: r.RunnerName, AgentType: gen.AgentType(r.AgentType), Slots: int(r.Slots),
-				SignIn:        signIn(r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt),
-				SignInCommand: command(r.AgentType, r.Login),
-			}, nil
+			return assignment(r, false), nil
 		}
 	}
 	return gen.ProviderAccountRunner{}, errors.New("the capacity is gone")

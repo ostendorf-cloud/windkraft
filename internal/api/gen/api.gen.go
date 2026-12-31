@@ -434,6 +434,7 @@ const (
 	NotFound          ErrorCode = "not_found"
 	OriginNotAllowed  ErrorCode = "origin_not_allowed"
 	PayloadTooLarge   ErrorCode = "payload_too_large"
+	ProgramMissing    ErrorCode = "program_missing"
 	RateLimited       ErrorCode = "rate_limited"
 	SessionRequired   ErrorCode = "session_required"
 	TokenLimitReached ErrorCode = "token_limit_reached"
@@ -463,6 +464,8 @@ func (e ErrorCode) Valid() bool {
 	case OriginNotAllowed:
 		return true
 	case PayloadTooLarge:
+		return true
+	case ProgramMissing:
 		return true
 	case RateLimited:
 		return true
@@ -8370,7 +8373,7 @@ type RunnerSignIn struct {
 	EndsAt *time.Time        `json:"ends_at"`
 	Kind   *RunnerSignInKind `json:"kind"`
 
-	// Reason A fixed code that says why the state is not `signed_in`, such as `not_signed_in` (including a rejected login), `incomplete_credentials` (Codex has no usable stored access token or API key), `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account.
+	// Reason A fixed code that says why the state is not `signed_in`, such as `program_missing` (the latest runner report omits this program, state `unknown`), `not_signed_in` (including a rejected login), `incomplete_credentials` (Codex has no usable stored access token or API key), `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account.
 	Reason *string           `json:"reason"`
 	State  RunnerSignInState `json:"state"`
 }
