@@ -4,7 +4,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/url"
 
@@ -58,10 +57,4 @@ func (c *Client) ListInboxDone(ctx context.Context, limit int) ([]gen.InboxDoneI
 		out = out[:limit]
 	}
 	return out, total, nil
-}
-
-// IsProblem reports whether err is an answer of the server with this code.
-func IsProblem(err error, code gen.ErrorCode) bool {
-	var p *ProblemError
-	return errors.As(err, &p) && p.Code == code
 }

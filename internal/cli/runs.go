@@ -147,16 +147,6 @@ func RunActive(r gen.Run) bool {
 // characters except the line break and the tab. A carriage return moves to the
 // start of the line, so a progress line keeps its last state.
 func PlainText(b []byte) string {
-	s, _ := plain(b, true)
-	return s
-}
-
-// PlainPrefix is PlainText for a recording that is still written. It leaves an
-// escape sequence or a character that is cut at the end of b unread and
-// returns how many bytes it read.
-func PlainPrefix(b []byte) (string, int) { return plain(b, false) }
-
-func plain(b []byte, final bool) (string, int) {
 	var (
 		out   strings.Builder
 		line  []rune
@@ -173,10 +163,8 @@ func plain(b []byte, final bool) (string, int) {
 		case c == 0x1b:
 			n, ok := escapeLength(b[i:])
 			if !ok {
-				if final {
-					i = len(b)
-				}
-				return finish(&out, line, i)
+				flush()
+				return out.String()
 			}
 			i += n
 		case c == '\n':
@@ -197,9 +185,6 @@ func plain(b []byte, final bool) (string, int) {
 		default:
 			r, n := utf8.DecodeRune(b[i:])
 			if r == utf8.RuneError && n <= 1 {
-				if !final && !utf8.FullRune(b[i:]) {
-					return finish(&out, line, i)
-				}
 				i++
 				continue
 			}
@@ -210,12 +195,8 @@ func plain(b []byte, final bool) (string, int) {
 			line, col = put(line, col, r)
 		}
 	}
-	return finish(&out, line, i)
-}
-
-func finish(out *strings.Builder, line []rune, read int) (string, int) {
-	out.WriteString(string(line))
-	return out.String(), read
+	flush()
+	return out.String()
 }
 
 // put writes a character at the cursor of the line, over what is there.
