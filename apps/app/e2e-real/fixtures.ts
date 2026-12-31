@@ -21,9 +21,11 @@ export async function signIn(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: /Account menu/ })).toBeVisible()
 }
 
-/** The login of the signed-in person, as the settings page shows it. */
+/** The login of the signed-in person, as the account page shows it. */
 export async function expectUser(page: Page, login: string): Promise<void> {
-  await page.goto('/en-US/settings')
+  await page.getByRole('button', { name: 'Account menu' }).click()
+  await page.getByRole('menuitem', { name: 'Account', exact: true }).click()
+  await expect(page).toHaveURL('/en-US/account')
   await expect(page.getByText(login, { exact: true }).first()).toBeVisible()
 }
 

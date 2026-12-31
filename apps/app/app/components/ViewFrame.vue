@@ -14,8 +14,6 @@ withDefaults(
     shape?: SkeletonShape
     count?: number
     back?: { to: RouteLocationRaw; label: string }
-    // `reading` is the narrow width of pages to read and of forms.
-    width?: 'full' | 'reading'
   }>(),
   {
     status: 'content',
@@ -25,7 +23,6 @@ withDefaults(
     shape: 'rows',
     count: undefined,
     back: undefined,
-    width: 'full',
   },
 )
 
@@ -33,15 +30,10 @@ const emit = defineEmits<{ retry: [] }>()
 </script>
 
 <template>
-  <section
-    class="flex flex-col gap-6"
-    :class="{ 'max-w-3xl': width === 'reading' }"
-    :aria-busy="status === 'loading'"
-    data-testid="page-frame"
-  >
+  <section class="flex flex-col gap-6" :aria-busy="status === 'loading'" data-testid="page-frame">
     <header class="flex flex-col gap-3">
       <BackLink v-if="back" v-bind="back" />
-      <div class="flex flex-wrap items-start gap-3">
+      <div class="flex max-w-[800px] flex-wrap items-start gap-3">
         <!-- As high as a button, so the title stands at the same height with and without one. -->
         <div class="flex min-h-9 min-w-0 flex-1 basis-24 flex-wrap content-center items-center gap-2">
           <h1 tabindex="-1" class="min-w-0 text-xl font-semibold wrap-anywhere outline-none">

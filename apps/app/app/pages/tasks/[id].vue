@@ -9,7 +9,7 @@ useHead({ title: () => t('task.detail.title') })
 </script>
 
 <template>
-  <div class="flex max-w-3xl flex-col gap-6">
+  <div class="flex flex-col gap-6">
     <BackLink :to="localePath('/tasks')" :label="t('nav.tasks')" />
     <TaskDetail :task-id="taskId" variant="page" />
   </div>

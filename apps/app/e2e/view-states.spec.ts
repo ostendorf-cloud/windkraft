@@ -52,13 +52,13 @@ interface Failure {
 const task = `/en-US/tasks/${taskId(1)}`
 const main = (page: Page) => page.locator('#main')
 const settingsCard = (
-  tab: SettingsTab,
+  tab: SettingsTab | 'account',
   name: string,
   request: RegExp,
   content: (place: Locator) => Locator,
 ): Failure => ({
   name: `settings, ${name}`,
-  address: `/en-US/settings?tab=${tab}`,
+  address: tab === 'account' ? '/en-US/account?panel=api-keys' : `/en-US/settings?tab=${tab}`,
   request,
   place: (page) => card(page, name),
   content: (page) => content(card(page, name)),
@@ -115,10 +115,10 @@ const failures: Failure[] = [
     place: (page) => page.getByTestId('task-usage'),
     content: (page) => page.getByTestId('task-usage').locator('table, [data-slot="empty"]'),
   },
-  settingsCard('work', 'Suggestions', /\/v1\/settings$/, button('Save')),
-  settingsCard('work', 'Models for opinions', /\/v1\/settings$/, button('Save')),
-  settingsCard('usage', 'Usage review', /\/v1\/settings$/, button('Save')),
-  settingsCard('work', 'Task limits', /\/v1\/settings$/, button('Save')),
+  settingsCard('work', 'Suggestions', /\/v1\/settings$/, (place) => place.getByRole('combobox').first()),
+  settingsCard('work', 'Models for opinions', /\/v1\/settings$/, button('Add model')),
+  settingsCard('usage', 'Usage review', /\/v1\/settings$/, (place) => place.getByRole('switch').first()),
+  settingsCard('work', 'Task limits', /\/v1\/settings$/, (place) => place.getByLabel('Runs')),
   settingsCard('orchestrator', 'Orchestrator', /\/v1\/orchestrator$/, (place) =>
     place.getByRole('combobox').first(),
   ),
@@ -133,8 +133,8 @@ const failures: Failure[] = [
   ),
   settingsCard('general', 'Notifications', /\/v1\/me\/webhook$/, (place) => place.locator('#webhook-url')),
   settingsCard('connections', 'Sources', /\/v1\/sources/, button('Add a source')),
-  settingsCard('connections', 'API tokens', /\/v1\/me\/tokens$/, button('New token')),
-  settingsCard('work', 'Global decisions', /\/v1\/settings$/, button('Save the global project')),
+  settingsCard('account', 'API tokens', /\/v1\/me\/tokens$/, button('New token')),
+  settingsCard('work', 'Global decisions', /\/v1\/settings$/, (place) => place.getByRole('combobox')),
   {
     name: 'the concept of a project',
     // With a search: the page hides the card of a project that was never read and has no records.
@@ -359,7 +359,7 @@ test.describe('empty settings', () => {
     await request.post(`${apiOrigin}/__mock/empty`)
     await answer(page, /\/v1\/me\/tokens$/, { items: [] })
     await answer(page, /\/v1\/orchestrator\/rules/, { items: [] })
-    await page.goto('/en-US/settings?tab=connections')
+    await page.goto('/en-US/account?panel=api-keys')
     await expectEmpty(card(page, 'API tokens'), 'Create one')
     await expect(card(page, 'API tokens').getByRole('button', { name: 'New token' })).toHaveCount(1)
     await page.goto('/en-US/settings?tab=orchestrator')

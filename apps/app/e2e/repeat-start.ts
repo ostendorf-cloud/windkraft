@@ -90,6 +90,9 @@ async function run(command: string, args: string[]): Promise<number> {
     })
   }
   const env = { ...process.env }
+  for (const key of Object.keys(env)) {
+    if (/^(WINDKRAFT_|GIT_)/.test(key)) delete env[key]
+  }
   // Through a pipe the command would drop its colors.
   if (process.stdout.isTTY && env.FORCE_COLOR === undefined && env.NO_COLOR === undefined)
     env.FORCE_COLOR = '1'

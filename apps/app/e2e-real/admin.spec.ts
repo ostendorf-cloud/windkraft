@@ -1041,7 +1041,7 @@ test.describe('removing an account', () => {
 test.describe('settings', () => {
   test('a token keeps its task creation access after reload at phone width', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.goto('/en-US/settings?tab=connections')
+    await page.goto('/en-US/account?panel=api-keys')
     const name = unique('alerts')
     await page.getByRole('button', { name: 'New token', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'New API token' })
@@ -1067,7 +1067,7 @@ test.describe('settings', () => {
     const result = page.waitForResponse(
       (r) => r.request().method() === 'PUT' && r.url().endsWith('/settings'),
     )
-    await page.getByRole('button', { name: 'Save limits' }).click()
+    await page.getByLabel('Stop at weighted tokens').blur()
     expect((await result).ok()).toBe(false)
     await expect(page.getByLabel('Warn at weighted tokens')).toHaveValue('300000')
   })
@@ -1076,7 +1076,6 @@ test.describe('settings', () => {
     await createProject(page, name)
     await page.goto('/en-US/settings?tab=work')
     await page.getByLabel('Ideas about Windkraft itself').selectOption({ label: name })
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
     await page.reload()
     await expect(page.getByLabel('Ideas about Windkraft itself').locator('option:checked')).toHaveText(name)
@@ -1088,7 +1087,6 @@ test.describe('settings', () => {
     const target = page.getByLabel('Ideas about Windkraft itself')
     await page.goto('/en-US/settings?tab=work')
     await target.selectOption({ label: name })
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
 
     await page.goto('/en-US/projects')
@@ -1100,7 +1098,6 @@ test.describe('settings', () => {
     // The database is shared with the other tests.
     await page.goto('/en-US/settings?tab=work')
     await target.selectOption({ label: 'None' })
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
   })
 
@@ -1126,13 +1123,13 @@ test.describe('notifications', () => {
     )
     await quiet.click()
     await switched
-    await expect(page.getByRole('button', { name: 'Save quiet hours' })).toBeEnabled()
+    await expect(quiet).toBeEnabled()
     await page.getByLabel('From').fill('23:15')
     // The switch has saved already and said so: wait for the answer to this save before the reload.
     const stored = page.waitForResponse(
       (r) => r.url().endsWith('/me/notifications') && r.request().method() === 'PUT',
     )
-    await page.getByRole('button', { name: 'Save quiet hours' }).click()
+    await page.getByLabel('From').press('Enter')
     expect((await stored).status()).toBe(204)
     await page.reload()
     await expect(quiet).toBeChecked()
@@ -1151,13 +1148,13 @@ test.describe('opinions', () => {
     await createTask(page, name, title)
 
     await page.goto('/en-US/settings?tab=work')
-    const card = page.locator('form', { has: page.getByRole('button', { name: 'Save the models' }) })
+    const card = page.locator('#opinions form')
     await expect(page.getByTestId('opinions-auto')).toContainText('starts a round by itself')
     await card.getByRole('button', { name: 'Add model' }).click()
     await card.getByRole('button', { name: 'Add model' }).click()
     await card.getByRole('group', { name: 'Model 2' }).getByLabel('Model', { exact: true }).fill('opus')
-    await card.getByRole('button', { name: 'Save the models' }).click()
-    await expect(page.getByText('Models saved')).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(page.getByText('Models saved').last()).toBeVisible()
 
     await page.goto('/en-US/tasks')
     await page.getByRole('link', { name: title }).first().click()
@@ -1173,8 +1170,8 @@ test.describe('opinions', () => {
     await page.goto('/en-US/settings?tab=work')
     await card.getByRole('button', { name: 'Remove model 2' }).click()
     await card.getByRole('button', { name: 'Remove model 1' }).click()
-    await card.getByRole('button', { name: 'Save the models' }).click()
-    await expect(page.getByText('Models saved')).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(page.getByText('Models saved').last()).toBeVisible()
   })
 })
 
@@ -1184,13 +1181,11 @@ test.describe('the usage review', () => {
     const card = page.getByTestId('settings-usage-review')
     const weekly = card.getByRole('switch', { name: 'Review the usage every Monday at 06:00 UTC' })
     await weekly.click()
-    await card.getByRole('button', { name: 'Save usage review' }).click()
     await expect(page.getByText('The usage review setting was saved')).toBeVisible()
     await page.reload()
     await expect(weekly).toBeChecked()
     // The other tests of this installation expect it off.
     await weekly.click()
-    await card.getByRole('button', { name: 'Save usage review' }).click()
     await expect(page.getByText('The usage review setting was saved').last()).toBeVisible()
   })
 })

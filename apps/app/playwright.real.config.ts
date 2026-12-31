@@ -18,10 +18,10 @@ const { E2E_APP_PORT: appPort, E2E_API_PORT: apiPort } = ports([
 ])
 process.env.E2E_API_URL = `http://localhost:${apiPort}`
 // The servers return the value of the run, and the global setup checks it (e2e/own-server.ts).
-runId()
 
 export default defineConfig({
   testDir: 'e2e-real',
+  outputDir: 'test-results/' + runId(),
   globalSetup: './e2e-real/global-setup.ts',
   testMatch: '**/*.spec.ts',
   fullyParallel: false,

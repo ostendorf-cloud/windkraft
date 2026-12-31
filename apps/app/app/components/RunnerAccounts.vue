@@ -16,13 +16,16 @@ const localePath = useLocalePath()
     :aria-label="t('runner.accounts.list')"
     data-testid="runner-accounts"
   >
-    <li v-for="item in capacity" :key="`${item.agent_type}-${item.account}`" class="wrap-anywhere">
+    <li
+      v-for="item in capacity"
+      :key="`${item.agent_type}-${item.account}`"
+      class="flex flex-wrap items-baseline gap-x-1 wrap-anywhere"
+    >
       <span class="font-medium">{{ t(`signIn.agent.${item.agent_type}`) }}:</span>
       {{ ' ' }}
       <span v-if="item.account !== null">{{ item.account }}</span>
       <template v-else>
         <span class="text-destructive">{{ t('runner.accounts.none') }}</span>
-        {{ ' · ' }}
         <NuxtLink :to="localePath('/providers')" class="underline underline-offset-4">{{
           t('runner.accounts.put')
         }}</NuxtLink>

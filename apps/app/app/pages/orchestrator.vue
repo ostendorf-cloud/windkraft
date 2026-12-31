@@ -70,7 +70,6 @@ function retry() {
 
 <template>
   <ViewFrame
-    width="reading"
     :title="t('orchestrator.name')"
     :status="status"
     :error="error"

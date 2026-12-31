@@ -27,7 +27,7 @@ watch(
 </script>
 
 <template>
-  <div class="w-full max-w-3xl">
+  <div class="w-full">
     <LoadError v-if="failed" :error="query.error.value" @retry="query.refetch()" />
     <LoadingSkeleton v-else shape="detail" />
   </div>

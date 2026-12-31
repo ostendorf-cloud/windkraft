@@ -31,15 +31,16 @@ watch(
 )
 
 function setWeekly(value: boolean) {
-  touched.value = true
+  edit(true)
   weekly.value = value
 }
 function setChoice(value: ChoiceValues | null) {
-  touched.value = true
+  edit(!value || !choice.value || value.model === choice.value.model)
   choice.value = value
 }
 
-async function save() {
+const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+  if (!touched.value) return
   if (!settings.data.value) return
   failure.value = null
   errors.value = choice.value ? validateChoice('usage_review.run', choice.value, accounts.value) : {}
@@ -49,16 +50,18 @@ async function save() {
     await mutations.replaceSettings.mutateAsync({
       usage_review: { weekly: weekly.value, run: choice.value ? choiceBody(choice.value) : null },
     })
+    if (!current()) return
     touched.value = false
     notify.success(t('settings.usageReview.done'))
   } catch (error) {
+    if (!current()) return
     const result = describeFailure(error)
     failure.value = failureText(error, t)
     errors.value = result.fields
   } finally {
     busy.value = false
   }
-}
+})
 </script>
 
 <template>
@@ -68,24 +71,36 @@ async function save() {
     :description="t('settings.usageReview.text')"
   >
     <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
+      <form
+        class="flex flex-col gap-4"
+        novalidate
+        @submit.prevent="commit"
+        @change="commitField"
+        @keydown.enter="commitField"
+      >
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
-        <div class="flex items-center gap-2">
-          <UiSwitch :id="weeklyId" :model-value="weekly" @update:model-value="setWeekly(Boolean($event))" />
-          <UiLabel :for="weeklyId">{{ t('settings.usageReview.weekly') }}</UiLabel>
-        </div>
-        <div class="flex items-center gap-2">
-          <UiSwitch
-            :id="ownId"
-            :model-value="choice !== null"
-            @update:model-value="
-              setChoice($event ? { provider: 'claude', account: '', model: '', thinking: '' } : null)
-            "
-          />
-          <UiLabel :for="ownId">{{ t('settings.usageReview.own') }}</UiLabel>
-        </div>
+        <CustomSettingsRow
+          ><template #control>
+            <UiSwitch
+              :id="weeklyId"
+              :model-value="weekly"
+              @update:model-value="setWeekly(Boolean($event))"
+            /> </template
+          ><UiLabel :for="weeklyId">{{ t('settings.usageReview.weekly') }}</UiLabel>
+        </CustomSettingsRow>
+        <CustomSettingsRow
+          ><template #control>
+            <UiSwitch
+              :id="ownId"
+              :model-value="choice !== null"
+              @update:model-value="
+                setChoice($event ? { provider: 'claude', account: '', model: '', thinking: '' } : null)
+              "
+            /> </template
+          ><UiLabel :for="ownId">{{ t('settings.usageReview.own') }}</UiLabel>
+        </CustomSettingsRow>
         <p v-if="choice === null" class="text-sm text-muted-foreground">
           {{ t('settings.usageReview.ownHint') }}
         </p>
@@ -99,11 +114,7 @@ async function save() {
           :errors="errors"
           @update:model-value="setChoice"
         />
-        <div>
-          <UiButton type="submit" :disabled="busy || !settings.data.value">{{
-            t('settings.usageReview.save')
-          }}</UiButton>
-        </div>
+        <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

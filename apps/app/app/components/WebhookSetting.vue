@@ -39,7 +39,12 @@ const dirty = computed(
   () => !query.data.value || url.value !== query.data.value.url || enabled.value !== query.data.value.enabled,
 )
 
+function saveSwitch() {
+  if (query.data.value) void nextTick(save)
+}
+
 async function save() {
+  if (busy.value || !dirty.value) return
   const problem = webhookUrlProblem(url.value)
   urlError.value = problem ? t(`settings.notifications.webhook.problem.${problem}`) : null
   if (problem) return
@@ -120,15 +125,17 @@ async function copy() {
             </div>
           </UiAlertDescription>
         </UiAlert>
-        <UiField>
+        <UiField class="max-w-[720px]">
           <UiFieldLabel for="webhook-url">{{ t('settings.notifications.webhook.url') }}</UiFieldLabel>
           <UiInput
             id="webhook-url"
             v-model="url"
+            :disabled="busy"
             type="url"
             inputmode="url"
             autocomplete="off"
             :aria-invalid="urlError ? true : undefined"
+            @blur="query.data.value && save()"
           />
           <p v-if="urlError" class="text-sm text-destructive" role="alert">{{ urlError }}</p>
           <p v-else class="text-sm text-muted-foreground">
@@ -136,7 +143,12 @@ async function copy() {
           </p>
         </UiField>
         <UiField orientation="horizontal" class="w-auto">
-          <UiSwitch id="webhook-enabled" v-model="enabled" />
+          <UiSwitch
+            id="webhook-enabled"
+            v-model="enabled"
+            :disabled="busy"
+            @update:model-value="saveSwitch"
+          />
           <UiFieldLabel for="webhook-enabled">{{ t('settings.notifications.webhook.enabled') }}</UiFieldLabel>
         </UiField>
         <p v-if="view.state === 'saved'" class="text-sm" role="status" data-testid="webhook-delivery">
@@ -162,7 +174,7 @@ async function copy() {
           }}</template>
         </p>
         <div class="flex flex-wrap gap-2">
-          <UiButton type="submit" :disabled="busy || !dirty">{{
+          <UiButton v-if="!query.data.value || (dirty && !busy)" type="submit" :disabled="busy || !dirty">{{
             view.state === 'saved'
               ? t('settings.notifications.webhook.save')
               : t('settings.notifications.webhook.create')

@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Elastic-2.0
+import { expect, it } from 'vitest'
+import { settingWrite } from '../app/utils/setting-write.ts'
+
+it('serializes rapid edits and keeps a newer draft when the first reply arrives', async () => {
+  const calls: string[] = []
+  let value = 'first'
+  const gate = Promise.withResolvers<undefined>()
+  const queue = settingWrite(async (current) => {
+    calls.push(value)
+    await gate.promise
+    if (current()) value = 'saved'
+  })
+  const finished = queue.commit()
+  for (const edit of ['second', 'third']) {
+    value = edit
+    queue.edit()
+    void queue.commit()
+  }
+  expect(calls).toEqual(['first'])
+  gate.resolve(undefined)
+  await finished
+  expect(calls).toEqual(['first', 'third'])
+  expect(value).toBe('saved')
+})
+
+it('allows retry after a failed write', async () => {
+  let attempts = 0
+  const queue = settingWrite(async () => {
+    if (++attempts === 1) throw new Error('offline')
+  })
+  await expect(queue.commit()).rejects.toThrow('offline')
+  await queue.commit()
+  expect(attempts).toBe(2)
+})

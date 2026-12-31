@@ -434,7 +434,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
               :versions="versions"
               hide-label
               apply
-              class="gap-1"
+              class="max-w-[720px] gap-1"
               @commit="setRelease"
             />
             <span v-if="task.released_in">{{ t('releases.releasedIn', { version: task.released_in }) }}</span>

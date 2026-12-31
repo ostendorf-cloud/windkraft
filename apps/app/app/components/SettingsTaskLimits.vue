@@ -26,7 +26,8 @@ watch(
   { immediate: true },
 )
 
-async function save() {
+const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+  if (!touched.value) return
   if (!settings.data.value) return
   failure.value = null
   const result = limitsBody(drafts.value)
@@ -35,30 +36,36 @@ async function save() {
   busy.value = true
   try {
     const saved = await mutations.replaceSettings.mutateAsync({ ...controls.value, task_limits: result.body })
+    if (!current()) return
     controls.value = tokenFields(saved)
     drafts.value = limitDrafts(saved.task_limits)
     touched.value = false
     notify.success(t('settings.limits.done'))
   } catch (error) {
+    if (!current()) return
     failure.value = failureText(error, t)
   } finally {
     busy.value = false
   }
-}
+})
 </script>
 
 <template>
   <CustomSettingsCard :title="t('settings.limits.title')" :description="t('settings.limits.text')">
     <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+      <form
+        novalidate
+        class="flex flex-col gap-4"
+        @submit.prevent="commit"
+        @change="commitField"
+        @keydown.enter="commitField"
+      >
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
-        <TokenFieldsForm v-model="controls" @update:model-value="touched = true" />
-        <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="touched = true" />
-        <div>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.limits.save') }}</UiButton>
-        </div>
+        <TokenFieldsForm v-model="controls" @update:model-value="edit()" />
+        <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="edit()" />
+        <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

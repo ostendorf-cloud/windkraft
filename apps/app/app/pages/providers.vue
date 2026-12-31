@@ -135,7 +135,7 @@ async function setIndependent(value: boolean) {
         @sign-in="askSignIn"
       />
       <UiCard data-testid="provider-api-keys">
-        <UiCardHeader>
+        <UiCardHeader data-layout-column>
           <h2 class="leading-none font-semibold">{{ t('providers.apiKeys.title') }}</h2>
           <UiCardDescription>{{ t('providers.apiKeys.soon') }}</UiCardDescription>
         </UiCardHeader>

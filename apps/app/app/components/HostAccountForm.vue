@@ -205,7 +205,7 @@ async function replaceConfirmed() {
       t('host.runner.account.change')
     }}</UiButton>
   </div>
-  <form v-else novalidate class="flex min-w-0 flex-col gap-3" @submit.prevent="save">
+  <form v-else novalidate class="flex max-w-[720px] min-w-0 flex-col gap-3" @submit.prevent="save">
     <UiAlert v-if="failure" variant="destructive" role="alert">
       <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
     </UiAlert>

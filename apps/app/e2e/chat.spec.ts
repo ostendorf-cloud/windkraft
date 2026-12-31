@@ -310,11 +310,11 @@ test.describe('the settings of the turns', () => {
     await form.getByRole('switch', { name: 'Own choice for the small model' }).click()
     await form.getByLabel('Model', { exact: true }).fill('haiku')
     await form.getByLabel('Daily limit in USD').fill('-1')
-    await form.getByRole('button', { name: 'Save models and limit' }).click()
+    await form.getByLabel('Daily limit in USD').blur()
     await expect(form.getByLabel('Daily limit in USD')).toHaveAttribute('aria-invalid', 'true')
     await form.getByLabel('Daily limit in USD').fill('12.5')
     const saved = page.waitForRequest((r) => r.url().endsWith('/v1/orchestrator') && r.method() === 'PATCH')
-    await form.getByRole('button', { name: 'Save models and limit' }).click()
+    await form.getByLabel('Daily limit in USD').blur()
     expect((await saved).postDataJSON()).toEqual({
       sort_run: { provider: 'claude', model: 'haiku' },
       decide_run: null,

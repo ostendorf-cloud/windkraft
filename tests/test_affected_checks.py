@@ -462,6 +462,7 @@ class Repository(unittest.TestCase):
                 "scripts-test",
                 "spelling",
                 "upgrade-notes",
+                "web-e2e",
                 "wording",
             ],
         )
@@ -523,6 +524,7 @@ class Repository(unittest.TestCase):
     def test_files_that_checks_read_across_components(self) -> None:
         samples = {
             "docs/04.reference/6.errors.md": [
+                "web-e2e",
                 "go-test",
                 "docs-build",
                 "docs-e2e",

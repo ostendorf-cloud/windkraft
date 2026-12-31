@@ -72,7 +72,6 @@ async function start() {
               ? `${t('usageReview.largest')}: ${review.findings[0].title}`
               : review.failure_detail,
           ]"
-          clamp
         >
           <template #badges>
             <UsageReviewStateBadge :state="review.state" />

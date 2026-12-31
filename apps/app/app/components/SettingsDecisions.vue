@@ -43,23 +43,26 @@ const options = computed(() => {
   ]
 })
 
-async function save() {
+const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+  if (!touched.value) return
   failure.value = null
   error.value = undefined
   busy.value = true
   try {
     // Only this field: the server keeps the others. `null` clears it.
     await mutations.replaceSettings.mutateAsync({ decisions_project: choice.value || null })
+    if (!current()) return
     touched.value = false
     notify.success(t('settings.decisions.done'))
   } catch (cause) {
+    if (!current()) return
     const result = describeFailure(cause)
     failure.value = failureText(cause, t)
     error.value = result.fields.decisions_project
   } finally {
     busy.value = false
   }
-}
+})
 </script>
 
 <template>
@@ -71,20 +74,25 @@ async function save() {
       :count="1"
       @retry="settings.refetch()"
     >
-      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+      <form
+        novalidate
+        class="flex flex-col gap-4"
+        @submit.prevent="commit"
+        @change="commitField"
+        @keydown.enter="commitField"
+      >
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <SelectField
           v-model="choice"
+          setting
           :label="t('settings.decisions.label')"
           :options="options"
           :error="error"
-          @update:model-value="touched = true"
+          @update:model-value="edit(true)"
         />
-        <div>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.decisions.save') }}</UiButton>
-        </div>
+        <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

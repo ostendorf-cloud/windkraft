@@ -737,7 +737,6 @@
       "title": "Suggestions",
       "text": "While an agent works, it may find something worth improving. For each kind of idea, choose the project in which it creates a new task.",
       "none": "None",
-      "save": "Save",
       "done": "Settings saved",
       "archivedProject": "{name} (archived)",
       "unknownProject": "A project that is not known",
@@ -785,10 +784,10 @@
         "expiresHint": "After this time the token stops working."
       },
       "expiry": {
-        "unlimited": "Never",
         "30": "In 30 days",
         "90": "In 90 days",
-        "365": "In 365 days"
+        "365": "In 365 days",
+        "unlimited": "Never"
       },
       "access": "Access",
       "accessLine": "Access: {kind}",
@@ -811,7 +810,6 @@
       "monthly": "Monthly budget (USD)",
       "daily": "Daily budget (USD)",
       "add": "Add a budget",
-      "save": "Save budgets",
       "done": "Budgets saved",
       "remove": "Remove the budget of {account}",
       "spent": "Spent this month: {spent} of {budget}",
@@ -827,7 +825,6 @@
     "limits": {
       "title": "Task limits",
       "text": "Choose when a task waits before its next run. Defaults are 9,000,000 weighted tokens per task and 30,000 characters per output. Leave cost, duration and run count blank for no limit.",
-      "save": "Save limits",
       "done": "Limits saved"
     },
     "notifications": {
@@ -876,19 +873,18 @@
         "to": "To",
         "zone": "Time zone: {zone}",
         "zoneChanges": "Saving changes it to the time zone of this browser: {zone}.",
-        "save": "Save quiet hours",
         "saved": "Quiet hours saved",
         "invalid": "Choose two different times."
       },
       "away": {
         "until": "Away until",
-        "save": "Save absence",
         "end": "End absence",
         "active": "You are away until {time}.",
         "saved": "Absence saved",
         "ended": "Absence ended",
         "invalid": "Choose a time in the future."
-      }
+      },
+      "saved": "Notification preferences saved"
     },
     "runnerLogin": {
       "title": "GitHub login of the runner hosts",
@@ -941,7 +937,6 @@
       "title": "Models for opinions",
       "text": "Choose the 2 to 5 models that are asked when you ask several models about a task. Each round costs several runs.",
       "none": "No models are set. You then choose them for every round, and no round starts by itself.",
-      "save": "Save the models",
       "done": "Models saved",
       "auto": "Every new concept text starts a round by itself. With 3 models that is up to 8 runs for each text, and a rewritten text starts again."
     },
@@ -950,7 +945,6 @@
       "text": "Choose the project whose decision records bind every project, for example a repository with the rules of your team. With no project, each record counts for its own project only.",
       "label": "Project with the global decisions",
       "none": "None",
-      "save": "Save the global project",
       "done": "Settings saved",
       "archived": "{name} (archived)",
       "unknown": "A project that is not known"
@@ -961,7 +955,6 @@
       "weekly": "Review the usage every Monday at 06:00 UTC",
       "own": "Choose the provider, account and model",
       "ownHint": "Without a choice, a review runs on the default of the installation, else on any account.",
-      "save": "Save usage review",
       "done": "The usage review setting was saved"
     },
     "reporters": {
@@ -989,7 +982,8 @@
         "tokenTitle": "The token of the computer",
         "tokenHint": "Run the command on that computer and paste the token when it asks."
       }
-    }
+    },
+    "changes": "Choices take effect immediately. Press Enter or leave a field to save your edit."
   },
   "a11y": {
     "skip": "Skip to the content"
@@ -3044,7 +3038,6 @@
       },
       "noReaction": "Minutes without a reaction",
       "noReactionHint": "Choose after how many minutes an item the orchestrator does nothing with comes to you. From 5 to 10080.",
-      "noReactionSave": "Save minutes",
       "limit": "Daily limit in USD",
       "limitHint": "Set the most the turns may cost per UTC day. Without a value there is no limit. A run without a cost does not count: its model has no price, or it stored no tokens.",
       "models": {
@@ -3055,8 +3048,7 @@
         "decide_run": "Own choice for the strong model",
         "decide_runHint": "It takes every decision and every event. When several models are asked, it writes the summary and the recommendation, also while the orchestrator is off.",
         "suggestion": "Suggested: {small} as the small model, {strong} as the strong one.",
-        "useSuggestion": "Use the suggestion",
-        "save": "Save models and limit"
+        "useSuggestion": "Use the suggestion"
       },
       "rules": {
         "title": "Your rules",
@@ -3116,7 +3108,8 @@
           "copied": "Rules copied",
           "copyFailed": "The rules could not be copied. Select the text and copy it."
         }
-      }
+      },
+      "receives": "The small model receives new messages. The strong model receives events and the context for each decision."
     },
     "proposals": "Waiting for you",
     "log": "Log",

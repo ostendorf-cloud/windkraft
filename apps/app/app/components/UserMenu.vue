@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ChevronsUpDown, LogOut, Monitor, Moon, Settings, Sun } from '@lucide/vue'
+import { settingsLabels } from '#ui/settings'
+import { ChevronsUpDown, LogOut, Monitor, Moon, Settings, Sun, User } from '@lucide/vue'
 
 // The menu of the person at the bottom of the sidebar: language, theme, settings, sign out.
 const { t, locale } = useI18n()
@@ -73,6 +74,9 @@ async function signOut() {
           <UiDropdownMenuSeparator />
           <PushSetting />
           <UiDropdownMenuSeparator />
+          <UiDropdownMenuItem as-child>
+            <NuxtLink :to="localePath('/account')"><User />{{ settingsLabels[locale].account }}</NuxtLink>
+          </UiDropdownMenuItem>
           <UiDropdownMenuItem as-child>
             <NuxtLink :to="localePath('/settings')">
               <Settings />

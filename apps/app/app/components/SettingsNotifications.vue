@@ -43,9 +43,14 @@ const save = useMutation({
   },
   onError: (error) => notify.failure(error),
 })
-const busy = computed(() => !current.value || save.isLoading.value)
+const busy = computed(() => !current.value)
 
-async function store(change: Partial<Schemas['NotificationPreferences']>, message: string) {
+let writes = Promise.resolve()
+function store(change: Partial<Schemas['NotificationPreferences']>, message: string) {
+  writes = writes.then(() => persist(change, message))
+}
+
+async function persist(change: Partial<Schemas['NotificationPreferences']>, message: string) {
   try {
     await save.mutateAsync(change)
     notify.success(t(message))
@@ -76,20 +81,21 @@ async function store(change: Partial<Schemas['NotificationPreferences']>, messag
         :count="1"
         @retry="preferences.refetch()"
       >
-        <UiField v-if="withOrchestrator" orientation="horizontal" class="w-auto">
-          <UiSwitch
-            id="notify-orchestrator"
-            :model-value="current?.include_orchestrator ?? false"
-            :disabled="busy"
-            @update:model-value="save.mutate({ include_orchestrator: $event })"
-          />
+        <CustomSettingsRow v-if="withOrchestrator"
+          ><template #control>
+            <UiSwitch
+              id="notify-orchestrator"
+              :model-value="current?.include_orchestrator ?? false"
+              :disabled="busy"
+              @update:model-value="store({ include_orchestrator: $event }, 'settings.notifications.saved')"
+          /></template>
           <UiFieldContent>
             <UiFieldLabel for="notify-orchestrator">{{
               t('settings.notifications.orchestrator')
             }}</UiFieldLabel>
             <UiFieldDescription>{{ t('settings.notifications.orchestratorText') }}</UiFieldDescription>
           </UiFieldContent>
-        </UiField>
+        </CustomSettingsRow>
       </ViewState>
       <template v-if="current">
         <p class="text-sm text-muted-foreground">{{ t('settings.notifications.held') }}</p>

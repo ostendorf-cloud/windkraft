@@ -50,28 +50,37 @@ const options = computed(() => [
   ...projects.items.value.map((project) => ({ value: project.id, label: project.name })),
 ])
 
-async function save() {
+const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+  if (!touched.value) return
   failure.value = null
   errors.value = {}
   busy.value = true
   try {
     await mutations.replaceSettings.mutateAsync(settingsBody(choice.value))
+    if (!current()) return
     touched.value = false
     notify.success(t('settings.suggestions.done'))
   } catch (error) {
+    if (!current()) return
     const result = describeFailure(error)
     failure.value = failureText(error, t)
     errors.value = result.fields
   } finally {
     busy.value = false
   }
-}
+})
 </script>
 
 <template>
   <CustomSettingsCard :title="t('settings.suggestions.title')" :description="t('settings.suggestions.text')">
     <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+      <form
+        novalidate
+        class="flex flex-col gap-4"
+        @submit.prevent="commit"
+        @change="commitField"
+        @keydown.enter="commitField"
+      >
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
@@ -79,15 +88,14 @@ async function save() {
           v-for="target in suggestionTargets"
           :key="target"
           v-model="choice[target]"
+          setting
           :label="t(`settings.suggestions.target.${target}.label`)"
           :hint="t(`settings.suggestions.target.${target}.hint`)"
           :options="optionsFor(target)"
           :error="errors[`suggestion_projects.${target}`]"
-          @update:model-value="touched = true"
+          @update:model-value="edit(true)"
         />
-        <div>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.suggestions.save') }}</UiButton>
-        </div>
+        <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

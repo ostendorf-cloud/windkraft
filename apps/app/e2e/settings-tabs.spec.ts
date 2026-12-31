@@ -21,7 +21,7 @@ const tabs: TabCase[] = [
   {
     value: 'general',
     names: { 'en-US': 'General', 'de-DE': 'Allgemein' },
-    cards: ['Account', 'Appearance', 'Notifications'],
+    cards: ['Notifications'],
   },
   {
     value: 'work',
@@ -41,7 +41,7 @@ const tabs: TabCase[] = [
   {
     value: 'connections',
     names: { 'en-US': 'Connections', 'de-DE': 'Verbindungen' },
-    cards: ['GitHub login of the runner hosts', 'Sources', 'API tokens'],
+    cards: ['GitHub login of the runner hosts', 'Sources'],
   },
 ]
 
@@ -137,9 +137,9 @@ test('the tab is in the address', async ({ page }) => {
 
 test('a link to a card opens its tab and shows it', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 500 })
-  await page.goto('/en-US/settings#api-tokens')
+  await page.goto('/en-US/settings#sources')
   await expect(tab(page, 'Connections')).toHaveAttribute('aria-current', 'page')
-  await expect(heading(page, 'API tokens')).toBeInViewport()
+  await expect(heading(page, 'Sources')).toBeInViewport()
 
   // Only the hash changes on the open page.
   await page.evaluate(() => (location.hash = '#opinions'))
@@ -190,7 +190,7 @@ test('a late answer does not move the page after the person scrolled', async ({ 
   await release()
   await loaded(page)
   // The budgets above the card are there now, and the page stayed at its top.
-  await expect(page.getByRole('button', { name: 'Save budgets' })).toBeAttached()
+  await expect(page.getByRole('button', { name: 'Add a budget' })).toBeAttached()
   await expect.poll(() => top(page, 'usage-review')).toBeGreaterThan(300)
   expect(await page.evaluate(() => window.scrollY)).toBe(0)
 })
@@ -202,8 +202,8 @@ test('typed input stays while another tab is open', async ({ page }) => {
   await expect(page.getByLabel('Runs')).toBeHidden()
   await tab(page, 'Work').click()
   await expect(page.getByLabel('Runs')).toHaveValue('17')
-  await page.getByRole('button', { name: 'Save limits' }).click()
-  await expect(page.getByText('Limits saved')).toBeVisible()
+  await page.reload()
+  await expect(page.getByLabel('Runs')).toHaveValue('17')
 })
 
 test('opening Settings with the keyboard focuses the heading without outlining it', async ({ page }) => {
@@ -236,7 +236,7 @@ test('Authority wins over the query and its permalink works in a fresh page', as
   await expect(heading(fresh, 'Authority')).toBeInViewport()
   await fresh.close()
   await page.goto('/de-DE/settings#api-tokens')
-  await expect(tab(page, 'Verbindungen')).toHaveAttribute('aria-current', 'page')
+  await expect(page).toHaveURL('/de-DE/account?panel=api-keys')
   await expect(page.locator('#api-tokens')).toBeInViewport()
 })
 
@@ -290,4 +290,67 @@ test('the empty list of incoming leads to the sources', async ({ page }) => {
     'href',
     '/en-US/settings?tab=connections#sources',
   )
+})
+
+test('the account menu opens personal settings and old links focus the right section', async ({ page }) => {
+  await page.goto('/en-US/settings')
+  await page.getByRole('button', { name: 'Account menu' }).press('Enter')
+  await page.getByRole('menuitem', { name: 'Account', exact: true }).press('Enter')
+  await expect(page).toHaveURL('/en-US/account')
+  await expect(page.locator('#appearance')).toBeVisible()
+  await expect(navigation(page)).toHaveCount(0)
+  for (const hash of ['account', 'appearance']) {
+    await page.goto('/en-US/settings#' + hash)
+    await expect(page).toHaveURL('/en-US/account#' + hash)
+    await expect(page.locator(hash === 'account' ? '#account h1' : '#appearance')).toBeFocused()
+  }
+})
+
+test.describe('saving a draft', () => {
+  test.use({ allowStatuses: [404, 500] })
+  test('a rejected edit stays in the field and the retry persists it', async ({ page }) => {
+    await page.goto('/en-US/settings?tab=work')
+    const runs = page.getByLabel('Runs')
+    await expect(runs).toBeVisible()
+    await page.route(apiOrigin + '/v1/settings', async (route) => {
+      if (route.request().method() !== 'PUT') return route.continue()
+      await route.fulfill({ status: 500, json: { code: 'internal' } })
+      await page.unroute(apiOrigin + '/v1/settings')
+    })
+    await runs.fill('23')
+    await runs.press('Enter')
+    const retry = page.locator('#task-limits').getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeVisible()
+    await expect(runs).toHaveValue('23')
+    await retry.click()
+    await expect(page.getByText('Limits saved')).toBeVisible()
+    await page.reload()
+    await expect(runs).toHaveValue('23')
+  })
+})
+
+test('the last two edits survive a delayed whole-object write', async ({ page }) => {
+  await page.goto('/en-US/settings?tab=work')
+  const runs = page.getByLabel('Runs')
+  await expect(runs).toBeVisible()
+  const gate = Promise.withResolvers<undefined>()
+  const started = Promise.withResolvers<undefined>()
+  await page.route(apiOrigin + '/v1/settings', async (route) => {
+    if (route.request().method() === 'PUT') {
+      started.resolve(undefined)
+      await gate.promise
+    }
+    await route.continue()
+  })
+  await runs.fill('19')
+  await runs.blur()
+  await started.promise
+  const minutes = page.getByLabel('Run time (minutes)')
+  await minutes.fill('180')
+  await minutes.blur()
+  gate.resolve(undefined)
+  await expect(page.getByText('Limits saved')).toBeVisible()
+  await page.reload()
+  await expect(runs).toHaveValue('19')
+  await expect(minutes).toHaveValue('180')
 })

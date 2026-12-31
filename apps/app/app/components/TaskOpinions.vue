@@ -20,7 +20,7 @@ const older = computed(() => items.value.slice(1))
 
 <template>
   <section class="flex min-w-0 flex-col gap-3" :aria-label="t('opinions.title')" data-testid="task-opinions">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <component :is="level" class="text-sm font-semibold">{{ t('opinions.title') }}</component>
       <UiButton
         variant="outline"

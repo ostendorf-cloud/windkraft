@@ -56,10 +56,6 @@ function spentLines(account: string): { key: string; text: string; over: boolean
   return lines
 }
 
-function edit() {
-  touched.value = true
-}
-
 function add() {
   drafts.value.push({ account: '', monthly: '', daily: '' })
   edit()
@@ -68,10 +64,11 @@ function add() {
 function remove(index: number) {
   drafts.value.splice(index, 1)
   problems.value = {}
-  edit()
+  edit(true)
 }
 
-async function save() {
+const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+  if (!touched.value) return
   failure.value = null
   const result = budgetBody(drafts.value)
   problems.value = result.errors
@@ -79,21 +76,29 @@ async function save() {
   busy.value = true
   try {
     const saved = await mutations.replaceBudgets.mutateAsync(result.body)
+    if (!current()) return
     drafts.value = budgetDrafts(saved)
     touched.value = false
     notify.success(t('settings.budgets.done'))
   } catch (error) {
+    if (!current()) return
     failure.value = failureText(error, t)
   } finally {
     busy.value = false
   }
-}
+})
 </script>
 
 <template>
   <CustomSettingsCard :title="t('settings.budgets.title')" :description="t('settings.budgets.text')">
     <ViewState :status="status" :error="budgets.error.value" shape="form" @retry="budgets.refetch()">
-      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+      <form
+        novalidate
+        class="flex flex-col gap-4"
+        @submit.prevent="commit"
+        @change="commitField"
+        @keydown.enter="commitField"
+      >
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
@@ -114,7 +119,7 @@ async function save() {
                       ? `settings.budgets.problem.${problems[index]}`
                       : undefined
                   "
-                  @update:model-value="edit"
+                  @update:model-value="edit()"
                 />
               </div>
               <div class="w-40">
@@ -127,7 +132,7 @@ async function save() {
                       ? `settings.budgets.problem.${problems[index]}`
                       : undefined
                   "
-                  @update:model-value="edit"
+                  @update:model-value="edit()"
                 />
               </div>
               <div class="w-40">
@@ -136,7 +141,7 @@ async function save() {
                   :label="t('settings.budgets.monthly')"
                   type="text"
                   :error="problems[index] === 'monthly' ? 'settings.budgets.problem.monthly' : undefined"
-                  @update:model-value="edit"
+                  @update:model-value="edit()"
                 />
               </div>
               <div class="flex flex-col gap-2 pt-7">
@@ -166,7 +171,7 @@ async function save() {
             <Plus />
             {{ t('settings.budgets.add') }}
           </UiButton>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.budgets.save') }}</UiButton>
+          <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
         </div>
       </form>
     </ViewState>

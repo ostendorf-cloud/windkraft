@@ -29,11 +29,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
         <InstanceBadge />
         <PhoneStatus class="ml-auto shrink-0" />
       </header>
-      <StatusLine />
+      <StatusLine
+        class="mx-auto w-full"
+        :class="route.meta.settingsFrame ? 'max-w-[880px]' : 'max-w-[1280px]'"
+      />
       <div class="flex-1 p-4 md:p-8">
         <!-- On a computer the status line says it. Some pages have a notice of their own. -->
         <OrchestratorNotice v-if="!route.meta.ownOrchestratorNotice" link class="mb-4 md:hidden" />
-        <slot />
+        <slot v-if="route.meta.settingsFrame" />
+        <CustomPageFrame v-else kind="full"><slot /></CustomPageFrame>
       </div>
     </UiSidebarInset>
     <CreateTaskDialog />

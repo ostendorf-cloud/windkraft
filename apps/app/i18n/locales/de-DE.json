@@ -737,7 +737,6 @@
       "title": "Vorschläge",
       "text": "Wähle für jede Art von Vorschlag ein Projekt. Hat ein Agent bei der Arbeit eine Idee, legt er dafür in diesem Projekt eine neue Aufgabe an.",
       "none": "Keines",
-      "save": "Speichern",
       "done": "Einstellungen gespeichert",
       "archivedProject": "{name} (archiviert)",
       "unknownProject": "Ein unbekanntes Projekt",
@@ -785,10 +784,10 @@
         "expiresHint": "Nach diesem Zeitpunkt funktioniert das Token nicht mehr."
       },
       "expiry": {
-        "unlimited": "Nie",
         "30": "In 30 Tagen",
         "90": "In 90 Tagen",
-        "365": "In 365 Tagen"
+        "365": "In 365 Tagen",
+        "unlimited": "Nie"
       },
       "access": "Zugriff",
       "accessLine": "Zugriff: {kind}",
@@ -811,7 +810,6 @@
       "monthly": "Monatsbudget (USD)",
       "daily": "Tagesbudget (USD)",
       "add": "Budget hinzufügen",
-      "save": "Budgets speichern",
       "done": "Budgets gespeichert",
       "remove": "Budget von {account} entfernen",
       "spent": "Diesen Monat ausgegeben: {spent} von {budget}",
@@ -827,7 +825,6 @@
     "limits": {
       "title": "Aufgabenlimits",
       "text": "Lege fest, wann eine Aufgabe vor dem nächsten Lauf wartet. Ohne eigene Vorgabe gelten 9.000.000 gewichtete Token pro Aufgabe und 30.000 Zeichen pro Ausgabe. Kosten, Laufzeit und Anzahl der Läufe bleiben bei leeren Feldern unbegrenzt.",
-      "save": "Limits speichern",
       "done": "Limits gespeichert"
     },
     "notifications": {
@@ -876,19 +873,18 @@
         "to": "Bis",
         "zone": "Zeitzone: {zone}",
         "zoneChanges": "Beim Speichern wird die Zeitzone dieses Browsers übernommen: {zone}.",
-        "save": "Ruhezeiten speichern",
         "saved": "Ruhezeiten gespeichert",
         "invalid": "Wähle zwei verschiedene Zeiten."
       },
       "away": {
         "until": "Abwesend bis",
-        "save": "Abwesenheit speichern",
         "end": "Abwesenheit beenden",
         "active": "Du bist bis {time} abwesend.",
         "saved": "Abwesenheit gespeichert",
         "ended": "Abwesenheit beendet",
         "invalid": "Wähle einen Zeitpunkt in der Zukunft."
-      }
+      },
+      "saved": "Benachrichtigungen gespeichert"
     },
     "runnerLogin": {
       "title": "GitHub-Zugangsdaten der Runner-Hosts",
@@ -941,7 +937,6 @@
       "title": "Modelle für Meinungen",
       "text": "Wähle 2 bis 5 Modelle, die du nach ihrer Meinung zu einer Aufgabe fragen möchtest. Für jede Runde sind mehrere Läufe nötig.",
       "none": "Du hast noch keine Modelle festgelegt. Deshalb wählst du sie für jede Runde einzeln aus. Keine Runde startet automatisch.",
-      "save": "Modelle speichern",
       "done": "Modelle gespeichert",
       "auto": "Für jeden neuen Konzepttext startet automatisch eine Runde, auch nach einer Überarbeitung. Bei 3 Modellen sind das bis zu 8 Läufe pro Text."
     },
@@ -950,7 +945,6 @@
       "text": "Wähle das Projekt, dessen Entscheidungen für jedes Projekt gelten, zum Beispiel ein Repository mit den Regeln deines Teams. Ohne Projekt gilt jede Entscheidung nur für ihr eigenes Projekt.",
       "label": "Projekt mit den globalen Entscheidungen",
       "none": "Keines",
-      "save": "Globales Projekt speichern",
       "done": "Einstellungen gespeichert",
       "archived": "{name} (archiviert)",
       "unknown": "Ein unbekanntes Projekt"
@@ -961,7 +955,6 @@
       "weekly": "Den Verbrauch jeden Montag um 06:00 UTC prüfen",
       "own": "Anbieter, Konto und Modell wählen",
       "ownHint": "Ohne eigene Auswahl gilt der Standard der Installation. Ist kein Standard festgelegt, läuft die Prüfung mit einem beliebigen Konto.",
-      "save": "Verbrauchsprüfung speichern",
       "done": "Die Einstellung zur Verbrauchsprüfung wurde gespeichert"
     },
     "reporters": {
@@ -989,7 +982,8 @@
         "tokenTitle": "Das Token des Rechners",
         "tokenHint": "Führe den Befehl auf diesem Rechner aus und füge das Token ein, wenn er danach fragt."
       }
-    }
+    },
+    "changes": "Deine Auswahl gilt sofort. Drücke die Eingabetaste oder verlasse das Feld, um deine Eingabe zu speichern."
   },
   "a11y": {
     "skip": "Zum Inhalt springen"
@@ -3044,7 +3038,6 @@
       },
       "noReaction": "Minuten ohne Reaktion",
       "noReactionHint": "Wähle, nach wie vielen Minuten ein Eintrag zu dir kommt, wenn der Orchestrator nichts damit tut. Möglich sind 5 bis 10080.",
-      "noReactionSave": "Minuten speichern",
       "limit": "Tageslimit in USD",
       "limitHint": "Lege fest, wie viel die Durchgänge pro UTC-Tag höchstens kosten dürfen. Ohne Wert gibt es kein Limit. Ein Lauf ohne Kosten zählt nicht, weil sein Modell keinen Preis hat oder er keine Tokens gespeichert hat.",
       "models": {
@@ -3055,8 +3048,7 @@
         "decide_run": "Eigene Wahl für das starke Modell",
         "decide_runHint": "Es trifft jede Entscheidung und bearbeitet jedes Ereignis. Werden mehrere Modelle gefragt, schreibt es die Zusammenfassung und die Empfehlung, auch wenn der Orchestrator aus ist.",
         "suggestion": "Vorschlag: {small} als kleines Modell, {strong} als starkes.",
-        "useSuggestion": "Vorschlag übernehmen",
-        "save": "Modelle und Limit speichern"
+        "useSuggestion": "Vorschlag übernehmen"
       },
       "rules": {
         "title": "Deine Regeln",
@@ -3116,7 +3108,8 @@
           "copied": "Regeln kopiert",
           "copyFailed": "Die Regeln wurden nicht kopiert. Markiere den Text und kopiere ihn."
         }
-      }
+      },
+      "receives": "Das kleine Modell erhält neue Nachrichten. Das starke Modell erhält Ereignisse und den Kontext für jede Entscheidung."
     },
     "proposals": "Wartet auf dich",
     "log": "Protokoll",

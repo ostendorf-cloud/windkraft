@@ -474,16 +474,7 @@
     "apps/app/**",
     "packages/**"
   ],
-  "web-e2e": [
-    "package.json",
-    "pnpm-lock.yaml",
-    "pnpm-workspace.yaml",
-    ".npmrc",
-    "apps/footer-version.ts",
-    "apps/app/**",
-    "packages/**",
-    "scripts/run_with_limit.py"
-  ],
+  "web-e2e": ["**"],
   "web-e2e-real": [
     "package.json",
     "pnpm-lock.yaml",

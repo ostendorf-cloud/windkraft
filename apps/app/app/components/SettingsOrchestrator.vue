@@ -59,20 +59,31 @@ watch(
   },
   { immediate: true },
 )
-async function saveMinutes() {
+const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+  if (!touched.value) return
+  if (
+    !Number.isInteger(Number(minutes.value)) ||
+    Number(minutes.value) < 5 ||
+    Number(minutes.value) > 10080
+  ) {
+    minutesError.value = 'errors.field.out_of_range'
+    return
+  }
   minutesError.value = undefined
   busy.value = true
   try {
     await mutations.update.mutateAsync({ no_reaction_minutes: Number(minutes.value) })
+    if (!current()) return
     touched.value = false
     notify.success(t('orchestrator.settings.saved'))
   } catch (error) {
+    if (!current()) return
     minutesError.value = describeFailure(error).fields.no_reaction_minutes
     notify.failure(error)
   } finally {
     busy.value = false
   }
-}
+})
 
 const createToken = () =>
   run(async () => {
@@ -93,28 +104,37 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
       <div v-if="orchestrator.data.value" class="flex flex-col gap-6">
         <SelectField
           v-model="mode"
+          setting
           :label="t('orchestrator.settings.mode')"
           :hint="t('orchestrator.settings.modeHint')"
           :options="modeOptions"
         />
 
+        <p class="text-sm text-muted-foreground">{{ t('orchestrator.settings.receives') }}</p>
         <SettingsOrchestratorModels :orchestrator="orchestrator.data.value" />
         <SettingsOrchestratorRules />
 
-        <form novalidate class="flex flex-col items-start gap-3" @submit.prevent="saveMinutes">
+        <form
+          novalidate
+          class="flex flex-col items-start gap-3"
+          @submit.prevent="commit"
+          @change="commitField"
+          @keydown.enter="commitField"
+        >
           <TextField
             v-model="minutes"
+            class="max-w-64"
             type="number"
             :min="5"
             :max="10080"
             :label="t('orchestrator.settings.noReaction')"
             :hint="t('orchestrator.settings.noReactionHint')"
             :error="minutesError"
-            @update:model-value="touched = true"
+            @update:model-value="edit()"
           />
-          <UiButton type="submit" variant="outline" size="sm" :disabled="busy">
-            {{ t('orchestrator.settings.noReactionSave') }}
-          </UiButton>
+          <UiButton v-if="minutesError" type="submit" :disabled="busy">{{
+            t('states.error.retry')
+          }}</UiButton>
         </form>
 
         <section class="flex flex-col gap-3" :aria-label="t('orchestrator.settings.token.title')">

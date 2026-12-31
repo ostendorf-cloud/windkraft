@@ -39,20 +39,26 @@ watch(
   { immediate: true },
 )
 
+function changeChoice(stage: Stage, value: ChoiceValues) {
+  edit(choices[stage]?.model === value.model)
+  choices[stage] = value
+}
+
 function setOwn(stage: Stage, own: boolean) {
-  touched.value = true
+  edit(true)
   choices[stage] = own ? { provider: 'claude', account: '', model: '', thinking: '' } : null
 }
 
 const suggestion = computed(() => suggestedRuns(settings.data.value?.default_run))
 function useSuggestion() {
   if (!suggestion.value) return
-  touched.value = true
+  edit(true)
   choices.sort_run = choiceValues(suggestion.value.sort)
   choices.decide_run = choiceValues(suggestion.value.decide)
 }
 
-async function save() {
+const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
+  if (!touched.value) return
   failure.value = null
   const found: FormErrors = {}
   for (const stage of stages) {
@@ -71,16 +77,18 @@ async function save() {
       decide_run: choices.decide_run ? choiceBody(choices.decide_run) : null,
       daily_limit_usd: amount,
     })
+    if (!current()) return
     touched.value = false
     notify.success(t('orchestrator.settings.saved'))
   } catch (error) {
+    if (!current()) return
     const result = describeFailure(error)
     failure.value = failureText(error, t)
     errors.value = result.fields
   } finally {
     busy.value = false
   }
-}
+})
 </script>
 
 <template>
@@ -88,8 +96,9 @@ async function save() {
     class="flex flex-col gap-4"
     novalidate
     :aria-labelledby="`${id}-title`"
-    @submit.prevent="save"
-    @input="touched = true"
+    @submit.prevent="commit"
+    @change="commitField"
+    @keydown.enter="commitField"
   >
     <h3 :id="`${id}-title`" class="text-sm font-semibold">{{ t('orchestrator.settings.models.title') }}</h3>
     <p class="text-sm text-muted-foreground">{{ t('orchestrator.settings.models.text') }}</p>
@@ -109,20 +118,26 @@ async function save() {
         {{ t('orchestrator.settings.models.useSuggestion') }}
       </UiButton>
     </div>
-    <div v-for="stage in stages" :key="stage" class="flex flex-col gap-3">
-      <UiField orientation="horizontal">
-        <UiSwitch
-          :id="`${id}-${stage}`"
-          :model-value="choices[stage] !== null"
-          @update:model-value="setOwn(stage, $event)"
-        />
+    <div
+      v-for="stage in stages"
+      :key="stage"
+      class="flex flex-col gap-3 rounded-xl border p-4"
+      data-layout-card
+    >
+      <CustomSettingsRow>
+        <template #control>
+          <UiSwitch
+            :id="`${id}-${stage}`"
+            :model-value="choices[stage] !== null"
+            @update:model-value="setOwn(stage, $event)"
+        /></template>
         <UiFieldContent>
           <UiFieldLabel :for="`${id}-${stage}`">{{
             t(`orchestrator.settings.models.${stage}`)
           }}</UiFieldLabel>
           <UiFieldDescription>{{ t(`orchestrator.settings.models.${stage}Hint`) }}</UiFieldDescription>
         </UiFieldContent>
-      </UiField>
+      </CustomSettingsRow>
       <div v-if="choices[stage]" role="group" :aria-label="t(`orchestrator.settings.models.${stage}`)">
         <RunChoiceFields
           :model-value="choices[stage]!"
@@ -131,22 +146,20 @@ async function save() {
           :known-models="knownModels"
           :thinking-levels="thinkingLevels"
           :errors="errors"
-          @update:model-value="((choices[stage] = $event), (touched = true))"
+          @update:model-value="changeChoice(stage, $event)"
         />
       </div>
     </div>
     <TextField
       v-model="limit"
+      class="max-w-64"
       type="number"
       :min="0"
       :label="t('orchestrator.settings.limit')"
       :hint="t('orchestrator.settings.limitHint')"
       :error="errors.daily_limit_usd"
+      @update:model-value="edit()"
     />
-    <div>
-      <UiButton type="submit" variant="outline" size="sm" :disabled="busy">
-        {{ t('orchestrator.settings.models.save') }}
-      </UiButton>
-    </div>
+    <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
   </form>
 </template>

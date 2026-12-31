@@ -34,7 +34,7 @@ const summary = computed(() => {
     :aria-labelledby="id"
     data-testid="overview-usage-review"
   >
-    <header class="flex flex-wrap items-end justify-between gap-3">
+    <header class="flex flex-wrap items-end gap-3">
       <h2 :id="id" class="text-lg font-semibold">{{ t('overview.review.title') }}</h2>
       <NuxtLink :to="localePath('/usage/reviews')" class="text-sm underline">{{
         t('overview.review.all')
@@ -44,7 +44,6 @@ const summary = computed(() => {
       :to="localePath(`/usage/reviews/${review.id}`)"
       :title="t('usageReview.of', { from: format.dateTime(review.from), to: format.dateTime(review.to) })"
       :line="[summary]"
-      clamp
     >
       <template #badges>
         <UsageReviewStateBadge :state="review.state" />

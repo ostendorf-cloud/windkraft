@@ -71,7 +71,7 @@ function active(path: string): boolean {
           <nav :aria-label="t('nav.label')">
             <UiSidebarMenu>
               <UiSidebarMenuItem v-for="item in items" :key="item.to">
-                <UiSidebarMenuButton as-child :is-active="active(item.to)">
+                <UiSidebarMenuButton class="min-h-9" as-child :is-active="active(item.to)">
                   <NuxtLink :to="localePath(item.to)">
                     <component :is="item.icon" />
                     <span>{{ t(item.labelKey) }}</span>

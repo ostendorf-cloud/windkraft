@@ -36,26 +36,26 @@ async function setAuthority(key: Schemas['OrchestratorKey'], value: string) {
     >
       <div v-if="orchestrator.data.value" class="flex flex-col gap-6">
         <ul class="flex flex-col divide-y">
-          <li
-            v-for="item in orchestrator.data.value.authority"
-            :key="item.key"
-            class="flex flex-wrap items-center justify-between gap-2 py-2"
-          >
-            <span class="min-w-0 flex-1 basis-48 text-sm">{{ label('orchestrator.key', item.key) }}</span>
-            <UiNativeSelect
-              v-if="!item.fixed && item.allowed.length > 1"
-              :model-value="item.mode"
-              :aria-label="label('orchestrator.key', item.key)"
-              :disabled="busy"
-              @update:model-value="setAuthority(item.key, String($event))"
+          <li v-for="item in orchestrator.data.value.authority" :key="item.key" class="py-2">
+            <CustomSettingsRow>
+              <span class="min-w-0 flex-1 basis-48 text-sm">{{ label('orchestrator.key', item.key) }}</span>
+              <template #control>
+                <UiNativeSelect
+                  v-if="!item.fixed && item.allowed.length > 1"
+                  :model-value="item.mode"
+                  :aria-label="label('orchestrator.key', item.key)"
+                  :disabled="busy"
+                  @update:model-value="setAuthority(item.key, String($event))"
+                >
+                  <UiNativeSelectOption v-for="value in item.allowed" :key="value" :value="value">
+                    {{ label('orchestrator.authority', value) }}
+                  </UiNativeSelectOption>
+                </UiNativeSelect>
+                <span v-else class="text-sm text-muted-foreground">
+                  {{ t('orchestrator.settings.fixed', { mode: label('orchestrator.authority', item.mode) }) }}
+                </span>
+              </template></CustomSettingsRow
             >
-              <UiNativeSelectOption v-for="value in item.allowed" :key="value" :value="value">
-                {{ label('orchestrator.authority', value) }}
-              </UiNativeSelectOption>
-            </UiNativeSelect>
-            <span v-else class="text-sm text-muted-foreground">
-              {{ t('orchestrator.settings.fixed', { mode: label('orchestrator.authority', item.mode) }) }}
-            </span>
           </li>
         </ul>
         <p class="text-sm text-muted-foreground">{{ t('orchestrator.settings.person') }}</p>

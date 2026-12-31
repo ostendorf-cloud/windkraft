@@ -18,6 +18,7 @@ watch(
 )
 
 function store() {
+  if (value.value === toLocalInput(props.until)) return
   const until = awayFromInput(value.value)
   error.value = until ? null : 'settings.notifications.away.invalid'
   if (until) emit('save', until)
@@ -33,16 +34,20 @@ function end() {
   <form class="flex flex-col gap-2" novalidate @submit.prevent="store">
     <UiField class="max-w-64" :data-invalid="!!error">
       <UiFieldLabel for="away-until">{{ t('settings.notifications.away.until') }}</UiFieldLabel>
-      <UiInput id="away-until" v-model="value" type="datetime-local" :aria-invalid="!!error" />
+      <UiInput
+        id="away-until"
+        v-model="value"
+        type="datetime-local"
+        :aria-invalid="!!error"
+        @blur="store"
+        @keydown.enter.prevent="store"
+      />
     </UiField>
     <UiFieldError :errors="error ? [t(error)] : []" />
     <p v-if="until" class="text-sm text-muted-foreground" role="status">
       {{ t('settings.notifications.away.active', { time: format.dateTime(until) }) }}
     </p>
     <div class="flex flex-wrap gap-2">
-      <UiButton type="submit" variant="outline" :disabled="disabled">
-        {{ t('settings.notifications.away.save') }}
-      </UiButton>
       <UiButton v-if="until" type="button" variant="outline" :disabled="disabled" @click="end">
         {{ t('settings.notifications.away.end') }}
       </UiButton>

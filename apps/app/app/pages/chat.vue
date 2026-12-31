@@ -63,7 +63,6 @@ function dayLabel(date: string): string {
 
 <template>
   <ViewFrame
-    width="reading"
     :title="t('chat.title')"
     :status="view === 'notes' ? 'content' : status"
     :error="view === 'notes' ? undefined : list.query.error.value"
@@ -89,7 +88,7 @@ function dayLabel(date: string): string {
       <form
         v-if="view === 'messages'"
         role="search"
-        class="flex flex-wrap items-center gap-2"
+        class="flex max-w-[720px] flex-wrap items-center gap-2"
         @submit.prevent="search = typed.trim() || null"
       >
         <UiInput

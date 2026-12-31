@@ -6,7 +6,7 @@ import { decisionId } from './mock-decisions'
 import { reviewId } from './mock-reviews'
 
 // The one frame of every page: back link (detail pages), title with the primary button beside it, intro,
-// filters, then the content, in two widths, both left.
+// filters, then the content.
 
 const project = '0192f0a0-0000-7000-8000-000000000010'
 const defaultWorkflow = '0192f0a0-0000-7000-8000-000000000020'
@@ -14,7 +14,7 @@ const session = '0192f0a0-0000-7000-8000-000000000600'
 
 interface Parts {
   path: string
-  width: 'full' | 'reading'
+  width: 'full' | 'settings'
   /** The accessible name of the primary button. */
   action?: string
   /** The label of the first filter. */
@@ -85,10 +85,10 @@ const pages: Record<string, Parts> = {
     back: 'Back to the workflow',
   },
   decisions: { path: '/decisions', width: 'full', filter: 'Project' },
-  decision: { path: `/decisions/${decisionId(1)}`, width: 'reading', back: 'All decisions' },
-  settings: { path: '/settings?tab=work', width: 'reading' },
-  chat: { path: '/chat', width: 'reading', filter: 'Conversation' },
-  orchestrator: { path: '/orchestrator', width: 'reading', filter: 'State' },
+  decision: { path: `/decisions/${decisionId(1)}`, width: 'full', back: 'All decisions' },
+  settings: { path: '/settings?tab=work', width: 'settings' },
+  chat: { path: '/chat', width: 'full', filter: 'Conversation' },
+  orchestrator: { path: '/orchestrator', width: 'full', filter: 'State' },
 }
 
 // The settings read the webhook of the person, which the mock does not have, and the sign-in page asks who is signed in.
@@ -144,7 +144,7 @@ test('the title stands at the same place on every page without a back link', asy
   await page.setViewportSize({ width: 1280, height: 800 })
   const places: Record<string, { x: number; top: number }> = {}
   for (const [name, entry] of Object.entries(pages)) {
-    if (entry.back) continue
+    if (entry.back || entry === pages.settings) continue
     await open(page, entry)
     places[name] = await titlePlace(page)
   }
@@ -188,33 +188,6 @@ test('the primary button stands beside the title, also on a phone', async ({ pag
   await expectBeside(page, pages.tasks!, 'tasks at 360px')
 })
 
-test('reading pages are narrow and start at the left edge of the lists', async ({ page }) => {
-  // It walks through many pages in one test.
-  test.slow()
-  await page.setViewportSize({ width: 1600, height: 900 })
-  await open(page, pages.tasks!)
-  const list = (await page.getByTestId('page-frame').boundingBox())!
-  expect(list.width).toBeGreaterThan(768)
-  for (const [name, entry] of Object.entries(pages)) {
-    if (entry.width !== 'reading') continue
-    await open(page, entry)
-    const box = (await page.getByTestId('page-frame').boundingBox())!
-    expect(box.width, name).toBeLessThanOrEqual(768)
-    expect(box.x, name).toBe(list.x)
-  }
-  // The task page has no frame of its own: its back link and its content are measured.
-  await page.goto(`/en-US/tasks/${taskId(1)}`)
-  const back = page.getByRole('main').getByRole('link', { name: 'Tasks', exact: true })
-  const heading = (await title(page).boundingBox())!
-  // The arrow of the back link lines up with the title.
-  const arrow = (await back.locator('svg').boundingBox())!
-  expect(arrow.x).toBe(heading.x)
-  expect(arrow.x).toBe(list.x)
-  expect(arrow.y).toBeLessThan(heading.y)
-  const content = (await back.locator('..').boundingBox())!
-  expect(content.width).toBeLessThanOrEqual(768)
-})
-
 for (const locale of ['en-US', 'de-DE']) {
   test(`no page scrolls sideways on a phone in ${locale}`, async ({ context, page }) => {
     test.slow()
@@ -239,9 +212,36 @@ for (const scheme of ['light', 'dark'] as const) {
     test(`the frame of ${name} has no finding in ${scheme} mode`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await open(page, pages[name]!)
-      if (name === 'settings')
-        await expect(page.getByRole('button', { name: 'Save the models' })).toBeEnabled()
+      if (name === 'settings') await expect(page.locator('#opinions form button').last()).toBeEnabled()
       expect(await accessibilityFindings(page)).toEqual([])
     })
   }
 }
+
+test('wide pages stay centered beside open and collapsed navigation', async ({ page }) => {
+  test.slow()
+  await page.setViewportSize({ width: 2560, height: 900 })
+  for (const path of ['/tasks', '/tasks/' + taskId(1), '/chat', '/settings?tab=work', '/account']) {
+    await page.goto('/en-US' + path)
+    await expect(title(page)).toBeVisible()
+    const narrow = path.startsWith('/settings') || path === '/account'
+    const frame = page.locator(narrow ? '[data-layout-frame=settings]' : '[data-layout-frame=full]')
+    const main = page.getByRole('main')
+    const before = (await main.boundingBox())!.width
+    for (const collapsed of [false, true]) {
+      if (collapsed) {
+        await page.keyboard.press('Control+b')
+        await expect.poll(async () => (await main.boundingBox())!.width).not.toBe(before)
+      }
+      await expect
+        .poll(async () => {
+          const box = (await frame.boundingBox())!
+          const area = (await main.boundingBox())!
+          return [Math.round(box.width), Math.round(2 * (box.x - area.x) + box.width - area.width)]
+        })
+        .toEqual([narrow ? 880 : 1280, 0])
+    }
+    await page.keyboard.press('Control+b')
+    await expect.poll(async () => (await main.boundingBox())!.width).toBe(before)
+  }
+})

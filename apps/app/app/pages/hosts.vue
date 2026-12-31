@@ -184,7 +184,12 @@ async function remove(host: Host) {
     </UiAlert>
 
     <ul class="flex flex-col gap-3">
-      <li v-for="host in items" :key="host.id" :data-testid="`host-${host.name}`">
+      <li
+        v-for="host in items"
+        :key="host.id"
+        :data-layout-rows="settledRunner(host) ? 'runner-configuration' : undefined"
+        :data-testid="`host-${host.name}`"
+      >
         <UiCard>
           <UiCardHeader>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
