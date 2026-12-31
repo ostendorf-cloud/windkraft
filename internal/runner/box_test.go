@@ -110,8 +110,18 @@ func signingKey(t *testing.T, dir string) string {
 // own: a home with a git configuration that signs and the logins of the host.
 func boxedRig(t *testing.T, opts ...rigOption) (*rig, string) {
 	t.Helper()
+	return boxedRigAtHome(t, false, opts...)
+}
+
+func boxedRigAtHome(t *testing.T, underHome bool, opts ...rigOption) (*rig, string) {
+	t.Helper()
 	box := realBox(t)
 	home := t.TempDir()
+	root := shortDir(t)
+	if underHome {
+		home = root
+		root = filepath.Join(home, "ws")
+	}
 	put := func(name, data string) {
 		path := filepath.Join(home, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -123,7 +133,7 @@ func boxedRig(t *testing.T, opts ...rigOption) (*rig, string) {
 	}
 	key := signingKey(t, filepath.Join(home, ".ssh"))
 	var hosted string
-	g := newRig(t, append([]rigOption{func(o *runner.Options) {
+	g := newRigAt(t, root, append([]rigOption{func(o *runner.Options) {
 		o.Boundary, o.Home = box, home
 		// The remote of the rig is a directory of this host, not GitHub.
 		o.BoxExtra = func(b *boundary.Box) { b.Write = append(b.Write, hosted) }
@@ -896,4 +906,76 @@ func TestUnboxedPublicationHelperCannotWrite(t *testing.T) {
 		}
 		g.srv.ack(f.RunID)
 	}
+}
+
+func pictureStart(s *wire.Start) {
+	s.Push, s.PublicationHelper, s.PictureHelper, s.StepKey = false, true, true, "open_pr"
+}
+
+func TestBoxedTaskPictures(t *testing.T) {
+	t.Parallel()
+	for _, underHome := range []bool{false, true} {
+		t.Run(fmt.Sprintf("underHome=%t", underHome), func(t *testing.T) {
+			g, _ := boxedRigAtHome(t, underHome)
+			first, fin := runOne(t, g, "mode=capture_picture\n")
+			if !strings.Contains(deref(fin.Result), "read=true write=true") {
+				t.Fatalf("capture %s %s", deref(fin.Error), deref(fin.Result))
+			}
+			start := first
+			for _, tc := range []struct {
+				helper, picture bool
+				want            string
+			}{
+				{true, false, "read=false write=false"},
+				{false, false, "read=true write=false"},
+				{true, true, "read=true write=true"},
+			} {
+				start, fin = second(t, g, start, "mode=inspect_picture\n", func(s *wire.Start) {
+					pictureStart(s)
+					s.PublicationHelper, s.PictureHelper = tc.helper, tc.picture
+				})
+				if !strings.Contains(deref(fin.Result), tc.want) {
+					t.Fatalf("inspection %s %s want %s", deref(fin.Error), deref(fin.Result), tc.want)
+				}
+			}
+			checkCapture(t, g, first, fin, "view.png", "demo")
+			g.srv.ack(start.RunID)
+			if err := g.ws.Cleanup(t.Context(), first.TaskID, first.Branch); err != nil {
+				t.Fatal(err)
+			}
+			task, _ := g.ws.TaskDir(first.TaskID)
+			if _, err := os.Stat(filepath.Join(task, "pictures")); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatal("pictures survived cleanup")
+			}
+		})
+	}
+}
+
+func checkCapture(t *testing.T, g *rig, first wire.Start, fin wire.Finished, name, content string) {
+	t.Helper()
+	_, report, ok := strings.Cut(deref(fin.Result), `"comment":"`)
+	if !ok {
+		t.Fatalf("inspection %s %s", deref(fin.Error), deref(fin.Result))
+	}
+	digest, _, _ := strings.Cut(report, " ")
+	runner.CheckPictureUpload(t, g.ws, first.TaskID, wire.PublicationPicture{Name: name, SHA256: digest, Caption: "Demo"}, "\x89PNG\r\n\x1a\n"+content)
+}
+
+func TestPicturesOnSecondRunner(t *testing.T) {
+	t.Parallel()
+	old, _ := boxedRig(t)
+	first, fin := runOne(t, old, "mode=capture_picture\n")
+	inspected, fin2 := second(t, old, first, "mode=inspect_picture\n", pictureStart)
+	if fin.Result == nil || deref(fin.Result) != deref(fin2.Result) {
+		t.Fatalf("original inspection %s %s", deref(fin.Result), deref(fin2.Result))
+	}
+	old.srv.ack(inspected.RunID)
+	if err := old.ws.Cleanup(t.Context(), first.TaskID, first.Branch); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := boxedRig(t)
+	start, f := runOne(t, next, "mode=recover_before\n", pictureStart, func(s *wire.Start) { s.TaskID = first.TaskID })
+	checkCapture(t, next, start, f, "before.png", "before")
+	_, f = second(t, next, start, "mode=recover_after\n", pictureStart)
+	checkCapture(t, next, start, f, "view.png", "after")
 }

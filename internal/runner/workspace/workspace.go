@@ -160,6 +160,26 @@ func (w *Workspace) TaskDir(taskID uuid.UUID) (string, error) {
 	return SafeJoin(w.root, "tasks", taskID.String())
 }
 
+// PictureDir keeps captures outside both the replaceable clone and run homes.
+func (w *Workspace) PictureDir(taskID uuid.UUID) (string, error) {
+	task, err := w.TaskDir(taskID)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(task, "pictures")
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+		return "", errors.New("task pictures require a private directory")
+	}
+	return dir, nil
+}
+
 // WorktreeDir returns the worktree of a task.
 func (w *Workspace) WorktreeDir(taskID uuid.UUID) (string, error) {
 	return SafeJoin(w.root, "tasks", taskID.String(), "worktree")

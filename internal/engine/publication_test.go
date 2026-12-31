@@ -3,12 +3,14 @@
 package engine
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/brief"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
@@ -115,5 +117,53 @@ func TestPublicationHelperInstructions(t *testing.T) {
 		if strings.Contains(text, "Push the task branch") || strings.Contains(text, "Do not claim completion") || strings.Contains(text, "gh pr") || !strings.Contains(text, "quick compile") {
 			t.Fatal(text)
 		}
+	}
+}
+
+func TestPictureLease(t *testing.T) {
+	t.Parallel()
+	runner := uuid.New()
+	for _, tc := range []struct {
+		name  string
+		lease *int64
+		valid bool
+	}{
+		{"same runner", new(int64(7)), true}, {"moved", new(int64(7)), false}, {"released", new(int64(6)), false}, {"older evidence", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := publicationEvidence{Secure: true, PictureRunner: runner, PictureLease: tc.lease, Assisted: map[string]bool{"title": true, "pictures": true}, Input: wire.PublicationInput{Pictures: true, Head: "reviewed", PictureNote: "partial", Attachments: []wire.PublicationPicture{{Name: "view.png"}}}}
+			if tc.name == "moved" {
+				p.PictureRunner = uuid.New()
+			}
+			p.advancePictures(runner, 7, 8)
+			if !p.Secure || !p.Assisted["title"] || p.Input.Head != "reviewed" || !p.Input.Pictures || p.Assisted["pictures"] != tc.valid || (len(p.Input.Attachments) > 0) != tc.valid || (p.Input.PictureNote != "") != tc.valid {
+				t.Fatalf("%+v", p)
+			}
+			p.Input.Attachments = nil
+			p.Input.PictureNote = "Capture failed."
+			p.PictureLease, p.PictureRunner = new(int64(8)), runner
+			p.Assisted["pictures"] = true
+			p.advancePictures(runner, 8, 9)
+			if !p.Assisted["pictures"] || *p.PictureLease != 9 || p.Input.PictureNote == "" {
+				t.Fatal("repeated empty report")
+			}
+		})
+	}
+}
+
+func TestPictureListSurvivesReviewHistory(t *testing.T) {
+	t.Parallel()
+	list := "PR pictures:"
+	for i := range 16 {
+		list += fmt.Sprintf("\nview-%d.png before abc after def demo", i)
+	}
+	p := publicationEvidence{PictureList: pictureList(strings.Repeat("checks\n", 1000) + list + "\nPR public: {}")}
+	in := brief.Input{StepKey: "open_pr", Description: pictureDescription("Approved views", p.PictureList)}
+	for range 200 {
+		in.Comments = append(in.Comments, brief.Comment{Kind: "result", StepKey: "review", Body: strings.Repeat("review", 500)})
+	}
+	out, err := brief.Render(in)
+	if err != nil || len(out.Text) > brief.ServerBytes || !strings.Contains(out.Text, "Approved views") || !strings.Contains(out.Text, list) || strings.Contains(out.Text, "PR public:") {
+		t.Fatalf("missing capture context (%d bytes): %v", len(out.Text), err)
 	}
 }

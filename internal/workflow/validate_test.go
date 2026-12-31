@@ -743,7 +743,7 @@ func TestTheBuiltinStepsPutPicturesOnThePullRequest(t *testing.T) {
 	t.Parallel()
 
 	wants := map[string][]string{
-		"implement": {"../pictures", "never commit them"},
+		"implement": {"../pictures", "never commit them", "PR pictures:", "even if capture failed"},
 		"open_pr":   {"gh pr comment", "--attach", "Never use `--edit-last`", "A picture never stops this step"},
 	}
 	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {

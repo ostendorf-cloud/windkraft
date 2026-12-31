@@ -192,7 +192,7 @@ steps:
     agent:
       timeout_seconds: 10800
       instruction: |
-        End implemented with public text PR public: {"summary":"change","why":"reason","tests":"checks"} or, for verified read-only work without commits, PR public: {"reason":"why"}. Add "pictures":true for pictures, "needsTitle":true for a bad title, "gitOnly":true only for rebase without generation, hooks or checks. Beyond Conventional Commits up to 72 characters add "titlePattern" (Go regexp) and "titleLimit".
+        End implemented with public text PR public: {"summary":"change","why":"reason","tests":"checks"} or, for verified read-only work without commits, PR public: {"reason":"why"}. Add "pictures":true whenever requested, even if capture failed, "needsTitle":true for a bad title, "gitOnly":true only for rebase without generation, hooks or checks. Beyond Conventional Commits up to 72 characters add "titlePattern" (Go regexp) and "titleLimit".
 
         Implement the approved plan on the task branch.
 
@@ -223,7 +223,7 @@ steps:
 
         ## Comment
 
-        Explain changes, tests, choices and omissions. List every check of the repository by its own name with its result from the last run: passed, failed, skipped or left to CI. Put the names of the passed checks together in one line. Give each check that failed, was skipped or is left to CI a line of its own with the reason. List subchecks individually, commands for unnamed checks. Describe each requested picture by filename. On return mark new ones. For draft proof name PR and check and link red and green runs. Do not return `pull_request_url`: that stays with Open PR.
+        Explain changes, tests, choices and omissions. List every check of the repository by its own name with its result from the last run: passed, failed, skipped or left to CI. Put the names of the passed checks together in one line. Give each check that failed, was skipped or is left to CI a line of its own with the reason. List subchecks individually, commands for unnamed checks. Before final PR public: add private PR pictures: with all requested filenames, views, before/after commits and reproduction steps. Mark new or missing shots. For draft proof name PR and check and link red and green runs. Do not return `pull_request_url`: that stays with Open PR.
 
         ## Outcome
 

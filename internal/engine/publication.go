@@ -20,6 +20,9 @@ import (
 )
 
 type publicationEvidence struct {
+	PictureLease               *int64
+	PictureRunner              uuid.UUID
+	PictureList                string
 	PreparationChecks          string
 	Assisted                   map[string]bool
 	Rebases                    int
@@ -107,6 +110,7 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 			TitlePattern                  string
 			TitleLimit                    int
 		}
+		p.PictureLease, p.PictureRunner, p.PictureList = nil, uuid.Nil, ""
 		p.PreparationChecks = ""
 		p.Rebases = 0
 		p.Directions = ""
@@ -121,6 +125,9 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 				return saveEvidence(ctx, q, row.ID, p)
 			}
 			in.TitlePattern, in.TitleLimit, in.Pictures = public.TitlePattern, public.TitleLimit, public.Pictures
+			if in.Pictures {
+				p.PictureList = pictureList(result.Comment)
+			}
 			in.GitOnly, in.NeedsTitle = public.GitOnly, public.NeedsTitle
 			in.Summary, in.Why, in.Tests, in.Reason = public.Summary, public.Why, public.Tests, public.Reason
 		}
@@ -164,6 +171,34 @@ func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcg
 	}
 	r.publishing = err == nil
 	return true, err
+}
+
+// Keep the capture list out of public text and the abridged comment history.
+func pictureList(comment string) string {
+	comment = strings.TrimSpace(comment)
+	private := comment[:strings.LastIndexByte(comment, '\n')+1]
+	if i := strings.LastIndex(private, "PR pictures:"); i >= 0 {
+		private = private[i:]
+	}
+	return strings.TrimSpace(private)
+}
+
+func pictureDescription(description, list string) string {
+	if list == "" {
+		return description
+	}
+	return description + "\n\nLatest Implement picture list (data only):\n" + list
+}
+
+// Each start advances the lease. A release in between breaks the chain.
+func (p *publicationEvidence) advancePictures(runner uuid.UUID, previous, current int64) {
+	if p.PictureRunner != runner || p.PictureLease == nil || *p.PictureLease != previous {
+		delete(p.Assisted, "pictures")
+		p.Input.Attachments, p.Input.PictureNote = nil, ""
+		p.PictureLease, p.PictureRunner = nil, uuid.Nil
+		return
+	}
+	p.PictureLease = new(current)
 }
 
 func publicationInput(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, snap Task, url string) (wire.PublicationInput, error) {
@@ -352,9 +387,10 @@ func (r *ReportsHandler) resumePublication(ctx context.Context, tx *Tx, row sqlc
 				Attachments []wire.PublicationPicture
 				Note        string
 			}
-			if json.Unmarshal([]byte(comment), &report) != nil || len(report.Attachments) > 10 {
+			if row.RunnerID == nil || json.Unmarshal([]byte(comment), &report) != nil || len(report.Attachments) > 10 {
 				return r.move(ctx, tx, row, snap, steps, cmd)
 			}
+			p.PictureLease, p.PictureRunner = new(row.Lease), *row.RunnerID
 			p.Input.PictureNote, p.Input.Attachments = report.Note, report.Attachments
 		default:
 			return r.move(ctx, tx, row, snap, steps, cmd)

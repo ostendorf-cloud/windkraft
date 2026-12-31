@@ -242,6 +242,7 @@ type Metrics struct {
 // number and no default branch.
 type Start struct {
 	PublicationHelper  bool  `json:"publication_helper,omitempty"`
+	PictureHelper      bool  `json:"picture_helper,omitempty"`
 	PrepareRebase      bool  `json:"prepare_rebase,omitempty"`
 	CommandOutputChars int   `json:"command_output_chars,omitempty"`
 	RunWarningTokens   int64 `json:"run_warning_tokens,omitempty"`
@@ -949,7 +950,7 @@ func onlyDots(s string) bool { return strings.Trim(s, ".") == "" }
 // Validate checks a start frame. Its values end up in paths and command lines.
 func (s *Start) Validate(policy Policy) error {
 	var errs []error
-	if s.PublicationHelper && (s.Push || s.StepKey != "open_pr" || s.AgentType == Publication) || s.PrepareRebase && !s.PublicationHelper {
+	if s.PublicationHelper && (s.Push || s.StepKey != "open_pr" || s.AgentType == Publication) || s.PrepareRebase && !s.PublicationHelper || s.PictureHelper && (!s.PublicationHelper || s.PrepareRebase || s.InitiativeID != uuid.Nil) {
 		errs = append(errs, errors.New("invalid publication helper"))
 	}
 	if s.CommandOutputChars != 0 && (s.CommandOutputChars < 4000 || s.CommandOutputChars > 128000) {

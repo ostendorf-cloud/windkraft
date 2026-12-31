@@ -13,6 +13,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -281,6 +282,26 @@ git push origin "HEAD:refs/heads/$branch"
 			}
 		}
 		writeResult(resultPath, `{"outcome":"prepared","comment":"Checks: git diff passed"}`)
+	case "capture_picture", "inspect_picture", "recover_before", "recover_after":
+		path := "../pictures/view.png"
+		if content, ok := strings.CutPrefix(mode, "recover_"); ok {
+			if content == "before" {
+				path = "../pictures/before.png"
+			}
+			if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+				if err := os.WriteFile(path, []byte("\x89PNG\r\n\x1a\n"+content), 0o600); err != nil {
+					panic(err)
+				}
+			}
+		}
+		if mode == "capture_picture" {
+			if err := os.WriteFile(path, []byte("\x89PNG\r\n\x1a\ndemo"), 0o600); err != nil {
+				fmt.Println(err)
+			}
+		}
+		data, err := os.ReadFile(path)
+		writable := os.WriteFile("../pictures/test", nil, 0o600) == nil
+		writeResult(resultPath, fmt.Sprintf(`{"outcome":"prepared","comment":"%x read=%t write=%t"}`, sha256.Sum256(data), err == nil, writable))
 	case "edit_pr":
 		if err := exec.Command("gh", "pr", "edit").Run(); err != nil {
 			os.Exit(1)

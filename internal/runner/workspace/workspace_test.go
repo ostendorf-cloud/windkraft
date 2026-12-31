@@ -822,3 +822,35 @@ func TestPublicationRequiresCleanAncestor(t *testing.T) {
 		t.Fatal("accepted a task-only commit")
 	}
 }
+
+func TestPrivatePictureDirectory(t *testing.T) {
+	t.Parallel()
+	ws, err := workspace.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := uuid.New()
+	task, err := ws.TaskDir(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(task, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(task, "pictures")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.PictureDir(id); err == nil {
+		t.Fatal("accepted a file")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), path); err != nil {
+		t.Skip(err)
+	}
+	if _, err := ws.PictureDir(id); err == nil {
+		t.Fatal("followed a link")
+	}
+}
