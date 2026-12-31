@@ -2,15 +2,15 @@
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { ApiError } from '@windkraft/api-client'
+import { ApiError, type Schemas } from '@windkraft/api-client'
 
 // Client state of the session. Filled from GET /me.
 export const useSessionStore = defineStore('session', () => {
-  const user = ref<User | null>(null)
+  const user = ref<Schemas['CurrentUser'] | null>(null)
   const loaded = ref(false)
-  let pending: Promise<User | null> | null = null
+  let pending: Promise<Schemas['CurrentUser'] | null> | null = null
 
-  async function fetchUser(): Promise<User | null> {
+  async function fetchUser(): Promise<Schemas['CurrentUser'] | null> {
     const { $api } = useNuxtApp()
     try {
       const { data } = await $api.GET('/me')
@@ -27,7 +27,7 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /** Returns the user. Asks the API once, then answers from memory. */
-  function load(): Promise<User | null> {
+  function load(): Promise<Schemas['CurrentUser'] | null> {
     if (loaded.value) return Promise.resolve(user.value)
     pending ??= fetchUser().finally(() => {
       pending = null

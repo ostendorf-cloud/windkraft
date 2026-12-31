@@ -33,6 +33,7 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
+      version: process.env.VERSION ?? '',
       ...settings,
       activity: {
         mergedPullRequests: activity.mergedPullRequests ?? 0,

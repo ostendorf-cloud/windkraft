@@ -1,8 +1,12 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+import { footerVersion } from '../../../footer-version.ts'
+
 // The links to the imprint and to the privacy policy, which the operator hosts elsewhere. They
 // show when the settings name an address, open in a new tab and are absent otherwise.
 const { t } = useI18n()
+const props = defineProps<{ serverVersion?: string }>()
+const version = computed(() => footerVersion(props.serverVersion, (value) => t('legal.version', { value })))
 const { $settings } = useNuxtApp()
 
 const links = computed(() =>
@@ -14,7 +18,7 @@ const links = computed(() =>
 </script>
 
 <template>
-  <nav v-if="links.length > 0" :aria-label="t('legal.label')">
+  <nav v-if="links.length > 0 || version" :aria-label="t('legal.label')">
     <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       <li v-for="link in links" :key="link.href">
         <a
@@ -26,6 +30,7 @@ const links = computed(() =>
           {{ link.label }}<span class="sr-only"> {{ t('legal.newTab') }}</span>
         </a>
       </li>
+      <li v-if="version" class="min-w-0"><CustomAppVersion :version="version" /></li>
     </ul>
   </nav>
 </template>

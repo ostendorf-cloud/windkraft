@@ -393,7 +393,19 @@ test('the language control is the flag named for the current locale and switchin
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 780 })
+  const version = process.env.VERSION ?? 'dev'
+  const warnings: string[] = []
+  page.on('console', (message) => {
+    if (/hydrat/i.test(message.text())) warnings.push(message.text())
+  })
+  const footer = page.locator('footer').filter({ hasText: version })
+  const html = await (await page.request.get('/de-DE')).text()
+  expect(html).toContain(`Version der Startseite ${version}`)
+  const legal = ['https://example.test/imprint', 'https://example.test/privacy']
+  const configured = process.env.E2E_LEGAL_LINKS === '1'
+  for (const url of legal) expect(html.includes(url)).toBe(configured)
   const run = await holdScripts(page, '/de-DE')
+  await expect(footer.getByText(`Version der Startseite ${version}`, { exact: true })).toHaveCount(1)
   // Before the application runs: the server rendered the flag and the name of the locale.
   const german = page.getByRole('banner').getByRole('button', { name: 'Sprache: Deutsch' })
   await expect(german).toBeVisible()
@@ -405,6 +417,9 @@ test('the language control is the flag named for the current locale and switchin
   await page.getByRole('menuitemradio', { name: 'English' }).click()
   await expect(page).toHaveURL(/\/en-US$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(pages[0]!.heading)
+  await expect(footer.getByText(`Landing page version ${version}`, { exact: true })).toHaveCount(1)
+  for (const url of legal) await expect(footer.locator(`a[href="${url}"]`)).toHaveCount(configured ? 1 : 0)
+  expect(warnings).toEqual([])
   const english = page.getByRole('banner').getByRole('button', { name: 'Language: English' })
   await expect(english).toBeVisible()
   await english.click()

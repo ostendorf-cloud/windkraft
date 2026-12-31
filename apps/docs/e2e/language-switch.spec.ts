@@ -35,14 +35,33 @@ async function checkNavigation(page: Page, german: boolean) {
 }
 
 test('navigation follows three language switches in the same document', async ({ page }) => {
+  const version = process.env.VERSION ?? 'dev'
+  const warnings: string[] = []
+  page.on('console', (message) => {
+    if (/hydrat/i.test(message.text())) warnings.push(message.text())
+  })
+  const footer = page.locator('footer').filter({ hasText: version })
+  const html = await (await page.request.get(article)).text()
+  expect(html).toContain(`Documentation version ${version}`)
+  const legal = ['https://example.test/imprint', 'https://example.test/privacy']
+  const configured = process.env.E2E_LEGAL_LINKS === '1'
+  for (const url of legal) expect(html.includes(url)).toBe(configured)
   await page.goto(article)
+  await expect(footer.getByText(`Documentation version ${version}`, { exact: true })).toHaveCount(1)
   await checkNavigation(page, false)
   await page.evaluate(() => (document.documentElement.dataset.original = 'yes'))
   for (const german of [true, false, true]) {
     await switchLanguage(page, german)
     await expect(page.locator('html')).toHaveAttribute('data-original', 'yes')
     await checkNavigation(page, german)
+    await expect(
+      footer.getByText(`${german ? 'Version der Dokumentation' : 'Documentation version'} ${version}`, {
+        exact: true,
+      }),
+    ).toHaveCount(1)
   }
+  for (const url of legal) await expect(footer.locator(`a[href="${url}"]`)).toHaveCount(configured ? 1 : 0)
+  expect(warnings).toEqual([])
 })
 
 for (const path of ['/en-US', '/en-US/']) {

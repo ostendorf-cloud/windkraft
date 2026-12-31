@@ -16,6 +16,7 @@ COPY packages/api-client/package.json packages/api-client/package.json
 RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile --filter @windkraft/landing...
 
 COPY apps/landing ./apps/landing
+COPY apps/footer-version.ts ./apps/
 COPY scripts/refresh_landing_activity.py ./scripts/
 # The site is built once. Every address and the base path are placeholders of static-server,
 # which writes the real values into the files when the container starts

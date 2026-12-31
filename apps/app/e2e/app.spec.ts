@@ -85,10 +85,61 @@ test.describe('with a session', () => {
     await signIn(context)
   })
 
+  test.describe('signing out', () => {
+    test.use({ allowStatuses: [401] })
+    test('the server version stands alone and disappears on sign out', async ({ page }) => {
+      await page.goto('/en-US/tasks')
+      const row = page.getByRole('navigation', { name: 'Legal' })
+      await expect(row.getByText('Server version 1.2.3')).toHaveCount(1)
+      await expect(row.getByText('v1.2.3', { exact: true })).toBeVisible()
+      await expect(row.getByRole('link')).toHaveCount(0)
+      await page.getByRole('button', { name: 'Account menu' }).click()
+      await page.getByRole('menuitem', { name: 'Sign out' }).click()
+      await expect(page).toHaveURL(/\/login/)
+      await expect(page.getByText('v1.2.3')).toHaveCount(0)
+      await expect(row).toHaveCount(0)
+    })
+  })
+  for (const [imprint, privacy, version, text] of [
+    [false, false, undefined, ''],
+    [true, false, undefined, ''],
+    [false, true, 'v1.2.3', 'v1.2.3'],
+    [true, true, '1.2.3-rc.1', 'v1.2.3-rc.1'],
+    [false, false, '0.7.2-main.42.g45f9680', '0.7.2-main.42.g45f9680'],
+    [false, false, 'dev', 'dev'],
+    [false, false, '  ', ''],
+  ] as const) {
+    test(`German footer with imprint ${imprint}, privacy ${privacy} and version "${version}"`, async ({
+      page,
+    }) => {
+      await page.route('**/v1/me', async (route) => {
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...(await response.json()), server_version: version } })
+      })
+      await page.route('**/config.json', (route) =>
+        route.fulfill({
+          json: {
+            api_url: apiOrigin,
+            imprint_url: imprint ? 'https://legal.example.test/imprint' : null,
+            privacy_url: privacy ? 'https://legal.example.test/privacy' : null,
+          },
+        }),
+      )
+      await page.goto('/de-DE/tasks')
+      await expect(page.getByRole('heading', { name: 'Aufgaben', exact: true })).toBeVisible()
+      const row = page.getByRole('navigation', { name: 'Rechtliches' })
+      await expect(row).toHaveCount(imprint || privacy || text ? 1 : 0)
+      await expect(row.getByRole('link')).toHaveCount(Number(imprint) + Number(privacy))
+      if (text) {
+        await expect(row.getByText(text, { exact: true })).toBeVisible()
+        await expect(row.getByText(`Serverversion ${version}`)).toHaveCount(1)
+      }
+    })
+  }
   test('the shell links the imprint and the privacy policy only when they are set', async ({ page }) => {
     await page.goto('/en-US/tasks')
     await expect(page.getByRole('link', { name: /Add cursor pagination/ })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Legal' })).toHaveCount(0)
+    await expect(page.getByRole('navigation', { name: 'Legal' }).getByRole('link')).toHaveCount(0)
 
     await page.route('**/config.json', (route) =>
       route.fulfill({

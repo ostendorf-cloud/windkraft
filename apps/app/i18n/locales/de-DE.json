@@ -49,6 +49,7 @@
     "button": "Mit GitHub anmelden"
   },
   "legal": {
+    "version": "Serverversion {value}",
     "label": "Rechtliches",
     "imprint": "Impressum",
     "privacy": "Datenschutz",
