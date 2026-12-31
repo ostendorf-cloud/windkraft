@@ -136,7 +136,7 @@ function cost(sums: Schemas['UsageSums']): string {
       :count="1"
       @retry="usage.refetch()"
     >
-      <UiTable>
+      <UiTable tabindex="0" role="region" :aria-label="t('task.usage.caption')">
         <UiTableCaption>{{ t('task.usage.caption') }}</UiTableCaption>
         <UiTableHeader>
           <UiTableRow>

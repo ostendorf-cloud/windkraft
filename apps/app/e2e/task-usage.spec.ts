@@ -42,6 +42,12 @@ test('task usage shows the ended steps, their total and the limits from usage', 
     await expect(row.getByRole('cell')).toHaveText(cells, { useInnerText: true })
   }
   await expect(table.getByRole('row')).toHaveCount(4)
+  await page.setViewportSize({ width: 390, height: 800 })
+  const scroller = panel.getByRole('region', { name: 'Usage of the task by step' })
+  await scroller.focus()
+  await expect(scroller).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
   for (const [text, reached] of [
     ['Weighted tokens used: 4,700 of 5,000', false],
     ['Runs: 8 of 8', true],
