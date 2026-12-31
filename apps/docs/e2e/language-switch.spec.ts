@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { expect, test, type Page } from '@playwright/test'
+import { expectSiteFooter, holdScripts } from '../../app/e2e/site-footer.ts'
 
 const article = '/getting-started/quick-start'
 
@@ -34,33 +35,23 @@ async function checkNavigation(page: Page, german: boolean) {
   await expect(links.last()).toHaveAttribute('href', prefix + '/getting-started/first-run')
 }
 
-test('navigation follows three language switches in the same document', async ({ page }) => {
-  const version = process.env.VERSION ?? 'dev'
+test('@footer navigation follows three language switches in the same document', async ({ page }) => {
   const warnings: string[] = []
   page.on('console', (message) => {
     if (/hydrat/i.test(message.text())) warnings.push(message.text())
   })
-  const footer = page.locator('footer').filter({ hasText: version })
-  const html = await (await page.request.get(article)).text()
-  expect(html).toContain(`Documentation version ${version}`)
-  const legal = ['https://example.test/imprint', 'https://example.test/privacy']
-  const configured = process.env.E2E_LEGAL_LINKS === '1'
-  for (const url of legal) expect(html.includes(url)).toBe(configured)
-  await page.goto(article)
-  await expect(footer.getByText(`Documentation version ${version}`, { exact: true })).toHaveCount(1)
+  const run = await holdScripts(page, article)
+  await expectSiteFooter(page, 'Documentation version')
+  await run()
+  await expectSiteFooter(page, 'Documentation version')
   await checkNavigation(page, false)
   await page.evaluate(() => (document.documentElement.dataset.original = 'yes'))
   for (const german of [true, false, true]) {
     await switchLanguage(page, german)
     await expect(page.locator('html')).toHaveAttribute('data-original', 'yes')
     await checkNavigation(page, german)
-    await expect(
-      footer.getByText(`${german ? 'Version der Dokumentation' : 'Documentation version'} ${version}`, {
-        exact: true,
-      }),
-    ).toHaveCount(1)
+    await expectSiteFooter(page, german ? 'Version der Dokumentation' : 'Documentation version')
   }
-  for (const url of legal) await expect(footer.locator(`a[href="${url}"]`)).toHaveCount(configured ? 1 : 0)
   expect(warnings).toEqual([])
 })
 

@@ -2,7 +2,8 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test as base, type Page, type Route } from '@playwright/test'
+import { expect, test as base, type Page } from '@playwright/test'
+import { expectSiteFooter, holdScripts } from '../../app/e2e/site-footer.ts'
 
 // The build of the suite uses the default addresses of shared/settings.ts.
 const docs = 'https://docs.windkraft.dev'
@@ -355,26 +356,6 @@ for (const { locale, heading, activityHeading, activityLabels, sections, estimat
   })
 }
 
-// Loads a page and holds back its scripts. What the page shows now is what the prerendered HTML
-// and the script in the head make of it, before the application runs. The returned function lets
-// the application run.
-async function holdScripts(page: Page, url: string) {
-  const held: Route[] = []
-  // Only the scripts of the build wait. A stylesheet that waits would hold back the scripts after it.
-  let released = false
-  await page.route('**/_nuxt/*.js', (route) => {
-    if (released) void route.continue()
-    else held.push(route)
-  })
-  await page.goto(url, { waitUntil: 'commit' })
-  await page.locator('footer').waitFor({ state: 'attached' })
-  return async () => {
-    released = true
-    for (const route of held) await route.continue()
-    await page.waitForLoadState('networkidle')
-  }
-}
-
 async function openHydrated(page: Page, url: string) {
   await page.goto(url, { waitUntil: 'networkidle' })
 }
@@ -389,37 +370,29 @@ async function expectThemeIcon(page: Page, choice: 'light' | 'dark' | 'system') 
   await expect(visible).toHaveClass(new RegExp('lucide-' + icon + '\\b'))
 }
 
-test('the language control is the flag named for the current locale and switching keeps the page', async ({
+test('@footer the language control is the flag named for the current locale and switching keeps the page', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 780 })
-  const version = process.env.VERSION ?? 'dev'
   const warnings: string[] = []
   page.on('console', (message) => {
     if (/hydrat/i.test(message.text())) warnings.push(message.text())
   })
-  const footer = page.locator('footer').filter({ hasText: version })
-  const html = await (await page.request.get('/de-DE')).text()
-  expect(html).toContain(`Version der Startseite ${version}`)
-  const legal = ['https://example.test/imprint', 'https://example.test/privacy']
-  const configured = process.env.E2E_LEGAL_LINKS === '1'
-  for (const url of legal) expect(html.includes(url)).toBe(configured)
   const run = await holdScripts(page, '/de-DE')
-  await expect(footer.getByText(`Version der Startseite ${version}`, { exact: true })).toHaveCount(1)
+  await expectSiteFooter(page, 'Version der Startseite')
   // Before the application runs: the server rendered the flag and the name of the locale.
   const german = page.getByRole('banner').getByRole('button', { name: 'Sprache: Deutsch' })
   await expect(german).toBeVisible()
   await expect(german.locator('svg[aria-hidden="true"]')).toHaveCount(1)
   await expect(german.locator('svg rect[fill="#dd0000"]')).toHaveCount(1)
   await run()
+  await expectSiteFooter(page, 'Version der Startseite')
 
   await german.click()
   await page.getByRole('menuitemradio', { name: 'English' }).click()
   await expect(page).toHaveURL(/\/en-US$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(pages[0]!.heading)
-  await expect(footer.getByText(`Landing page version ${version}`, { exact: true })).toHaveCount(1)
-  for (const url of legal) await expect(footer.locator(`a[href="${url}"]`)).toHaveCount(configured ? 1 : 0)
-  expect(warnings).toEqual([])
+  await expectSiteFooter(page, 'Landing page version')
   const english = page.getByRole('banner').getByRole('button', { name: 'Language: English' })
   await expect(english).toBeVisible()
   await english.click()
@@ -427,6 +400,8 @@ test('the language control is the flag named for the current locale and switchin
   await expect(page).toHaveURL(/\/de-DE$/)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(pages[1]!.heading)
   await expect(page.getByRole('banner').getByRole('button', { name: 'Sprache: Deutsch' })).toBeVisible()
+  await expectSiteFooter(page, 'Version der Startseite')
+  expect(warnings).toEqual([])
 })
 
 test('the language list marks the current language and names each language in its own words', async ({

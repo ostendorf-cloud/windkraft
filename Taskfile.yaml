@@ -795,9 +795,9 @@ tasks:
 
   check:docs-e2e:
     desc: Browser tests of language switching on the static documentation site
-    deps: [build:docs, install:web-browsers]
+    deps: [install:web, install:web-browsers]
     cmds:
-      - pnpm --filter @windkraft/docs exec node ../app/e2e/repeat-start.ts playwright test
+      - python scripts/site_e2e.py docs
 
   check:docs-i18n:
     desc: Both languages of the documentation have the same pages, the front matter is complete and a translation keeps the structure
@@ -836,9 +836,9 @@ tasks:
 
   check:landing-e2e:
     desc: Browser tests of the static landing page, in both languages, both themes and at 360 pixels, with an accessibility scan
-    deps: [build:landing, install:web-browsers]
+    deps: [install:web, install:web-browsers]
     cmds:
-      - pnpm --filter @windkraft/landing exec node ../app/e2e/repeat-start.ts playwright test
+      - python scripts/site_e2e.py landing
 
   check:landing-i18n:
     desc: Both languages of the landing page have the same keys, no key is unused and no template holds fixed text
