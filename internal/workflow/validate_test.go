@@ -769,18 +769,34 @@ func TestTheBuiltinStepsPutPicturesOnThePullRequest(t *testing.T) {
 func TestTheBuiltinStepsSplitOverRepositories(t *testing.T) {
 	t.Parallel()
 
-	wants := map[string][]string{
-		"plan":   {"`split`", "`project`"},
-		"triage": {"split over several repositories", "no original of its parts"},
-	}
 	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
+		var plan, triage string
 		for _, s := range builtin(t, key).Steps {
-			for _, want := range wants[s.Key] {
-				if !strings.Contains(s.Agent.Instruction, want) {
-					t.Errorf("the %s instruction of %s lacks %q", s.Key, key, want)
+			switch s.Key {
+			case "plan":
+				plan = s.Agent.Instruction
+			case "triage":
+				triage = s.Agent.Instruction
+			}
+		}
+		check := func(section, instruction string, phrases ...string) {
+			t.Helper()
+			for _, phrase := range phrases {
+				if !strings.Contains(instruction, phrase) {
+					t.Errorf("%s %s lacks %q", key, section, phrase)
 				}
 			}
 		}
+		_, item, _ := strings.Cut(plan, "\n8. ")
+		item, _, _ = strings.Cut(item, "\n9. ")
+		_, outcome, _ := strings.Cut(plan, "## Outcome")
+		outcome, _, _ = strings.Cut(outcome, "## Limits")
+		check("Plan item 8", item, "only one other repository", "several repositories", "`split`", "skip the rest")
+		check("Plan outcome", outcome, "`split`", "only one other repository", "several repositories",
+			"exactly one entry in `new_tasks`", "set `project` to its URL", "no entry for this repository",
+			"one entry per affected repository", "`blocked_by_new`", "leave `branch` out")
+		check("Triage", triage, "parent that ended as Done with `split`", "even for a single child",
+			"children in different repositories")
 	}
 }
 
