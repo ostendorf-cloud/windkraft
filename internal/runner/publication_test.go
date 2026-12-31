@@ -267,7 +267,16 @@ func CheckPictureUpload(t *testing.T, ws *workspace.Workspace, id uuid.UUID, pic
 			return checks.Output{Stdout: string(raw)}, err
 		case args[0] == "pr" && args[1] == "comment" && len(args) == 7 && body == "":
 			file, alt, _ := strings.Cut(args[6], "#")
-			data, err := os.ReadFile(file)
+			rel, err := filepath.Rel(ws.Root(), file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := os.OpenRoot(ws.Root())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+			data, err := root.ReadFile(rel)
 			if err != nil || string(data) != want {
 				t.Fatalf("upload %q %v", data, err)
 			}

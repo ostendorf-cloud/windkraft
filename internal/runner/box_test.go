@@ -963,19 +963,30 @@ func checkCapture(t *testing.T, g *rig, first wire.Start, fin wire.Finished, nam
 
 func TestPicturesOnSecondRunner(t *testing.T) {
 	t.Parallel()
-	old, _ := boxedRig(t)
-	first, fin := runOne(t, old, "mode=capture_picture\n")
-	inspected, fin2 := second(t, old, first, "mode=inspect_picture\n", pictureStart)
-	if fin.Result == nil || deref(fin.Result) != deref(fin2.Result) {
-		t.Fatalf("original inspection %s %s", deref(fin.Result), deref(fin2.Result))
+	for _, inspect := range []bool{false, true} {
+		t.Run(fmt.Sprintf("alreadyInspected=%t", inspect), func(t *testing.T) {
+			old, _ := boxedRig(t)
+			first, fin := runOne(t, old, "mode=capture_picture\n")
+			if !strings.Contains(deref(fin.Result), "read=true") {
+				t.Fatal("missing original")
+			}
+			last := first
+			if inspect {
+				inspected, fin2 := second(t, old, first, "mode=recover_after\n", pictureStart)
+				if fin.Result == nil || deref(fin.Result) != deref(fin2.Result) {
+					t.Fatalf("original inspection %s %s", deref(fin.Result), deref(fin2.Result))
+				}
+				last = inspected
+			}
+			old.srv.ack(last.RunID)
+			if err := old.ws.Cleanup(t.Context(), first.TaskID, first.Branch); err != nil {
+				t.Fatal(err)
+			}
+			next, _ := boxedRig(t)
+			start, f := runOne(t, next, "mode=recover_before\n", pictureStart, func(s *wire.Start) { s.TaskID = first.TaskID })
+			checkCapture(t, next, start, f, "before.png", "before")
+			_, f = second(t, next, start, "mode=recover_after\n", pictureStart)
+			checkCapture(t, next, start, f, "view.png", "after")
+		})
 	}
-	old.srv.ack(inspected.RunID)
-	if err := old.ws.Cleanup(t.Context(), first.TaskID, first.Branch); err != nil {
-		t.Fatal(err)
-	}
-	next, _ := boxedRig(t)
-	start, f := runOne(t, next, "mode=recover_before\n", pictureStart, func(s *wire.Start) { s.TaskID = first.TaskID })
-	checkCapture(t, next, start, f, "before.png", "before")
-	_, f = second(t, next, start, "mode=recover_after\n", pictureStart)
-	checkCapture(t, next, start, f, "view.png", "after")
 }
