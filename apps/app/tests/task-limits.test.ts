@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { inheritedTokenFields } from '../app/utils/token-fields'
+import { inheritedTokenFields, tokenDefaultProblem } from '../app/utils/token-fields'
 import { describe, expect, it } from 'vitest'
 import { emptyLimitDrafts, limitDrafts, limitReached, limitsBody } from '../app/utils/task-limits'
 
@@ -81,4 +81,16 @@ describe('inherited step limits', () => {
     })
     expect(inheritedTokenFields('custom').run_stop_tokens).toBe(2900000)
   })
+})
+
+it('checks explicit and inherited limits before saving', () => {
+  expect(tokenDefaultProblem({ command_output_chars: 3999 })).toBe('limits.problem.command')
+  expect(tokenDefaultProblem({ run_warning_tokens: 1.5 })).toBe('limits.problem.tokens')
+  expect(tokenDefaultProblem({ run_stop_tokens: -1 })).toBe('limits.problem.tokens')
+  expect(tokenDefaultProblem({ run_warning_tokens: 300000 })).toBe('limits.problem.thresholds')
+  expect(tokenDefaultProblem({ run_warning_tokens: 1, run_stop_tokens: 1 })).toBe('limits.problem.thresholds')
+  expect(
+    tokenDefaultProblem({ run_warning_tokens: 1, run_stop_tokens: 0, command_output_chars: 0 }),
+  ).toBeUndefined()
+  expect(tokenDefaultProblem({ run_warning_tokens: null, run_stop_tokens: null })).toBeUndefined()
 })

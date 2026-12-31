@@ -1978,6 +1978,8 @@
     "defaultNone": "Standard: kein Limit",
     "defaultValue": "Standard: {value}",
     "problem": {
+      "command": "Gib 0 oder eine ganze Zahl zwischen 4.000 und 128.000 ein.",
+      "thresholds": "Setze die Warnung für jeden Schritt unter die Stoppgrenze, auch für Schritte mit Standardwerten.",
       "cost": "Gib einen Betrag größer als null ein.",
       "runs": "Gib eine ganze Zahl größer als null ein.",
       "minutes": "Gib eine Dauer größer als null ein.",

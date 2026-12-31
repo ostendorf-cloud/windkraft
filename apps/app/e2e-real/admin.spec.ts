@@ -1064,11 +1064,8 @@ test.describe('settings', () => {
     await page.goto('/en-US/settings?tab=work')
     await page.getByLabel('Warn at weighted tokens').fill('300000')
     await page.getByLabel('Stop at weighted tokens').fill('300000')
-    const result = page.waitForResponse(
-      (r) => r.request().method() === 'PUT' && r.url().endsWith('/settings'),
-    )
     await page.getByLabel('Stop at weighted tokens').blur()
-    expect((await result).ok()).toBe(false)
+    await expect(page.getByText(/Set the warning below the stop for every step/)).toBeVisible()
     await expect(page.getByLabel('Warn at weighted tokens')).toHaveValue('300000')
   })
   test('the project for suggestions is kept by the server', async ({ page }) => {

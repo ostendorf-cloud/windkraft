@@ -1978,6 +1978,8 @@
     "defaultNone": "Default: no limit",
     "defaultValue": "Default: {value}",
     "problem": {
+      "command": "Enter 0 or a whole number from 4,000 to 128,000.",
+      "thresholds": "Set the warning below the stop for every step, including steps with default limits.",
       "cost": "Enter an amount above zero.",
       "runs": "Enter a whole number above zero.",
       "minutes": "Enter a time above zero.",

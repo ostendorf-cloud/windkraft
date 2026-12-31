@@ -11,6 +11,7 @@ const status = useViewState(settings, () => (settings.data.value ? 1 : 0))
 const controls = ref<TokenFields>({})
 const drafts = ref<LimitDrafts>(emptyLimitDrafts())
 const errors = ref<Partial<Record<LimitField, string>>>({})
+const tokenError = ref<string>()
 const failure = ref<string | null>(null)
 const busy = ref(false)
 
@@ -32,6 +33,8 @@ const { edit, commitField, commit } = useSettingWrite(touched, async (current) =
   failure.value = null
   const result = limitsBody(drafts.value)
   errors.value = result.errors
+  tokenError.value = tokenDefaultProblem(controls.value)
+  if (tokenError.value) return
   if (Object.keys(result.errors).length > 0) return
   busy.value = true
   try {
@@ -63,6 +66,7 @@ const { edit, commitField, commit } = useSettingWrite(touched, async (current) =
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
+        <p v-if="tokenError" role="alert" class="text-sm text-destructive">{{ t(tokenError) }}</p>
         <TokenFieldsForm v-model="controls" @update:model-value="edit()" />
         <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="edit()" />
         <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>

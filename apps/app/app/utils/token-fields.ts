@@ -33,3 +33,17 @@ export function inheritedTokenFields(
     task_limit_tokens: settings?.task_limits?.tokens ?? 9000000,
   }
 }
+
+// A blank default must work with every shipped step. Only the server knows pinned overrides.
+export function tokenDefaultProblem(fields: TokenFields) {
+  const { command_output_chars: chars, run_warning_tokens: warning, run_stop_tokens: stop } = fields
+  if (chars != null && chars !== 0 && (!Number.isSafeInteger(chars) || chars < 4000 || chars > 128000))
+    return 'limits.problem.command'
+  if ([warning, stop].some((value) => value != null && (!Number.isSafeInteger(value) || value < 0)))
+    return 'limits.problem.tokens'
+  for (const key of ['', 'review', 'open_pr', 'security', 'research']) {
+    const limits = inheritedTokenFields(key, fields)
+    if (limits.run_stop_tokens > 0 && limits.run_warning_tokens >= limits.run_stop_tokens)
+      return 'limits.problem.thresholds'
+  }
+}
