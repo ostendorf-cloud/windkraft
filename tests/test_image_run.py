@@ -10,7 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -116,7 +116,7 @@ class NetworkSettledTest(unittest.TestCase):
 
 class RunBrowserTest(unittest.TestCase):
     def run_it(self, results: list[tuple[int, str]]) -> tuple[bool, int, str]:
-        calls = []
+        calls: list[list[str]] = []
 
         def fake(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
             code, err = results[len(calls)]
@@ -274,9 +274,9 @@ class CheckImageTest(unittest.TestCase):
                 steps.landing_runs = [
                     image_run.LandingRun(
                         "without legal links",
-                        lambda failure=failure: int(failure == "up"),
-                        lambda failure=failure: failure != "ready",
-                        lambda failure=failure: failure != "browser",
+                        Mock(return_value=int(failure == "up")),
+                        Mock(return_value=failure != "ready"),
+                        Mock(return_value=failure != "browser"),
                     )
                 ]
                 with contextlib.redirect_stderr(io.StringIO()) as errors:

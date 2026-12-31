@@ -438,6 +438,8 @@
     "scripts/check_runner_smoke.py"
   ],
   "scripts-lint": [
+    ".github/workflows/**",
+    "mypy.ini",
     "**/*.py",
     "ruff.toml"
   ],

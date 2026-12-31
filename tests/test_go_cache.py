@@ -23,7 +23,7 @@ def workflow() -> str:
 
 
 def steps(job: str) -> list[str]:
-    block = re.search(rf"^  {job}:\n((?:(?:    .*)?\n)+)", workflow(), re.MULTILINE).group(1)
+    block = re.findall(rf"^  {job}:\n((?:(?:    .*)?\n)+)", workflow(), re.MULTILINE)[0]
     return re.split(r"^      - ", block, flags=re.MULTILINE)[1:]
 
 
@@ -34,15 +34,15 @@ def only(job: str, start: str) -> tuple[int, str]:
 
 
 def paths(step: str) -> list[str]:
-    return (
-        re.search(r"^          path: \|\n((?:            .*\n)+)", step, re.MULTILINE)
-        .group(1)
-        .split()
-    )
+    match = re.search(r"^          path: \|\n((?:            .*\n)+)", step, re.MULTILINE)
+    assert match is not None
+    return match.group(1).split()
 
 
 def key(step: str) -> str:
-    return re.search(r"^          key: (.*)$", step, re.MULTILINE).group(1)
+    match = re.search(r"^          key: (.*)$", step, re.MULTILINE)
+    assert match is not None
+    return match.group(1)
 
 
 class GoCacheTest(unittest.TestCase):
@@ -96,9 +96,9 @@ class GoCacheTest(unittest.TestCase):
         taskfile = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
         for job in GO_TESTS:
             with self.subTest(job=job):
-                task = re.search(
+                task = re.findall(
                     rf"^  check:{job}:\n((?:(?:    .*)?\n)+)", taskfile, re.MULTILINE
-                ).group(1)
+                )[0]
                 commands = re.findall(r"go test .*", task)
                 self.assertTrue(commands)
                 for command in commands:

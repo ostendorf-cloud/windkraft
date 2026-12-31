@@ -160,7 +160,7 @@ def gateway(routes: dict[str, int]) -> type[BaseHTTPRequestHandler]:
             try:
                 response = urllib.request.urlopen(request, timeout=30)  # noqa: S310
             except urllib.error.HTTPError as error:
-                response = error  # type: ignore[assignment]
+                response = error
             except OSError:
                 # The file server is not up yet or is gone: a gateway answers 502.
                 self.send_error(502)

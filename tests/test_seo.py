@@ -14,6 +14,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -321,7 +322,7 @@ class SitemapLocsTest(unittest.TestCase):
         self.assertEqual(seo_browser.sitemap_locs(pages), (False, ["https://x.example/p"]))
 
     def test_a_sitemap_that_is_no_xml_raises(self) -> None:
-        with self.assertRaises(seo_browser.ElementTree.ParseError):
+        with self.assertRaises(ElementTree.ParseError):
             seo_browser.sitemap_locs("<urlset>")
 
 
@@ -361,7 +362,7 @@ class GatewayTest(unittest.TestCase):
 
         class Backend(BaseHTTPRequestHandler):
             def do_GET(self) -> None:  # noqa: N802
-                seen.append(f"{self.server.server_port}{self.path}")
+                seen.append(f"{self.connection.getsockname()[1]}{self.path}")
                 self.send_response(200)
                 self.send_header("Content-Length", "2")
                 self.end_headers()

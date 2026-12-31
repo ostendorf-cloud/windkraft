@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import BinaryIO
 
 PAGE = 100
 # The most commits of a pull request that GitHub lists.
@@ -35,7 +35,8 @@ LIMIT = 250
 # Tries of the request for one page. The pause between them starts here and doubles: 2, 4 seconds.
 ATTEMPTS = 3
 PAUSE_SECONDS = 2.0
-Fetch = Callable[[str], list[dict]]
+Commit = dict[str, object]
+Fetch = Callable[[str], list[Commit]]
 
 
 def retryable(error: OSError | http.client.HTTPException) -> bool:
@@ -49,9 +50,9 @@ def retryable(error: OSError | http.client.HTTPException) -> bool:
 def fetch_page(
     url: str,
     token: str,
-    open_url: Callable[..., Any] = urllib.request.urlopen,
+    open_url: Callable[..., BinaryIO] = urllib.request.urlopen,
     sleep: Callable[[float], None] = time.sleep,
-) -> list[dict]:
+) -> list[Commit]:
     request = urllib.request.Request(
         url,
         headers={
@@ -64,7 +65,10 @@ def fetch_page(
     for attempt in range(1, ATTEMPTS + 1):
         try:
             with open_url(request, timeout=30) as response:
-                return json.load(response)
+                data: object = json.load(response)
+                if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+                    raise ValueError("expected a list of commits")
+                return data
         except (OSError, http.client.HTTPException) as error:
             if attempt == ATTEMPTS or not retryable(error):
                 raise
@@ -78,9 +82,9 @@ def fetch_page(
     raise AssertionError("unreachable")
 
 
-def list_commits(api: str, repository: str, number: int, fetch: Fetch) -> list[dict]:
+def list_commits(api: str, repository: str, number: int, fetch: Fetch) -> list[Commit]:
     """Returns every commit of the pull request, page by page."""
-    commits: list[dict] = []
+    commits: list[Commit] = []
     page = 1
     while True:
         url = f"{api}/repos/{repository}/pulls/{number}/commits?per_page={PAGE}&page={page}"
@@ -91,19 +95,22 @@ def list_commits(api: str, repository: str, number: int, fetch: Fetch) -> list[d
         page += 1
 
 
-def unverified(commits: list[dict]) -> list[str]:
+def unverified(commits: list[Commit]) -> list[str]:
     """Returns one line per commit GitHub does not report as verified."""
     problems = []
     for entry in commits:
-        verification = entry.get("commit", {}).get("verification") or {}
+        commit = entry.get("commit")
+        verification = commit.get("verification") if isinstance(commit, dict) else None
+        if not isinstance(verification, dict):
+            verification = {}
         if verification.get("verified") is True:
             continue
         reason = verification.get("reason", "unknown")
-        problems.append(f"{entry.get('sha', '')[:12]}: not verified, GitHub says {reason}")
+        problems.append(f"{str(entry.get('sha', ''))[:12]}: not verified, GitHub says {reason}")
     return problems
 
 
-def mismatch(commits: list[dict], head: str, count: int) -> str:
+def mismatch(commits: list[Commit], head: str, count: int) -> str:
     """Why the listed commits are not those of the event, or an empty string."""
     if count > LIMIT:
         return (
@@ -153,7 +160,7 @@ def run(environment: Mapping[str, str], fetch: Fetch | None = None) -> int:
     api = environment.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
     if fetch is None:
 
-        def fetch(url: str) -> list[dict]:
+        def fetch(url: str) -> list[Commit]:
             return fetch_page(url, token)
 
     try:

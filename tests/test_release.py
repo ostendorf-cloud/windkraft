@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import clean_environment  # noqa: E402, F401
 import release  # noqa: E402
+import upgrade_notes  # noqa: E402
 
 DIGEST = "sha256:" + "a" * 64
 REVISION = "b" * 40
@@ -832,7 +833,7 @@ class PublishTest(unittest.TestCase):
 
     def publish(self, body: str, section: str) -> NotesRecorder:
         run = NotesRecorder({"gh release view": json.dumps({"body": body})})
-        with mock.patch.object(release.upgrade_notes, "render", return_value=section):
+        with mock.patch.object(upgrade_notes, "render", return_value=section):
             release.publish_release(run, "v1.0.0")
         return run
 
@@ -854,7 +855,7 @@ class PublishTest(unittest.TestCase):
 
     def edit_of(self, tag: str, public: str) -> list[str]:
         run = Recorder({"gh release view": json.dumps({"body": ""}), "gh release list": public})
-        with mock.patch.object(release.upgrade_notes, "render", return_value=""):
+        with mock.patch.object(upgrade_notes, "render", return_value=""):
             release.publish_release(run, tag)
         return run.commands[-1]
 
@@ -875,7 +876,7 @@ class PublishTest(unittest.TestCase):
             {"gh release view": json.dumps({"body": ""})}, {"gh release list": "HTTP 500"}
         )
         with (
-            mock.patch.object(release.upgrade_notes, "render", return_value=""),
+            mock.patch.object(upgrade_notes, "render", return_value=""),
             self.assertRaises(subprocess.CalledProcessError),
         ):
             release.publish_release(run, "v1.0.0")
@@ -885,7 +886,7 @@ class PublishTest(unittest.TestCase):
         run = Recorder({"gh release view": json.dumps({"body": ""})})
         failure = subprocess.CalledProcessError(128, ["git"])
         with (
-            mock.patch.object(release.upgrade_notes, "render", side_effect=failure),
+            mock.patch.object(upgrade_notes, "render", side_effect=failure),
             self.assertRaises(subprocess.CalledProcessError),
         ):
             release.publish_release(run, "v1.0.0")
@@ -1021,7 +1022,7 @@ class ReleaseWorkflowTest(unittest.TestCase):
     def check_scripts_step(self, job: str, root: Path) -> None:
         step = next((s for s in job_steps(job) if SCRIPTS_STEP in s), "")
         line = re.search(r"^        run: (.+)$", step, re.M)
-        self.assertIsNotNone(line, "the job has no step for the release scripts")
+        assert line is not None, "the job has no step for the release scripts"
         env = {
             **os.environ,
             "GIT_CONFIG_GLOBAL": os.devnull,

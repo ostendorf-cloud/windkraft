@@ -1,9 +1,15 @@
 # SPDX-License-Identifier: Elastic-2.0
-"""Tests of the Taskfile, read as text."""
+"""Checks of the Taskfile and scan workflows."""
 
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+
+import clean_environment  # noqa: F401
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -44,9 +50,9 @@ class GoTestPartsTest(unittest.TestCase):
         }
         for name, arguments in commands.items():
             with self.subTest(task=name):
-                task = re.search(
+                task = re.findall(
                     rf"^  check:{name}:\n((?:(?:    .*)?\n)+)", taskfile, re.MULTILINE
-                ).group(1)
+                )[0]
                 found = [
                     line.strip().removeprefix("- ")
                     for line in task.splitlines()
@@ -64,6 +70,118 @@ class GoTestPartsTest(unittest.TestCase):
             "{{if not (has . (splitLines $.RUNNER_PACKAGES))}}{{.}} {{end}}{{end}}",
             taskfile,
         )
+
+
+class LocalChecks(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        shutil.copy(ROOT / "Taskfile.yaml", self.root)
+
+    def task(self, *names: str, diagnostic: str = "") -> None:
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "WINDKRAFT_"))}
+        env.update(PATH=f"{self.root}{os.pathsep}{env['PATH']}", COMPOSE="compose")
+        result = subprocess.run(
+            ["task", *names],
+            cwd=self.root,
+            env=env,
+            timeout=90,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        if diagnostic:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertRegex(result.stdout, diagnostic)
+        else:
+            self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_shell_blocks(self) -> None:
+        (self.root / ".git").mkdir()
+        path = self.root / ".github/workflows/example.yaml"
+        path.parent.mkdir(parents=True)
+        for command, error in [('echo "$HOME"', ""), ("echo $HOME", r"example.yaml:.*SC2086")]:
+            path.write_text(
+                f"""on: push
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: {command}
+""",
+                encoding="utf-8",
+            )
+            self.task("check:actions-lint", diagnostic=error)
+
+    def test_types_in_both_trees(self) -> None:
+        shutil.copy(ROOT / "mypy.ini", self.root)
+        for tree in ("scripts", "tests"):
+            (self.root / tree).mkdir()
+        for bad in ("", "scripts", "tests"):
+            for tree in ("scripts", "tests"):
+                value = "'bad'" if tree == bad else "1"
+                (self.root / tree / f"{tree}_example.py").write_text(
+                    f"x: int = {value}\n", encoding="utf-8"
+                )
+            self.task(
+                "check:scripts-typecheck",
+                diagnostic=rf"{bad}_example.py:1: error: Incompatible types" if bad else "",
+            )
+
+    def test_each_image_built_once(self) -> None:
+        for name, argument in [("compose", "$4"), ("python", "$1")]:
+            path = self.root / name
+            path.write_text(f'#!/bin/sh\necho "{argument}" >> calls\n', encoding="utf-8")
+            path.chmod(0o700)
+        self.task("check:image-build", "check:chart-install", "check:runner-chart-install")
+        calls = (self.root / "calls").read_text(encoding="utf-8").splitlines()
+        charts = {
+            "scripts/chart_install.py": ["server", "app", "docs", "landing"],
+            "scripts/runner_chart_install.py": ["runner"],
+        }
+        self.assertCountEqual(calls, [*charts, *sum(charts.values(), [])])
+        for chart, images in charts.items():
+            for image in images:
+                self.assertLess(calls.index(image), calls.index(chart))
+
+
+class Scans(unittest.TestCase):
+    def test_scan_groups(self) -> None:
+        for name in ("codeql", "scorecard"):
+            workflow = (ROOT / f".github/workflows/{name}.yaml").read_text(encoding="utf-8")
+            group: list[str] = re.findall(r"^  group: (.+)$", workflow, re.M)
+            event = "${{ github.event_name }}"
+            key = "${{ github.event_name == 'push' && github.sha || github.ref }}"
+            cancel = "${{ github.event_name == 'pull_request' }}" if name == "codeql" else "false"
+            with self.subTest(name=name):
+                self.assertEqual(group, [f"{name}-{event}-{key}"])
+                self.assertEqual(
+                    re.findall(r"^  cancel-in-progress: (.+)$", workflow, re.M), [cancel]
+                )
+
+                def render(
+                    trigger: str,
+                    sha: str,
+                    ref: str = "main",
+                    template: str = group[0],
+                    event: str = event,
+                    key: str = key,
+                ) -> str:
+                    return template.replace(event, trigger).replace(
+                        key, sha if trigger == "push" else ref
+                    )
+
+                self.assertEqual(
+                    len({render("push", "a"), render("push", "b"), render("schedule", "b")}), 3
+                )
+                if name == "codeql":
+                    self.assertEqual(
+                        render("pull_request", "a", "pr"), render("pull_request", "b", "pr")
+                    )
+                    self.assertNotEqual(
+                        render("merge_group", "a", "queue1"), render("merge_group", "a", "queue2")
+                    )
 
 
 if __name__ == "__main__":

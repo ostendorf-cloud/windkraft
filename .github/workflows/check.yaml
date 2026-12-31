@@ -324,6 +324,8 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: task check:scripts-lint
+      - run: task check:actions-lint
+      - run: task check:scripts-typecheck
 
   scripts-test:
     needs: affected

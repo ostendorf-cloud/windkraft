@@ -23,7 +23,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import BinaryIO
 
 VERSION = "1.3.0"
 URL = "https://github.com/helm-unittest/helm-unittest/releases/download/v{version}/helm-unittest-{platform}-{version}.tgz"
@@ -94,7 +94,7 @@ def retryable(error: OSError) -> bool:
 
 def download(
     url: str,
-    open_url: Callable[..., Any] = urllib.request.urlopen,
+    open_url: Callable[..., BinaryIO] = urllib.request.urlopen,
     sleep: Callable[[float], None] = time.sleep,
 ) -> bytes:
     pause = DOWNLOAD_PAUSE_SECONDS

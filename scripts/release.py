@@ -304,7 +304,7 @@ def build_command(
 
 def digest_from_output(output: str) -> str:
     """Reads the digest from the output of `helm push` or `helm pull`."""
-    found = DIGEST_PATTERN.findall(output)
+    found = [match.group() for match in DIGEST_PATTERN.finditer(output)]
     if not found:
         raise ValueError("the command printed no digest")
     return found[-1]
@@ -363,7 +363,7 @@ def published_digest(run: Runner, owner: str, name: str, version: str) -> str | 
         )
     except Missing:
         return None
-    found = DIGEST_PATTERN.findall(output)
+    found = [match.group() for match in DIGEST_PATTERN.finditer(output)]
     if len(found) != 1:
         raise ValueError(f"the lookup of {reference}:{version} did not print exactly one digest")
     return found[0]

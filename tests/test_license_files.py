@@ -26,7 +26,7 @@ def make_repository(root: Path, files: dict[str, str]) -> None:
 
 
 class Styles(unittest.TestCase):
-    def test_the_comment_style_of_each_type(self):
+    def test_the_comment_style_of_each_type(self) -> None:
         cases = {
             "main.go": "//",
             "a/b.ts": "//",
@@ -47,7 +47,7 @@ class Styles(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(license_files.style_of(path), style)
 
-    def test_types_without_a_header(self):
+    def test_types_without_a_header(self) -> None:
         for path in (
             "package.json",
             "pnpm-lock.yaml",
@@ -64,7 +64,7 @@ class Styles(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIsNone(license_files.style_of(path))
 
-    def test_an_exempt_path(self):
+    def test_an_exempt_path(self) -> None:
         with mock.patch.object(license_files, "EXEMPT_PATHS", ("app/ui", "api/spec.yaml")):
             self.assertIsNone(license_files.style_of("app/ui/button/index.ts"))
             self.assertIsNone(license_files.style_of("api/spec.yaml"))
@@ -72,44 +72,44 @@ class Styles(unittest.TestCase):
 
 
 class Headers(unittest.TestCase):
-    def test_a_plain_file(self):
+    def test_a_plain_file(self) -> None:
         self.assertEqual(
             license_files.with_header("x = 1\n", "#", ID),
             "# SPDX-License-Identifier: Apache-2.0\nx = 1\n",
         )
 
-    def test_a_line_comment_gets_a_blank_line(self):
+    def test_a_line_comment_gets_a_blank_line(self) -> None:
         text = license_files.with_header("package main\n", "//", ID)
         self.assertEqual(text, "// SPDX-License-Identifier: Apache-2.0\n\npackage main\n")
 
-    def test_the_header_goes_after_a_shebang(self):
+    def test_the_header_goes_after_a_shebang(self) -> None:
         text = license_files.with_header("#!/usr/bin/env python3\nprint()\n", "#", ID)
         self.assertEqual(
             text, "#!/usr/bin/env python3\n# SPDX-License-Identifier: Apache-2.0\nprint()\n"
         )
 
-    def test_the_header_goes_after_a_coding_line(self):
+    def test_the_header_goes_after_a_coding_line(self) -> None:
         text = license_files.with_header("# -*- coding: utf-8 -*-\nx = 1\n", "#", ID)
         self.assertTrue(text.startswith("# -*- coding: utf-8 -*-\n# SPDX"))
 
-    def test_the_header_goes_after_the_parser_directive_of_a_containerfile(self):
+    def test_the_header_goes_after_the_parser_directive_of_a_containerfile(self) -> None:
         text = license_files.with_header("# syntax=docker/dockerfile:1\nFROM scratch\n", "#", ID)
         self.assertEqual(
             text,
             "# syntax=docker/dockerfile:1\n# SPDX-License-Identifier: Apache-2.0\nFROM scratch\n",
         )
 
-    def test_a_build_constraint_stays_a_constraint(self):
+    def test_a_build_constraint_stays_a_constraint(self) -> None:
         text = license_files.with_header("//go:build linux\n\npackage x\n", "//", ID)
         self.assertEqual(
             text, "// SPDX-License-Identifier: Apache-2.0\n\n//go:build linux\n\npackage x\n"
         )
 
-    def test_a_yaml_document_start(self):
+    def test_a_yaml_document_start(self) -> None:
         text = license_files.with_header("---\na: 1\n", "#", ID)
         self.assertEqual(text, "# SPDX-License-Identifier: Apache-2.0\n---\na: 1\n")
 
-    def test_block_and_markup_styles(self):
+    def test_block_and_markup_styles(self) -> None:
         self.assertEqual(
             license_files.with_header("a {}\n", "/*", ID),
             "/* SPDX-License-Identifier: Apache-2.0 */\na {}\n",
@@ -119,36 +119,36 @@ class Headers(unittest.TestCase):
             "<!-- SPDX-License-Identifier: Apache-2.0 -->\n<script setup></script>\n",
         )
 
-    def test_a_helm_template_header_renders_nothing(self):
+    def test_a_helm_template_header_renders_nothing(self) -> None:
         text = license_files.with_header("apiVersion: v1\n", "helm", ID)
         self.assertEqual(
             text, "{{- /* SPDX-License-Identifier: Apache-2.0 */ -}}\napiVersion: v1\n"
         )
 
-    def test_a_helper_template(self):
+    def test_a_helper_template(self) -> None:
         text = license_files.with_header('{{- define "x" -}}\n', "{{/*", ID)
         self.assertTrue(text.startswith("{{/* SPDX-License-Identifier: Apache-2.0 */}}\n"))
 
-    def test_windows_line_endings_stay(self):
+    def test_windows_line_endings_stay(self) -> None:
         text = license_files.with_header("a = 1\r\nb = 2\r\n", "#", ID)
         self.assertEqual(text, "# SPDX-License-Identifier: Apache-2.0\r\na = 1\r\nb = 2\r\n")
 
-    def test_the_identifier_is_found_in_every_style(self):
+    def test_the_identifier_is_found_in_every_style(self) -> None:
         for style in ("#", "//", "--", "/*", "<!--", "{{/*", "helm"):
             with self.subTest(style=style):
                 text = license_files.with_header("x\n", style, "Elastic-2.0")
                 self.assertEqual(license_files.find_identifier(text), "Elastic-2.0")
 
-    def test_no_identifier(self):
+    def test_no_identifier(self) -> None:
         self.assertIsNone(license_files.find_identifier("package main\n"))
 
-    def test_an_identifier_below_the_first_lines_does_not_count(self):
+    def test_an_identifier_below_the_first_lines_does_not_count(self) -> None:
         text = "\n" * 5 + "# SPDX-License-Identifier: MIT\n"
         self.assertIsNone(license_files.find_identifier(text))
 
 
 class CoveredFiles(unittest.TestCase):
-    def test_the_set(self):
+    def test_the_set(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             make_repository(
@@ -166,7 +166,7 @@ class CoveredFiles(unittest.TestCase):
             (root / "ignored.py").write_text("x = 1\n", encoding="utf-8")
             self.assertEqual(license_files.covered_files(root), ["main.go", "web/App.vue"])
 
-    def test_a_symlink_is_not_listed(self):
+    def test_a_symlink_is_not_listed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             make_repository(root, {"real.py": "x = 1\n"})
@@ -175,7 +175,7 @@ class CoveredFiles(unittest.TestCase):
 
 
 class Identify(unittest.TestCase):
-    def test_known_licenses(self):
+    def test_known_licenses(self) -> None:
         apache = "                                 Apache License\n   Version 2.0, January 2004\n"
         self.assertEqual(license_files.identify(apache)[0], "Apache-2.0")
         self.assertEqual(
@@ -188,7 +188,7 @@ class Identify(unittest.TestCase):
         )
         self.assertEqual(license_files.identify(mit)[0], "MIT")
 
-    def test_an_unknown_license_is_never_guessed(self):
+    def test_an_unknown_license_is_never_guessed(self) -> None:
         self.assertIsNone(license_files.identify("GNU GENERAL PUBLIC LICENSE\nVersion 3\n")[0])
         self.assertIsNone(license_files.identify("")[0])
 

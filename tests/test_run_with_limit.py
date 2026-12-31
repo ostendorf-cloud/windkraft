@@ -78,7 +78,7 @@ class RunWithLimitTest(unittest.TestCase):
         ready: list[float] = []
         durations: list[float] = []
 
-        class ReadyPopen(subprocess.Popen):
+        class ReadyPopen(subprocess.Popen[bytes]):
             def wait(self, timeout: float | None = None) -> int:
                 if timeout is None:  # The last call of stop_group.
                     code = super().wait()
@@ -95,7 +95,7 @@ class RunWithLimitTest(unittest.TestCase):
                 ready.append(time.monotonic())
                 return super().wait(timeout)
 
-        with unittest.mock.patch.object(limited.subprocess, "Popen", ReadyPopen):
+        with unittest.mock.patch.object(subprocess, "Popen", ReadyPopen):
             code, errors = self.run_script(script, limit=LIMIT)
         return code, errors, durations
 

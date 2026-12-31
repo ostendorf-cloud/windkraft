@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -27,7 +28,7 @@ SECRETS = [
 
 
 class SanitizeTest(unittest.TestCase):
-    def test_removes_every_kind_of_secret(self):
+    def test_removes_every_kind_of_secret(self) -> None:
         for secret in SECRETS:
             with self.subTest(secret=secret[:12]):
                 out = recorder.sanitize(b"before " + secret + b" after")
@@ -35,34 +36,34 @@ class SanitizeTest(unittest.TestCase):
                 self.assertNotIn(secret.split(b" ")[-1], out)
                 self.assertEqual(recorder.leftovers(out), [])
 
-    def test_removes_an_email_address(self):
+    def test_removes_an_email_address(self) -> None:
         out = recorder.sanitize(b"Signed in as jane.doe+work@corp.example.org (Pro)")
         self.assertNotIn(b"jane", out)
         self.assertNotIn(b"corp.example.org", out)
         self.assertIn(b"user@example.com", out)
         self.assertEqual(recorder.leftovers(out), [])
 
-    def test_removes_the_query_of_a_login_url_and_keeps_the_address(self):
+    def test_removes_the_query_of_a_login_url_and_keeps_the_address(self) -> None:
         url = b"Open https://accounts.example.com/o/oauth2/auth?state=abc&code_challenge=xyz\x1b[0m"
         out = recorder.sanitize(url)
         self.assertIn(b"https://accounts.example.com/o/oauth2/auth?<query>", out)
         self.assertNotIn(b"code_challenge", out)
 
-    def test_replaces_the_home_directory(self):
+    def test_replaces_the_home_directory(self) -> None:
         out = recorder.sanitize(b"/var/lib/someone/.codex/auth.json", home="/var/lib/someone")
         self.assertEqual(out, b"/home/user/.codex/auth.json")
 
-    def test_keeps_the_screen_text_and_the_escape_codes(self):
+    def test_keeps_the_screen_text_and_the_escape_codes(self) -> None:
         screen = b"\x1b[2;3H>_ \x1b[1mOpenAI Codex\x1b[22m (v0.179.0)\r\nAsk Codex to do anything"
         self.assertEqual(recorder.sanitize(screen), screen)
 
 
 class LeftoversTest(unittest.TestCase):
-    def test_finds_what_the_sanitizer_missed(self):
+    def test_finds_what_the_sanitizer_missed(self) -> None:
         self.assertEqual(recorder.leftovers(b"mail a@b.co"), ["e-mail address"])
         self.assertEqual(recorder.leftovers(b"key sk-abcdefghijklmnopqrstuvwxyz"), ["token"])
 
-    def test_accepts_the_placeholder(self):
+    def test_accepts_the_placeholder(self) -> None:
         self.assertEqual(recorder.leftovers(b"user@example.com"), [])
 
 
@@ -73,7 +74,7 @@ def fake_program(directory: Path, name: str, body: str) -> None:
 
 
 class RecordTest(unittest.TestCase):
-    def test_a_recorded_case_holds_no_token_and_no_email(self):
+    def test_a_recorded_case_holds_no_token_and_no_email(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = Path(tmp, "bin")
             bin_dir.mkdir()
@@ -102,7 +103,7 @@ class RecordTest(unittest.TestCase):
             self.assertEqual(meta["version"], "9.9.9 (Claude Code)")
             self.assertEqual(meta["home"], "empty")
 
-    def test_every_start_of_agy_turns_its_self_update_off(self):
+    def test_every_start_of_agy_turns_its_self_update_off(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bin_dir = Path(tmp, "bin")
             bin_dir.mkdir()
@@ -127,15 +128,15 @@ class RecordTest(unittest.TestCase):
             meta = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
             self.assertEqual(meta["version"], "true")
 
-    def test_a_guided_case_needs_a_signed_in_host(self):
+    def test_a_guided_case_needs_a_signed_in_host(self) -> None:
         with (
-            mock.patch.object(recorder.shutil, "which", return_value="claude"),
+            mock.patch.object(shutil, "which", return_value="claude"),
             self.assertRaises(SystemExit) as raised,
         ):
             recorder.record(recorder.AGENTS["claude"], "quota-end", False, Path("unused"), True)
         self.assertIn("--signed-in", str(raised.exception))
 
-    def test_a_headless_program_has_no_terminal_case(self):
+    def test_a_headless_program_has_no_terminal_case(self) -> None:
         for name in ("codex", "antigravity"):
             for case in ("signed-out", "quota-end"):
                 with self.subTest(agent=name, case=case):
@@ -143,10 +144,10 @@ class RecordTest(unittest.TestCase):
                         recorder.command_for(recorder.AGENTS[name], case)
                     self.assertIn("use a headless case", str(raised.exception))
 
-    def test_automatic_records_signed_out_for_claude_code_only(self):
+    def test_automatic_records_signed_out_for_claude_code_only(self) -> None:
         cases = []
 
-        def record(agent, case, *_):
+        def record(agent: recorder.Agent, case: str, *_: object) -> list[Path]:
             cases.append((agent.name, case))
             return []
 
@@ -176,7 +177,7 @@ class ResumeRecordingTest(unittest.TestCase):
             )
         return out_dir / "codex"
 
-    def test_writes_both_runs_with_one_session_and_their_own_commands(self):
+    def test_writes_both_runs_with_one_session_and_their_own_commands(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = self.record(tmp, "first run", "second run")
             for case, text in (("headless-run", b"first run"), ("headless-resume", b"second run")):
@@ -189,7 +190,7 @@ class ResumeRecordingTest(unittest.TestCase):
                 self.assertEqual("resume" in meta["command"], case == "headless-resume")
                 self.assertEqual("t-1" in meta["command"], case == "headless-resume")
 
-    def test_a_secret_in_either_run_leaves_no_file(self):
+    def test_a_secret_in_either_run_leaves_no_file(self) -> None:
         # The sanitizer removes what it knows, so the check after it is given a finding.
         for name in ("first run", "second run"):
 
@@ -210,23 +211,23 @@ class ResumeRecordingTest(unittest.TestCase):
 class AntigravityHeadlessTest(unittest.TestCase):
     agy = recorder.AGENTS["antigravity"]
 
-    def test_the_prompt_is_glued_to_p_and_comes_last(self):
+    def test_the_prompt_is_glued_to_p_and_comes_last(self) -> None:
         argv = recorder.command_for(self.agy, "headless-signed-out")
         self.assertEqual(argv[-1], "-p=" + recorder.PROMPT)
         self.assertNotIn("--", argv)
         self.assertIn("--dangerously-skip-permissions", argv)
         self.assertEqual(argv[argv.index("--settings") + 1], '{"useG1Credits":false}')
 
-    def test_codex_keeps_the_prompt_after_two_dashes(self):
+    def test_codex_keeps_the_prompt_after_two_dashes(self) -> None:
         argv = recorder.command_for(recorder.AGENTS["codex"], "headless-signed-out")
         self.assertEqual(argv[-2:], ["--", recorder.PROMPT])
 
-    def test_the_resume_start_names_the_conversation(self):
+    def test_the_resume_start_names_the_conversation(self) -> None:
         args = [a.replace("{session}", "abc") for a in self.agy.headless_resume_args]
         self.assertEqual(args[args.index("--conversation") + 1], "abc")
         self.assertEqual(recorder.prompt_args(self.agy), ["-p=" + recorder.PROMPT])
 
-    def test_thread_id_reads_the_conversation_of_a_result_line(self):
+    def test_thread_id_reads_the_conversation_of_a_result_line(self) -> None:
         line = b'{"event":"result","result":{"conversation_id":"666a7068","status":"SUCCESS"}}\n'
         self.assertEqual(recorder.thread_id(line), "666a7068")
         codex = b'{"type":"thread.started","thread_id":"t-1"}\n'
@@ -235,7 +236,7 @@ class AntigravityHeadlessTest(unittest.TestCase):
         self.assertEqual(recorder.thread_id(empty), "")
         self.assertEqual(recorder.thread_id(b"not json\n"), "")
 
-    def test_a_signed_out_recording_keeps_no_code_challenge(self):
+    def test_a_signed_out_recording_keeps_no_code_challenge(self) -> None:
         stderr = (
             b"Authentication required. Please visit the URL to log in:\n"
             b"https://accounts.google.com/o/oauth2/v2/auth?client_id=x&code_challenge=AbC123&state=s\n"
@@ -244,7 +245,7 @@ class AntigravityHeadlessTest(unittest.TestCase):
         self.assertNotIn(b"code_challenge", clean)
         self.assertIn(b"https://accounts.google.com/o/oauth2/v2/auth?<query>", clean)
 
-    def test_an_empty_home_holds_the_codex_directory_for_codex_only(self):
+    def test_an_empty_home_holds_the_codex_directory_for_codex_only(self) -> None:
         self.assertEqual(self.agy.home_dirs, ())
         self.assertEqual(recorder.AGENTS["codex"].home_dirs, (".codex",))
 
@@ -258,16 +259,16 @@ class RunInTerminalTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             return recorder.run_in_terminal(["sh", "-c", script], dict(os.environ), tmp, seconds)
 
-    def test_a_program_that_ends_after_it_closed_the_terminal_keeps_its_exit_code(self):
+    def test_a_program_that_ends_after_it_closed_the_terminal_keeps_its_exit_code(self) -> None:
         out, code = self.run_sh(f"echo 1.0; {self.CLOSE}; sleep 0.2; exit 0", 8)
         self.assertIn(b"1.0", out)
         self.assertEqual(code, 0)
 
-    def test_a_program_still_running_at_the_time_limit_has_no_exit_code(self):
+    def test_a_program_still_running_at_the_time_limit_has_no_exit_code(self) -> None:
         _, code = self.run_sh("echo up; exec sleep 30", 0.5)
         self.assertIsNone(code)
 
-    def test_a_program_that_closed_the_terminal_and_keeps_running_has_no_exit_code(self):
+    def test_a_program_that_closed_the_terminal_and_keeps_running_has_no_exit_code(self) -> None:
         _, code = self.run_sh(f"echo up; {self.CLOSE}; exec sleep 30", 8)
         self.assertIsNone(code)
 
@@ -337,7 +338,7 @@ class CodexTimelineTest(unittest.TestCase):
 
 
 class CommittedFixturesTest(unittest.TestCase):
-    def test_no_committed_fixture_holds_a_token_or_an_email_address(self):
+    def test_no_committed_fixture_holds_a_token_or_an_email_address(self) -> None:
         files = sorted(recorder.TESTDATA.glob("*/*.bin"))
         for file in files:
             with self.subTest(file=file.name):
