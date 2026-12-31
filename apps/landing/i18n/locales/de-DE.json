@@ -216,6 +216,7 @@
     "text": "Starte Windkraft und verfolge, wie aus einer Beschreibung ein Pull Request wird."
   },
   "footer": {
+    "version": "Version der Startseite {value}",
     "label": "Fußzeile",
     "license": "Source available unter der Elastic License 2.0.",
     "docs": "Dokumentation",

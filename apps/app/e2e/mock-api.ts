@@ -1657,7 +1657,10 @@ function route(
   if (path === '/v1/me')
     return {
       status: 200,
-      body: otherUser ? { ...user, id: id(2), github_login: 'hubot', name: 'Hubot' } : user,
+      body: {
+        ...(otherUser ? { ...user, id: id(2), github_login: 'hubot', name: 'Hubot' } : user),
+        server_version: '1.2.3',
+      },
     }
   if (path === '/v1/me/notifications') {
     if (method === 'PUT') {

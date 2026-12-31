@@ -397,7 +397,7 @@ paths:
           description: The user.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/User" }
+              schema: { $ref: "#/components/schemas/CurrentUser" }
         default: { $ref: "#/components/responses/Problem" }
 
   /me/token:
@@ -6032,6 +6032,16 @@ components:
         - dependency_cycle
         - step_cycle
       example: unknown_step
+
+    CurrentUser:
+      allOf:
+        - $ref: "#/components/schemas/User"
+        - type: object
+          properties:
+            server_version:
+              type: string
+              description: Version of the running API server, omitted when unknown.
+              example: "0.7.2"
 
     User:
       type: object

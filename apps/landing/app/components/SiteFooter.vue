@@ -1,8 +1,14 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+import { footerVersion } from '../../../footer-version.ts'
+
 import { productName } from '../../shared/product'
 
 const { t } = useI18n()
+const config = useRuntimeConfig()
+const version = computed(() =>
+  footerVersion(config.public.version, (value) => t('footer.version', { value })),
+)
 const links = useSiteLinks()
 
 const linkClass =
@@ -30,7 +36,7 @@ const legalSettings = computed(() => legal.value.map((item) => item.href).join('
         </span>
         <p class="text-sm text-muted-foreground">{{ t('footer.license') }}</p>
       </div>
-      <div class="flex flex-col gap-3 sm:items-end">
+      <div class="flex min-w-0 flex-col gap-3 sm:items-end">
         <nav :aria-label="t('footer.label')">
           <ul class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
             <li v-for="url in links.docs ? [links.docs] : []" :key="url" :data-ss-any="url">
@@ -47,20 +53,23 @@ const legalSettings = computed(() => legal.value.map((item) => item.href).join('
             </li>
           </ul>
         </nav>
-        <nav
-          v-for="addresses in legalSettings ? [legalSettings] : []"
-          :key="addresses"
-          :data-ss-any="addresses"
-          :aria-label="t('footer.legalLabel')"
-        >
-          <ul class="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
-            <li v-for="item in legal" :key="item.href" :data-ss-any="item.href">
-              <a :class="linkClass" :href="item.href" target="_blank" rel="noopener noreferrer"
-                >{{ item.label }}<span class="sr-only"> {{ t('footer.newTab') }}</span></a
-              >
-            </li>
-          </ul>
-        </nav>
+        <div class="flex max-w-full flex-wrap gap-x-6 gap-y-2 text-sm empty:hidden sm:justify-end">
+          <nav
+            v-for="addresses in legalSettings ? [legalSettings] : []"
+            :key="addresses"
+            :data-ss-any="addresses"
+            :aria-label="t('footer.legalLabel')"
+          >
+            <ul class="flex flex-wrap gap-x-6 gap-y-2 text-sm text-muted-foreground">
+              <li v-for="item in legal" :key="item.href" :data-ss-any="item.href">
+                <a :class="linkClass" :href="item.href" target="_blank" rel="noopener noreferrer"
+                  >{{ item.label }}<span class="sr-only"> {{ t('footer.newTab') }}</span></a
+                >
+              </li>
+            </ul>
+          </nav>
+          <CustomAppVersion :version="version" />
+        </div>
       </div>
     </div>
   </footer>

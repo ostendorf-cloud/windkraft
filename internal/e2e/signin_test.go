@@ -69,7 +69,7 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	if err != nil {
 		t.Fatalf("auth.New: %v", err)
 	}
-	server, err := app.New(app.Options{Config: cfg, Pool: pool, Logger: logger, Auth: svc})
+	server, err := app.New(app.Options{Config: cfg, Pool: pool, Logger: logger, Auth: svc, Version: "1.2.3"})
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}
@@ -101,6 +101,9 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	}
 
 	// Without a session the API refuses.
+	if status, _, body := get(srv.URL + "/v1/me"); status != http.StatusUnauthorized || strings.Contains(body, "server_version") {
+		t.Fatalf("anonymous me = %d: %s", status, body)
+	}
 	if status, _, _ := get(srv.URL + "/v1/projects"); status != http.StatusUnauthorized {
 		t.Fatalf("projects without a session = %d, want 401", status)
 	}
@@ -134,7 +137,7 @@ func TestTheRealSignInProtectsTheAPI(t *testing.T) {
 	if status, _, body := get(srv.URL + "/v1/projects"); status != http.StatusOK {
 		t.Fatalf("projects with a session = %d: %s", status, body)
 	}
-	if status, _, body := get(srv.URL + "/v1/me"); status != http.StatusOK || !strings.Contains(body, `"octocat"`) {
+	if status, _, body := get(srv.URL + "/v1/me"); !strings.Contains(body, `"server_version":"1.2.3"`) || status != http.StatusOK || !strings.Contains(body, `"octocat"`) {
 		t.Fatalf("me = %d: %s", status, body)
 	}
 

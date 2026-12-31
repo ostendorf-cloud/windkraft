@@ -36,7 +36,7 @@ func TestGetInstance(t *testing.T) {
 				Metrics:        httpserver.NewMetrics(),
 				AllowedOrigins: []string{testOrigin},
 				AllowedHosts:   []string{testHost},
-				API:            httpserver.Server{Auth: svc, Instance: tc.instance},
+				API:            httpserver.Server{Auth: svc, Instance: tc.instance, ServerVersion: "1.2.3"},
 				Sessions:       svc,
 			})
 			if err != nil {

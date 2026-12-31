@@ -6,6 +6,7 @@ const productName = 'Windkraft'
 // repository, German pages from docs/de, the API reference from api/openapi.yaml. The files of the
 // logo are set in nuxt.config.ts, because their address carries the base path of the site.
 export default defineAppConfig({
+  versionLabels: { 'de-DE': 'Version der Dokumentation', 'en-US': 'Documentation version' },
   duxt: {
     title: productName,
     organization: { name: productName, url: 'https://windkraft.dev' },

@@ -17,6 +17,7 @@ RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --froze
 COPY docs ./docs
 COPY api/openapi.yaml ./api/openapi.yaml
 COPY apps/docs ./apps/docs
+COPY apps/footer-version.ts ./apps/
 # The site is built once. The origin, the base path and the legal links are placeholders of
 # static-server, which writes the real values into the files when the container starts
 # (STATIC_SERVER_PUBLIC_URL and the variables of build/docs/static-server.yaml).
@@ -27,6 +28,7 @@ ENV WINDKRAFT_DOCS_URL=https://__ss_origin__.invalid/__ss_base__ \
 # The layer finds the root of the repository by a .git entry, and reads the pages and the contract
 # from there. The build reads no history, so an empty folder is enough.
 # The result is in apps/docs/.output/public.
+ARG VERSION
 RUN mkdir .git && pnpm --filter @windkraft/docs exec nuxt generate
 
 # The base image of the sibling project static-server, pinned by its digest.

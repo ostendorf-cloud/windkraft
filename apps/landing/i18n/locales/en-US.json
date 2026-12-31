@@ -216,6 +216,7 @@
     "text": "Run Windkraft and follow a task from a description to a pull request."
   },
   "footer": {
+    "version": "Landing page version {value}",
     "label": "Footer",
     "license": "Source available under the Elastic License 2.0.",
     "docs": "Documentation",

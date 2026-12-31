@@ -15,7 +15,8 @@ if (!portArgument && !process.env.E2E_LANDING_PORT)
 const port = Number(portArgument ?? process.env.E2E_LANDING_PORT)
 if (!process.env.E2E_RUN_ID) throw new Error('E2E_RUN_ID is not set: playwright.config.ts makes it')
 const run = process.env.E2E_RUN_ID
-const root = directory ?? fileURLToPath(new URL('../.output/public', import.meta.url))
+const root =
+  process.env.E2E_SITE_ROOT ?? directory ?? fileURLToPath(new URL('../.output/public', import.meta.url))
 
 const types: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',

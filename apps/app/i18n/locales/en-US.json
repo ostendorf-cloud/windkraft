@@ -49,6 +49,7 @@
     "button": "Sign in with GitHub"
   },
   "legal": {
+    "version": "Server version {value}",
     "label": "Legal",
     "imprint": "Imprint",
     "privacy": "Privacy policy",

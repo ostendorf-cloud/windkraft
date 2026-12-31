@@ -4431,6 +4431,23 @@ type CurrentApiToken struct {
 	Access ApiTokenAccess `json:"access"`
 }
 
+// CurrentUser defines model for CurrentUser.
+type CurrentUser struct {
+	AvatarUrl string `json:"avatar_url"`
+
+	// GithubLogin Example: octocat
+	GithubLogin string             `json:"github_login"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// Name Example: Mona Lisa
+	Name *string `json:"name"`
+
+	// ServerVersion Version of the running API server, omitted when unknown.
+	//
+	// Example: 0.7.2
+	ServerVersion *string `json:"server_version,omitempty"`
+}
+
 // Decision defines model for Decision.
 type Decision struct {
 	// Date `YYYY-MM-DD`, `null` when the file names none.
@@ -21459,7 +21476,7 @@ type GetMeResponseObject interface {
 	VisitGetMeResponse(w http.ResponseWriter) error
 }
 
-type GetMe200JSONResponse User
+type GetMe200JSONResponse CurrentUser
 
 func (response GetMe200JSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
 

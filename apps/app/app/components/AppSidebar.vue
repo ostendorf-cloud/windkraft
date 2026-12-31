@@ -21,6 +21,7 @@ import {
 } from '@lucide/vue'
 
 const { t } = useI18n()
+const session = useSessionStore()
 const route = useRoute()
 const localePath = useLocalePath()
 const inboxCount = useInboxCountQuery()
@@ -109,8 +110,8 @@ function active(path: string): boolean {
       </UiSidebarGroup>
     </UiSidebarContent>
     <UiSidebarFooter>
-      <div class="px-2 pt-1">
-        <LegalLinks />
+      <div class="px-2 pt-1 empty:hidden">
+        <LegalLinks :server-version="session.user?.server_version" />
       </div>
       <UserMenu />
     </UiSidebarFooter>
