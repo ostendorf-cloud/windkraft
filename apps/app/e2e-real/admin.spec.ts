@@ -847,11 +847,13 @@ test.describe('removing an account', () => {
       public_projects: false,
     })
     expect(created.status).toBe(201)
+    let removed = false
     try {
       expect((await call(page, 'PUT', '/budgets', [...previous, { account, monthly_usd: 10 }])).status).toBe(
         200,
       )
       expect((await call(page, 'DELETE', `/provider-accounts/${account}`)).status).toBe(204)
+      removed = true
       await page.goto('/en-US/providers')
       await page
         .getByTestId('provider-claude')
@@ -864,14 +866,12 @@ test.describe('removing an account', () => {
       await expect(dialog).toContainText('Earlier records still use this name. Choose another one.')
       await expect(name).toHaveValue(account)
       await expect(page.getByTestId(`provider-account-${account}`)).toHaveCount(0)
-    } finally {
-      expect((await call(page, 'PUT', '/budgets', previous)).status).toBe(200)
       const accounts = await call(page, 'GET', '/provider-accounts')
       expect(accounts.status).toBe(200)
-      if (accounts.body.items.some((item: { name: string }) => item.name === account)) {
-        await call(page, 'DELETE', `/provider-accounts/${account}`)
-        throw new Error('The removed account still exists')
-      }
+      expect(accounts.body.items).not.toContainEqual(expect.objectContaining({ name: account }))
+    } finally {
+      expect((await call(page, 'PUT', '/budgets', previous)).status).toBe(200)
+      if (!removed) await call(page, 'DELETE', `/provider-accounts/${account}`)
     }
   })
 
