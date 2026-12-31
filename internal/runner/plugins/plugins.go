@@ -314,7 +314,7 @@ func (tree ClaudeTree) claudePlugins(data, dir string) ([]Plugin, error) {
 				continue
 			}
 		}
-		if path != "" && !validClaudePayload(path) {
+		if (path != "" || tree.RecordDir != "") && !validClaudePayload(path) {
 			continue
 		}
 		loaded = append(loaded, Plugin{ID: e.ID, Disabled: !e.Enabled, Version: e.Version, Skills: skills(path)})

@@ -217,6 +217,7 @@ func TestClaudeCheckUsesAccountInstallRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	private := filepath.Join(home, accounts.Dir, "claude", "work", "plugins")
+	var valid []byte
 	for _, dir := range []string{filepath.Join(home, ".claude", "plugins"), private} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)
@@ -225,24 +226,45 @@ func TestClaudeCheckUsesAccountInstallRecord(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "installed_plugins.json"), []byte(record), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if dir != private {
+		if dir == private {
+			valid = []byte(record)
+		} else {
 			if err := os.Mkdir(filepath.Join(dir, "payload"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
 	check := runner.PluginCheck{Programs: []gen.AgentType{gen.Claude}, Accounts: []wire.AccountRef{{AgentType: gen.Claude, Login: "work"}}, Required: []string{"shared@local"}}
-	for _, ready := range []bool{false, true} {
-		if ready {
-			if err := os.Mkdir(filepath.Join(private, "payload"), 0o700); err != nil {
+	recordPath := filepath.Join(private, "installed_plugins.json")
+	for _, tc := range []struct {
+		name   string
+		record []byte
+		ready  bool
+	}{
+		{"missing payload", valid, false},
+		{"malformed record", []byte("{"), false},
+		{"missing record", nil, false},
+		{"restored", valid, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.record == nil {
+				if err := os.Remove(recordPath); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(recordPath, tc.record, 0o600); err != nil {
 				t.Fatal(err)
 			}
-		}
-		for _, check.Prepare = range []bool{false, true} {
-			report := check.Run(t.Context(), home)
-			if ready && len(report.Problems) != 0 || !ready && (len(report.Problems) != 1 || !strings.Contains(report.Problems[0], "claude account work requires shared@local")) {
-				t.Fatalf("ready %v prepare %v: %+v", ready, check.Prepare, report)
+			if tc.ready {
+				if err := os.Mkdir(filepath.Join(private, "payload"), 0o700); err != nil {
+					t.Fatal(err)
+				}
 			}
-		}
+			for _, check.Prepare = range []bool{false, true} {
+				report := check.Run(t.Context(), home)
+				if tc.ready && len(report.Problems) != 0 || !tc.ready && (len(report.Problems) != 1 || !strings.Contains(report.Problems[0], "claude account work requires shared@local")) {
+					t.Errorf("prepare %v: %+v", check.Prepare, report)
+				}
+			}
+		})
 	}
 }
