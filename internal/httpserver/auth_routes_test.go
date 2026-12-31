@@ -7,11 +7,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -205,5 +207,38 @@ func TestNewRequiresSessions(t *testing.T) {
 	t.Parallel()
 	if _, err := httpserver.New(httpserver.Options{AllowedOrigins: []string{testOrigin}, AllowedHosts: []string{testHost}}); err == nil {
 		t.Error("New accepted a missing session check")
+	}
+}
+
+func TestDocumentedRoutesWithoutSession(t *testing.T) {
+	t.Parallel()
+	want := httpserver.RoutesWithoutSession()
+	slices.Sort(want)
+	for _, lang := range []string{"en", "de"} {
+		t.Run(lang, func(t *testing.T) {
+			dir, heading := "../../docs", "## Sign-in"
+			if lang == "de" {
+				dir, heading = "../../docs/de", "## Anmeldung"
+			}
+			page, err := os.ReadFile(dir + "/04.reference/1.server-configuration.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, section, _ := strings.Cut(string(page), heading+"\n")
+			section, _, _ = strings.Cut(section, "\n## ")
+			var got []string
+			for _, line := range strings.Split(section, "\n") {
+				if strings.HasPrefix(line, "| `") {
+					pattern, _, _ := strings.Cut(line[3:], "`")
+					if strings.Contains(pattern, " /v1/") {
+						got = append(got, pattern)
+					}
+				}
+			}
+			slices.Sort(got)
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("routes without a session (-router +reference):\n%s", diff)
+			}
+		})
 	}
 }

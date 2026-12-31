@@ -2,7 +2,7 @@
 #
 # The local environment. The credentials below are for local use only.
 # Ports are bound to 127.0.0.1: PostgreSQL 5432, API 8080, metrics 9090,
-# GitHub stand-in 8081, app 3000, docs 3100.
+# GitHub stand-in 8081, app 3000, docs 3100, landing 3200 (LANDING_PORT, container port 3000).
 # `task up` starts no runner: a runner needs a token, the git, gh and agent logins
 # and an https address. Run one on the host with `task dev:runner`. The service
 # `runner` has a profile of its own and only builds the image of the chart.

@@ -112,7 +112,7 @@ func TestRunnerFlagTables(t *testing.T) {
 		t.Run(dir, func(t *testing.T) {
 			got := make(map[string]string)
 			for _, page := range []string{"4.runner-configuration.md", "5.runner-cli.md"} {
-				readFlagTable(t, filepath.Join("../..", dir, page), got)
+				readFlagTable(t, filepath.Join("../..", dir, page), root.Name(), got)
 			}
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("runner flag defaults (-command +reference):\n%s", diff)
@@ -121,7 +121,7 @@ func TestRunnerFlagTables(t *testing.T) {
 	}
 }
 
-func readFlagTable(t *testing.T, path string, got map[string]string) {
+func readFlagTable(t *testing.T, path, rootName string, got map[string]string) {
 	t.Helper()
 	data, err := os.ReadFile(path) //nolint:gosec // Only the four reference pages named in TestRunnerFlagTables.
 	if err != nil {
@@ -146,6 +146,11 @@ func readFlagTable(t *testing.T, path string, got map[string]string) {
 				t.Fatalf("%s: unexpected row %s", path, line)
 			}
 			command = strings.Trim(cells[1], "`")
+			root, args, _ := strings.Cut(command, " ")
+			if root != "windkraft-runner" {
+				t.Fatalf("%s: unexpected executable %q", path, root)
+			}
+			command = strings.TrimSpace(rootName + " " + args)
 			kind, value, example = cells[2], cells[3], cells[4]
 		default:
 			t.Fatalf("%s: unexpected row %s", path, line)

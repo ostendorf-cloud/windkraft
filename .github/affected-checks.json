@@ -162,6 +162,8 @@
   ],
   "go-test": [
     "docs/03.concepts/5.security-model.md",
+    "docs/04.reference/1.server-configuration.md",
+    "docs/de/04.reference/1.server-configuration.md",
     "docs/de/03.concepts/5.security-model.md",
     "docs/04.reference/4.runner-configuration.md",
     "docs/04.reference/5.runner-cli.md",
@@ -187,6 +189,8 @@
   ],
   "go-test-macos": [
     "docs/03.concepts/5.security-model.md",
+    "docs/04.reference/1.server-configuration.md",
+    "docs/de/04.reference/1.server-configuration.md",
     "docs/de/03.concepts/5.security-model.md",
     "docs/04.reference/4.runner-configuration.md",
     "docs/04.reference/5.runner-cli.md",
@@ -225,6 +229,8 @@
   ],
   "go-test-windows": [
     "docs/03.concepts/5.security-model.md",
+    "docs/04.reference/1.server-configuration.md",
+    "docs/de/04.reference/1.server-configuration.md",
     "docs/de/03.concepts/5.security-model.md",
     "docs/04.reference/4.runner-configuration.md",
     "docs/04.reference/5.runner-cli.md",
