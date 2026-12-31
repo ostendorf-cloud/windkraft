@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import type { Schemas } from '@windkraft/api-client'
 
-// The two models of the built-in orchestrator and the most its turns may cost per day.
+// The two models of the built-in orchestrator.
 const props = defineProps<{ orchestrator: Schemas['Orchestrator'] }>()
 
 const { t } = useI18n()
@@ -19,7 +19,6 @@ const stages = ['sort_run', 'decide_run'] as const
 type Stage = (typeof stages)[number]
 
 const choices = reactive<Record<Stage, ChoiceValues | null>>({ sort_run: null, decide_run: null })
-const limit = ref('')
 const errors = ref<FormErrors>({})
 const failure = ref<string | null>(null)
 const busy = ref(false)
@@ -27,14 +26,13 @@ const busy = ref(false)
 // The form follows the server until the person changes something.
 const touched = ref(false)
 watch(
-  () => [props.orchestrator.sort_run, props.orchestrator.decide_run, props.orchestrator.daily_limit_usd],
+  () => [props.orchestrator.sort_run, props.orchestrator.decide_run],
   () => {
     if (touched.value) return
     for (const stage of stages) {
       const value = props.orchestrator[stage]
       choices[stage] = value ? choiceValues(value) : null
     }
-    limit.value = props.orchestrator.daily_limit_usd?.toString() ?? ''
   },
   { immediate: true },
 )
@@ -65,9 +63,6 @@ const { edit, commitField, commit } = useSettingWrite(touched, async (current) =
     const value = choices[stage]
     if (value) Object.assign(found, validateChoice(stage, value, accounts.value))
   }
-  const amount = limit.value.trim() === '' ? null : Number(limit.value)
-  if (amount !== null && !(amount > 0 && amount <= 1_000_000))
-    found.daily_limit_usd = 'errors.field.out_of_range'
   errors.value = found
   if (Object.keys(found).length > 0) return
   busy.value = true
@@ -75,7 +70,6 @@ const { edit, commitField, commit } = useSettingWrite(touched, async (current) =
     await mutations.update.mutateAsync({
       sort_run: choices.sort_run ? choiceBody(choices.sort_run) : null,
       decide_run: choices.decide_run ? choiceBody(choices.decide_run) : null,
-      daily_limit_usd: amount,
     })
     if (!current()) return
     touched.value = false
@@ -150,16 +144,6 @@ const { edit, commitField, commit } = useSettingWrite(touched, async (current) =
         />
       </div>
     </div>
-    <TextField
-      v-model="limit"
-      class="max-w-64"
-      type="number"
-      :min="0"
-      :label="t('orchestrator.settings.limit')"
-      :hint="t('orchestrator.settings.limitHint')"
-      :error="errors.daily_limit_usd"
-      @update:model-value="edit()"
-    />
     <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
   </form>
 </template>

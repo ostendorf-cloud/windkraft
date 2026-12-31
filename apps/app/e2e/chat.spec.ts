@@ -309,19 +309,23 @@ test.describe('the settings of the turns', () => {
     const form = page.getByRole('form', { name: 'Models' })
     await form.getByRole('switch', { name: 'Own choice for the small model' }).click()
     await form.getByLabel('Model', { exact: true }).fill('haiku')
-    await form.getByLabel('Daily limit in USD').fill('-1')
-    await form.getByLabel('Daily limit in USD').blur()
-    await expect(form.getByLabel('Daily limit in USD')).toHaveAttribute('aria-invalid', 'true')
-    await form.getByLabel('Daily limit in USD').fill('12.5')
-    const saved = page.waitForRequest((r) => r.url().endsWith('/v1/orchestrator') && r.method() === 'PATCH')
-    await form.getByLabel('Daily limit in USD').blur()
+    await page.getByLabel('Daily limit in USD').fill('-1')
+    await page.getByLabel('Daily limit in USD').blur()
+    await expect(page.getByLabel('Daily limit in USD')).toHaveAttribute('aria-invalid', 'true')
+    await page.getByLabel('Daily limit in USD').fill('12.5')
+    const saved = page.waitForRequest(
+      (r) =>
+        r.url().endsWith('/v1/orchestrator') &&
+        r.method() === 'PATCH' &&
+        'daily_limit_usd' in r.postDataJSON(),
+    )
+    await page.getByLabel('Daily limit in USD').blur()
     expect((await saved).postDataJSON()).toEqual({
-      sort_run: { provider: 'claude', model: 'haiku' },
-      decide_run: null,
       daily_limit_usd: 12.5,
     })
     await page.reload()
     await expect(page.getByLabel('Daily limit in USD')).toHaveValue('12.5')
+    await expect(form.getByLabel('Model', { exact: true })).toHaveValue('haiku')
   })
 
   test('a person adds, changes, turns off and deletes rules', async ({ page, request }) => {

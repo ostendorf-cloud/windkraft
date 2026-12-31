@@ -31,42 +31,57 @@ async function run(action: () => Promise<unknown>, done: string) {
   }
 }
 
-// The field follows the server until the person types in it.
-const minutes = ref('')
-const minutesError = ref<string>()
-const touched = ref(false)
-watch(
-  () => orchestrator.data.value?.no_reaction_minutes,
-  (value) => {
-    if (value !== undefined && !touched.value) minutes.value = String(value)
-  },
-  { immediate: true },
-)
-const { edit, commitField, commit } = useSettingWrite(touched, async (current) => {
-  if (!touched.value) return
-  if (
-    !Number.isInteger(Number(minutes.value)) ||
-    Number(minutes.value) < 5 ||
-    Number(minutes.value) > 10080
-  ) {
-    minutesError.value = 'errors.field.out_of_range'
-    return
-  }
-  minutesError.value = undefined
-  busy.value = true
-  try {
-    await mutations.update.mutateAsync({ no_reaction_minutes: Number(minutes.value) })
-    if (!current()) return
-    touched.value = false
-    notify.success(t('orchestrator.settings.saved'))
-  } catch (error) {
-    if (!current()) return
-    minutesError.value = describeFailure(error).fields.no_reaction_minutes
-    notify.failure(error)
-  } finally {
-    busy.value = false
-  }
-})
+// Commit each field independently so a rejected edit cannot hold up the other limit.
+function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
+  const draft = ref('')
+  const fieldError = ref<string>()
+  const failure = ref<string>()
+  const touched = ref(false)
+  watch(
+    () => orchestrator.data.value?.[key],
+    (value) => {
+      if (!touched.value) draft.value = value?.toString() ?? ''
+    },
+    { immediate: true },
+  )
+  const write = useSettingWrite(touched, async (current) => {
+    if (!touched.value) return
+    failure.value = undefined
+    fieldError.value = undefined
+    const amount = Number(draft.value)
+    const blank = draft.value.trim() === ''
+    const valid =
+      key === 'daily_limit_usd'
+        ? blank || (amount > 0 && amount <= 1_000_000)
+        : Number.isInteger(amount) && amount >= 5 && amount <= 10080
+    if (!valid) {
+      fieldError.value = 'errors.field.out_of_range'
+      return
+    }
+    busy.value = true
+    try {
+      await mutations.update.mutateAsync(
+        key === 'daily_limit_usd'
+          ? { daily_limit_usd: blank ? null : amount }
+          : { no_reaction_minutes: amount },
+      )
+      if (!current()) return
+      touched.value = false
+      notify.success(t('orchestrator.settings.saved'))
+    } catch (error) {
+      if (!current()) return
+      fieldError.value = describeFailure(error).fields[key]
+      failure.value = failureText(error, t)
+    } finally {
+      busy.value = false
+    }
+  })
+  return reactive({ draft, fieldError, failure, ...write })
+}
+const limits = [
+  { key: 'limit', min: 0, max: 1000000, field: useLimit('daily_limit_usd') },
+  { key: 'noReaction', min: 5, max: 10080, field: useLimit('no_reaction_minutes') },
+]
 
 const createToken = () =>
   run(async () => {
@@ -86,26 +101,35 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
     >
       <div v-if="orchestrator.data.value" class="flex flex-col gap-6">
         <form
+          v-for="{ key, min, max, field } in limits"
+          :key="key"
           novalidate
           class="flex flex-col items-start gap-3"
-          @submit.prevent="commit"
-          @change="commitField"
-          @keydown.enter="commitField"
+          @submit.prevent="field.commit()"
+          @change="field.commitField"
+          @keydown.enter="field.commitField"
         >
           <TextField
-            v-model="minutes"
+            v-model="field.draft"
             class="max-w-64"
             type="number"
-            :min="5"
-            :max="10080"
-            :label="t('orchestrator.settings.noReaction')"
-            :hint="t('orchestrator.settings.noReactionHint')"
-            :error="minutesError"
-            @update:model-value="edit()"
+            :min="min"
+            :max="max"
+            :label="
+              key === 'limit' ? t('orchestrator.settings.limit') : t('orchestrator.settings.noReaction')
+            "
+            :hint="
+              key === 'limit'
+                ? t('orchestrator.settings.limitHint')
+                : t('orchestrator.settings.noReactionHint')
+            "
+            :error="field.fieldError"
+            @update:model-value="field.edit()"
           />
-          <UiButton v-if="minutesError" type="submit" :disabled="busy">{{
-            t('states.error.retry')
-          }}</UiButton>
+          <template v-if="field.failure">
+            <p role="alert" class="text-sm text-destructive">{{ field.failure }}</p>
+            <UiButton type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
+          </template>
         </form>
 
         <SettingsOrchestratorRules />
