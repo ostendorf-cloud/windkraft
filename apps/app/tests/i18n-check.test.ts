@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { describe, expect, it } from 'vitest'
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import english from '../i18n/locales/en-US.json'
 import german from '../i18n/locales/de-DE.json'
+import { checkApp } from '../scripts/check-i18n'
+import { runI18nCheck } from '../scripts/i18n-check-runner'
 import {
   checkFamilies,
   families,
@@ -290,5 +295,49 @@ describe('production translation families', () => {
         ].join('\n'),
       ),
     ).toEqual([])
+  })
+})
+
+describe('translation checks on disk', () => {
+  it('reports the status and relative locations of locale and source errors', async ({ onTestFinished }) => {
+    const root = await mkdtemp(join(tmpdir(), 'i18n-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    const dir = join(root, 'i18n', 'locales')
+    await mkdir(dir, { recursive: true })
+    await mkdir(join(root, 'app'))
+    using errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    using output = vi.spyOn(console, 'log').mockImplementation(() => {})
+    expect(await checkApp(root)).toBe(1)
+    expect(errors).toHaveBeenCalledWith(`The source locale en-US is missing in ${join('i18n', 'locales')}.`)
+    errors.mockClear()
+    const page = join(root, 'app', 'Page.vue')
+    await writeFile(page, "<template>{{ t('hello') }}</template>")
+    await writeFile(join(dir, 'en-US.json'), '{"hello":"Hello {name}"}')
+    await writeFile(join(dir, 'de-DE.json'), '{"hello":"Hallo {name}"}')
+    expect(await runI18nCheck(root)).toBe(0)
+    expect(output).toHaveBeenCalledWith('i18n is consistent: 1 keys in 2 locales.')
+    expect(errors).not.toHaveBeenCalled()
+    await writeFile(join(dir, 'de-DE.json'), '{"hello":"Hallo"}')
+    await writeFile(page, "<template><p>Fixed words</p>{{ t('hello') }}</template>")
+    expect(await runI18nCheck(root)).toBe(1)
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('Placeholders differ: de-DE'))
+    expect(errors).toHaveBeenCalledWith(
+      expect.stringContaining('Fixed text in a template: ' + join('app', 'Page.vue')),
+    )
+    errors.mockClear()
+    await writeFile(
+      join(dir, 'en-US.json'),
+      '{"push.message.test":"Test","push.reason.fallback":"Fallback","push.cause.test":"Test"}',
+    )
+    expect(await checkApp(root)).toBe(1)
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('Value of the contract: en-US.task.state'))
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('Value of the contract: de-DE.task.state'))
+    expect(errors).not.toHaveBeenCalledWith(expect.stringContaining('Unused key: en-US: push.'))
+    errors.mockClear()
+    await writeFile(page, '<template>{{ t(`new.status.${state}`) }}</template>')
+    expect(await checkApp(root)).toBe(1)
+    expect(errors).toHaveBeenCalledWith(
+      `Value of the contract: ${join('app', 'Page.vue')}: unregistered prefix new.status`,
+    )
   })
 })
