@@ -84,6 +84,8 @@ def copy_app(app_dir: Path, copy: Path) -> None:
 def build(names: list[str] | None = None) -> int:
     """Builds the sites and copies their static files below SITES_DIR."""
     SITES_DIR.mkdir(parents=True, exist_ok=True)
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(ROOT / "apps" / "footer-version.ts", BUILD_DIR)
     for name in names or list(APPS):
         env = {**os.environ, **build_environment(ROOT / "build" / name / "Containerfile")}
         copy = BUILD_DIR / name

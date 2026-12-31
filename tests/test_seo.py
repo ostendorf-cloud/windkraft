@@ -95,6 +95,7 @@ class BuildTest(unittest.TestCase):
         self.record = self.root / "record.json"
         write(self.root, "build/docs/Containerfile", "ENV NUXT_APP_BASE_URL=/__ss_base__/\n")
         write(self.app, "page.txt", "new")
+        write(self.root, "apps/footer-version.ts", "shared")
         for path in self.KEPT:
             write(self.app, path, "kept")
         write(
@@ -130,6 +131,9 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(record["args"], ["generate"])
         self.assertEqual(record["env"]["NUXT_APP_BASE_URL"], "/__ss_base__/")
         self.assertEqual(record["sources"], ["node_modules", "page.txt"])
+        self.assertEqual(
+            (self.copy.parent / "footer-version.ts").read_text(encoding="utf-8"), "shared"
+        )
         self.assertFalse((self.app / "node_modules" / ".cache" / "built").exists())
 
     def test_drops_a_leftover_copy_and_keeps_the_copy_of_a_failed_build(self) -> None:
