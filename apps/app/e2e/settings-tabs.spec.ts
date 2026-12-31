@@ -198,9 +198,14 @@ test('a late answer does not move the page after the person scrolled', async ({ 
 test('typed input stays while another tab is open', async ({ page }) => {
   await page.goto('/en-US/settings?tab=work')
   await page.getByLabel('Runs').fill('17')
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === 'PUT' && response.url().endsWith('/settings'),
+  )
   await tab(page, 'Usage').click()
   await expect(page.getByLabel('Runs')).toBeHidden()
   await tab(page, 'Work').click()
+  await expect(page).toHaveURL(/settings\?tab=work$/)
+  expect((await saved).ok()).toBe(true)
   await expect(page.getByLabel('Runs')).toHaveValue('17')
   await page.reload()
   await expect(page.getByLabel('Runs')).toHaveValue('17')
