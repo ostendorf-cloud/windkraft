@@ -5,15 +5,19 @@
 package e2e
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 )
 
 // One runner with two accounts of Claude Code and one slot each runs two tasks at once, one on each
@@ -100,4 +104,48 @@ func loginOf(args string) string {
 	login, _, _ := strings.Cut(after, "\n")
 	login, _, _ = strings.Cut(login, " ")
 	return strings.TrimSpace(strings.Trim(login, `"]`))
+}
+
+type reportingCodex struct {
+	fakeAdapter
+	status *atomic.Pointer[agent.SignInStatus]
+}
+
+func (a reportingCodex) SignInStatus(context.Context, []string, checks.Exec) agent.SignInStatus {
+	return *a.status.Load()
+}
+
+func TestCodexWaitsAcrossAnInconclusiveReconnect(t *testing.T) {
+	w := newWorldOf(t, 1, gen.Codex)
+	w.stopRunner()
+	w.waitConnected(false)
+	a := reportingCodex{fakeAdapter: fakeAdapter{bin: w.fakeBin, agentType: gen.Codex}, status: new(atomic.Pointer[agent.SignInStatus])}
+	a.status.Store(&agent.SignInStatus{State: agent.StateSignedOut, Reason: agent.ReasonNotSignedIn})
+	w.startWithAdapter(w.token, a)
+	w.waitConnected(true)
+	w.eventually("Codex sign-out", func() bool {
+		return get[gen.Runner](w, "/runners/"+w.runner.Id.String()).Capacity[0].SignIn.State == "signed_out"
+	})
+	w.stopRunner()
+	w.waitConnected(false)
+	a.status.Store(&agent.SignInStatus{State: agent.StateUnknown, Reason: agent.ReasonStatusFailed})
+	w.startWithAdapter(w.token, a)
+	w.waitConnected(true)
+	check := func() {
+		w.eventually("request login check", func() bool { return w.srv.app.Hub.RequestSignInCheck(w.runner.Id) == nil })
+		w.eventually("completed login check", func() bool { return !w.srv.app.Hub.SignInChecking(w.runner.Id) })
+	}
+	check()
+	w.script(ok(questionsResult))
+	task := w.newTask("Wait for a positive report")
+	w.eventually("scheduler sees signed-out Codex", func() bool {
+		var reason string
+		return w.pool.QueryRow(t.Context(), "SELECT reason FROM task_stays WHERE task_id=$1 AND ended_at IS NULL", task.Id).Scan(&reason) == nil && reason == "not_signed_in"
+	})
+	if w.starts() != 0 || len(w.sessions(task.Id)) != 0 {
+		t.Fatal("started before sign-in")
+	}
+	a.status.Store(&agent.SignInStatus{State: agent.StateSignedIn, Kind: "subscription"})
+	check()
+	w.waitAt(task.Id, "answers", "waiting_for_person")
 }
