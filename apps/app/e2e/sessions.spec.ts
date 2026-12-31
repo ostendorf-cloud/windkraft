@@ -925,7 +925,7 @@ test.describe('what a run started with', () => {
 
     await page.goto(`/en-US/tasks/${doneTask}`)
     const names = page.getByTestId('task-run-names')
-    await expect(names).toContainText('known for 4 of 6 runs')
+    await expect(names).toContainText('known for 4 of 8 runs')
     await expect(names).toContainText('Used skills: none')
     await expect(page.getByTestId('task-usage')).toContainText('40 kB average')
     expect(await overflow()).toBeLessThanOrEqual(0)

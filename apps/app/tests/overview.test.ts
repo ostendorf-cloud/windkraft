@@ -5,7 +5,6 @@ import type { Schemas } from '@windkraft/api-client'
 import {
   accountTitle,
   agentCounts,
-  budgetPercent,
   isOverviewRange,
   overviewRanges,
   providerCards,
@@ -312,7 +311,6 @@ describe('providerCards', () => {
       expect(card.budgetToday).toBeNull()
       expect(card.budgetMonth).toBeNull()
       expect(card.pausedUntil).toBeNull()
-      expect(budgetPercent(card)).toBeNull()
     }
   })
 
@@ -321,7 +319,6 @@ describe('providerCards', () => {
     const claude = cards.find((c) => c.account === 'personal')!
     expect(claude.budgetToday).toBe(25)
     expect(claude.budgetMonth).toBe(25)
-    expect(budgetPercent(claude)).toBe(25)
     expect(cards.find((c) => c.account === 'team')?.budgetToday).toBeNull()
   })
 
@@ -334,7 +331,6 @@ describe('providerCards', () => {
     )
     expect(claude?.budgetToday).toBeNull()
     expect(claude?.budgetMonth).toBe(125)
-    expect(budgetPercent(claude!)).toBe(125)
   })
 
   it('takes the pause from the account and ignores one that is over', () => {

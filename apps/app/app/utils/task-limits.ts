@@ -63,12 +63,8 @@ export function limitsBody(drafts: LimitDrafts): {
   }
 }
 
-/** True when a limit of the effective limits is reached by what the task used. */
-export function limitReached(effective: Schemas['TaskLimitsEffective']): boolean {
-  return (
-    (effective.tokens != null && effective.tokens > 0 && (effective.used_tokens ?? 0) >= effective.tokens) ||
-    (effective.runs !== null && effective.used_runs >= effective.runs) ||
-    (effective.cost_usd !== null && effective.used_cost_usd >= effective.cost_usd) ||
-    (effective.run_seconds !== null && effective.used_run_seconds >= effective.run_seconds)
-  )
+export function limitReached(effective: Schemas['TaskLimitsEffective'], field: keyof Limits): boolean {
+  const limit = effective[field]
+  const used = effective[`used_${field}`]
+  return limit != null && limit > 0 && used != null && used >= limit
 }

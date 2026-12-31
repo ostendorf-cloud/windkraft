@@ -1719,22 +1719,58 @@ function route(
     const none = publicSums(noCounts)
     // Task 2 has runs, so its block shows the briefs, the plugins and the skills.
     if (path.includes(id(102))) {
-      const sums = { ...none, runs: 6 }
+      const implement = {
+        ...noCounts,
+        runs: 6,
+        requests: 12,
+        costed_requests: 10,
+        run_seconds: 180,
+        input_tokens: 1200,
+        output_tokens: 240,
+        cache_creation_tokens: 300,
+        cache_read_tokens: 1500,
+        cost_usd: 2.5,
+      }
+      const review = {
+        ...noCounts,
+        runs: 2,
+        requests: 4,
+        costed_requests: 4,
+        estimated_requests: 4,
+        run_seconds: 60,
+        input_tokens: 600,
+        output_tokens: 120,
+        cache_creation_tokens: 400,
+        cache_read_tokens: 3000,
+        cost_usd: 1.25,
+      }
+      const total = publicSums(addCounts(implement, review))
       return {
         status: 200,
         body: {
-          total: sums,
+          total,
+          limits_effective: {
+            tokens: 5000,
+            used_tokens: 4700,
+            runs: 8,
+            used_runs: total.runs,
+            cost_usd: 4,
+            used_cost_usd: total.cost_usd,
+            run_seconds: 180,
+            used_run_seconds: total.run_seconds,
+          },
           steps: [
             {
               step_key: 'implement',
               step_name: 'Implement',
               live_runs: 0,
-              sums,
+              sums: publicSums(implement),
               brief: { runs: 4, average_bytes: 40960, largest_bytes: 49152 },
             },
+            { step_key: 'review', step_name: 'Review', live_runs: 0, sums: publicSums(review) },
           ],
           plugins: { runs: 4, names: ['conventions@example', longSkill] },
-          skills: { runs: 6, names: [] },
+          skills: { runs: 8, names: [] },
         } satisfies Schemas['TaskUsage'],
       }
     }
