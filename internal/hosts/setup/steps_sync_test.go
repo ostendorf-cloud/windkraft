@@ -359,7 +359,10 @@ func TestUpdateBringsAnOutdatedHostUp(t *testing.T) {
 	})
 	login := r.hostLogin()
 	steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]ops.Step, error) {
-		return r.setup.UpdateSteps(target, id, &login, nil)
+		plan := &hostwire.PluginPlan{Entries: login.Login.Plugins, Installed: login.Installed}
+		login.Login.Plugins = nil
+		login.Installed = nil
+		return r.setup.UpdateSteps(target, id, &login, plan)
 	})
 	if !ok {
 		t.Fatalf("update failed: %+v", failedStep(steps))
@@ -992,5 +995,24 @@ func TestManagedCheckKeepsWarningsWhenUpdateFails(t *testing.T) {
 	steps, ok = r.runOp(t.Context(), func(ops.Target, uuid.UUID) ([]ops.Step, error) { return []ops.Step{r.setup.PluginCheckStep(plan)}, nil })
 	if !ok || !strings.Contains(steps[0].Message, "warning: codex account work") {
 		t.Fatal(steps)
+	}
+}
+
+func TestUpdateClearsOnlyTrackedPlugins(t *testing.T) {
+	t.Parallel()
+	r := listRig(t, listOf("one@skills"))
+	r.fake.Installed = strings.Replace(r.fake.Installed, `"plugins":{`, `"plugins":{"hand@skills":[{"scope":"user"}],`, 1)
+	version, has := *r.reg.loginVersion, *r.reg.hasLogin
+	for range 2 {
+		steps, ok := r.runOp(t.Context(), func(target ops.Target, id uuid.UUID) ([]ops.Step, error) {
+			return r.setup.UpdateSteps(target, id, nil, &hostwire.PluginPlan{Installed: r.reg.loginPlugins})
+		})
+		if !ok {
+			t.Fatalf("update failed: %+v", failedStep(steps))
+		}
+		r.wantPlugins([]string{"hand@skills"})
+		if *r.reg.loginVersion != version || *r.reg.hasLogin != has {
+			t.Fatal("plugin sync changed login state")
+		}
 	}
 }

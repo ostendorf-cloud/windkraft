@@ -1901,10 +1901,19 @@ test.describe('hosts', () => {
       },
     }
     await page.route(/\/v1\/hosts(\?|$)/, (route) => route.fulfill({ json: { items: [host] } }))
-    await page.setViewportSize({ width: 375, height: 800 })
-    await page.goto('/en-US/hosts')
-    const check = page.getByTestId('host-step-runner-check')
-    expect((await check.getByText('skills@local').innerText()).split('\n')).toEqual(inventory)
+    for (const locale of ['de-DE', 'en-US']) {
+      for (const colorScheme of ['dark', 'light'] as const) {
+        await page.emulateMedia({ colorScheme })
+        for (const width of [1440, 375]) {
+          await page.setViewportSize({ width, height: 800 })
+          await page.goto(`/${locale}/hosts`)
+          const message = page.getByTestId('host-step-runner-check').getByText('skills@local')
+          await expect(message).toBeVisible()
+          expect((await message.innerText()).split('\n')).toEqual(inventory)
+          expect(await message.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+        }
+      }
+    }
     const step = page.getByTestId('host-step-smoke-run')
     await expect(step).toContainText('Try each agent program')
     // innerText holds the line breaks the browser draws.
