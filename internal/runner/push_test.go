@@ -176,7 +176,7 @@ func TestDirectPushRefused(t *testing.T) {
 }
 
 func TestAgentHookScope(t *testing.T) {
-	for _, mode := range []string{"hook_scope", "second_clone", "local_clone", "file_clone", "resolved_clone", "boxed"} {
+	for _, mode := range []string{"hook_scope", "second_clone", "local_clone", "parent_clone", "file_clone", "resolved_clone", "boxed"} {
 		t.Run(mode, func(t *testing.T) {
 			var g *rig
 			if mode == "boxed" {

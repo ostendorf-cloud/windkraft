@@ -206,14 +206,15 @@ func main() {
 			}
 		}
 		writeResult(resultPath, `{"outcome":"done","comment":"retried"}`)
-	case "hook_scope", "second_clone", "local_clone", "file_clone", "resolved_clone":
+	case "hook_scope", "second_clone", "local_clone", "parent_clone", "file_clone", "resolved_clone":
 		cmd := exec.Command("sh", "-ec", `
 tmp=$(mktemp -d "$TMPDIR/worktree-XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 branch=$(git branch --show-current)
-if test "$1" = local_clone || test "$1" = file_clone; then
+if test "$1" = parent_clone || test "$1" = local_clone || test "$1" = file_clone; then
 	url=$(git config --get remote.origin.url)
 	src=.
+	if test "$1" = parent_clone; then mkdir subdir; cd subdir; src=..; fi
 	if test "$1" = file_clone; then src="file://$PWD"; fi
 	git clone "$src" "$tmp/clone"
 	cd "$tmp/clone"

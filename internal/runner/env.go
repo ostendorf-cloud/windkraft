@@ -108,19 +108,23 @@ func hookEnv(env []string, prep workspace.Prepared, repository string) []string 
 	gitDir := escape.Replace(filepath.Join(prep.Worktree, ".git"))
 	config := filepath.Join(prep.HooksDir, "config")
 	conditions := []string{"gitdir:" + gitDir, "gitdir:" + gitDir + "/worktrees/*"}
-	// Git matches remote URLs against the fetch URL even when the push URL differs.
-	// A clone of "." retains the trailing "/." in its origin.
-	sources := []string{repository}
-	for _, suffix := range []string{"", "/", "/.", "/.git"} {
-		path := prep.Worktree + suffix
-		sources = append(sources, path, "file://"+path)
+	// Git keeps relative components in a local clone's fetch URL, even
+	// when the agent later sets a separate push URL for the project.
+	const remote = "hasconfig:remote.*.url:"
+	worktree := escape.Replace(prep.Worktree)
+	for _, root := range []string{worktree, worktree + "/**/.."} {
+		for _, suffix := range []string{"", "/", "/.", "/.git"} {
+			path := root + suffix
+			conditions = append(conditions, remote+path, remote+"file://"+path)
+		}
 	}
+	sources := []string{repository}
 	// A host URL rewrite can contain credentials. Only pass local paths and validated GitHub URLs.
 	if _, err := wire.ParseRepository(prep.PushURL); prep.PushURL != repository && (err == nil || filepath.IsAbs(prep.PushURL)) {
 		sources = append(sources, prep.PushURL)
 	}
 	for _, source := range sources {
-		conditions = append(conditions, "hasconfig:remote.*.url:"+escape.Replace(source))
+		conditions = append(conditions, remote+escape.Replace(source))
 	}
 	for i, condition := range conditions {
 		index := strconv.Itoa(i)
