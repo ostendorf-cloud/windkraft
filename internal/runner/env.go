@@ -3,12 +3,17 @@
 package runner
 
 import (
+	"fmt"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
 
 // commonEnv are the variables of the runner every agent gets: the shell, the
@@ -96,9 +101,49 @@ func (r *Runner) logWithheld(environ []string) {
 	}
 }
 
-func hookEnv(env []string, dir string) []string {
-	if dir == "" {
-		return env
+func hookEnv(env []string, prep workspace.Prepared, repository string, boxed bool) ([]string, error) {
+	if prep.HooksDir == "" {
+		return env, nil
 	}
-	return append(env, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0="+dir)
+	escape := strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`)
+	config := filepath.Join(prep.HooksDir, "config")
+	worktrees := []string{prep.Worktree}
+	if !boxed {
+		// Git can use the physical working directory for both gitdir and local clone URLs.
+		resolved, err := filepath.EvalSymlinks(prep.Worktree)
+		if err != nil {
+			return nil, fmt.Errorf("resolve worktree for Git hooks: %w", err)
+		}
+		if resolved != prep.Worktree {
+			worktrees = append(worktrees, resolved)
+		}
+	}
+	var conditions []string
+	const remote = "hasconfig:remote.*.url:"
+	for _, dir := range worktrees {
+		gitDir := escape.Replace(filepath.Join(dir, ".git"))
+		conditions = append(conditions, "gitdir:"+gitDir, "gitdir:"+gitDir+"/worktrees/*")
+		// Git keeps relative components in a local clone's fetch URL, even
+		// when the agent later sets a separate push URL for the project.
+		worktree := escape.Replace(dir)
+		for _, root := range []string{worktree, worktree + "/**/.."} {
+			for _, suffix := range []string{"", "/", "/.", "/.git"} {
+				path := root + suffix
+				conditions = append(conditions, remote+path, remote+"file://"+path)
+			}
+		}
+	}
+	sources := []string{repository}
+	// A host URL rewrite can contain credentials. Only pass local paths and validated GitHub URLs.
+	if _, err := wire.ParseRepository(prep.PushURL); prep.PushURL != repository && (err == nil || filepath.IsAbs(prep.PushURL)) {
+		sources = append(sources, prep.PushURL)
+	}
+	for _, source := range sources {
+		conditions = append(conditions, remote+escape.Replace(source))
+	}
+	for i, condition := range conditions {
+		index := strconv.Itoa(i)
+		env = append(env, "GIT_CONFIG_KEY_"+index+"=includeIf."+condition+".path", "GIT_CONFIG_VALUE_"+index+"="+config)
+	}
+	return append(env, "GIT_CONFIG_COUNT="+strconv.Itoa(len(conditions))), nil
 }

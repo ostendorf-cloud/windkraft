@@ -206,6 +206,49 @@ func main() {
 			}
 		}
 		writeResult(resultPath, `{"outcome":"done","comment":"retried"}`)
+	case "hook_scope", "second_clone", "local_clone", "parent_clone", "file_clone", "resolved_clone":
+		cmd := exec.Command("sh", "-ec", `
+tmp=$(mktemp -d "$TMPDIR/worktree-XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+branch=$(git branch --show-current)
+if test "$1" = parent_clone || test "$1" = local_clone || test "$1" = file_clone; then
+	url=$(git config --get remote.origin.url)
+	src=.
+	if test "$1" = parent_clone; then mkdir subdir; cd subdir; src=..; fi
+	if test "$1" = file_clone; then src="file://$PWD"; fi
+	git clone "$src" "$tmp/clone"
+	cd "$tmp/clone"
+	git remote set-url --push origin "$url"
+elif test "$1" != hook_scope; then
+	url=$(git config --get remote.origin.url)
+	if test "$1" = resolved_clone; then url=$(git remote get-url origin); fi
+	git clone "$url" "$tmp/clone"
+	cd "$tmp/clone"
+else
+	echo "git init"
+	git init -q "$tmp/worktree"
+	git -C "$tmp/worktree" -c user.name=Test -c user.email=test@example.com commit -q --allow-empty -m initial
+	git -C "$tmp/worktree" rev-parse --verify 'HEAD^{commit}'
+	if git -C "$tmp/worktree" config --get core.hooksPath; then exit 1; fi
+	url=$(git config --get remote.origin.url)
+	git config --unset remote.origin.url
+	test "$(git config --get core.hooksPath)" = "$TMPDIR/hooks"
+	git worktree add -q --detach "$tmp/linked"
+	test "$(git -C "$tmp/linked" config --get core.hooksPath)" = "$TMPDIR/hooks"
+	git worktree remove "$tmp/linked"
+	git config remote.origin.url "$url"
+	mkdir subdir
+	cd subdir
+fi
+git commit -q --allow-empty -m 'feat: work of the fake agent'
+echo "proposed $(git rev-parse HEAD)"
+git push origin "HEAD:refs/heads/$branch"
+`, "git-test", mode)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			os.Exit(5)
+		}
+		writeResult(resultPath, `{"outcome":"done","comment":"unexpected push"}`)
 	case "direct_twice", "double_commit", "direct_push":
 		for i := 0; i < 2; i++ {
 			commit(cwd)

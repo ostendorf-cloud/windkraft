@@ -175,6 +175,38 @@ func TestDirectPushRefused(t *testing.T) {
 	}
 }
 
+func TestAgentHookScope(t *testing.T) {
+	for _, mode := range []string{"hook_scope", "second_clone", "local_clone", "parent_clone", "file_clone", "resolved_clone", "boxed"} {
+		t.Run(mode, func(t *testing.T) {
+			var g *rig
+			if mode == "boxed" {
+				g, _ = boxedRig(t)
+				mode = "hook_scope"
+			} else {
+				root := shortDir(t)
+				// On macOS the temporary directory commonly starts with /var, a symlink to /private/var.
+				link := filepath.Join(root, "r")
+				if err := os.Symlink(".", link); err != nil {
+					t.Fatal(err)
+				}
+				g = newRigAt(t, filepath.Join(link, "[a] *?"))
+			}
+			g.srv.mu.Lock()
+			g.srv.confirmAnswer = func(wire.Confirm) bool { return false }
+			g.srv.mu.Unlock()
+			start, fin := runOne(t, g, "mode="+mode+"\n")
+			out := g.srv.output(start.RunID)
+			got := g.srv.confirmsOf(start.TaskID)
+			if fin.Result != nil || !strings.Contains(out, "server did not confirm") ||
+				len(got) != 1 || got[0].RunID == nil || *got[0].RunID != start.RunID || got[0].Lease != start.Lease ||
+				got[0].Effect != wire.EffectPush || got[0].Branch != start.Branch || !wire.ValidCommit(got[0].Commit) ||
+				!strings.Contains(out, "proposed "+got[0].Commit) || strings.Contains(remoteBranches(g), start.Branch) {
+				t.Fatalf("expected refused push, confirms %+v, output %s", got, out)
+			}
+		})
+	}
+}
+
 func TestDirectPushPreservesRepositoryHooksAndRemovesSocket(t *testing.T) {
 	g := newRig(t)
 	hooks := t.TempDir()
@@ -183,7 +215,7 @@ func TestDirectPushPreservesRepositoryHooksAndRemovesSocket(t *testing.T) {
 		"commit-msg": "echo commit >> commits",
 		"pre-push": `echo "$1" > destination
 cat > updates
-echo "$GIT_CONFIG_VALUE_0" > hook-dir
+git config --get core.hooksPath > hook-dir
 exit 1`,
 	} {
 		if err := os.WriteFile(filepath.Join(hooks, name), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil { //nolint:gosec // Git only runs executable hooks.

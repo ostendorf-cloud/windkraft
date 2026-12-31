@@ -75,21 +75,22 @@ func readHostGit(ctx context.Context, env []string) (hostGit, error) {
 	return g, nil
 }
 
+func quoteGitConfig(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(s) + `"`
+}
+
 // boxConfig is the global git configuration of a box: the identity of the host
 // user, gh as the login for GitHub, GitHub addresses over https and, with a key,
 // signatures through the agent of the runner.
 func (g hostGit) boxConfig(signingKey string) []byte {
 	var b strings.Builder
-	quote := func(s string) string {
-		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(s) + `"`
-	}
 	set := func(key, value string) {
 		first, last := strings.Index(key, "."), strings.LastIndex(key, ".")
 		section := key[:first]
 		if first != last {
-			section += " " + quote(key[first+1:last])
+			section += " " + quoteGitConfig(key[first+1:last])
 		}
-		fmt.Fprintf(&b, "[%s]\n\t%s = %s\n", section, key[last+1:], quote(value))
+		fmt.Fprintf(&b, "[%s]\n\t%s = %s\n", section, key[last+1:], quoteGitConfig(value))
 	}
 	for _, kv := range g.keep {
 		set(kv[0], kv[1])
