@@ -19,8 +19,17 @@ func (publishingHub) CanPublish(uuid.UUID) bool { return true }
 
 func TestSchedulerReinspectsPictures(t *testing.T) {
 	t.Parallel()
-	for _, point := range []string{"before publication", "after inspection"} {
-		t.Run(point, func(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		refused, inspected bool
+		releases           int
+	}{
+		{"release before publication", false, false, 1},
+		{"release after inspection", false, true, 1},
+		{"host refusal before publication", true, false, 0},
+		{"host refusal after inspection", true, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			hub, clk := newFakeHub(), newClock()
 			env := newEnvOptions(t, publishingHub{hub}, clk.Now, nil, func(o *engine.Options) { o.AppURL = "https://app.example.org" })
@@ -69,14 +78,20 @@ func TestSchedulerReinspectsPictures(t *testing.T) {
 				}
 				finish("prepared", `{"attachments":[],"note":"`+note+`"}`)
 			}
-			if point == "after inspection" {
+			if tc.inspected {
 				inspect("old")
 			}
-			e.disableRunner(*e.runnerOfTask(w.task))
+			first := *e.runnerOfTask(w.task)
+			if !tc.refused {
+				e.disableRunner(first)
+			} else {
+				e.tickOnly()
+				e.refuseHost(first, hub.lastStart(t).RunID)
+			}
 			second := e.runnerOf("r2", "second", 1, true)
 			inspect("fresh")
-			if in := publish(); in.Missing != "" || in.PictureNote != "fresh" || *e.runnerOfTask(w.task) != second || e.releasedNotes(w.task) != 1 {
-				t.Fatalf("missing %q, note %q after release", in.Missing, in.PictureNote)
+			if in := publish(); in.Missing != "" || in.PictureNote != "fresh" || *e.runnerOfTask(w.task) != second || e.releasedNotes(w.task) != tc.releases {
+				t.Fatalf("missing %q, note %q after move", in.Missing, in.PictureNote)
 			}
 		})
 	}

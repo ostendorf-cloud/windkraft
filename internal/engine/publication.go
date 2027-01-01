@@ -141,15 +141,20 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 	return saveEvidence(ctx, q, row.ID, p)
 }
 
-func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step) (bool, error) {
+func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, move *option) (bool, error) {
 	hub, ok := t.s.hub.(interface{ CanPublish(uuid.UUID) bool })
 	if !ok {
 		return false, nil
 	}
 	var candidates []*runnerState
-	if w.RunnerID != nil {
+	var leave departure
+	switch {
+	case move != nil:
+		candidates = []*runnerState{move.r}
+		leave = departure{from: move.from, checked: move.removes}
+	case w.RunnerID != nil:
 		candidates = []*runnerState{t.runners[*w.RunnerID]}
-	} else {
+	default:
 		allowed, err := t.candidates(ctx, q, w.ProjectID, nil)
 		if err != nil {
 			return false, err
@@ -189,7 +194,7 @@ func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcg
 	if err != nil || busy {
 		return true, err
 	}
-	err = t.s.startRun(ctx, w.ID, departure{}, id, step, startChoice{agentType: wire.Publication}, t.settings)
+	err = t.s.startRun(ctx, w.ID, leave, id, step, startChoice{agentType: wire.Publication}, t.settings)
 	if errors.Is(err, errSkip) {
 		return false, nil
 	}
