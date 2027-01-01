@@ -195,10 +195,11 @@ async function take(context: BrowserContext, view: View, locale: string) {
   let clip = { x: 0, y: 0, width, height }
   if (contentOnly) {
     // The window grows by what is left of the content and above it, so the content has the size of the
-    // picture. The status line above it counts what the mock of the app holds, so it stays out.
+    // picture. The status line above it shows only while something needs a warning, and stays out.
     const { x } = (await page.locator('main').boundingBox())!
-    const line = (await page.getByTestId('status-line').boundingBox())!
-    const y = Math.ceil(line.y + line.height)
+    const line = page.getByTestId('status-line')
+    const box = (await line.count()) > 0 ? await line.boundingBox() : null
+    const y = box ? Math.ceil(box.y + box.height) : 0
     await page.setViewportSize({ width: width + x, height: height + y })
     clip = { x, y, width, height }
   }
