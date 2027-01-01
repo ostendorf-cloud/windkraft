@@ -63,6 +63,8 @@ export default defineNuxtConfig({
   nitro: {
     compressPublicAssets: true,
     prerender: {
+      // Nuxt queues four routes per CPU. On shared hosts that can exhaust the image timeout.
+      concurrency: 4,
       routes: [
         '/robots.txt',
         '/guides/set-up-a-runner-host-over-ssh',
