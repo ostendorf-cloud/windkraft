@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -20,6 +21,9 @@ import (
 )
 
 type publicationEvidence struct {
+	PictureLease               *int64
+	PictureRunner              uuid.UUID
+	PictureList                string
 	PreparationChecks          string
 	Assisted                   map[string]bool
 	Rebases                    int
@@ -107,6 +111,7 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 			TitlePattern                  string
 			TitleLimit                    int
 		}
+		p.PictureLease, p.PictureRunner, p.PictureList = nil, uuid.Nil, ""
 		p.PreparationChecks = ""
 		p.Rebases = 0
 		p.Directions = ""
@@ -121,6 +126,9 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 				return saveEvidence(ctx, q, row.ID, p)
 			}
 			in.TitlePattern, in.TitleLimit, in.Pictures = public.TitlePattern, public.TitleLimit, public.Pictures
+			if in.Pictures {
+				p.PictureList = pictureList(result.Comment)
+			}
 			in.GitOnly, in.NeedsTitle = public.GitOnly, public.NeedsTitle
 			in.Summary, in.Why, in.Tests, in.Reason = public.Summary, public.Why, public.Tests, public.Reason
 		}
@@ -133,14 +141,41 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 	return saveEvidence(ctx, q, row.ID, p)
 }
 
-func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step) (bool, error) {
+func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWaitingTasksRow, step gen.Step, move *option) (bool, error) {
 	hub, ok := t.s.hub.(interface{ CanPublish(uuid.UUID) bool })
-	id := *w.RunnerID
-	if !ok || !hub.CanPublish(id) {
+	if !ok {
 		return false, nil
 	}
-	r := t.runners[id]
-	if r == nil || !r.connected || !r.takesWork || r.notReady || r.refusedProjects[w.ProjectID] || r.refusedUntil != nil && r.refusedUntil.After(t.now) {
+	var candidates []*runnerState
+	var leave departure
+	switch {
+	case move != nil:
+		candidates = []*runnerState{move.r}
+		leave = departure{from: move.from, checked: move.removes}
+	case w.RunnerID != nil:
+		candidates = []*runnerState{t.runners[*w.RunnerID]}
+	default:
+		allowed, err := t.candidates(ctx, q, w.ProjectID, nil)
+		if err != nil {
+			return false, err
+		}
+		candidates = servingRepository(allowed, w.RepositoryUrl)
+	}
+	var r *runnerState
+	waiting := false
+	for _, c := range candidates {
+		if c == nil || !c.connected || !c.takesWork || c.notReady || c.refusedProjects[w.ProjectID] || c.refusedUntil != nil && c.refusedUntil.After(t.now) || !hub.CanPublish(c.id) {
+			continue
+		}
+		if c.publishing || c.spareSlots() <= 0 {
+			waiting = true
+			continue
+		}
+		if r == nil || cmp.Or(cmp.Compare(r.priority, c.priority), cmp.Compare(c.id.String(), r.id.String())) < 0 {
+			r = c
+		}
+	}
+	if r == nil && !waiting {
 		return false, nil
 	}
 	v, err := workflow.ByRevision(ctx, q, *w.RevisionID)
@@ -151,19 +186,41 @@ func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcg
 	if err != nil || p.Fallback {
 		return false, err
 	}
-	if r.publishing || r.spareSlots() <= 0 {
+	if r == nil {
 		return true, nil
 	}
+	id := r.id
 	busy, err := q.Publishing(ctx, id)
 	if err != nil || busy {
 		return true, err
 	}
-	err = t.s.startRun(ctx, w.ID, departure{}, id, step, startChoice{agentType: wire.Publication}, t.settings)
+	err = t.s.startRun(ctx, w.ID, leave, id, step, startChoice{agentType: wire.Publication}, t.settings)
 	if errors.Is(err, errSkip) {
 		return false, nil
 	}
 	r.publishing = err == nil
 	return true, err
+}
+
+// Keep the capture list out of public text and the abridged comment history.
+func pictureList(comment string) string {
+	comment = strings.TrimSpace(comment)
+	private := comment[:strings.LastIndexByte(comment, '\n')+1]
+	if i := strings.LastIndex(private, "PR pictures:"); i >= 0 {
+		private = private[i:]
+	}
+	return strings.TrimSpace(private)
+}
+
+// Each start advances the lease. A release in between breaks the chain.
+func (p *publicationEvidence) advancePictures(runner uuid.UUID, previous, current int64) {
+	if p.PictureRunner != runner || p.PictureLease == nil || *p.PictureLease != previous {
+		delete(p.Assisted, "pictures")
+		p.Input.Attachments, p.Input.PictureNote = nil, ""
+		p.PictureLease, p.PictureRunner = nil, uuid.Nil
+		return
+	}
+	p.PictureLease = new(current)
 }
 
 func publicationInput(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, snap Task, url string) (wire.PublicationInput, error) {
@@ -352,9 +409,10 @@ func (r *ReportsHandler) resumePublication(ctx context.Context, tx *Tx, row sqlc
 				Attachments []wire.PublicationPicture
 				Note        string
 			}
-			if json.Unmarshal([]byte(comment), &report) != nil || len(report.Attachments) > 10 {
+			if row.RunnerID == nil || json.Unmarshal([]byte(comment), &report) != nil || len(report.Attachments) > 10 {
 				return r.move(ctx, tx, row, snap, steps, cmd)
 			}
+			p.PictureLease, p.PictureRunner = new(row.Lease), *row.RunnerID
 			p.Input.PictureNote, p.Input.Attachments = report.Note, report.Attachments
 		default:
 			return r.move(ctx, tx, row, snap, steps, cmd)

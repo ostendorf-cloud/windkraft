@@ -714,3 +714,25 @@ func TestValidBlockedPattern(t *testing.T) {
 		}
 	}
 }
+
+func TestPictureHelperRestrictions(t *testing.T) {
+	t.Parallel()
+	s := validStart()
+	s.PublicationHelper, s.PictureHelper, s.StepKey, s.Push = true, true, "open_pr", false
+	if err := s.Validate(wire.Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(*wire.Start){
+		func(v *wire.Start) { v.StepKey = "implement" },
+		func(v *wire.Start) { v.Push = true },
+		func(v *wire.Start) { v.PublicationHelper = false },
+		func(v *wire.Start) { v.PrepareRebase = true },
+		func(v *wire.Start) { v.AgentType = wire.Publication },
+	} {
+		v := s
+		change(&v)
+		if v.Validate(wire.Policy{}) == nil {
+			t.Fatal("accepted invalid picture helper")
+		}
+	}
+}

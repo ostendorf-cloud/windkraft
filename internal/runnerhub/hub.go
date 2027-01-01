@@ -310,7 +310,7 @@ func (h *Hub) StartRun(_ context.Context, runnerID uuid.UUID, s engine.RunStart)
 		CommandOutputChars: s.CommandOutputChars, RunWarningTokens: s.RunWarningTokens, RunStopTokens: s.RunStopTokens, TaskLimitTokens: s.TaskLimitTokens,
 		Type: wire.TypeStart, RunID: s.RunID, Lease: s.Lease, SessionID: s.SessionID, TaskID: s.TaskID, TaskNumber: s.TaskNumber, Branch: s.Branch, BranchPushed: s.BranchPushed, PendingPushCommit: s.PendingPushCommit,
 		InitiativeID:      scratchKey(s),
-		PublicationHelper: s.PublicationHelper, PrepareRebase: s.PrepareRebase, StepKey: s.StepKey, Resume: s.Resume, Push: s.Push, PushRule: pushRule(s.PushRule), RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
+		PublicationHelper: s.PublicationHelper, PictureHelper: s.PictureHelper, PrepareRebase: s.PrepareRebase, StepKey: s.StepKey, Resume: s.Resume, Push: s.Push, PushRule: pushRule(s.PushRule), RepositoryURL: s.RepositoryURL, DefaultBranch: s.DefaultBranch,
 		AgentType: gen.AgentType(s.AgentType), Model: s.Model, Thinking: s.Thinking, Account: s.Account, Login: s.Login, Brief: s.Brief, Sections: s.Sections,
 		TimeoutSecs: int64(s.TimeoutSeconds), Cols: s.Cols, Rows: s.Rows,
 		ReadonlyRepositories: readonly, ReadToken: s.ReadToken, IndexRepositories: indexed,

@@ -30,6 +30,7 @@ func TestPublicationKeepsDraftAndAddsOnlyExactLabels(t *testing.T) {
 	pr.Base.Ref, pr.Base.Repo.FullName = "main", slug
 	pr.Labels = []struct{ Name string }{{"original"}}
 	writes, confirmations := 0, 0
+	p.input.PictureNote = "Before view omitted because the revision was missing."
 	p.confirm = func(context.Context) error { confirmations++; return nil }
 	p.exec = func(_ context.Context, name string, args ...string) (checks.Output, error) {
 		if name != "gh" {
@@ -62,7 +63,7 @@ func TestPublicationKeepsDraftAndAddsOnlyExactLabels(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, note, _ := p.open(t.Context(), existing, "feat: commit", "reviewed")
-		if got != address || !strings.Contains(note, "missing") || !strings.Contains(note, "different") || writes != 1 || confirmations != 1 {
+		if got != address || !strings.Contains(note, p.input.PictureNote) || !strings.Contains(note, "missing") || !strings.Contains(note, "different") || writes != 1 || confirmations != 1 {
 			t.Fatalf("address %s, comment %s, writes %d", got, note, writes)
 		}
 	}
@@ -245,5 +246,51 @@ func TestPublicationPicturesRequireInspectedBytesAndAvoidDuplicates(t *testing.T
 	}
 	if note := p.attachPictures(t.Context(), ws, pr); !strings.Contains(note, "already posted") {
 		t.Fatal("failed to recognize the earlier picture")
+	}
+}
+
+// CheckPictureUpload exercises the publisher from the external boxed runner tests.
+func CheckPictureUpload(t *testing.T, ws *workspace.Workspace, id uuid.UUID, pic wire.PublicationPicture, want string) {
+	t.Helper()
+	const slug = "example/shop"
+	pr := publicationPR{Number: 7, URL: "https://github.com/example/shop/pull/7", State: "open"}
+	pr.Head.Ref, pr.Head.SHA, pr.Head.Repo.FullName = "fix/example", strings.Repeat("a", 40), slug
+	pr.Base.Ref, pr.Base.Repo.FullName = "main", slug
+	p := publisher{start: &wire.Start{TaskID: id, Branch: pr.Head.Ref, DefaultBranch: "main", RepositoryURL: "https://github.com/" + slug}, repo: wire.Repository{Owner: "example", Name: "shop"}, input: wire.PublicationInput{Head: pr.Head.SHA, Attachments: []wire.PublicationPicture{pic}}, confirm: func(context.Context) error { return nil }}
+	var body string
+	p.exec = func(_ context.Context, name string, args ...string) (checks.Output, error) {
+		switch {
+		case args[0] == "api" && strings.Contains(args[1], "/comments"):
+			return checks.Output{Stdout: fmt.Sprintf(`[{"body":%q}]`, body)}, nil
+		case args[0] == "api" && strings.Contains(args[1], "/pulls?"):
+			raw, err := json.Marshal([]publicationPR{pr})
+			return checks.Output{Stdout: string(raw)}, err
+		case args[0] == "pr" && args[1] == "comment" && len(args) == 7 && body == "":
+			file, alt, _ := strings.Cut(args[6], "#")
+			rel, err := filepath.Rel(ws.Root(), file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := os.OpenRoot(ws.Root())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+			data, err := root.ReadFile(rel)
+			if err != nil || string(data) != want {
+				t.Fatalf("upload %q %v", data, err)
+			}
+			t.Logf("%s inspected %s uploaded %x", pic.Name, pic.SHA256, sha256.Sum256(data))
+			body = args[4] + "\n![" + alt + "](https://github.com/user-attachments/assets/test-1)"
+			return checks.Output{}, nil
+		default:
+			t.Fatalf("unexpected %s %q", name, args)
+			return checks.Output{}, nil
+		}
+	}
+	for _, wantNote := range []string{"Posted", "already posted"} {
+		if note := p.attachPictures(t.Context(), ws, pr); !strings.Contains(note, wantNote) {
+			t.Fatal(note)
+		}
 	}
 }

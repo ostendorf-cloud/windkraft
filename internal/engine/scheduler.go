@@ -1296,14 +1296,20 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		if stopped, err := t.limitReached(ctx, w, step); err != nil || stopped {
 			return err
 		}
-		if step.Key == "open_pr" && w.RunnerID != nil && publicationStep(steps) {
-			if placed, err := t.placePublication(ctx, q, w, step); placed || err != nil {
+		publish := step.Key == "open_pr" && publicationStep(steps)
+		if publish {
+			if placed, err := t.placePublication(ctx, q, w, step, nil); placed || err != nil {
 				return err
 			}
 		}
 		opt, err := t.choose(ctx, q, w, step, steps)
 		if err != nil || opt == nil {
 			return err
+		}
+		if publish && opt.from != nil {
+			if placed, err := t.placePublication(ctx, q, w, step, opt); placed || err != nil {
+				return err
+			}
 		}
 		opt.c.busy++
 		if err := t.s.startRun(ctx, w.ID, departure{from: opt.from, checked: opt.removes}, opt.r.id, step, t.startChoiceOf(opt), t.settings); err != nil {

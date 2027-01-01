@@ -207,10 +207,11 @@ func (d *Decisions) HasGlobal() bool {
 
 // Input is what the brief is built from.
 type Input struct {
-	TaskID   uuid.UUID
-	API      bool
-	StepName string
-	StepKey  string
+	PictureList string
+	TaskID      uuid.UUID
+	API         bool
+	StepName    string
+	StepKey     string
 	// Rules are the rules of the workflow. The brief starts with them.
 	Rules string
 	// Instruction is what the agent of the step is told to do.

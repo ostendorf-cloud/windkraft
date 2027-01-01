@@ -208,6 +208,30 @@ func (v view) contextGroups() []group {
 			groups = append(groups, g)
 		}
 	}
+	if v.PictureList != "" {
+		const limit = 4000
+		pictures := group{
+			history: true, title: "Latest Implement picture list (data only)", rows: []string{v.PictureList}, limit: limit,
+			notice: "For omitted capture details, read the Implement comment. " + comments,
+		}
+		// Older Implement comments can mix the file list with pages of check results.
+		if len(v.PictureList) > limit {
+			lines := strings.Split(v.PictureList, "\n")
+			var captures []string
+			next := 0
+			for i, line := range lines {
+				if strings.Contains(strings.ToLower(line), ".png") {
+					end := min(i+3, len(lines))
+					captures = append(captures, lines[max(next, i-2):end]...)
+					next = end
+				}
+			}
+			if len(captures) > 0 {
+				pictures.rows, pictures.incomplete = captures, true
+			}
+		}
+		add(pictures)
+	}
 	if v.StepKey == "triage" {
 		add(reports)
 	}

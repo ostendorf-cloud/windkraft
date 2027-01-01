@@ -217,6 +217,17 @@ func (r *Runner) newRunBox(ctx context.Context, run *run, f *wire.Start, adapter
 
 	writable := []string{prep.Worktree, filepath.Dir(prep.ResultFile)}
 	readable := []string{prep.BriefFile}
+	if f.InitiativeID == uuid.Nil && (f.PictureHelper || !f.PublicationHelper && (f.StepKey == "implement" || f.StepKey == "open_pr")) {
+		dir, err := r.o.Workspace.PictureDir(f.TaskID)
+		if err != nil {
+			return nil, fmt.Errorf("prepare task pictures: %w", err)
+		}
+		if f.PictureHelper || f.StepKey == "implement" {
+			writable = append(writable, dir)
+		} else {
+			readable = append(readable, dir)
+		}
+	}
 	if prep.ReadonlyDir != "" {
 		readable = append(readable, prep.ReadonlyDir)
 		entries, err := os.ReadDir(prep.ReadonlyDir)
