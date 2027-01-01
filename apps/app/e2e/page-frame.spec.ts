@@ -188,9 +188,15 @@ test('the primary button stands beside the title, also on a phone', async ({ pag
   await expectBeside(page, pages.tasks!, 'tasks at 360px')
   for (const width of [390, 1920, 2560]) {
     await page.setViewportSize({ width, height: 900 })
-    const frame = (await page.getByTestId('page-frame').boundingBox())!
-    const action = (await parts(page, pages.tasks!).action!.boundingBox())!
-    expect(Math.abs(action.x + action.width - frame.x - frame.width)).toBeLessThan(2)
+    // The sidebar comes and goes after the resize and moves the frame.
+    await expect(page.getByRole('complementary', { name: 'Sidebar' })).toBeVisible({ visible: width >= 768 })
+    await expect
+      .poll(async () => {
+        const frame = (await page.getByTestId('page-frame').boundingBox())!
+        const action = (await parts(page, pages.tasks!).action!.boundingBox())!
+        return Math.abs(action.x + action.width - frame.x - frame.width)
+      })
+      .toBeLessThan(2)
     expect(await sideways(page)).toBe(0)
   }
 })
