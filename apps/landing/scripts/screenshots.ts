@@ -154,7 +154,6 @@ const scenes: Record<View, Scene> = {
     contentOnly: false,
     ready: (page, locale) => page.getByText(concepts[locale]!.title).first().waitFor(),
   },
-  // Ends above the card with the start command, which holds the address of this run.
   runners: { path: 'runners', layout: 1.15, contentOnly: true, ready: shown('text=cluster-pod') },
   usage: {
     path: 'usage?range=7d',
