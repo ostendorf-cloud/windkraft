@@ -11,12 +11,13 @@
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { type BrowserContext, chromium, type Page } from '@playwright/test'
+import type { BrowserContext, Page } from '@playwright/test'
 import sharp from 'sharp'
 import { ownServer, runId } from '../../app/e2e/own-server.ts'
 import { ports } from '../../app/e2e/ports.ts'
 import { locales } from '../shared/settings.ts'
 import { shotHeight, shotName, shotScales, shotWidth, themes, type View, views } from '../shared/shots.ts'
+import { launchScreenshotBrowser } from './screenshot-browser.ts'
 import { servers } from './servers.ts'
 import * as data from './shot-data.ts'
 
@@ -250,7 +251,7 @@ try {
     if (!wanted.has(name)) await rm(join(outDir, name))
   }
 
-  const browser = await chromium.launch()
+  const browser = await launchScreenshotBrowser()
   try {
     for (const view of views) {
       for (const locale of locales) {
