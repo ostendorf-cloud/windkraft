@@ -141,3 +141,26 @@ func TestPullRequestURLIsCanonical(t *testing.T) {
 		t.Errorf("URL = %q", got)
 	}
 }
+
+func TestTaskResultBoundary(t *testing.T) {
+	t.Parallel()
+	const raw = `{"outcome":"blocked","comment":"No access.","ignored":[{"bad\u0000":"\u0000"}]}`
+	padded := raw + strings.Repeat(" ", engine.MaxResultBytes-len(raw))
+	if got, err := engine.ParseResult(padded); err != nil || got.Comment != "No access." {
+		t.Fatalf("blocked = %+v, %v", got, err)
+	}
+	for _, tc := range []struct{ name, raw, want string }{
+		{"too large", padded + " ", "larger than 1 MiB"},
+		{"malformed", "{", "not valid JSON"},
+		{"key", `{"nested":[{"bad\u0000":1}]}`, "NUL"},
+		{"schema", `{"outcome":"ok","comment":["private"]}`, "comment ("},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := engine.ParseResult(tc.raw)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private") {
+				t.Fatalf("error = %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
