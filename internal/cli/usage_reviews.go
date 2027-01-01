@@ -19,21 +19,15 @@ const usageReviewsPath = "/usage/reviews"
 // ListUsageReviews returns the newest reviews of the usage, at most limit.
 func (c *Client) ListUsageReviews(ctx context.Context, limit int) ([]gen.UsageReview, error) {
 	out := []gen.UsageReview{}
-	cursor := ""
-	for len(out) < limit {
-		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.UsageReviewList
-		if err := c.do(ctx, http.MethodGet, usageReviewsPath, q, nil, &page); err != nil {
-			return nil, err
-		}
+	if limit <= 0 {
+		return out, nil
+	}
+	err := walkPages(ctx, c, usageReviewsPath, url.Values{}, limit, func(page gen.UsageReviewList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil {
-			break
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

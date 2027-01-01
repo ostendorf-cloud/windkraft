@@ -32,8 +32,8 @@ type SessionFilter struct {
 	Running bool
 }
 
-func (f SessionFilter) query(limit int, cursor string) url.Values {
-	q := url.Values{"limit": {strconv.Itoa(limit)}}
+func (f SessionFilter) query() url.Values {
+	q := url.Values{}
 	if f.TaskID != nil {
 		q.Set("task_id", f.TaskID.String())
 	}
@@ -46,9 +46,6 @@ func (f SessionFilter) query(limit int, cursor string) url.Values {
 	if f.Running {
 		q.Set("running", "true")
 	}
-	if cursor != "" {
-		q.Set("cursor", cursor)
-	}
 	return q
 }
 
@@ -56,17 +53,15 @@ func (f SessionFilter) query(limit int, cursor string) url.Values {
 // active first.
 func (c *Client) ListSessions(ctx context.Context, f SessionFilter, limit int) ([]gen.Session, error) {
 	var out []gen.Session
-	cursor := ""
-	for len(out) < limit {
-		var page gen.SessionList
-		if err := c.do(ctx, http.MethodGet, "/sessions", f.query(min(limit-len(out), pageSize), cursor), nil, &page); err != nil {
-			return nil, err
-		}
+	if limit <= 0 {
+		return out, nil
+	}
+	err := walkPages(ctx, c, "/sessions", f.query(), limit, func(page gen.SessionList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			break
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(out) > limit {
 		out = out[:limit]
@@ -85,26 +80,25 @@ func (c *Client) GetSession(ctx context.Context, id uuid.UUID) (gen.Session, err
 // the client walks the sessions, most recently active first, until it finds
 // the run.
 func (c *Client) FindRun(ctx context.Context, id uuid.UUID) (gen.Session, gen.Run, error) {
-	cursor := ""
-	for {
-		var page gen.SessionList
-		if err := c.do(ctx, http.MethodGet, "/sessions", SessionFilter{}.query(pageSize, cursor), nil, &page); err != nil {
-			return gen.Session{}, gen.Run{}, err
-		}
+	var session gen.Session
+	var run gen.Run
+	var found bool
+	err := walkPages(ctx, c, "/sessions", url.Values{}, allPages, func(page gen.SessionList) (int, *string) {
 		for _, s := range page.Items {
 			for _, r := range s.Runs {
 				if r.Id == id {
-					return s, r, nil
+					session, run, found = s, r, true
+					return 0, nil
 				}
 			}
 		}
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			break
-		}
-		if *page.NextCursor == cursor {
-			return gen.Session{}, gen.Run{}, errSamePage
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return gen.Session{}, gen.Run{}, err
+	}
+	if found {
+		return session, run, nil
 	}
 	return gen.Session{}, gen.Run{}, fmt.Errorf("no run with the ID %s", id)
 }
@@ -153,16 +147,6 @@ func RunActive(r gen.Run) bool {
 // characters except the line break and the tab. A carriage return moves to the
 // start of the line, so a progress line keeps its last state.
 func PlainText(b []byte) string {
-	s, _ := plain(b, true)
-	return s
-}
-
-// PlainPrefix is PlainText for a recording that is still written. It leaves an
-// escape sequence or a character that is cut at the end of b unread and
-// returns how many bytes it read.
-func PlainPrefix(b []byte) (string, int) { return plain(b, false) }
-
-func plain(b []byte, final bool) (string, int) {
 	var (
 		out   strings.Builder
 		line  []rune
@@ -179,10 +163,8 @@ func plain(b []byte, final bool) (string, int) {
 		case c == 0x1b:
 			n, ok := escapeLength(b[i:])
 			if !ok {
-				if final {
-					i = len(b)
-				}
-				return finish(&out, line, i)
+				flush()
+				return out.String()
 			}
 			i += n
 		case c == '\n':
@@ -203,9 +185,6 @@ func plain(b []byte, final bool) (string, int) {
 		default:
 			r, n := utf8.DecodeRune(b[i:])
 			if r == utf8.RuneError && n <= 1 {
-				if !final && !utf8.FullRune(b[i:]) {
-					return finish(&out, line, i)
-				}
 				i++
 				continue
 			}
@@ -216,12 +195,8 @@ func plain(b []byte, final bool) (string, int) {
 			line, col = put(line, col, r)
 		}
 	}
-	return finish(&out, line, i)
-}
-
-func finish(out *strings.Builder, line []rune, read int) (string, int) {
-	out.WriteString(string(line))
-	return out.String(), read
+	flush()
+	return out.String()
 }
 
 // put writes a character at the cursor of the line, over what is there.

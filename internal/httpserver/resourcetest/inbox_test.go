@@ -3,15 +3,20 @@
 package resourcetest
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/cli"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
@@ -266,5 +271,72 @@ func TestTheOldNamesAreGone(t *testing.T) {
 		if rec := e.do(method, path, nil); rec.Code != want {
 			t.Errorf("%s %s = %s, want %d", method, path, strconv.Itoa(rec.Code), want)
 		}
+	}
+}
+
+type declineFirstProposal struct {
+	e        *env
+	decline  func(uuid.UUID)
+	declined atomic.Bool
+}
+
+func (p *declineFirstProposal) Proposals(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uuid.UUID]gen.OrchestratorLogEntry, error) {
+	if len(ids) > 0 && p.declined.CompareAndSwap(false, true) {
+		p.decline(ids[0])
+	}
+	return p.e.api.Orchestrator().Proposals(ctx, q, ids)
+}
+
+func TestListInboxAfterEmptyPage(t *testing.T) {
+	t.Parallel()
+	w := newWalker(t, false)
+	e := w.e
+	token := e.orchestratorToken()
+	w.settle()
+	e.authority("tasks", "ask")
+	for _, title := range []string{"first", "second"} {
+		rec := e.asToken(token, http.MethodPost, "/tasks", "because", map[string]any{"project_id": w.project.Id, "title": title, "state": "backlog"})
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("proposal: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	before := e.inbox("?audience=person")
+	if len(before.Items) != 2 || before.Items[0].Kind != gen.InboxKindProposal || before.Items[1].Kind != gen.InboxKindProposal {
+		t.Fatalf("proposals = %+v", before)
+	}
+	// The person acts in a separate session. The inbox context carries the CLI token.
+	e.api.SetProposals(&declineFirstProposal{e: e.env, decline: func(id uuid.UUID) {
+		if rec := e.decide(id, "decline", nil); rec.Code != http.StatusOK {
+			t.Errorf("decline: %d %s", rec.Code, rec.Body.String())
+		}
+	}})
+	h := e.withTokens()
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		n := requests.Add(1)
+		if n > 2 {
+			t.Errorf("unexpected page %d", n)
+			rw.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		r.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		var page gen.InboxList
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK {
+			t.Errorf("page %d: %d %v", n, rec.Code, err)
+		}
+		if n == 1 && (len(page.Items) != 0 || page.NextCursor == nil || *page.NextCursor == "") {
+			t.Errorf("first page = %+v", page)
+		}
+		rw.Header().Set("Content-Type", "application/json")
+		rw.WriteHeader(rec.Code)
+		_, _ = rw.Write(rec.Body.Bytes())
+	}))
+	t.Cleanup(srv.Close)
+	c := cli.NewClient(cli.Config{Server: srv.URL, Token: cli.Secret(personalToken)}, "test")
+	got, err := c.ListInbox(t.Context(), 1, "person")
+	if err != nil || len(got) != 1 || got[0].Id != before.Items[1].Id {
+		t.Fatalf("inbox = %+v, %v", got, err)
 	}
 }

@@ -4,11 +4,8 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
-	"strconv"
 
 	"github.com/google/uuid"
 
@@ -45,31 +42,19 @@ func InProject(i gen.InboxItem, projectID uuid.UUID) bool {
 func (c *Client) ListInboxDone(ctx context.Context, limit int) ([]gen.InboxDoneItem, int, error) {
 	var out []gen.InboxDoneItem
 	total := 0
-	cursor := ""
-	for len(out) < limit {
-		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.InboxDoneList
-		if err := c.do(ctx, http.MethodGet, "/inbox/done", q, nil, &page); err != nil {
-			return nil, 0, err
-		}
+	if limit <= 0 {
+		return out, total, nil
+	}
+	err := walkPages(ctx, c, "/inbox/done", url.Values{}, limit, func(page gen.InboxDoneList) (int, *string) {
 		total = page.Total
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			break
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, 0, err
 	}
 	if len(out) > limit {
 		out = out[:limit]
 	}
 	return out, total, nil
-}
-
-// IsProblem reports whether err is an answer of the server with this code.
-func IsProblem(err error, code gen.ErrorCode) bool {
-	var p *ProblemError
-	return errors.As(err, &p) && p.Code == code
 }

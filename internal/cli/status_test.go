@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
 	"strings"
@@ -146,7 +147,8 @@ func TestStatusFailsOnAProblem(t *testing.T) {
 		w.WriteHeader(http.StatusForbidden)
 		_ = json.NewEncoder(w).Encode(gen.Problem{Code: gen.Forbidden, Title: "no", Status: 403})
 	})
-	if _, err := c.Status(context.Background()); !IsProblem(err, gen.Forbidden) {
+	var problem *ProblemError
+	if _, err := c.Status(context.Background()); !errors.As(err, &problem) || problem.Code != gen.Forbidden {
 		t.Errorf("err = %v", err)
 	}
 }

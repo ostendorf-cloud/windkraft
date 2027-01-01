@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -58,44 +57,28 @@ func (c *Client) SetTargetRelease(ctx context.Context, ids []uuid.UUID, release 
 // newest first.
 func (c *Client) ListAllReleases(ctx context.Context) ([]gen.ProjectRelease, error) {
 	out := []gen.ProjectRelease{}
-	cursor := ""
-	for {
-		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.ProjectReleaseList
-		if err := c.do(ctx, http.MethodGet, "/releases", q, nil, &page); err != nil {
-			return nil, err
-		}
+	err := walkPages(ctx, c, "/releases", url.Values{}, allPages, func(page gen.ProjectReleaseList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			return out, nil
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // ListReleases returns every release of a project: next first, then the
 // versions, highest first.
 func (c *Client) ListReleases(ctx context.Context, project uuid.UUID) ([]gen.Release, error) {
 	out := []gen.Release{}
-	cursor := ""
-	for {
-		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.ReleaseList
-		if err := c.do(ctx, http.MethodGet, "/projects/"+project.String()+"/releases", q, nil, &page); err != nil {
-			return nil, err
-		}
+	err := walkPages(ctx, c, "/projects/"+project.String()+"/releases", url.Values{}, allPages, func(page gen.ReleaseList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			return out, nil
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // GetRelease returns one release with the first tasks of each group. release

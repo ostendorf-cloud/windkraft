@@ -25,9 +25,7 @@ type DecisionFilter struct {
 	Statuses []string
 }
 
-// DecisionPage returns one page of records. With words the server returns the
-// best matches and no further page. A limit of 0 is the default of the server.
-func (c *Client) DecisionPage(ctx context.Context, f DecisionFilter, limit int, cursor string) (gen.DecisionList, error) {
+func (f DecisionFilter) query() url.Values {
 	q := url.Values{}
 	if f.Project != uuid.Nil {
 		q.Set("project_id", f.Project.String())
@@ -41,6 +39,13 @@ func (c *Client) DecisionPage(ctx context.Context, f DecisionFilter, limit int, 
 	if len(f.Statuses) > 0 {
 		q.Set("status", strings.Join(f.Statuses, ","))
 	}
+	return q
+}
+
+// DecisionPage returns one page of records. With words the server returns the
+// best matches and no further page. A limit of 0 is the default of the server.
+func (c *Client) DecisionPage(ctx context.Context, f DecisionFilter, limit int, cursor string) (gen.DecisionList, error) {
+	q := f.query()
 	if limit > 0 {
 		q.Set("limit", strconv.Itoa(limit))
 	}
@@ -56,18 +61,14 @@ func (c *Client) DecisionPage(ctx context.Context, f DecisionFilter, limit int, 
 // matches.
 func (c *Client) ListDecisions(ctx context.Context, f DecisionFilter) ([]gen.Decision, error) {
 	out := []gen.Decision{}
-	cursor := ""
-	for {
-		page, err := c.DecisionPage(ctx, f, pageSize, cursor)
-		if err != nil {
-			return nil, err
-		}
+	err := walkPages(ctx, c, "/decisions", f.query(), allPages, func(page gen.DecisionList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			return out, nil
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // GetDecision returns one record with its text.

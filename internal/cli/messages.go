@@ -26,24 +26,19 @@ func (c *Client) PostMessage(ctx context.Context, body string) (gen.Orchestrator
 // first. search narrows them to those with every word of it.
 func (c *Client) ListMessages(ctx context.Context, limit int, search string) ([]gen.OrchestratorMessage, error) {
 	var out []gen.OrchestratorMessage
-	cursor := ""
-	for len(out) < limit {
-		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}}
-		if search != "" {
-			q.Set("q", search)
-		}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.OrchestratorMessageList
-		if err := c.do(ctx, http.MethodGet, messagesPath, q, nil, &page); err != nil {
-			return nil, err
-		}
+	q := url.Values{}
+	if search != "" {
+		q.Set("q", search)
+	}
+	if limit <= 0 {
+		return out, nil
+	}
+	err := walkPages(ctx, c, messagesPath, q, limit, func(page gen.OrchestratorMessageList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || len(page.Items) == 0 {
-			break
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -65,21 +60,15 @@ func (c *Client) ListOrchestratorRules(ctx context.Context) ([]gen.OrchestratorR
 // ListOrchestratorTurns returns at most limit turns, newest first.
 func (c *Client) ListOrchestratorTurns(ctx context.Context, limit int) ([]gen.OrchestratorTurn, error) {
 	var out []gen.OrchestratorTurn
-	cursor := ""
-	for len(out) < limit {
-		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.OrchestratorTurnList
-		if err := c.do(ctx, http.MethodGet, "/orchestrator/turns", q, nil, &page); err != nil {
-			return nil, err
-		}
+	if limit <= 0 {
+		return out, nil
+	}
+	err := walkPages(ctx, c, "/orchestrator/turns", url.Values{}, limit, func(page gen.OrchestratorTurnList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || len(page.Items) == 0 {
-			break
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }

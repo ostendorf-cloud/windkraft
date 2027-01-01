@@ -17,43 +17,28 @@ import (
 func TestPlainText(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct{ in, want string }{
-		"colors":         {"\x1b[1;31mred\x1b[0m plain", "red plain"},
-		"cursor moves":   {"a\x1b[2K\x1b[1Gb\x1b[?25l\x1b[10;20Hc", "abc"},
-		"title bel":      {"\x1b]0;my title\x07text", "text"},
-		"title st":       {"\x1b]2;my title\x1b\\text", "text"},
-		"hyperlink":      {"\x1b]8;;https://example.com\x07link\x1b]8;;\x07", "link"},
-		"charset":        {"\x1b(Bplain\x1b=\x1b>", "plain"},
-		"dcs":            {"\x1bPq#0;2;0;0;0\x1b\\after", "after"},
-		"controls":       {"a\x00b\x07c\x7fd\x0be\x0ff", "abcdef"},
-		"tab and lines":  {"a\tb\r\nc\nd", "a\tb\nc\nd"},
-		"carriage":       {"progress 10%\rprogress 50%\rprogress 100%\n", "progress 100%\n"},
-		"carriage short": {"abcdef\rxy\n", "xycdef\n"},
-		"backspace":      {"abc\b\bX\n", "aXc\n"},
-		"c1":             {"a\u0085b\u009bc", "abc"},
-		"invalid utf8":   {"a\xffb\xc3", "ab"},
-		"unicode":        {"grün ✓", "grün ✓"},
-		"cut escape":     {"text\x1b[3", "text"},
-		"lone escape":    {"text\x1b", "text"},
+		"colors":          {"\x1b[1;31mred\x1b[0m plain", "red plain"},
+		"cursor moves":    {"a\x1b[2K\x1b[1Gb\x1b[?25l\x1b[10;20Hc", "abc"},
+		"title bel":       {"\x1b]0;my title\x07text", "text"},
+		"title st":        {"\x1b]2;my title\x1b\\text", "text"},
+		"hyperlink":       {"\x1b]8;;https://example.com\x07link\x1b]8;;\x07", "link"},
+		"charset":         {"\x1b(Bplain\x1b=\x1b>", "plain"},
+		"dcs":             {"\x1bPq#0;2;0;0;0\x1b\\after", "after"},
+		"controls":        {"a\x00b\x07c\x7fd\x0be\x0ff", "abcdef"},
+		"tab and lines":   {"a\tb\r\nc\nd", "a\tb\nc\nd"},
+		"carriage":        {"progress 10%\rprogress 50%\rprogress 100%\n", "progress 100%\n"},
+		"carriage short":  {"abcdef\rxy\n", "xycdef\n"},
+		"backspace":       {"abc\b\bX\n", "aXc\n"},
+		"c1":              {"a\u0085b\u009bc", "abc"},
+		"invalid utf8":    {"a\xffb\xc3", "ab"},
+		"unicode":         {"grün ✓", "grün ✓"},
+		"incomplete utf8": {"ab\xe2\x82", "ab"},
+		"cut escape":      {"text\x1b[3", "text"},
+		"lone escape":     {"text\x1b", "text"},
 	} {
 		if got := PlainText([]byte(tc.in)); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)
 		}
-	}
-}
-
-func TestPlainPrefixLeavesACutSequenceUnread(t *testing.T) {
-	t.Parallel()
-	in := []byte("ab\x1b[3")
-	if text, n := PlainPrefix(in); text != "ab" || n != 2 {
-		t.Errorf("escape: %q, %d", text, n)
-	}
-	in = []byte("ab\xc3")
-	if text, n := PlainPrefix(in); text != "ab" || n != 2 {
-		t.Errorf("rune: %q, %d", text, n)
-	}
-	in = []byte("ab\x1b[0mcd")
-	if text, n := PlainPrefix(in); text != "abcd" || n != len(in) {
-		t.Errorf("whole: %q, %d", text, n)
 	}
 }
 

@@ -216,8 +216,8 @@ type TaskFilter struct {
 	Search string
 }
 
-func (f TaskFilter) query(limit int, cursor string) url.Values {
-	q := url.Values{"limit": {strconv.Itoa(limit)}}
+func (f TaskFilter) query() url.Values {
+	q := url.Values{}
 	if f.ProjectID != nil {
 		q.Set("project_id", f.ProjectID.String())
 	}
@@ -241,9 +241,6 @@ func (f TaskFilter) query(limit int, cursor string) url.Values {
 	if f.Search != "" {
 		q.Set("q", f.Search)
 	}
-	if cursor != "" {
-		q.Set("cursor", cursor)
-	}
 	return q
 }
 
@@ -251,17 +248,15 @@ func (f TaskFilter) query(limit int, cursor string) url.Values {
 // order.
 func (c *Client) ListTasks(ctx context.Context, f TaskFilter, limit int) ([]gen.TaskSummary, error) {
 	var out []gen.TaskSummary
-	cursor := ""
-	for len(out) < limit {
-		var page gen.TaskList
-		if err := c.do(ctx, http.MethodGet, "/tasks", f.query(min(limit-len(out), pageSize), cursor), nil, &page); err != nil {
-			return nil, err
-		}
+	if limit <= 0 {
+		return out, nil
+	}
+	err := walkPages(ctx, c, "/tasks", f.query(), limit, func(page gen.TaskList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			break
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(out) > limit {
 		out = out[:limit]
@@ -314,24 +309,21 @@ func (c *Client) FindTask(ctx context.Context, ref string) (gen.Task, error) {
 		return gen.Task{}, fmt.Errorf("%q is neither a task ID nor a task number", ref)
 	}
 	filter := TaskFilter{Search: strconv.Itoa(number)}
-	cursor := ""
-	for {
-		var page gen.TaskList
-		if err := c.do(ctx, http.MethodGet, "/tasks", filter.query(pageSize, cursor), nil, &page); err != nil {
-			return gen.Task{}, err
-		}
+	var match *uuid.UUID
+	err = walkPages(ctx, c, "/tasks", filter.query(), allPages, func(page gen.TaskList) (int, *string) {
 		for _, t := range page.Items {
 			if t.Number == number {
-				return c.GetTask(ctx, t.Id)
+				match = &t.Id
+				return 0, nil
 			}
 		}
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			break
-		}
-		if *page.NextCursor == cursor {
-			return gen.Task{}, errSamePage
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return gen.Task{}, err
+	}
+	if match != nil {
+		return c.GetTask(ctx, *match)
 	}
 	return gen.Task{}, fmt.Errorf("no task with the number %d", number)
 }
@@ -370,22 +362,14 @@ func nameQuestions(fields []gen.FieldError, sent []gen.Answer) {
 // ListComments returns all comments of a task, oldest first.
 func (c *Client) ListComments(ctx context.Context, id uuid.UUID) ([]gen.Comment, error) {
 	var out []gen.Comment
-	cursor := ""
-	for {
-		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.CommentList
-		if err := c.do(ctx, http.MethodGet, "/tasks/"+id.String()+"/comments", q, nil, &page); err != nil {
-			return nil, err
-		}
+	err := walkPages(ctx, c, "/tasks/"+id.String()+"/comments", url.Values{}, allPages, func(page gen.CommentList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			return out, nil
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // CreateComment writes a comment on a task.
@@ -417,22 +401,14 @@ func (c *Client) RebindTask(ctx context.Context, id uuid.UUID, runnerID *uuid.UU
 // ListRunners returns all runners, following the cursor.
 func (c *Client) ListRunners(ctx context.Context) ([]gen.Runner, error) {
 	var out []gen.Runner
-	cursor := ""
-	for {
-		q := url.Values{"limit": {strconv.Itoa(pageSize)}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.RunnerList
-		if err := c.do(ctx, http.MethodGet, "/runners", q, nil, &page); err != nil {
-			return nil, err
-		}
+	err := walkPages(ctx, c, "/runners", url.Values{}, allPages, func(page gen.RunnerList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			return out, nil
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // DeleteRunner deletes a runner. discardUnpushed confirms that commits of its
@@ -505,11 +481,6 @@ func (c *Client) AcknowledgeAllInboxDone(ctx context.Context) error {
 	return c.do(ctx, http.MethodPost, "/inbox/done/acknowledge", nil, nil, nil)
 }
 
-// CancelTask cancels a task.
-func (c *Client) CancelTask(ctx context.Context, id uuid.UUID) (gen.Task, error) {
-	return c.CancelTaskWithReason(ctx, id, nil)
-}
-
 // CancelTaskWithReason cancels a task and says why. A nil reason sends no body.
 func (c *Client) CancelTaskWithReason(ctx context.Context, id uuid.UUID, reason *gen.CancelReason) (gen.Task, error) {
 	var body any
@@ -546,21 +517,15 @@ func (c *Client) ActivateTask(ctx context.Context, id uuid.UUID) (gen.Task, erro
 // orchestrator, across all projects, in the order of the server.
 func (c *Client) ListInbox(ctx context.Context, limit int, audience string) ([]gen.InboxItem, error) {
 	var out []gen.InboxItem
-	cursor := ""
-	for len(out) < limit {
-		q := url.Values{"limit": {strconv.Itoa(min(limit-len(out), pageSize))}, "audience": {audience}}
-		if cursor != "" {
-			q.Set("cursor", cursor)
-		}
-		var page gen.InboxList
-		if err := c.do(ctx, http.MethodGet, "/inbox", q, nil, &page); err != nil {
-			return nil, err
-		}
+	if limit <= 0 {
+		return out, nil
+	}
+	err := walkPages(ctx, c, "/inbox", url.Values{"audience": {audience}}, limit, func(page gen.InboxList) (int, *string) {
 		out = append(out, page.Items...)
-		if page.NextCursor == nil || *page.NextCursor == "" || len(page.Items) == 0 {
-			break
-		}
-		cursor = *page.NextCursor
+		return len(page.Items), page.NextCursor
+	})
+	if err != nil {
+		return nil, err
 	}
 	if len(out) > limit {
 		out = out[:limit]
