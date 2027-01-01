@@ -447,6 +447,16 @@ test('the page has no horizontal scroll on a phone and no axe finding', async ({
   expect(await accessibilityFindings(page)).toEqual([])
 })
 
+for (const width of [1440, 1920, 2560]) {
+  test(`the quota of an account stays on one line at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/en-US/providers')
+    const quota = page.getByTestId('provider-claude').getByText(/^\d+% left · resets in \d+[dh]$/)
+    await expect(quota.first()).toBeVisible()
+    for (const line of await quota.all()) expect((await line.boundingBox())!.height).toBeLessThan(30)
+  })
+}
+
 test('a wide font does not push the page sideways on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('/en-US/providers')
