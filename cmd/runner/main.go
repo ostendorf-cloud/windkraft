@@ -137,7 +137,7 @@ func (a *app) command() *cobra.Command {
 		Short: "Connect to the server and run work (the default)",
 		Args:  cobra.NoArgs,
 		RunE:  a.run,
-	}, checkCmd, a.signInCommand(), a.statusLineCommand(), a.hostServiceCommand(), &cobra.Command{
+	}, checkCmd, a.signInCommand(), a.workSavedCommand(), a.statusLineCommand(), a.hostServiceCommand(), &cobra.Command{
 		Use:   "version",
 		Short: "Print the version and the revision",
 		Args:  cobra.NoArgs,
