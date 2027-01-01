@@ -70,6 +70,9 @@ func TestHostPreflight(t *testing.T) {
 		want     []string
 	}{
 		{name: "everything passes"},
+		{name: "long stderr", mutate: func(s *script) {
+			s.answers["claude --version"] = checks.Output{ExitCode: 3, Stderr: "界" + strings.Repeat("x", 399)}
+		}, want: []string{"the agent program claude does not run: --version exited with code 3: " + strings.Repeat("x", 399)}},
 		{name: "required plugin loaded", required: []config.PluginRequirement{{ID: "skills@market"}}},
 		{name: "required plugin with its version", required: []config.PluginRequirement{{ID: "skills@market", Version: "1.2.0"}}},
 		{

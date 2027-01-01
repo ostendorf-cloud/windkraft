@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 //go:embed orchestrator_decide.tmpl
@@ -283,30 +285,7 @@ func cutText(s string, limit int, rest string) string {
 		return s
 	}
 	mark := " [cut: " + rest + "]"
-	return head(s, limit-len(mark)) + mark
-}
-
-// head returns at most n bytes of the start of a text, on a rune boundary.
-func head(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:max(n, 0)]
-}
-
-// tail returns at most n bytes of the end of a text, on a rune boundary.
-func tail(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	at := len(s) - n
-	for at < len(s) && !utf8.RuneStart(s[at]) {
-		at++
-	}
-	return s[at:]
+	return textcut.Prefix(s, limit-len(mark)) + mark
 }
 
 // excerpt returns a text as it is, or the start and end of a long one with its
@@ -316,9 +295,9 @@ func excerpt(text, rest string) string {
 	if utf8.RuneCountInString(text) <= maxWholeChars && len(body) <= maxWholeBytes {
 		return body
 	}
-	return head(body, excerptStart) +
+	return textcut.Prefix(body, excerptStart) +
 		fmt.Sprintf("\n[cut: the text has %d characters, read all of it with %s]\n", utf8.RuneCountInString(text), rest) +
-		tail(body, excerptEnd)
+		textcut.Suffix(body, excerptEnd)
 }
 
 // inputText renders one new thing.
@@ -654,5 +633,5 @@ func cutBytes(s string, limit int) string {
 	if len(s) <= limit {
 		return s
 	}
-	return head(s, limit) + " [cut]"
+	return textcut.Prefix(s, limit) + " [cut]"
 }

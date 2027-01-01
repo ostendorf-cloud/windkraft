@@ -285,3 +285,17 @@ func TestNativeOutputLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestStartupCutsAtCharacters(t *testing.T) {
+	t.Parallel()
+	prefix := strings.Repeat("a", 199)
+	screen := []byte(prefix + "界\nEnter to confirm")
+	for name, start := range map[string]func([]byte) agent.Startup{"Claude": agent.Claude{}.Startup, "OpenCode": agent.OpenCode{}.Startup} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if got := start(screen).Blocked; got != prefix {
+				t.Errorf("got %q", got)
+			}
+		})
+	}
+}

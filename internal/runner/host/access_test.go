@@ -129,3 +129,13 @@ func TestCheckRepositoryAccessNamesTheFormThatFails(t *testing.T) {
 		})
 	}
 }
+
+func TestAccessCutsAtCharacters(t *testing.T) {
+	t.Parallel()
+	gh := program{visibility("o/priv"): {Stdout: "true\tmain\n"}}
+	prefix := strings.Repeat("a", 399)
+	got := host.CheckRepositoryAccess(t.Context(), gh.exec, func(context.Context, string) error { return errors.New(prefix + "é") }, []string{"o/priv"})
+	if len(got.Problems) != 2 || !strings.Contains(got.Problems[0], ": "+prefix+".... What to do:") {
+		t.Fatalf("got %q", got.Problems)
+	}
+}

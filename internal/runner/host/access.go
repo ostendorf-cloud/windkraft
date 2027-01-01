@@ -10,6 +10,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 // accessTimeout limits the search of a repository and both reads together.
@@ -54,7 +55,7 @@ func CheckRepositoryAccess(ctx context.Context, run checks.Exec, read func(conte
 			// A problem is one line, and git prints several.
 			text := strings.Join(strings.Fields(err.Error()), " ")
 			if len(text) > maxGitError {
-				text = text[:maxGitError] + "..."
+				text = textcut.Prefix(text, maxGitError) + "..."
 			}
 			out.Problems = append(out.Problems, fmt.Sprintf("git cannot read %s over its %s address %s: %s. What to do: %s", slug, address.form, address.url, text, address.todo))
 		}

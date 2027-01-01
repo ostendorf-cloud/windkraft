@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 // Bubblewrap builds a box with bwrap: a user, PID and IPC namespace of its own,
@@ -60,16 +62,9 @@ func (b Bubblewrap) Probe(ctx context.Context) error {
 		if detail == "" {
 			detail = err.Error()
 		}
-		return &Unavailable{Cause: causeOf(text), Detail: clip(detail, 200)}
+		return &Unavailable{Cause: causeOf(text), Detail: textcut.Prefix(detail, 200)}
 	}
 	return nil
-}
-
-func clip(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
 }
 
 // Command builds the bwrap process of a command.
