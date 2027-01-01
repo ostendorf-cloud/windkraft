@@ -47,14 +47,23 @@ func (f *fakeAlerter) all() []engine.Alert {
 
 // fakeObserver records what the engine observes.
 type fakeObserver struct {
-	mu      sync.Mutex
-	ended   []string
-	started []string
-	persons []string
+	mu          sync.Mutex
+	inputTokens int64
+	ended       []string
+	started     []string
+	persons     []string
 	// waits are the durations of persons, returns the reasons of the returns.
 	waits   []time.Duration
 	returns []string
 	waited  []time.Duration
+}
+
+func (*fakeObserver) OrchestratorTurnStarted(string, int)          {}
+func (*fakeObserver) OrchestratorTurnEnded(string, string, string) {}
+func (f *fakeObserver) OrchestratorTokens(input, _, _ int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.inputTokens += input
 }
 
 func (f *fakeObserver) TaskReturned(reason string) {

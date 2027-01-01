@@ -78,69 +78,25 @@ func invalid(format string, args ...any) error {
 // visit checks a value against a schema and says which fields do not match,
 // without quoting their content.
 func visit(schema *openapi3.SchemaRef, value any, what string) error {
-	err := schema.Value.VisitJSON(value, openapi3.MultiErrors(), openapi3.DisableSchemaErrorDetails())
-	if err == nil {
-		return nil
+	if detail := engine.SchemaMismatch(schema, value, what); detail != "" {
+		return invalid("%s", detail)
 	}
-	var names []string
-	for _, f := range problem.Dedupe(problem.SchemaFields(err)) {
-		names = append(names, f.Field+" ("+string(f.Code)+")")
-	}
-	if len(names) == 0 {
-		return invalid("%s does not match the contract.", what)
-	}
-	return invalid("%s does not match the contract: %s.", what, strings.Join(names, ", "))
-}
-
-func hasNUL(v any) bool {
-	switch t := v.(type) {
-	case string:
-		return strings.ContainsRune(t, 0)
-	case []any:
-		return slices.ContainsFunc(t, hasNUL)
-	case map[string]any:
-		for k, e := range t {
-			if hasNUL(k) || hasNUL(e) {
-				return true
-			}
-		}
-	}
-	return false
+	return nil
 }
 
 // parseResult reads the result file of a turn against OrchestratorTurnResult.
 func parseResult(raw string) (gen.OrchestratorTurnResult, error) {
-	var out gen.OrchestratorTurnResult
-	if len(raw) > engine.MaxResultBytes {
-		return out, invalid("The result file is larger than 1 MiB.")
-	}
-	var generic any
-	if err := json.Unmarshal([]byte(raw), &generic); err != nil {
-		return out, invalid("The result file is not valid JSON.")
-	}
-	if hasNUL(generic) {
-		return out, invalid("The result holds a NUL character, which no text may hold.")
-	}
-	doc, err := contract()
-	if err != nil {
-		return out, err
-	}
-	schema := doc.Components.Schemas["OrchestratorTurnResult"]
-	if schema == nil {
-		return out, fmt.Errorf("the contract has no schema OrchestratorTurnResult")
-	}
-	if err := visit(schema, generic, "The result"); err != nil {
-		return out, err
-	}
-	d := json.NewDecoder(bytes.NewReader([]byte(raw)))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&out); err != nil {
-		return out, invalid("The result file holds a field the contract does not have.")
-	}
-	if engine.SaysNothing(out.Comment) {
-		return out, invalid(engine.PlaceholderDetail)
-	}
-	return out, nil
+	return engine.ParseTurnResult(raw, func() (*openapi3.SchemaRef, error) {
+		doc, err := contract()
+		if err != nil {
+			return nil, err
+		}
+		schema := doc.Components.Schemas["OrchestratorTurnResult"]
+		if schema == nil {
+			return nil, fmt.Errorf("the contract has no schema OrchestratorTurnResult")
+		}
+		return schema, nil
+	})
 }
 
 func list[T any](p *[]T) []T {

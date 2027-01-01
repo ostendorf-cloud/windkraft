@@ -274,3 +274,11 @@ func TestPersonalDirections(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicationGetsNoReadToken(t *testing.T) {
+	t.Parallel()
+	choice := startChoice{agentType: wire.Publication}
+	if choice.allowReadToken(true) {
+		t.Fatal("publication received runner read access")
+	}
+}

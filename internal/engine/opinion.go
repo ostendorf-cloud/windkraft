@@ -21,7 +21,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
-	"github.com/ostendorf-cloud/windkraft/internal/token"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -873,34 +872,20 @@ func (s *Service) startOpinion(ctx context.Context, jobID, projectID, runnerID u
 		if err != nil {
 			return err
 		}
-		next, err := q.NextAttempt(ctx, sessionID)
+		params, _, err := tx.nextRun(ctx, sessionID, choice)
 		if err != nil {
-			return fmt.Errorf("next attempt: %w", err)
+			return err
 		}
-		account, family := choice.account, choice.family
 		full, hash, err := withReleaseRules(text)
 		if err != nil {
 			return err
 		}
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{
-			SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family, Release: s.release, RulesHash: hash,
-		})
+		params.RulesHash = hash
+		start, err = tx.insertRun(ctx, params, runnerID, choice, nil)
 		if err != nil {
-			return fmt.Errorf("insert run: %w", err)
+			return err
 		}
-		readToken := ""
-		if access, err := q.GetRunnerReadAccess(ctx, runnerID); err != nil {
-			return fmt.Errorf("load read access of the runner: %w", err)
-		} else if access {
-			tok, hash, err := token.GenerateRead()
-			if err != nil {
-				return fmt.Errorf("make read token: %w", err)
-			}
-			if err := q.SetRunReadToken(ctx, sqlcgen.SetRunReadTokenParams{RunID: runID, Hash: hash}); err != nil {
-				return fmt.Errorf("store read token: %w", err)
-			}
-			readToken = tok
-		}
+		runID = start.RunID
 		if err := q.StartOpinionJob(ctx, sqlcgen.StartOpinionJobParams{ID: job.ID, RunID: &runID}); err != nil {
 			return fmt.Errorf("mark job running: %w", err)
 		}
@@ -913,11 +898,8 @@ func (s *Service) startOpinion(ctx context.Context, jobID, projectID, runnerID u
 			obs := s.observer
 			tx.After(func(context.Context) { obs.RunStarted(agentType, wait) })
 		}
-		start = RunStart{
-			RunID: runID, SessionID: sessionID, OpinionJobID: job.ID, StepKey: opinionSteps[job.Kind].key,
-			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: full,
-			TimeoutSeconds: opinionTimeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken,
-		}
+		start.OpinionJobID, start.StepKey = job.ID, opinionSteps[job.Kind].key
+		start.Brief, start.TimeoutSeconds = full, opinionTimeout
 		started = true
 		return nil
 	})
@@ -927,10 +909,7 @@ func (s *Service) startOpinion(ctx context.Context, jobID, projectID, runnerID u
 	if err != nil || !started {
 		return err
 	}
-	if s.hub == nil {
-		return s.opinionNotSent(ctx, runID, "No runner hub is connected.")
-	}
-	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
+	if err := s.dispatchRun(ctx, runnerID, start, "No runner hub is connected."); err != nil {
 		return s.opinionNotSent(ctx, runID, err.Error())
 	}
 	return nil
@@ -996,25 +975,12 @@ func (s *Service) opinionSession(ctx context.Context, tx *Tx, job sqlcgen.Opinio
 	q := tx.Queries()
 	step := opinionSteps[job.Kind]
 	alive, err := q.GetAliveOpinionSession(ctx, sqlcgen.GetAliveOpinionSessionParams{OpinionJobID: &job.ID, StepKey: step.key})
-	switch {
-	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Login == choice.login && alive.Model == choice.model && alive.Thinking == choice.thinking:
-		return alive.ID, nil
-	case err == nil:
-		if err := q.EndSession(ctx, alive.ID); err != nil {
-			return uuid.Nil, fmt.Errorf("end session: %w", err)
-		}
-	case !db.IsNoRows(err):
-		return uuid.Nil, fmt.Errorf("load session: %w", err)
-	}
-	id, err := q.InsertOpinionSession(ctx, sqlcgen.InsertOpinionSessionParams{
-		OpinionJobID: &job.ID, StepKey: step.key, StepName: step.name, RunnerID: runnerID,
-		Account: choice.account, Login: choice.login, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
+	return tx.bindSession(ctx, aliveSession(alive), err, runnerID, choice, events.Event{}, func() (uuid.UUID, error) {
+		return q.InsertOpinionSession(ctx, sqlcgen.InsertOpinionSessionParams{
+			OpinionJobID: &job.ID, StepKey: step.key, StepName: step.name, RunnerID: runnerID,
+			Account: choice.account, Login: choice.login, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
+		})
 	})
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("insert session: %w", err)
-	}
-	tx.Publish(events.Event{Kind: events.KindSession, ID: id})
-	return id, nil
 }
 
 // opinionNotSent undoes a run whose start frame could not be sent: the run is
@@ -1079,82 +1045,43 @@ func (r *ReportsHandler) opinionFinished(ctx context.Context, tx *Tx, run sqlcge
 		}
 	}
 	tx.Publish(events.Event{Kind: events.KindRun, ID: run.ID})
-	end := func(state string, outcome *string, f *failure) error {
-		p := sqlcgen.EndRunParams{ID: run.ID, State: state, Outcome: outcome, ExitCode: toInt32(fin.ExitCode)}
-		if f != nil {
-			p.FailureDetail = &f.detail
-			if state == "failed" {
-				p.Failure = &f.kind
-			}
-		}
-		return tx.endRun(ctx, p)
-	}
-	if fin.Stopped {
-		if err := end("stopped", nil, nil); err != nil || !live {
-			return err
-		}
-		return s.failRun(ctx, tx, round, job, leftOutStopped, "The run was stopped.")
-	}
-	if !live {
-		return end("stopped", nil, &failure{kind: "runner_error", detail: "The round moved on while the run was alive."})
-	}
-	if forced == nil && interrupted(fin) {
-		detail := interruptionDetail(fin)
-		if err := end("lost", nil, &failure{detail: detail}); err != nil {
-			return err
-		}
-		return s.interruptedOpinion(ctx, tx, round, job, detail)
-	}
-	f := classify(fin)
-	if forced != nil {
-		f = forced
-	}
-	if f != nil {
-		if err := end("failed", nil, f); err != nil {
-			return err
-		}
-		if f.usageLimit {
-			if err := r.pause(ctx, q, run, fin.UsageLimitUntil); err != nil {
-				return err
-			}
-			tx.Publish(events.Event{Kind: events.KindScheduler})
-			return s.requeueOpinion(ctx, tx, round, job, f.detail, 1, 0)
-		}
-		if f.kind != "invalid_result" && job.Attempts < maxFailures {
-			return s.requeueOpinion(ctx, tx, round, job, f.detail, 0, 0)
-		}
-		return s.failRun(ctx, tx, round, job, leftOutFailed, f.detail)
-	}
 
-	answer, perr := parseOpinionResult(job.Kind, *fin.Result)
-	if perr == nil && answer.Outcome != outcomeBlocked {
-		perr = checkOpinionAnswer(ctx, q, round, job, answer)
-	}
-	var invalid *errInvalidResult
-	if errors.As(perr, &invalid) {
-		f := &failure{kind: "invalid_result", detail: invalid.detail}
-		if err := end("failed", nil, f); err != nil {
-			return err
-		}
-		return s.failRun(ctx, tx, round, job, leftOutFailed, f.detail)
-	}
-	if perr != nil {
-		return perr
-	}
-	if err := end("succeeded", &answer.Outcome, nil); err != nil {
-		return err
-	}
-	if answer.Outcome == outcomeBlocked {
-		return s.failRun(ctx, tx, round, job, leftOutFailed, "Blocked: "+answer.Comment)
-	}
-	raw, err := json.Marshal(answer)
-	if err != nil {
-		return fmt.Errorf("write the result: %w", err)
-	}
-	if err := q.SucceedOpinionJob(ctx, sqlcgen.SucceedOpinionJobParams{ID: job.ID, Result: raw}); err != nil {
-		return fmt.Errorf("store the result: %w", err)
-	}
-	return s.jobEnded(ctx, tx, round, job)
+	var answer opinionAnswer
+	return r.completeRun(ctx, tx, run, fin, forced, runCompletion{
+		live: live, obsolete: "The round moved on while the run was alive.",
+		stopped: func() error { return s.failRun(ctx, tx, round, job, leftOutStopped, "The run was stopped.") },
+		lost:    func(detail string) error { return s.interruptedOpinion(ctx, tx, round, job, detail) },
+		failed: func(f *failure) error {
+			if f.usageLimit {
+				return s.requeueOpinion(ctx, tx, round, job, f.detail, 1, 0)
+			}
+			if f.kind != "invalid_result" && job.Attempts < maxFailures {
+				return s.requeueOpinion(ctx, tx, round, job, f.detail, 0, 0)
+			}
+			return s.failRun(ctx, tx, round, job, leftOutFailed, f.detail)
+		},
+		result: func() (string, error) {
+			var perr error
+			answer, perr = parseOpinionResult(job.Kind, *fin.Result)
+			if perr == nil && answer.Outcome != outcomeBlocked {
+				perr = checkOpinionAnswer(ctx, q, round, job, answer)
+			}
+			return answer.Outcome, perr
+		},
+		succeeded: func() error {
+			if answer.Outcome == outcomeBlocked {
+				return s.failRun(ctx, tx, round, job, leftOutFailed, "Blocked: "+answer.Comment)
+			}
+			raw, err := json.Marshal(answer)
+			if err != nil {
+				return fmt.Errorf("write the result: %w", err)
+			}
+			if err := q.SucceedOpinionJob(ctx, sqlcgen.SucceedOpinionJobParams{ID: job.ID, Result: raw}); err != nil {
+				return fmt.Errorf("store the result: %w", err)
+			}
+			return s.jobEnded(ctx, tx, round, job)
+		},
+	})
 }
 
 // checkOpinionAnswer checks a result against what its round holds.

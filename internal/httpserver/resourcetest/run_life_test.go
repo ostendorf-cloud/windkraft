@@ -174,7 +174,15 @@ func TestATriedAgainTurnWaitsSinceTheRetry(t *testing.T) {
 		e.hub.mu.Lock()
 		run := e.hub.starts[len(e.hub.starts)-1].RunID
 		e.hub.mu.Unlock()
+		e.exec("UPDATE runs SET usage_requests=1, usage_input_tokens=10,usage_cache_creation_tokens=0,usage_cache_read_tokens=0,usage_output_tokens=0,usage_costed_requests=0,usage_cost_micros=0 WHERE id=$1", run)
 		e.finishRun(run, "not json")
+		e.finishRun(run, "not json")
+	}
+	e.obs.mu.Lock()
+	tokens := e.obs.inputTokens
+	e.obs.mu.Unlock()
+	if ended, _, _ := e.obs.snapshot(); len(ended) != 2 || tokens != 20 {
+		t.Fatalf("after replay: ended %v, input tokens %d", ended, tokens)
 	}
 	turns := decode[gen.OrchestratorTurnList](t, e.do(http.MethodGet, "/orchestrator/turns", nil), http.StatusOK).Items
 	if len(turns) != 1 || turns[0].State != gen.TurnFailed {
@@ -274,5 +282,42 @@ func TestAnInterruptedOpinionWaitsAnew(t *testing.T) {
 	e.tick()
 	if o := e.round().Opinions[0]; o.State == gen.OpinionRunStateLeftOut {
 		t.Errorf("opinion = %+v", o)
+	}
+}
+
+func TestReplayInvalidResult(t *testing.T) {
+	t.Parallel()
+	const raw = `{"outcome":"blocked","comment":"No access.","ignored":"\u0000"}`
+	e := newConversationEnv(t)
+	e.say("Go")
+	start := e.turn()
+	run := start.RunID
+	e.finishRun(run, raw)
+	retry := e.turn()
+	if retry.SessionID != start.SessionID || retry.ReadToken == "" || retry.ReadToken == start.ReadToken {
+		t.Fatal("retry must reuse the session with a fresh token")
+	}
+	var attempt int
+	if err := e.pool.QueryRow(t.Context(), "SELECT attempt FROM runs WHERE id=$1", retry.RunID).Scan(&attempt); err != nil || attempt != 2 {
+		t.Fatalf("retry attempt = %d, %v", attempt, err)
+	}
+	e.finishRun(run, raw)
+	if !strings.Contains(e.failure(run, "invalid_result"), "NUL") {
+		t.Fatal("missing NUL diagnostic")
+	}
+	e.finishRun(retry.RunID, okResult("done"))
+	e.tick()
+	if turns := e.turns(); len(turns) != 1 || turns[0].State != gen.TurnDone {
+		t.Fatalf("turns = %+v", turns)
+	}
+	o := newOpinionEnv(t, 4)
+	o.askModels("alpha", "beta")
+	starts := o.runs(2)
+	o.finishRun(starts[0].RunID, raw)
+	o.finishRun(starts[0].RunID, raw)
+	o.finishRun(starts[1].RunID, opinionText("Beta."))
+	o.runs(0)
+	if got := o.round().Opinions[0]; got.State != gen.OpinionRunStateLeftOut || got.Detail == nil || !strings.Contains(*got.Detail, "NUL") {
+		t.Fatalf("opinion = %+v", got)
 	}
 }
