@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -46,13 +47,16 @@ func (st *state) addProgram(ctx context.Context) (ok bool, msg string, err error
 		return false, "", err
 	}
 	defer func() {
-		if st.disabledByDrain {
-			restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			defer cancel()
-			if _, e := st.s.opt.Registrar.SetEnabled(restore, st.hostID, true); e != nil {
-				ok = false
-				err = errors.Join(err, fmt.Errorf("resume runner: %w", e))
-			}
+		if !st.disabledByDrain {
+			return
+		}
+		cause := err
+		if cause == nil {
+			cause = errors.New(strings.TrimSuffix(msg, "."))
+		}
+		// giveUp keeps disabledByDrain when it could not resume the runner.
+		if cause = st.giveUp(ctx, cause); st.disabledByDrain {
+			ok, msg, err = false, "", cause
 		}
 	}()
 	if err = st.installOne(ctx, name); err != nil {
@@ -76,7 +80,11 @@ func (st *state) addProgram(ctx context.Context) (ok bool, msg string, err error
 	if err = st.waitForProgram(ctx, before, name); err != nil {
 		return false, "", err
 	}
-	return true, "The runner reported " + name + ".", nil
+	msg = "The runner reported " + name + "."
+	if !st.disabledByDrain {
+		msg += " It was paused before and stays paused. Resume it on the Runners page so that it takes work."
+	}
+	return true, msg, nil
 }
 
 func (st *state) installOne(ctx context.Context, name string) error {

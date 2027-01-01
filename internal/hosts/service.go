@@ -433,23 +433,13 @@ func (h *Handlers) runOnService(ctx context.Context, op serviceOperation, save f
 			remote = []gen.HostStep{{Key: string(op.kind), State: gen.HostStepStatePending}}
 		}
 		all := append(slices.Clone(local), remote...)
-		data, err := json.Marshal(all)
-		if err != nil {
-			return false
-		}
-		steps, err := interruptedSteps(data, string(op.kind))
-		if err != nil {
-			return false
-		}
+		steps := interruptedSteps(all, "")
 		i := slices.IndexFunc(steps, func(s gen.HostStep) bool { return s.State == gen.HostStepStateFailed })
 		if i < 0 {
 			// Every step ended and only the end of the operation is missing: the last one says why.
 			i = len(steps) - 1
 		}
-		steps[i].State, steps[i].Message = gen.HostStepStateFailed, message
-		if op.kind == gen.HostOperationKindUpdate && runnerMayBeDisabled(all) {
-			steps[i].Message += " " + RunnerStaysDisabled
-		}
+		steps[i].State, steps[i].Message = gen.HostStepStateFailed, message+h.pausedNote(ctx, op.hostID, op.kind, all)
 		save(steps)
 		return false
 	}
