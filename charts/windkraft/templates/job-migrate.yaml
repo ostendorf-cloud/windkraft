@@ -50,6 +50,12 @@ spec:
             {{- include "windkraft.databaseEnv" . | nindent 12 }}
             - name: WINDKRAFT_LOG_LEVEL
               value: {{ .Values.api.logLevel | quote }}
+            {{- /* `server migrate` checks all settings, and an entry of extraEnv can depend on one of these. */}}
+            {{- range $name := list "checksAppEnv" "sessionEnv" "instanceLabelEnv" }}
+            {{- with include (printf "windkraft.%s" $name) $ }}
+            {{- . | trim | nindent 12 }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.api.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
