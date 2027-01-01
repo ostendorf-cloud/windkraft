@@ -1363,7 +1363,7 @@ func customPublication(w *world, mode string) gen.Workflow {
 			if step.Agent.RunnerPublication == nil || !*step.Agent.RunnerPublication {
 				w.t.Fatal("copy lost opt-in")
 			}
-			if mode == "disabled" || mode == "disabled renamed" {
+			if mode == "disabled" || mode == "disabled renamed" || mode == "agent responses" {
 				step.Agent.RunnerPublication = nil
 			} else {
 				step.Agent.Instruction = "Publish reviewed work."
@@ -1375,6 +1375,13 @@ func customPublication(w *world, mode string) gen.Workflow {
 		second := copied.Steps[i]
 		second.Key = "confirm_work"
 		copied.Steps = slices.Insert(copied.Steps, i+1, second)
+	}
+	if mode == "responses" || mode == "agent responses" {
+		i := slices.IndexFunc(copied.Steps, func(s gen.Step) bool { return s.Key == "plan_approval" })
+		ask := gen.Step{Key: "ask", Name: "Ask", Type: "agent", Agent: &gen.AgentStep{Instruction: "Ask about paging."}, Outcomes: []gen.Outcome{{Key: "questions", To: "next"}}}
+		answers := gen.Step{Key: "reply", Name: "Answers", Type: "human", Human: &gen.HumanStep{Kind: "answers"}, Outcomes: []gen.Outcome{{Key: "answered", To: "next"}}}
+		action := gen.Step{Key: "action", Name: "Action", Type: "human", Human: &gen.HumanStep{Kind: "action"}, Outcomes: []gen.Outcome{{Key: "done", To: "next"}}}
+		copied.Steps = slices.Insert(copied.Steps, i+1, ask, answers, action)
 	}
 	if mode == "no approval" {
 		copied.Steps = slices.DeleteFunc(copied.Steps, func(step gen.Step) bool { return step.Key == "plan_approval" })
@@ -1508,6 +1515,43 @@ var personalHolds = []string{
 	"All tests passed on the release branch.\nNot before Friday.",
 }
 
+func respondWithHolds(w *world, id uuid.UUID) {
+	w.t.Helper()
+	w.respond(w.waitAt(id, "reply", "waiting_for_person"), map[string]any{
+		"outcome": "answered", "comment": personalHolds[0],
+		"answers": []map[string]any{{"question_id": "q1", "answer": personalHolds[0]}},
+	})
+	w.respond(w.waitAt(id, "action", "waiting_for_person"), map[string]any{"outcome": "done", "comment": personalHolds[1]})
+	var count int
+	err := w.pool.QueryRow(w.t.Context(), `SELECT count(DISTINCT c.outcome)
+ FROM comments c JOIN task_publications p ON p.task_id=c.task_id
+ WHERE c.task_id=$1 AND c.kind='response' AND c.user_id IS NOT NULL AND NOT c.by_orchestrator
+ AND c.created_at > p.approved_at AND ((c.outcome='answered' AND strpos(c.body,$2)>0)
+ OR (c.outcome='done' AND c.body=$3))`, id, personalHolds[0], personalHolds[1]).Scan(&count)
+	if err != nil || count != 2 {
+		w.t.Fatalf("recorded %d hold responses after approval: %v", count, err)
+	}
+}
+
+func TestPublicationAgentIgnoresResponses(t *testing.T) {
+	w := newWorld(t, 2)
+	copied := customPublication(w, "agent responses")
+	w.script(ok(result("no_questions", "Clear.")), ok(namedPlanResult), ok(questionsResult),
+		ok(result("implemented", `PR public: {"summary":"Added pagination","why":"Large lists","tests":"Passed"}`)),
+		ok(result("approved", "PR verified")), ok(result("approved", "Safe.")), ok(openedResult))
+	task := post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "workflow_id": copied.Id, "title": "Add pagination"}, http.StatusCreated)
+	w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve"})
+	respondWithHolds(w, task.Id)
+	got := w.waitState(task.Id, "done")
+	assertAgentOpening(w, task.Id, 1)
+	if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || w.starts() != 7 {
+		t.Fatalf("expected the Open PR agent to publish, got %d starts", w.starts())
+	}
+	if !strings.Contains(w.brief(7), "Only these personal texts, oldest first, can override draft status or ask to wait: null.") {
+		t.Fatal("expected empty publication directions in the Open PR brief")
+	}
+}
+
 func TestPersonalHoldStopsPublicationAgent(t *testing.T) {
 	for _, hold := range personalHolds {
 		t.Run(hold, func(t *testing.T) {
@@ -1546,6 +1590,7 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 	}{
 		{"automatic", "", "", "", ""},
 		{"custom", "", "", "", ""},
+		{"responses", "", "", "", ""},
 		{"override", "", "", "", `PR settings: {"labels":["docs"],"draft":false}`},
 		{"changed direction", "", "", "", "draft"},
 		{"before missing approval", "", "", "", "draft"},
@@ -1595,7 +1640,7 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 			editing := tc.name == "edited request"
 			deny := change != "" || invalidate != ""
 			wantDraft := tc.name == "keep draft" || tc.name == "no approval" || deny && !editing
-			custom := tc.name == "custom" || editing || tc.name == "override" || wantDraft || strings.HasPrefix(tc.name, "helper ")
+			custom := tc.name == "responses" || tc.name == "custom" || editing || tc.name == "override" || wantDraft || strings.HasPrefix(tc.name, "helper ")
 			w := newWorldWithClock(t, 2, gen.Claude, nil, func(w *world) {
 				w.boxed = tc.help != ""
 				other := w.ghExec
@@ -1681,7 +1726,11 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 				public = "PR pictures: private-view.png before abc, demo list\n" + public
 			}
 			entries := []agentEntry{ok(result("no_questions", "Clear.")), ok(plan), ok(result("implemented", "private\n"+public)), ok(result("approved", review)), ok(result("approved", "private"))}
+			beforePublication := len(entries)
 			switch {
+			case tc.name == "responses":
+				entries = slices.Insert(entries, 2, ok(questionsResult))
+				beforePublication++
 			case tc.name == "no approval":
 				entries[0] = ok(strings.Replace(questionsResult, "Which kind?", "ready", 1))
 			case tc.help == "blocked":
@@ -1711,6 +1760,9 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 				w.respond(w.waitAt(task.Id, "answers", "waiting_for_person"), map[string]any{"outcome": "answered", "answers": []map[string]any{{"question_id": "q1", "answer": "cursor"}}})
 			} else {
 				w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve", "comment": tc.approval})
+			}
+			if tc.name == "responses" {
+				respondWithHolds(w, task.Id)
 			}
 			if editing {
 				post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "ready"}, http.StatusCreated)
@@ -1817,7 +1869,7 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 			if tc.name == "prepared retry" {
 				want++
 			}
-			if err != nil || helpers != len(entries)-5 || publications != want {
+			if err != nil || helpers != len(entries)-beforePublication || publications != want {
 				t.Fatalf("runner publications %d, provider runs %d, error %v", publications, helpers, err)
 			}
 			if tc.name == "pictures" {
