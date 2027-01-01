@@ -134,7 +134,7 @@ test.describe('with a session', () => {
       page.off('requestfailed', failed)
     }
     await more(page)
-    await expect(detail).toContainText('Urgent priority')
+    await expect(detail).toContainText('urgent priority')
     await expect(detail.getByText(comment)).toBeVisible()
 
     // A second task waits for the first and is then started anyway.
@@ -164,13 +164,17 @@ test.describe('with a session', () => {
     await expect(edit).toBeHidden()
     await page.reload()
     await expect(detail.getByText(branch, { exact: true })).toBeVisible()
+    await more(page)
 
     // No runner is connected: the task stands on the queue step and the server holds it there.
     await expect(detail.getByText('Starts by itself when these tasks are done.')).toBeVisible()
-    await expect(page.getByRole('link', { name: new RegExp(second) }).first()).toContainText('Waits for #')
+    await expect(
+      page.getByRole('link', { name: new RegExp(second), includeHidden: true }).first(),
+    ).toContainText('Waits for #')
     await detail.getByRole('button', { name: 'Start anyway' }).click()
     await expect(detail.getByText('Started anyway', { exact: true })).toBeVisible()
     await page.reload()
+    await more(page)
     await expect(detail.getByText('Started anyway', { exact: true })).toBeVisible()
 
     // The search runs on the server: by the title without regard to case, then by the number.

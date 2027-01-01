@@ -78,6 +78,7 @@ test.describe('priority groups', () => {
     const task = page.getByRole('link', { name: new RegExp(title) })
     await expect(task).toContainText('Group 1, Normal')
     await task.click()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await expect(page.getByTestId('task-place')).toHaveText('Group 1, Normal')
 
     // The other tests share the database: without groups the rows show the priority alone again.
@@ -250,7 +251,7 @@ test.describe('runners', () => {
 
     await page.reload()
     const row = page.getByRole('listitem').filter({ hasText: name }).first()
-    await expect(row.getByTestId('runner-program-claude')).toContainText('0 of 2 slots')
+    await expect(row.getByTestId('runner-program-claude')).toContainText('0 of 2')
     await chooseFromMenu(row, 'Show details')
     await expect(row).toContainText('Runner priority 7')
     // The token is shown once. The server does not give it again.
@@ -312,7 +313,7 @@ test.describe('runners', () => {
 
 test.describe('what blocks runs', () => {
   const overviewEntry = (page: Page, account: string) =>
-    page.getByTestId('overview-blockers').getByRole('listitem').filter({ hasText: account })
+    page.getByTestId('overview-blockers-accounts').getByRole('listitem').filter({ hasText: account })
 
   interface Runner {
     id: string
@@ -364,6 +365,7 @@ test.describe('what blocks runs', () => {
       const row = page.getByRole('listitem').filter({ hasText: name }).first()
       await expect(row.getByTestId('codex-sign-out')).toContainText('incomplete')
       report({ state: 'signed_in', kind: 'subscription' })
+      await chooseFromMenu(row, 'Show details')
       await expect(row.getByTestId('sign-in-codex')).toHaveText('Signed in')
       await expect(row.getByTestId('codex-sign-out')).toHaveCount(0)
     } finally {
@@ -661,6 +663,7 @@ test.describe('what blocks runs', () => {
       await block(page, account, created)
 
       const entry = overviewEntry(page, account)
+      await page.getByTestId('overview-blockers-accounts').getByRole('button').click()
       await expect(entry).toBeVisible()
       // The entry goes without a reload.
       const patched = await call(page, 'PATCH', `/provider-accounts/${account}`, { billing: 'subscription' })
@@ -709,12 +712,15 @@ test.describe('what blocks runs', () => {
     await page.goto('/en-US')
     await (await firstRead).finished()
     try {
+      // The line counts the problems. Another test may have left one.
+      const line = page.getByTestId('overview-blockers-accounts')
+      const before = await line.allTextContents()
       await block(page, account, created)
-
-      const entry = overviewEntry(page, account)
-      await expect(entry).toHaveCount(0)
+      expect(await line.allTextContents()).toEqual(before)
       release()
-      await expect(entry).toBeVisible()
+      await expect.poll(() => line.allTextContents()).not.toEqual(before)
+      await line.getByRole('button').click()
+      await expect(overviewEntry(page, account)).toBeVisible()
     } finally {
       release()
       await remove(page, created)
@@ -728,7 +734,7 @@ test.describe('what blocks runs', () => {
     const held = new Promise<void>((resolve) => {
       release = resolve
     })
-    await page.goto('/en-US')
+    await page.goto('/en-US?details=runners')
     try {
       await block(page, account, created)
       const { id, name } = created.runner!
@@ -1153,10 +1159,12 @@ test.describe('opinions', () => {
     await page.goto('/en-US/tasks')
     await page.getByRole('link', { name: title }).first().click()
     const section = page.getByTestId('task-opinions')
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await section.getByRole('button', { name: 'Ask several models' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Start the round' }).click()
     await expect(page.getByText('Round started')).toBeVisible()
     await page.reload()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await expect(section.getByTestId('opinion-models').getByRole('listitem')).toHaveCount(2)
     await expect(section.getByTestId('opinion-models')).toContainText('opus')
 
@@ -1198,7 +1206,9 @@ test('a task keeps an explicit token allowance after reload', async ({ page }) =
   await createProject(page, name)
   await createTask(page, name, title)
   await page.getByRole('link', { name: new RegExp(title) }).click()
+  const more = page.getByRole('button', { name: 'More', exact: true })
   const edit = page.getByRole('button', { name: 'Edit the task' })
+  await more.click()
   await edit.click()
   const dialog = page.getByRole('dialog', { name: 'Edit task' })
   const field = dialog.getByLabel('Weighted tokens per task')
@@ -1206,6 +1216,7 @@ test('a task keeps an explicit token allowance after reload', async ({ page }) =
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toBeHidden()
   await page.reload()
+  await more.click()
   await edit.click()
   await expect(field).toHaveValue('8')
 })
