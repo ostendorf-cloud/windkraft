@@ -290,9 +290,17 @@ func TestReplayInvalidResult(t *testing.T) {
 	const raw = `{"outcome":"blocked","comment":"No access.","ignored":"\u0000"}`
 	e := newConversationEnv(t)
 	e.say("Go")
-	run := e.turn().RunID
+	start := e.turn()
+	run := start.RunID
 	e.finishRun(run, raw)
 	retry := e.turn()
+	if retry.SessionID != start.SessionID || retry.ReadToken == "" || retry.ReadToken == start.ReadToken {
+		t.Fatal("retry must reuse the session with a fresh token")
+	}
+	var attempt int
+	if err := e.pool.QueryRow(t.Context(), "SELECT attempt FROM runs WHERE id=$1", retry.RunID).Scan(&attempt); err != nil || attempt != 2 {
+		t.Fatalf("retry attempt = %d, %v", attempt, err)
+	}
 	e.finishRun(run, raw)
 	if !strings.Contains(e.failure(run, "invalid_result"), "NUL") {
 		t.Fatal("missing NUL diagnostic")

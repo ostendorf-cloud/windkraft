@@ -78,7 +78,6 @@ func invalid(format string, args ...any) error {
 // visit checks a value against a schema and says which fields do not match,
 // without quoting their content.
 func visit(schema *openapi3.SchemaRef, value any, what string) error {
-
 	if detail := engine.SchemaMismatch(schema, value, what); detail != "" {
 		return invalid("%s", detail)
 	}

@@ -14,7 +14,6 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
-	"github.com/ostendorf-cloud/windkraft/internal/token"
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
@@ -306,28 +305,17 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 		if err != nil {
 			return err
 		}
-		next, err := q.NextAttempt(ctx, sessionID)
+		params, _, err := tx.nextRun(ctx, sessionID, choice)
 		if err != nil {
-			return fmt.Errorf("next attempt: %w", err)
+			return err
 		}
-		account, family := choice.account, choice.family
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{
-			SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family, Release: s.release, RulesHash: hash,
-		})
+
+		params.RulesHash = hash
+		start, err = tx.insertRun(ctx, params, runnerID, choice, &access)
 		if err != nil {
-			return fmt.Errorf("insert run: %w", err)
+			return err
 		}
-		readToken := ""
-		if access {
-			tok, hash, err := token.GenerateRead()
-			if err != nil {
-				return fmt.Errorf("make read token: %w", err)
-			}
-			if err := q.SetRunReadToken(ctx, sqlcgen.SetRunReadTokenParams{RunID: runID, Hash: hash}); err != nil {
-				return fmt.Errorf("store read token: %w", err)
-			}
-			readToken = tok
-		}
+		runID = start.RunID
 		size := int32(len(full)) //nolint:gosec // The brief is bounded.
 		if err := q.StartOrchestratorTurn(ctx, sqlcgen.StartOrchestratorTurnParams{ID: turnID, Stage: string(stage), RunID: &runID, BriefBytes: &size}); err != nil {
 			return fmt.Errorf("mark turn running: %w", err)
@@ -346,11 +334,8 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 		if stage == gen.StageSort {
 			timeout = sortStageTimeout
 		}
-		start = RunStart{
-			RunID: runID, SessionID: sessionID, TurnID: turnID, StepKey: orchestratorStepKey,
-			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: full,
-			TimeoutSeconds: timeout, Cols: terminalCols, Rows: terminalRows, ReadToken: readToken,
-		}
+		start.TurnID, start.StepKey = turnID, orchestratorStepKey
+		start.Brief, start.TimeoutSeconds = full, timeout
 		return nil
 	})
 	if err == errSkip { //nolint:errorlint // The sentinel is returned as it is.
@@ -359,10 +344,7 @@ func (s *Service) startOrchestratorTurn(ctx context.Context, stage gen.Orchestra
 	if err != nil {
 		return err
 	}
-	if s.hub == nil {
-		return s.turnRunNotSent(ctx, runID, "No runner hub is connected.")
-	}
-	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
+	if err := s.dispatchRun(ctx, runnerID, start, "No runner hub is connected."); err != nil {
 		return s.turnRunNotSent(ctx, runID, err.Error())
 	}
 	return nil
@@ -377,25 +359,12 @@ func (t *Tx) publishTurn(turnID uuid.UUID) {
 func (s *Service) orchestratorSession(ctx context.Context, tx *Tx, turnID, runnerID uuid.UUID, choice startChoice) (uuid.UUID, error) {
 	q := tx.Queries()
 	alive, err := q.GetAliveTurnSession(ctx, sqlcgen.GetAliveTurnSessionParams{TurnID: &turnID, StepKey: orchestratorStepKey})
-	switch {
-	case err == nil && alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Login == choice.login && alive.Model == choice.model && alive.Thinking == choice.thinking:
-		return alive.ID, nil
-	case err == nil:
-		if err := q.EndSession(ctx, alive.ID); err != nil {
-			return uuid.Nil, fmt.Errorf("end session: %w", err)
-		}
-	case !db.IsNoRows(err):
-		return uuid.Nil, fmt.Errorf("load session: %w", err)
-	}
-	id, err := q.InsertOrchestratorTurnSession(ctx, sqlcgen.InsertOrchestratorTurnSessionParams{
-		TurnID: &turnID, StepKey: orchestratorStepKey, StepName: orchestratorStepName, RunnerID: runnerID,
-		Account: choice.account, Login: choice.login, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
+	return tx.bindSession(ctx, aliveSession(alive), err, runnerID, choice, events.Event{}, func() (uuid.UUID, error) {
+		return q.InsertOrchestratorTurnSession(ctx, sqlcgen.InsertOrchestratorTurnSessionParams{
+			TurnID: &turnID, StepKey: orchestratorStepKey, StepName: orchestratorStepName, RunnerID: runnerID,
+			Account: choice.account, Login: choice.login, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
+		})
 	})
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("insert session: %w", err)
-	}
-	tx.Publish(events.Event{Kind: events.KindSession, ID: id})
-	return id, nil
 }
 
 // endTurnSession ends the session of a turn that ended.

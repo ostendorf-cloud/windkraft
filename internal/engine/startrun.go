@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/brief"
@@ -185,61 +184,31 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 
 		startedAt := s.now()
 		session, err := q.GetAliveSession(ctx, sqlcgen.GetAliveSessionParams{TaskID: &taskID, StepKey: step.Key})
-		if err == nil && (session.RunnerID != runnerID || session.AgentType != choice.agentType || session.Account != choice.account || session.Login != choice.login || session.Model != choice.model || session.Thinking != choice.thinking) {
-			// The session lives on another runner, so its workspace is not here, or it
-			// ran on another program, account, model or thinking level, which cannot continue it.
-			if err := q.EndSession(ctx, session.ID); err != nil {
-				return fmt.Errorf("end session: %w", err)
-			}
-			err = pgx.ErrNoRows
-		}
-		var sessionID uuid.UUID
-		switch {
-		case err == nil:
-			sessionID = session.ID
-		case db.IsNoRows(err):
-			sessionID, err = q.InsertSession(ctx, sqlcgen.InsertSessionParams{
+		alive := aliveSession{ID: session.ID, RunnerID: session.RunnerID, Account: session.Account, Login: session.Login, AgentType: session.AgentType, Model: session.Model, Thinking: session.Thinking}
+		sessionID, err := tx.bindSession(ctx, alive, err, runnerID, choice, events.Event{TaskID: &taskID, ProjectID: &row.ProjectID}, func() (uuid.UUID, error) {
+			return q.InsertSession(ctx, sqlcgen.InsertSessionParams{
 				TaskID: &taskID, StepKey: step.Key, StepName: step.Name, RunnerID: runnerID,
 				Account: choice.account, Login: choice.login, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking,
 			})
-			if err != nil {
-				return fmt.Errorf("insert session: %w", err)
-			}
-			tx.Publish(events.Event{Kind: events.KindSession, ID: sessionID, TaskID: &taskID, ProjectID: &row.ProjectID})
-		default:
-			return fmt.Errorf("load session: %w", err)
-		}
-
-		next, err := q.NextAttempt(ctx, sessionID)
+		})
 		if err != nil {
-			return fmt.Errorf("next attempt: %w", err)
+			return err
 		}
-		account, family := choice.account, choice.family
+		params, previous, err := tx.nextRun(ctx, sessionID, choice)
+		if err != nil {
+			return err
+		}
 		hash := rulesHash(rules, instructionOf(step))
 		number := int32(version.Number)             //nolint:gosec // The number of a stored revision fits.
 		chars := int32(resolved.CommandOutputChars) //nolint:gosec // Validated at most 128000.
-		runID, err = q.InsertRun(ctx, sqlcgen.InsertRunParams{
-			CommandOutputChars: &chars, RunWarningTokens: &resolved.RunWarningTokens, RunStopTokens: &resolved.RunStopTokens, TaskLimitTokens: &resolved.TaskLimitTokens,
-			SessionID: sessionID, Attempt: next.Attempt, Account: &account, Family: &family,
-			WorkflowID: &version.WorkflowID, WorkflowRevision: &number, Release: s.release, RulesHash: hash,
-		})
+		params.WorkflowID, params.WorkflowRevision, params.RulesHash = &version.WorkflowID, &number, hash
+		params.CommandOutputChars, params.RunWarningTokens = &chars, &resolved.RunWarningTokens
+		params.RunStopTokens, params.TaskLimitTokens = &resolved.RunStopTokens, &resolved.TaskLimitTokens
+		start, err = tx.insertRun(ctx, params, runnerID, choice, nil)
 		if err != nil {
-			return fmt.Errorf("insert run: %w", err)
+			return err
 		}
-
-		readToken := ""
-		if access, err := q.GetRunnerReadAccess(ctx, runnerID); err != nil {
-			return fmt.Errorf("load read access of the runner: %w", err)
-		} else if access && choice.agentType != wire.Publication {
-			tok, hash, err := token.GenerateRead()
-			if err != nil {
-				return fmt.Errorf("make read token: %w", err)
-			}
-			if err := q.SetRunReadToken(ctx, sqlcgen.SetRunReadTokenParams{RunID: runID, Hash: hash}); err != nil {
-				return fmt.Errorf("store read token: %w", err)
-			}
-			readToken = tok
-		}
+		runID = start.RunID
 
 		// Read before the transition: the view holds only waiting tasks.
 		waitingSince, err := q.WaitingSince(ctx, taskID)
@@ -277,7 +246,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 		}
 		// A fresh agent starts from the brief and the pushed branch, unless the
 		// setting asks to continue the session on the same runner.
-		resume := s.resumeSessions && next.Runs > 0
+		resume := s.resumeSessions && previous
 		var rule gen.PushRule
 		if err := json.Unmarshal(project.PushRule, &rule); err != nil {
 			return fmt.Errorf("read the push rule of the project: %w", err)
@@ -376,7 +345,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 				}
 				step.Agent = &agent
 			}
-			text, err = s.buildBrief(ctx, sections, q, row, project.RepositoryUrl, project.DefaultBranch, readToken != "", readonly, rules, pictureList, step, steps, resume, runnerID, timeout,
+			text, err = s.buildBrief(ctx, sections, q, row, project.RepositoryUrl, project.DefaultBranch, start.ReadToken != "", readonly, rules, pictureList, step, steps, resume, runnerID, timeout,
 				reviewedChange(snap, step, row.PushedCommit))
 			if err != nil {
 				return err
@@ -387,14 +356,15 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 			obs := s.observer
 			tx.After(func(context.Context) { obs.RunStarted(choice.agentType, wait) })
 		}
-		start = RunStart{
-			CommandOutputChars: resolved.CommandOutputChars, RunWarningTokens: resolved.RunWarningTokens, RunStopTokens: resolved.RunStopTokens, TaskLimitTokens: resolved.TaskLimitTokens,
-			RunID: runID, Lease: change.Task.Lease, SessionID: sessionID, TaskID: taskID, TaskNumber: row.Number, Branch: row.Branch, BranchPushed: row.BranchPushed, PendingPushCommit: deref(row.PushConfirmedCommit), StepKey: step.Key,
-			PublicationHelper: helper, PictureHelper: pictureHelper, PrepareRebase: prepareRebase, Resume: resume, Push: step.Agent.Push == nil || *step.Agent.Push, PushRule: rule, RepositoryURL: project.RepositoryUrl, DefaultBranch: project.DefaultBranch,
-			AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Brief: text, Sections: sections, TimeoutSeconds: timeout,
-			Cols: terminalCols, Rows: terminalRows, ReadonlyRepositories: readonly, ReadToken: readToken,
-			IndexRepositories: indexed,
-		}
+		start.CommandOutputChars, start.RunWarningTokens = resolved.CommandOutputChars, resolved.RunWarningTokens
+		start.RunStopTokens, start.TaskLimitTokens = resolved.RunStopTokens, resolved.TaskLimitTokens
+		start.Lease, start.TaskID, start.TaskNumber = change.Task.Lease, taskID, row.Number
+		start.Branch, start.BranchPushed, start.PendingPushCommit = row.Branch, row.BranchPushed, deref(row.PushConfirmedCommit)
+		start.PublicationHelper, start.PictureHelper, start.PrepareRebase = helper, pictureHelper, prepareRebase
+		start.Resume, start.Push, start.PushRule = resume, step.Agent.Push == nil || *step.Agent.Push, rule
+		start.RepositoryURL, start.DefaultBranch = project.RepositoryUrl, project.DefaultBranch
+		start.StepKey, start.Brief, start.Sections, start.TimeoutSeconds = step.Key, text, sections, timeout
+		start.ReadonlyRepositories, start.IndexRepositories = readonly, indexed
 		return nil
 	})
 	if err == errSkip { //nolint:errorlint // The sentinel is returned as it is.
@@ -413,10 +383,7 @@ func (s *Service) startRun(ctx context.Context, taskID uuid.UUID, leave departur
 	if from != nil {
 		s.logger.InfoContext(ctx, "task moved to another runner", "task_id", taskID, "from", *from, "to", runnerID, "account", choice.account)
 	}
-	if s.hub == nil {
-		return s.runNotSent(ctx, taskID, runnerID, runID, madeBinding, from, errors.New("no runner hub is connected"))
-	}
-	if err := s.hub.StartRun(ctx, runnerID, start); err != nil {
+	if err := s.dispatchRun(ctx, runnerID, start, "no runner hub is connected"); err != nil {
 		return s.runNotSent(ctx, taskID, runnerID, runID, madeBinding, from, err)
 	}
 	// Not before: a start that is not sent puts the task back, with its workspace.
@@ -976,4 +943,80 @@ func resultSchemaOf(step gen.Step) gen.ResultSchema {
 		return gen.Work
 	}
 	return *step.Agent.ResultSchema
+}
+
+type aliveSession struct {
+	ID, RunnerID                               uuid.UUID
+	Account, Login, AgentType, Model, Thinking string
+}
+
+func (t *Tx) bindSession(ctx context.Context, alive aliveSession, lookupErr error, runnerID uuid.UUID, choice startChoice, event events.Event, insert func() (uuid.UUID, error)) (uuid.UUID, error) {
+	switch {
+	case lookupErr == nil:
+		// A different runner lacks the workspace. A different login or model cannot resume it.
+		if alive.RunnerID == runnerID && alive.AgentType == choice.agentType && alive.Account == choice.account && alive.Login == choice.login && alive.Model == choice.model && alive.Thinking == choice.thinking {
+			return alive.ID, nil
+		}
+		if err := t.q.EndSession(ctx, alive.ID); err != nil {
+			return uuid.Nil, fmt.Errorf("end session: %w", err)
+		}
+	case !db.IsNoRows(lookupErr):
+		return uuid.Nil, fmt.Errorf("load session: %w", lookupErr)
+	}
+	id, err := insert()
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("insert session: %w", err)
+	}
+	event.Kind, event.ID = events.KindSession, id
+	t.Publish(event)
+	return id, nil
+}
+
+func (t *Tx) nextRun(ctx context.Context, sessionID uuid.UUID, choice startChoice) (sqlcgen.InsertRunParams, bool, error) {
+	next, err := t.q.NextAttempt(ctx, sessionID)
+	if err != nil {
+		return sqlcgen.InsertRunParams{}, false, fmt.Errorf("next attempt: %w", err)
+	}
+	return sqlcgen.InsertRunParams{SessionID: sessionID, Attempt: next.Attempt, Account: &choice.account, Family: &choice.family, Release: t.s.release}, next.Runs > 0, nil
+}
+
+// Turns already needed the access decision to build their brief.
+func (t *Tx) insertRun(ctx context.Context, p sqlcgen.InsertRunParams, runnerID uuid.UUID, choice startChoice, knownAccess *bool) (RunStart, error) {
+	id, err := t.q.InsertRun(ctx, p)
+	if err != nil {
+		return RunStart{}, fmt.Errorf("insert run: %w", err)
+	}
+	var access bool
+	if knownAccess != nil {
+		access = *knownAccess
+	} else {
+		access, err = t.q.GetRunnerReadAccess(ctx, runnerID)
+		if err != nil {
+			return RunStart{}, fmt.Errorf("load read access of the runner: %w", err)
+		}
+	}
+	start := RunStart{RunID: id, SessionID: p.SessionID, AgentType: choice.agentType, Model: choice.model, Thinking: choice.thinking, Account: choice.account, Login: choice.login, Cols: terminalCols, Rows: terminalRows}
+	if choice.allowReadToken(access) {
+		tok, hash, err := token.GenerateRead()
+		if err != nil {
+			return RunStart{}, fmt.Errorf("make read token: %w", err)
+		}
+		if err := t.q.SetRunReadToken(ctx, sqlcgen.SetRunReadTokenParams{RunID: id, Hash: hash}); err != nil {
+			return RunStart{}, fmt.Errorf("store read token: %w", err)
+		}
+		start.ReadToken = tok
+	}
+	return start, nil
+}
+
+// Only dispatch a committed run. Its owner recovers a refused start.
+func (s *Service) dispatchRun(ctx context.Context, runnerID uuid.UUID, start RunStart, missing string) error {
+	if s.hub == nil {
+		return errors.New(missing)
+	}
+	return s.hub.StartRun(ctx, runnerID, start)
+}
+
+func (c startChoice) allowReadToken(runnerAccess bool) bool {
+	return runnerAccess && c.agentType != wire.Publication
 }

@@ -420,7 +420,7 @@ type runCompletion struct {
 	succeeded   func() error
 }
 
-func (tx *Tx) finishReport(ctx context.Context, run sqlcgen.GetRunForUpdateRow, fin RunFinished, state string, outcome *string, f *failure) error {
+func (t *Tx) finishReport(ctx context.Context, run sqlcgen.GetRunForUpdateRow, fin RunFinished, state string, outcome *string, f *failure) error {
 	p := sqlcgen.EndRunParams{ID: run.ID, State: state, Outcome: outcome, ExitCode: toInt32(fin.ExitCode)}
 	if run.TaskID != nil && run.OpinionJobID == nil && run.OrchestratorTurnID == nil {
 		p.MovedTipPushed = fin.MovedTipPushed != nil && *fin.MovedTipPushed
@@ -434,11 +434,11 @@ func (tx *Tx) finishReport(ctx context.Context, run sqlcgen.GetRunForUpdateRow, 
 			p.Failure = &f.kind // The schema allows a failure only on a failed run.
 		}
 	}
-	if err := tx.endRun(ctx, p); err != nil {
+	if err := t.endRun(ctx, p); err != nil {
 		return err
 	}
 	if run.OrchestratorTurnID != nil && state != "stopped" {
-		tx.s.countOrchestratorTokens(ctx, tx, run.ID)
+		t.s.countOrchestratorTokens(ctx, t, run.ID)
 	}
 	return nil
 }
