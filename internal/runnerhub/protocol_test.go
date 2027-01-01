@@ -104,7 +104,11 @@ func TestFailedTokensAreRateLimited(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer resp.Body.Close()
+		defer func() {
+			if err := resp.Body.Close(); err != nil {
+				t.Errorf("close response: %v", err)
+			}
+		}()
 		if resp.StatusCode == http.StatusTooManyRequests {
 			var problem gen.Problem
 			if err := json.NewDecoder(resp.Body).Decode(&problem); err != nil || problem.Code != gen.RateLimited {
