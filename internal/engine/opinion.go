@@ -1079,82 +1079,43 @@ func (r *ReportsHandler) opinionFinished(ctx context.Context, tx *Tx, run sqlcge
 		}
 	}
 	tx.Publish(events.Event{Kind: events.KindRun, ID: run.ID})
-	end := func(state string, outcome *string, f *failure) error {
-		p := sqlcgen.EndRunParams{ID: run.ID, State: state, Outcome: outcome, ExitCode: toInt32(fin.ExitCode)}
-		if f != nil {
-			p.FailureDetail = &f.detail
-			if state == "failed" {
-				p.Failure = &f.kind
-			}
-		}
-		return tx.endRun(ctx, p)
-	}
-	if fin.Stopped {
-		if err := end("stopped", nil, nil); err != nil || !live {
-			return err
-		}
-		return s.failRun(ctx, tx, round, job, leftOutStopped, "The run was stopped.")
-	}
-	if !live {
-		return end("stopped", nil, &failure{kind: "runner_error", detail: "The round moved on while the run was alive."})
-	}
-	if forced == nil && interrupted(fin) {
-		detail := interruptionDetail(fin)
-		if err := end("lost", nil, &failure{detail: detail}); err != nil {
-			return err
-		}
-		return s.interruptedOpinion(ctx, tx, round, job, detail)
-	}
-	f := classify(fin)
-	if forced != nil {
-		f = forced
-	}
-	if f != nil {
-		if err := end("failed", nil, f); err != nil {
-			return err
-		}
-		if f.usageLimit {
-			if err := r.pause(ctx, q, run, fin.UsageLimitUntil); err != nil {
-				return err
-			}
-			tx.Publish(events.Event{Kind: events.KindScheduler})
-			return s.requeueOpinion(ctx, tx, round, job, f.detail, 1, 0)
-		}
-		if f.kind != "invalid_result" && job.Attempts < maxFailures {
-			return s.requeueOpinion(ctx, tx, round, job, f.detail, 0, 0)
-		}
-		return s.failRun(ctx, tx, round, job, leftOutFailed, f.detail)
-	}
 
-	answer, perr := parseOpinionResult(job.Kind, *fin.Result)
-	if perr == nil && answer.Outcome != outcomeBlocked {
-		perr = checkOpinionAnswer(ctx, q, round, job, answer)
-	}
-	var invalid *errInvalidResult
-	if errors.As(perr, &invalid) {
-		f := &failure{kind: "invalid_result", detail: invalid.detail}
-		if err := end("failed", nil, f); err != nil {
-			return err
-		}
-		return s.failRun(ctx, tx, round, job, leftOutFailed, f.detail)
-	}
-	if perr != nil {
-		return perr
-	}
-	if err := end("succeeded", &answer.Outcome, nil); err != nil {
-		return err
-	}
-	if answer.Outcome == outcomeBlocked {
-		return s.failRun(ctx, tx, round, job, leftOutFailed, "Blocked: "+answer.Comment)
-	}
-	raw, err := json.Marshal(answer)
-	if err != nil {
-		return fmt.Errorf("write the result: %w", err)
-	}
-	if err := q.SucceedOpinionJob(ctx, sqlcgen.SucceedOpinionJobParams{ID: job.ID, Result: raw}); err != nil {
-		return fmt.Errorf("store the result: %w", err)
-	}
-	return s.jobEnded(ctx, tx, round, job)
+	var answer opinionAnswer
+	return r.completeRun(ctx, tx, run, fin, forced, runCompletion{
+		live: live, obsolete: "The round moved on while the run was alive.",
+		stopped: func() error { return s.failRun(ctx, tx, round, job, leftOutStopped, "The run was stopped.") },
+		lost:    func(detail string) error { return s.interruptedOpinion(ctx, tx, round, job, detail) },
+		failed: func(f *failure) error {
+			if f.usageLimit {
+				return s.requeueOpinion(ctx, tx, round, job, f.detail, 1, 0)
+			}
+			if f.kind != "invalid_result" && job.Attempts < maxFailures {
+				return s.requeueOpinion(ctx, tx, round, job, f.detail, 0, 0)
+			}
+			return s.failRun(ctx, tx, round, job, leftOutFailed, f.detail)
+		},
+		result: func() (string, error) {
+			var perr error
+			answer, perr = parseOpinionResult(job.Kind, *fin.Result)
+			if perr == nil && answer.Outcome != outcomeBlocked {
+				perr = checkOpinionAnswer(ctx, q, round, job, answer)
+			}
+			return answer.Outcome, perr
+		},
+		succeeded: func() error {
+			if answer.Outcome == outcomeBlocked {
+				return s.failRun(ctx, tx, round, job, leftOutFailed, "Blocked: "+answer.Comment)
+			}
+			raw, err := json.Marshal(answer)
+			if err != nil {
+				return fmt.Errorf("write the result: %w", err)
+			}
+			if err := q.SucceedOpinionJob(ctx, sqlcgen.SucceedOpinionJobParams{ID: job.ID, Result: raw}); err != nil {
+				return fmt.Errorf("store the result: %w", err)
+			}
+			return s.jobEnded(ctx, tx, round, job)
+		},
+	})
 }
 
 // checkOpinionAnswer checks a result against what its round holds.

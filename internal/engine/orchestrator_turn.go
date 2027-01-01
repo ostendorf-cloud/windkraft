@@ -535,103 +535,61 @@ func (r *ReportsHandler) orchestratorFinished(ctx context.Context, tx *Tx, run s
 	}
 	tx.Publish(events.Event{Kind: events.KindRun, ID: runID})
 
-	end := func(state string, outcome *string, f *failure) error {
-		p := sqlcgen.EndRunParams{ID: runID, State: state, Outcome: outcome, ExitCode: toInt32(fin.ExitCode)}
-		if f != nil {
-			p.FailureDetail = &f.detail
-			if state == "failed" {
-				p.Failure = &f.kind
+	var decide bool
+	var after sqlcgen.OrchestratorTurn
+	return r.completeRun(ctx, tx, run, fin, forced, runCompletion{
+		live: live, obsolete: "The turn moved on while the run was alive.",
+		stopped: func() error { return s.failOrchestratorTurn(ctx, tx, turn, "The run was stopped.") },
+		lost:    func(detail string) error { return s.interruptedTurn(ctx, tx, turn, detail) },
+		failed: func(f *failure) error {
+			if f.usageLimit {
+				// A usage limit counts no failure: the turn starts again after the pause.
+				return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, f.detail, 1, 0)
 			}
-		}
-		return tx.endRun(ctx, p)
-	}
-	if fin.Stopped {
-		if err := end("stopped", nil, nil); err != nil || !live {
-			return err
-		}
-		return s.failOrchestratorTurn(ctx, tx, turn, "The run was stopped.")
-	}
-	if !live {
-		return end("stopped", nil, &failure{kind: "runner_error", detail: "The turn moved on while the run was alive."})
-	}
-
-	again := func(detail string) error {
-		if turn.Attempts < maxFailures {
-			return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, detail, 0, 0)
-		}
-		return s.failOrchestratorTurn(ctx, tx, turn, detail)
-	}
-	if forced == nil && interrupted(fin) {
-		detail := interruptionDetail(fin)
-		if err := end("lost", nil, &failure{detail: detail}); err != nil {
-			return err
-		}
-		s.countOrchestratorTokens(ctx, tx, runID)
-		return s.interruptedTurn(ctx, tx, turn, detail)
-	}
-	f := classify(fin)
-	if forced != nil {
-		f = forced
-	}
-	if f != nil {
-		if err := end("failed", nil, f); err != nil {
-			return err
-		}
-		s.countOrchestratorTokens(ctx, tx, runID)
-		if f.usageLimit {
-			if err := r.pause(ctx, q, run, fin.UsageLimitUntil); err != nil {
+			detail := f.detail
+			if turn.Attempts < maxFailures {
+				return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, detail, 0, 0)
+			}
+			return s.failOrchestratorTurn(ctx, tx, turn, detail)
+		},
+		result: func() (string, error) {
+			var err error
+			decide, err = s.turns.Store(ctx, tx, turn, *fin.Result)
+			if err != nil {
+				return "", err
+			}
+			outcome := string(gen.OutcomeDone)
+			if decide {
+				outcome = string(gen.OutcomeDecide)
+			}
+			after, err = q.GetOrchestratorTurn(ctx, turn.ID)
+			if err != nil {
+				return "", fmt.Errorf("read turn: %w", err)
+			}
+			if after.State == string(gen.TurnFailed) {
+				outcome = string(gen.OutcomeBlocked)
+			}
+			return outcome, nil
+		},
+		succeeded: func() error {
+			switch {
+			case decide:
+				if err := tx.endTurnSession(ctx, turn.ID); err != nil {
+					return err
+				}
+				// The same input goes to the strong model at once, with its own repeat.
+				return s.requeueOrchestratorTurn(ctx, tx, turn, string(gen.StageDecide), "", turn.Attempts, 0)
+			case after.State == string(gen.TurnFailed):
+				return s.failOrchestratorTurn(ctx, tx, turn, "Blocked: "+deref(after.Comment))
+			}
+			if err := tx.endTurnSession(ctx, turn.ID); err != nil {
 				return err
 			}
-			tx.Publish(events.Event{Kind: events.KindScheduler})
-			// A usage limit counts no failure: the turn starts again after the pause.
-			return s.requeueOrchestratorTurn(ctx, tx, turn, turn.Stage, f.detail, 1, 0)
-		}
-		return again(f.detail)
-	}
-
-	decide, err := s.turns.Store(ctx, tx, turn, *fin.Result)
-	var invalid *InvalidResult
-	if errors.As(err, &invalid) {
-		if err := end("failed", nil, &failure{kind: "invalid_result", detail: invalid.Detail}); err != nil {
-			return err
-		}
-		s.countOrchestratorTokens(ctx, tx, runID)
-		return again(invalid.Detail)
-	}
-	if err != nil {
-		return err
-	}
-	outcome := string(gen.OutcomeDone)
-	if decide {
-		outcome = string(gen.OutcomeDecide)
-	}
-	after, err := q.GetOrchestratorTurn(ctx, turn.ID)
-	if err != nil {
-		return fmt.Errorf("read turn: %w", err)
-	}
-	if after.State == string(gen.TurnFailed) {
-		outcome = string(gen.OutcomeBlocked)
-	}
-	if err := end("succeeded", &outcome, nil); err != nil {
-		return err
-	}
-	s.countOrchestratorTokens(ctx, tx, runID)
-	switch {
-	case decide:
-		if err := tx.endTurnSession(ctx, turn.ID); err != nil {
-			return err
-		}
-		// The same input goes to the strong model at once, with its own repeat.
-		return s.requeueOrchestratorTurn(ctx, tx, turn, string(gen.StageDecide), "", turn.Attempts, 0)
-	case after.State == string(gen.TurnFailed):
-		return s.failOrchestratorTurn(ctx, tx, turn, "Blocked: "+deref(after.Comment))
-	}
-	if err := tx.endTurnSession(ctx, turn.ID); err != nil {
-		return err
-	}
-	tx.publishTurn(turn.ID)
-	tx.After(func(context.Context) { s.Wake() })
-	return tx.TurnEnded(ctx, true)
+			tx.publishTurn(turn.ID)
+			tx.After(func(context.Context) { s.Wake() })
+			return tx.TurnEnded(ctx, true)
+		},
+	})
 }
 
 func (s *Service) countOrchestratorTokens(ctx context.Context, tx *Tx, runID uuid.UUID) {

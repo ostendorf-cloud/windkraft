@@ -403,172 +403,225 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 		if run.TaskID == nil {
 			return nil // A session of none of these: nothing to move.
 		}
-		taskID := *run.TaskID
-		row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
-		if err != nil {
+
+		return r.taskFinished(ctx, tx, run, fin, forced)
+	})
+}
+
+// runCompletion keeps the owner's transitions inside the locked run transaction.
+type runCompletion struct {
+	live, stale bool
+	obsolete    string
+	stopped     func() error
+	lost        func(string) error
+	signedOut   func() error
+	failed      func(*failure) error
+	result      func() (string, error)
+	succeeded   func() error
+}
+
+func (tx *Tx) finishReport(ctx context.Context, run sqlcgen.GetRunForUpdateRow, fin RunFinished, state string, outcome *string, f *failure) error {
+	p := sqlcgen.EndRunParams{ID: run.ID, State: state, Outcome: outcome, ExitCode: toInt32(fin.ExitCode)}
+	if run.TaskID != nil && run.OpinionJobID == nil && run.OrchestratorTurnID == nil {
+		p.MovedTipPushed = fin.MovedTipPushed != nil && *fin.MovedTipPushed
+		if state != "lost" {
+			p.DiffIdentity = diffIdentity(fin)
+		}
+	}
+	if f != nil {
+		p.FailureDetail = &f.detail
+		if state == "failed" {
+			p.Failure = &f.kind // The schema allows a failure only on a failed run.
+		}
+	}
+	if err := tx.endRun(ctx, p); err != nil {
+		return err
+	}
+	if run.OrchestratorTurnID != nil && state != "stopped" {
+		tx.s.countOrchestratorTokens(ctx, tx, run.ID)
+	}
+	return nil
+}
+
+func (r *ReportsHandler) completeRun(ctx context.Context, tx *Tx, run sqlcgen.GetRunForUpdateRow, fin RunFinished, forced *failure, c runCompletion) error {
+	if fin.Stopped && (!c.stale || !c.live) {
+		if err := tx.finishReport(ctx, run, fin, "stopped", nil, nil); err != nil || !c.live {
 			return err
 		}
-		current := snap.State == StateActive && snap.CurrentRunID != nil && *snap.CurrentRunID == runID
-		tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
-		exit := toInt32(fin.ExitCode)
-		identity := diffIdentity(fin)
-		movedTipPushed := fin.MovedTipPushed != nil && *fin.MovedTipPushed
-
-		end := func(state string, outcome *string, f *failure) error {
-			p := sqlcgen.EndRunParams{ID: runID, State: state, Outcome: outcome, ExitCode: exit, DiffIdentity: identity, MovedTipPushed: movedTipPushed}
-			if f != nil {
-				p.FailureDetail = &f.detail
-				if state == "failed" {
-					p.Failure = &f.kind // The schema allows a failure only on a failed run.
-				}
-			}
-			return tx.endRun(ctx, p)
+		return c.stopped()
+	}
+	if !c.live {
+		return tx.finishReport(ctx, run, fin, "stopped", nil, &failure{detail: c.obsolete})
+	}
+	// A current task whose runner lost the lease would otherwise stay running forever.
+	if c.stale || (forced == nil && interrupted(fin)) {
+		detail := interruptionDetail(fin)
+		if err := tx.finishReport(ctx, run, fin, "lost", nil, &failure{detail: detail}); err != nil {
+			return err
 		}
-		// Only a verified tip or the exact attempt that failed settles a pending push.
-		if pending := row.PushConfirmedCommit; pending != nil {
-			live := current && fin.Lease == row.Lease
-			verified := live && fin.VerifiedPush == *pending
-			failed := live && row.PushConfirmedRun != nil && *row.PushConfirmedRun == runID && slices.Contains(fin.FailedPushes, *pending)
-			if !verified && !failed {
-				fin.Pushed = new(false)
+		return c.lost(detail)
+	}
+	if fin.SignedOut && c.signedOut != nil {
+		return c.signedOut()
+	}
+	f := forced
+	if f == nil {
+		f = classify(fin)
+	}
+	if f == nil {
+		outcome, err := c.result()
+		if err == nil {
+			if err := tx.finishReport(ctx, run, fin, "succeeded", &outcome, nil); err != nil {
+				return err
+			}
+			return c.succeeded()
+		}
+		var invalid *errInvalidResult
+		var turn *InvalidResult
+		switch {
+		case errors.As(err, &invalid):
+			f = &failure{kind: "invalid_result", detail: invalid.detail}
+		case errors.As(err, &turn):
+			f = &failure{kind: "invalid_result", detail: turn.Detail}
+		default:
+			return err
+		}
+	}
+	if err := tx.finishReport(ctx, run, fin, "failed", nil, f); err != nil {
+		return err
+	}
+	if f.usageLimit {
+		if err := r.pause(ctx, tx.Queries(), run, fin.UsageLimitUntil); err != nil {
+			return err
+		}
+		tx.Publish(events.Event{Kind: events.KindScheduler})
+	}
+	return c.failed(f)
+}
+
+func (r *ReportsHandler) taskFinished(ctx context.Context, tx *Tx, run sqlcgen.GetRunForUpdateRow, fin RunFinished, forced *failure) error {
+	s, q, runID := r.s, tx.Queries(), run.ID
+	taskID := *run.TaskID
+	row, snap, steps, err := tx.Snapshot(ctx, taskID, true)
+	if err != nil {
+		return err
+	}
+	current := snap.State == StateActive && snap.CurrentRunID != nil && *snap.CurrentRunID == runID
+	tx.Publish(events.Event{Kind: events.KindRun, ID: runID, TaskID: &taskID, ProjectID: &row.ProjectID})
+	identity := diffIdentity(fin)
+	// Only a verified tip or the exact attempt that failed settles a pending push.
+	if pending := row.PushConfirmedCommit; pending != nil {
+		live := current && fin.Lease == row.Lease
+		verified := live && fin.VerifiedPush == *pending
+		failed := live && row.PushConfirmedRun != nil && *row.PushConfirmedRun == runID && slices.Contains(fin.FailedPushes, *pending)
+		if !verified && !failed {
+			fin.Pushed = new(false)
+			fin.PushedCommit = nil
+		} else {
+			fin.Pushed = new(verified || (failed && wire.ValidCommit(fin.VerifiedPush)))
+			if !*fin.Pushed || deref(fin.PushedCommit) != fin.VerifiedPush {
 				fin.PushedCommit = nil
-			} else {
-				fin.Pushed = new(verified || (failed && wire.ValidCommit(fin.VerifiedPush)))
-				if !*fin.Pushed || deref(fin.PushedCommit) != fin.VerifiedPush {
-					fin.PushedCommit = nil
-				}
-				if err := q.ClearTaskPushConfirmed(ctx, sqlcgen.ClearTaskPushConfirmedParams{ID: row.ID, RunID: row.PushConfirmedRun, CommitID: pending}); err != nil {
-					return fmt.Errorf("clear the confirmed push: %w", err)
-				}
-				row.PushConfirmedRun, row.PushConfirmedCommit = nil, nil
 			}
-		}
-		// The runner says whether the branch is on the remote. A run that pushed it
-		// makes the name final, also when it was stopped or its result does not count.
-		pushed := row.BranchPushed || (fin.Pushed != nil && *fin.Pushed)
-		if pushed && !row.BranchPushed {
-			if err := q.MarkTaskBranchPushed(ctx, row.ID); err != nil {
-				return fmt.Errorf("mark the branch as pushed: %w", err)
+			if err := q.ClearTaskPushConfirmed(ctx, sqlcgen.ClearTaskPushConfirmedParams{ID: row.ID, RunID: row.PushConfirmedRun, CommitID: pending}); err != nil {
+				return fmt.Errorf("clear the confirmed push: %w", err)
 			}
+			row.PushConfirmedRun, row.PushConfirmedCommit = nil, nil
 		}
+	}
+	// The runner says whether the branch is on the remote. A run that pushed it
+	// makes the name final, also when it was stopped or its result does not count.
+	pushed := row.BranchPushed || (fin.Pushed != nil && *fin.Pushed)
+	if pushed && !row.BranchPushed {
+		if err := q.MarkTaskBranchPushed(ctx, row.ID); err != nil {
+			return fmt.Errorf("mark the branch as pushed: %w", err)
+		}
+	}
 
-		// A report with an old lease: its result does not count.
-		stale := fin.Lease < row.Lease
-		if stale {
-			s.logger.InfoContext(ctx, "dropped the result of a finished frame with an old lease", "run_id", runID, "task_id", run.TaskID, "lease", fin.Lease, "task_lease", row.Lease)
+	// A report with an old lease: its result does not count.
+	stale := fin.Lease < row.Lease
+	if stale {
+		s.logger.InfoContext(ctx, "dropped the result of a finished frame with an old lease", "run_id", runID, "task_id", run.TaskID, "lease", fin.Lease, "task_lease", row.Lease)
+	}
+	// The commit is a fact about the remote: a stopped or failed run counts too.
+	// The query drops a report with an old lease.
+	if c := fin.PushedCommit; c != nil {
+		if !commitID.MatchString(*c) {
+			s.logger.WarnContext(ctx, "dropped a pushed commit that is not a commit ID", "run_id", runID, "task_id", row.ID)
+		} else if err := q.SetTaskPushedCommit(ctx, sqlcgen.SetTaskPushedCommitParams{ID: row.ID, Lease: fin.Lease, Commit: *c}); err != nil {
+			return fmt.Errorf("store the pushed commit: %w", err)
 		}
-		// The commit is a fact about the remote: a stopped or failed run counts too.
-		// The query drops a report with an old lease.
-		if c := fin.PushedCommit; c != nil {
-			if !commitID.MatchString(*c) {
-				s.logger.WarnContext(ctx, "dropped a pushed commit that is not a commit ID", "run_id", runID, "task_id", row.ID)
-			} else if err := q.SetTaskPushedCommit(ctx, sqlcgen.SetTaskPushedCommitParams{ID: row.ID, Lease: fin.Lease, Commit: *c}); err != nil {
-				return fmt.Errorf("store the pushed commit: %w", err)
-			}
-		}
-		if stale && !current {
-			// The run was replaced, on this or another runner. It ends and the task
-			// stays as it is.
-			if fin.Stopped {
-				return end("stopped", nil, nil) // Stopped on purpose, for example by a deferral.
-			}
-			return end("stopped", nil, &failure{kind: "runner_error", detail: "The task moved on while the run was alive."})
-		}
-		if current && fin.Lease == row.Lease && !fin.Stopped && run.RunStopTokens != nil && *run.RunStopTokens > 0 && run.UsageRequests != nil {
-			used := usage.StoredWeight(run.UsageInputTokens, run.UsageCacheCreationTokens, run.UsageCacheReadTokens, run.UsageOutputTokens)
-			if used >= *run.RunStopTokens {
-				detail := fmt.Sprintf("Step %s used %d weighted tokens against a run limit of %d.", run.StepKey, used, *run.RunStopTokens)
-				if fin.StoppedByTokenLimit && run.AgentType == "claude" && forced == nil && !fin.TimedOut && !fin.Interrupted && !fin.UsageLimit {
-					if err := q.RecordTokenStop(ctx, runID); err != nil {
-						return fmt.Errorf("record token stop: %w", err)
-					}
-					var delivery *failure
-					if fin.Error != nil && *fin.Error != "" {
-						delivery = &failure{kind: "runner_error", detail: bound(*fin.Error)}
-						detail += " " + delivery.detail
-					}
-					if err := end("stopped", nil, delivery); err != nil {
-						return err
-					}
-					if fin.Pushed != nil && *fin.Pushed {
-						detail += " The branch was pushed."
-					} else {
-						detail += " No push was confirmed."
-					}
-					detail += " Check the work and adjust the limits before retrying."
-					return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunStopped, Reason: ReasonLimitReached, Detail: detail, RunID: &runID})
+	}
+	if current && fin.Lease == row.Lease && !fin.Stopped && run.RunStopTokens != nil && *run.RunStopTokens > 0 && run.UsageRequests != nil {
+		used := usage.StoredWeight(run.UsageInputTokens, run.UsageCacheCreationTokens, run.UsageCacheReadTokens, run.UsageOutputTokens)
+		if used >= *run.RunStopTokens {
+			detail := fmt.Sprintf("Step %s used %d weighted tokens against a run limit of %d.", run.StepKey, used, *run.RunStopTokens)
+			if fin.StoppedByTokenLimit && run.AgentType == "claude" && forced == nil && !fin.TimedOut && !fin.Interrupted && !fin.UsageLimit {
+				if err := q.RecordTokenStop(ctx, runID); err != nil {
+					return fmt.Errorf("record token stop: %w", err)
 				}
-				if err := tx.SystemComment(ctx, row.ID, row.ProjectID, "run_token_limit", detail+" Usage was checked at completion."); err != nil {
+				var delivery *failure
+				if fin.Error != nil && *fin.Error != "" {
+					delivery = &failure{kind: "runner_error", detail: bound(*fin.Error)}
+					detail += " " + delivery.detail
+				}
+				if err := tx.finishReport(ctx, run, fin, "stopped", nil, delivery); err != nil {
 					return err
 				}
+				if fin.Pushed != nil && *fin.Pushed {
+					detail += " The branch was pushed."
+				} else {
+					detail += " No push was confirmed."
+				}
+				detail += " Check the work and adjust the limits before retrying."
+				return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunStopped, Reason: ReasonLimitReached, Detail: detail, RunID: &runID})
 			}
-		}
-		if fin.Stopped && !stale {
-			if err := end("stopped", nil, nil); err != nil {
+			if err := tx.SystemComment(ctx, row.ID, row.ProjectID, "run_token_limit", detail+" Usage was checked at completion."); err != nil {
 				return err
 			}
-			if !current {
-				return nil // Deferred or canceled: the task moved already.
-			}
+		}
+	}
+	step, ok := stepByKey(steps, deref(snap.StepKey))
+	if current && (!fin.Stopped || stale) && !ok {
+		// The step is gone: the run ends and the repair moves the task.
+		if err := tx.finishReport(ctx, run, fin, "stopped", nil, &failure{kind: "runner_error", detail: "The step does not exist any more."}); err != nil {
+			return err
+		}
+		return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdWorkflowChanged})
+	}
+	var result gen.AgentResult
+	var original *sqlcgen.Task
+	var enabled, assisted bool
+	c := runCompletion{
+		live: current, stale: stale, obsolete: "The task moved on while the run was alive.",
+		stopped: func() error {
 			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunStopped, RunID: &runID})
-		}
-		if !current {
-			return end("stopped", nil, &failure{kind: "runner_error", detail: "The task moved on while the run was alive."})
-		}
-
-		step, ok := stepByKey(steps, deref(snap.StepKey))
-		if !ok {
-			// The step is gone: the run ends and the repair moves the task.
-			if err := end("stopped", nil, &failure{kind: "runner_error", detail: "The step does not exist any more."}); err != nil {
-				return err
-			}
-			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdWorkflowChanged})
-		}
-
-		// A stale report of the run that is still the current one, for example of a
-		// runner that lost the lease with its data, counts as an interruption:
-		// else the task would stay running for ever.
-		if stale || (forced == nil && interrupted(fin)) {
-			detail := interruptionDetail(fin)
-			if err := tx.endRun(ctx, sqlcgen.EndRunParams{ID: runID, State: "lost", ExitCode: exit, FailureDetail: &detail, MovedTipPushed: movedTipPushed}); err != nil {
-				return err
-			}
+		},
+		lost: func(detail string) error {
 			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, Detail: detail, Interrupted: true})
-		}
-
-		if fin.SignedOut && fin.Lease == row.Lease {
+		},
+		failed: func(f *failure) error {
+			cmd := Command{Kind: CmdRunFailed, RunID: &runID, Detail: f.detail, UsageLimit: f.usageLimit}
+			return r.move(ctx, tx, row, snap, steps, cmd)
+		},
+	}
+	if fin.Lease == row.Lease {
+		c.signedOut = func() error {
 			if err := r.signOut(ctx, tx, run); err != nil {
 				return err
 			}
-			if err := end("failed", nil, &failure{kind: "runner_error", detail: "Codex is signed out."}); err != nil {
+			if err := tx.finishReport(ctx, run, fin, "failed", nil, &failure{kind: "runner_error", detail: "Codex is signed out."}); err != nil {
 				return err
 			}
 			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, SignedOut: true})
 		}
-		f := classify(fin)
-		if forced != nil {
-			f = forced
-		}
-		if f != nil {
-			if err := end("failed", nil, f); err != nil {
-				return err
-			}
-			cmd := Command{Kind: CmdRunFailed, RunID: &runID, Detail: f.detail, UsageLimit: f.usageLimit}
-			if f.usageLimit {
-				if err := r.pause(ctx, q, run, fin.UsageLimitUntil); err != nil {
-					return err
-				}
-				tx.Publish(events.Event{Kind: events.KindScheduler})
-			}
-			return r.move(ctx, tx, row, snap, steps, cmd)
-		}
-
-		result, perr := ParseResult(*fin.Result)
-		enabled := false
+	}
+	c.result = func() (string, error) {
+		var perr error
+		result, perr = ParseResult(*fin.Result)
 		if row.WorkflowRevisionID != nil {
 			v, err := workflow.ByRevision(ctx, q, *row.WorkflowRevisionID)
 			if err != nil {
-				return err
+				return "", err
 			}
 			enabled = publicationStep(steps, v.Builtin != nil)
 		}
@@ -576,11 +629,10 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 			perr = checkPublicationURL(snap, steps, step, deref(identity))
 		}
 		internalOutcome := run.AgentType == wire.Publication && step.Key == "open_pr" && enabled && slices.Contains([]string{"verified_empty", "agent_required", "rebased"}, result.Outcome) && result.PullRequestUrl == nil
-		assisted := false
 		if perr == nil && step.Key == "open_pr" && enabled && run.AgentType != wire.Publication {
 			p, err := evidence(ctx, q, row.ID)
 			if err != nil {
-				return err
+				return "", err
 			}
 			if p.Missing != "" {
 				if !p.Fallback || p.Assisted[p.Missing] || !p.Secure || !p.Reviewed || result.PullRequestUrl != nil || result.Branch != nil || !slices.Contains([]string{"prepared", "needs_work", "blocked"}, result.Outcome) {
@@ -603,24 +655,13 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 		if perr == nil {
 			perr = checkBranchMoved(ctx, q, row.ID, steps, step, result, fin.BranchMoved)
 		}
-		var original *sqlcgen.Task
+
 		if perr == nil && closesAsDuplicate(step, result.Outcome) {
 			original, perr = originalOfDuplicate(ctx, q, row, result)
 		}
-		var invalid *errInvalidResult
-		if errors.As(perr, &invalid) {
-			f := &failure{kind: "invalid_result", detail: invalid.detail}
-			if err := end("failed", nil, f); err != nil {
-				return err
-			}
-			return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdRunFailed, RunID: &runID, Detail: f.detail})
-		}
-		if perr != nil {
-			return perr
-		}
-		if err := end("succeeded", &result.Outcome, nil); err != nil {
-			return err
-		}
+		return result.Outcome, perr
+	}
+	c.succeeded = func() error {
 		// A frame without the field comes from a runner that pushed after every
 		// valid result, so it counts as pushed.
 		if fin.Pushed == nil && !pushed {
@@ -661,7 +702,8 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 			}
 		}
 		return r.applyResult(ctx, tx, row, snap, steps, step, runID, pushed, seen, result, original)
-	})
+	}
+	return r.completeRun(ctx, tx, run, fin, forced, c)
 }
 
 // checkBranchMoved refuses the outcome of an agent step that another agent or
