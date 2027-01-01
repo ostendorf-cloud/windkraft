@@ -34,6 +34,7 @@ async function run(action: () => Promise<unknown>, done: string) {
 // Commit each field independently so a rejected edit cannot hold up the other limit.
 function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
   const draft = ref('')
+  const badInput = ref(false)
   const fieldError = ref<string>()
   const failure = ref<string>()
   const touched = ref(false)
@@ -45,7 +46,7 @@ function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
     { immediate: true },
   )
   const write = useSettingWrite(touched, () => {
-    if (!touched.value) return
+    if (!touched.value || badInput.value) return
     fieldError.value = undefined
     const amount = Number(draft.value)
     const blank = draft.value.trim() === ''
@@ -78,7 +79,15 @@ function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
       }
     }
   })
-  return reactive({ draft, fieldError, failure, ...write })
+  function input(input: HTMLInputElement) {
+    write.edit()
+    draft.value = input.value
+    if (key !== 'daily_limit_usd') return
+    badInput.value = input.validity.badInput
+    if (badInput.value) fieldError.value = 'errors.field.invalid_format'
+    else if (fieldError.value === 'errors.field.invalid_format') fieldError.value = undefined
+  }
+  return reactive({ draft, fieldError, failure, ...write, input, badInput })
 }
 const limits = [
   { key: 'limit', min: 0, max: 1000000, field: useLimit('daily_limit_usd') },
@@ -109,10 +118,11 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
           class="flex flex-col items-start gap-3"
           @submit.prevent="field.commit()"
           @change="field.commitField"
+          @focusout="key === 'limit' && field.leave()"
           @keydown.enter="field.commitField"
         >
           <TextField
-            v-model="field.draft"
+            :model-value="field.draft"
             setting
             type="number"
             :min="min"
@@ -126,13 +136,17 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
                 : t('orchestrator.settings.noReactionHint')
             "
             :error="field.fieldError"
-            @update:model-value="field.edit()"
+            @number-input="field.input"
           />
           <template v-if="field.failure">
             <p role="alert" class="text-sm text-destructive">{{ field.failure }}</p>
-            <UiButton type="button" :disabled="busy" @mousedown.prevent @click="field.retry()">{{
-              t('states.error.retry')
-            }}</UiButton>
+            <UiButton
+              type="button"
+              :disabled="busy || field.badInput"
+              @mousedown.prevent
+              @click="field.retry()"
+              >{{ t('states.error.retry') }}</UiButton
+            >
           </template>
         </form>
 

@@ -31,6 +31,19 @@ const props = withDefaults(
   },
 )
 
+// An incomplete exponent and an empty input have the same model value.
+const emit = defineEmits<{ numberInput: [input: HTMLInputElement] }>()
+function onInput(event: Event) {
+  if (props.type === 'number' && event.target instanceof HTMLInputElement) emit('numberInput', event.target)
+}
+// On change, v-model writes the parsed value back. That would empty an unreadable number under its error
+// and leave nothing to clear. The capture listener runs before the one of v-model.
+function onChange(event: Event) {
+  if (props.error !== 'errors.field.invalid_format') return
+  if (event.target instanceof HTMLInputElement && event.target.validity.badInput)
+    event.stopImmediatePropagation()
+}
+
 const model = defineModel<string>({ required: true })
 const { t } = useI18n()
 const id = useId()
@@ -59,6 +72,8 @@ const describedBy = computed(
       :aria-required="required ? 'true' : undefined"
       :aria-invalid="!!error"
       :aria-describedby="describedBy"
+      @input="onInput"
+      @change.capture="onChange"
       @update:model-value="model = String($event ?? '')"
     />
     <UiFieldDescription v-if="hint" :id="`${id}-hint`">{{ hint }}</UiFieldDescription>

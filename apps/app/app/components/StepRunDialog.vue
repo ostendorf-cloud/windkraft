@@ -16,6 +16,7 @@ const accounts = computed(() => providers.data.value?.items ?? [])
 
 const step = computed(() => props.workflow.steps.find((item) => item.key === props.stepKey))
 const values = ref<StepRunValues>(stepRunValues(step.value?.agent))
+const invalidTokens = ref(false)
 const controls = ref(tokenFields(step.value?.agent))
 const timeout = ref(String(step.value?.agent?.timeout_seconds ?? ''))
 const errors = ref<FormErrors>({})
@@ -24,12 +25,18 @@ const busy = ref(false)
 
 watch(open, (isOpen) => {
   if (!isOpen) return
+  invalidTokens.value = false
   values.value = stepRunValues(step.value?.agent)
   controls.value = tokenFields(step.value?.agent)
   timeout.value = String(step.value?.agent?.timeout_seconds ?? '')
   errors.value = {}
   failure.value = null
 })
+
+function editTokens(fields: TokenFields, invalid: boolean) {
+  controls.value = fields
+  invalidTokens.value = invalid
+}
 
 /** The agent with what the form holds. A run choice the person did not touch stays as it is stored. */
 function changed(agent: Schemas['AgentStep']): Schemas['AgentStep'] {
@@ -48,7 +55,7 @@ async function submit() {
   else if (limit !== '' && (Number(limit) < 60 || Number(limit) > 86400)) {
     errors.value.timeout_seconds = 'errors.field.out_of_range'
   }
-  if (Object.keys(errors.value).length > 0) {
+  if (invalidTokens.value || Object.keys(errors.value).length > 0) {
     dialog.value?.focusInvalid()
     return
   }
@@ -88,7 +95,7 @@ async function submit() {
     :failure="failure"
     @submit="submit"
   >
-    <TokenFieldsForm v-model="controls" :step-key="stepKey" />
+    <TokenFieldsForm :fields="controls" :step-key="stepKey" @edit="editTokens" />
     <StepRunFields v-model="values" :errors="errors" />
     <TextField
       v-model="timeout"
