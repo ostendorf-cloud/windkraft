@@ -118,7 +118,7 @@ func limitOrder(l []gen.ProviderLimit) {
 }
 
 func assignment(r sqlcgen.ListAccountRunnersRow, checking bool) gen.ProviderAccountRunner {
-	state, cmd := provider.SignIn(r.Version, r.AgentTypes, r.AgentType, r.Login, checking, r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt)
+	state, cmd := provider.SignIn(r.LastSeenAt != nil, r.AgentTypes, r.AgentType, r.Login, checking, r.SignInState, r.SignInKind, r.SignInEndsAt, r.SignInReason, r.SignInCheckedAt)
 	return gen.ProviderAccountRunner{RunnerId: r.RunnerID, RunnerName: r.RunnerName, AgentType: gen.AgentType(r.AgentType), Slots: int(r.Slots), SignIn: state, SignInCommand: cmd}
 }
 

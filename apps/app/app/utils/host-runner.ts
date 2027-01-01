@@ -110,7 +110,7 @@ export function programMissing(
   if (status.reason === 'program_missing') return true
   return (
     !!runner?.agent_types &&
-    (runner.version != null || runner.agent_types.length > 0) &&
+    (runner.last_seen_at != null || runner.agent_types.length > 0) &&
     !runner.agent_types.includes(agent)
   )
 }

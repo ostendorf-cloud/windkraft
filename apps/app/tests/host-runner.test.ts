@@ -208,9 +208,11 @@ describe('budgets', () => {
 
 it('distinguishes registration, an empty report and recovery even while offline', () => {
   const status = capacity({}, { state: 'signed_in' }).sign_in
-  const registered = runner({ connected: false, version: null, agent_types: [] })
+  const registered = runner({ connected: false, version: null, last_seen_at: null, agent_types: [] })
   expect(programMissing(registered, 'codex', status)).toBe(false)
-  const reported = { ...registered, version: '1' }
+  const refused = { ...registered, version: '1' }
+  expect(programMissing(refused, 'codex', status)).toBe(false)
+  const reported = { ...refused, last_seen_at: '2026-12-22T00:00:00Z' }
   expect(programMissing(reported, 'codex', status)).toBe(true)
   expect(programMissing({ ...reported, agent_types: ['codex'] }, 'codex', status)).toBe(false)
   expect(programMissing(undefined, 'codex', { ...status, reason: 'program_missing' })).toBe(true)

@@ -67,7 +67,7 @@ RETURNING "window";
 
 -- name: ListAccountRunners :many
 -- The runners an account is on, with the sign-in state the runner reported.
-SELECT c.account::text AS account, c.login, c.runner_id, r.name AS runner_name, r.version, r.agent_types, c.agent_type, c.slots,
+SELECT c.account::text AS account, c.login, c.runner_id, r.name AS runner_name, r.last_seen_at, r.agent_types, c.agent_type, c.slots,
        c.sign_in_state, c.sign_in_kind, c.sign_in_ends_at, c.sign_in_reason, c.sign_in_checked_at
 FROM runner_capacities c
 JOIN runners r ON r.id = c.runner_id

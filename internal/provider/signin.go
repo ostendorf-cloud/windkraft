@@ -10,8 +10,8 @@ import (
 )
 
 // SignIn hides stale login details only after the runner has reported its programs.
-func SignIn(version *string, programs []string, agentType, login string, checking bool, state string, kind *string, endsAt *time.Time, reason *string, checkedAt *time.Time) (gen.RunnerSignIn, *string) {
-	if version != nil && !slices.Contains(programs, agentType) {
+func SignIn(reported bool, programs []string, agentType, login string, checking bool, state string, kind *string, endsAt *time.Time, reason *string, checkedAt *time.Time) (gen.RunnerSignIn, *string) {
+	if reported && !slices.Contains(programs, agentType) {
 		return gen.RunnerSignIn{State: gen.RunnerSignInStateUnknown, Reason: new(string(gen.ProgramMissing))}, nil
 	}
 	out := gen.RunnerSignIn{State: gen.RunnerSignInState(state), EndsAt: endsAt, Reason: reason, CheckedAt: checkedAt}
