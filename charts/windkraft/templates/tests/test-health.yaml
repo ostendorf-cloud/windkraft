@@ -11,9 +11,9 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
-  annotations:
-    "helm.sh/hook": test
-    "helm.sh/hook-delete-policy": before-hook-creation
+  {{- with include "windkraft.annotations" (dict "root" . "owned" (dict "helm.sh/hook" "test" "helm.sh/hook-delete-policy" "before-hook-creation")) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   # A Service takes a moment to route to a new pod, so a failed check runs again. A real failure ends at the timeout of `helm test`.
   restartPolicy: OnFailure

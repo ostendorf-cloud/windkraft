@@ -7,8 +7,9 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
-  annotations:
-    "helm.sh/resource-policy": keep
+  {{- with include "windkraft.annotations" (dict "root" . "owned" (dict "helm.sh/resource-policy" "keep")) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   accessModes:
     - {{ .Values.api.persistenceAccessMode }}

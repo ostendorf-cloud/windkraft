@@ -1,17 +1,2 @@
 {{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
-{{- $ctx := dict "root" . "component" "app" }}
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ include "windkraft.componentName" $ctx }}
-  labels:
-    {{- include "windkraft.labels" $ctx | nindent 4 }}
-spec:
-  type: {{ .Values.serviceType }}
-  selector:
-    {{- include "windkraft.selectorLabels" $ctx | nindent 4 }}
-  ports:
-    - name: http
-      port: 3000
-      targetPort: http
-      protocol: TCP
+{{ include "windkraft.site.service" (dict "root" . "component" "app" "values" .Values.app) }}

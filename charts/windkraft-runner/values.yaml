@@ -7,6 +7,11 @@ fullnameOverride: ""
 # -- Names of existing image pull Secrets, for example `[{name: registry-pull}]`.
 imagePullSecrets: []
 
+# -- String labels for every resource and pod template. Scoped labels override these, and chart labels take precedence.
+additionalLabels: {}
+# -- String annotations for every resource and pod template. Resource and chart annotations take precedence.
+additionalAnnotations: {}
+
 # -- Repository of the runner image.
 imageRepository: "ghcr.io/ostendorf-cloud/windkraft-runner"
 # -- Tag of the runner image. Empty means the `appVersion` of the chart.

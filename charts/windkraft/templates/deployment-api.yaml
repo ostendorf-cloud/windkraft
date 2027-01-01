@@ -7,6 +7,9 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   # One replica: the server keeps runner connections, the event bus and the rate limiter in memory.
   replicas: 1
@@ -17,15 +20,11 @@ spec:
       {{- include "windkraft.selectorLabels" $ctx | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.api.podAnnotations }}
-      annotations:
-        {{- toYaml . | nindent 8 }}
+      {{- with include "windkraft.annotations" (dict "root" . "extra" .Values.api.podAnnotations) }}
+      {{- . | nindent 6 }}
       {{- end }}
       labels:
-        {{- include "windkraft.labels" $ctx | nindent 8 }}
-        {{- with .Values.api.podLabels }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
+        {{- include "windkraft.labels" (dict "root" . "component" $ctx.component "extra" .Values.api.podLabels) | nindent 8 }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:

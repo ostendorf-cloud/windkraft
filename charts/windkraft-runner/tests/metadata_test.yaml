@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: Elastic-2.0
+suite: shared metadata
+templates:
+  - templates/serviceaccount.yaml
+  - templates/configmap.yaml
+  - templates/pvc.yaml
+  - templates/deployment.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+tests:
+  - it: omits empty annotations
+    template: templates/deployment.yaml
+    asserts:
+      - notExists: { path: metadata.annotations }
+      - notExists: { path: spec.template.metadata.annotations }
+  - it: applies shared values before pod values and protects the selector
+    template: templates/deployment.yaml
+    set:
+      additionalLabels: { team: "ops", zone: "west", app.kubernetes.io/name: "other" }
+      additionalAnnotations: { owner: "ops", note: "shared" }
+      podLabels: { zone: "", local: "pod", app.kubernetes.io/name: "other" }
+      podAnnotations: { note: "" }
+    asserts:
+      - equal: { path: metadata.labels.team, value: ops }
+      - equal: { path: metadata.labels.zone, value: west }
+      - notExists: { path: metadata.labels.local }
+      - equal: { path: metadata.annotations.note, value: shared }
+      - equal: { path: spec.template.metadata.labels.team, value: ops }
+      - equal: { path: spec.template.metadata.labels.zone, value: "" }
+      - equal: { path: spec.template.metadata.labels.local, value: pod }
+      - equal: { path: spec.template.metadata.annotations.note, value: "" }
+      - equal: { path: spec.template.metadata.annotations.owner, value: ops }
+      - equal: { path: 'spec.template.metadata.labels["app.kubernetes.io/name"]', value: windkraft-runner }
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: windkraft-runner
+            app.kubernetes.io/instance: wk
+            app.kubernetes.io/component: runner
+  - it: rejects numbers in additionalLabels
+    template: templates/deployment.yaml
+    set:
+      additionalLabels: { team: 123 }
+    asserts:
+      - failedTemplate: { errorPattern: "additionalLabels.*team" }
+  - it: rejects numbers in additionalAnnotations
+    template: templates/deployment.yaml
+    set:
+      additionalAnnotations: { team: 123 }
+    asserts:
+      - failedTemplate: { errorPattern: "additionalAnnotations.*team" }
+  - it: keeps the volume and limits account overrides to the account
+    set:
+      claudeEnabled: false
+      additionalLabels: { team: "ops" }
+      additionalAnnotations: { note: "shared", helm.sh/resource-policy: "delete" }
+      serviceAccountAnnotations: { note: "" }
+    asserts:
+      - equal: { path: metadata.annotations.note, value: "" }
+        template: templates/serviceaccount.yaml
+      - equal: { path: metadata.annotations.note, value: shared }
+        template: templates/configmap.yaml
+      - equal: { path: metadata.labels.team, value: ops }
+        template: templates/configmap.yaml
+      - equal: { path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep }
+        template: templates/pvc.yaml

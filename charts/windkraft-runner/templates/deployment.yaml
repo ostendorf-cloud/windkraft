@@ -4,7 +4,10 @@ kind: Deployment
 metadata:
   name: {{ include "windkraft-runner.fullname" . }}
   labels:
-    {{- include "windkraft-runner.labels" . | nindent 4 }}
+    {{- include "windkraft-runner.labels" (dict "root" .) | nindent 4 }}
+  {{- with include "windkraft-runner.annotations" (dict "root" .) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   # One replica and Recreate: a second pod with the same token would push the first one off the server.
   replicas: 1
@@ -15,15 +18,11 @@ spec:
       {{- include "windkraft-runner.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
-      annotations:
-        {{- toYaml . | nindent 8 }}
+      {{- with include "windkraft-runner.annotations" (dict "root" . "extra" .Values.podAnnotations) }}
+      {{- . | nindent 6 }}
       {{- end }}
       labels:
-        {{- include "windkraft-runner.labels" . | nindent 8 }}
-        {{- with .Values.podLabels }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
+        {{- include "windkraft-runner.labels" (dict "root" . "extra" .Values.podLabels) | nindent 8 }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:

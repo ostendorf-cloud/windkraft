@@ -119,11 +119,16 @@ tasks:
         -schema-location "charts/schemas/crds/{{`{{.Group}}`}}/{{`{{.ResourceKind}}`}}_{{`{{.ResourceAPIVersion}}`}}.json"
     cmds:
       - for: [minimal-values.yaml, all-values.yaml, one-host-values.yaml]
-        cmd: helm template windkraft charts/windkraft --values charts/windkraft/ci/{{.ITEM}} | {{.KUBECONFORM}} -
-      - cmd: helm template windkraft charts/windkraft --values charts/windkraft/ci/minimal-values.yaml --values charts/windkraft/ci/hardening-off.yaml --set docs.enabled=true --set landing.enabled=true | {{.KUBECONFORM}} -
+        cmd: set -o pipefail && helm template windkraft charts/windkraft --values charts/windkraft/ci/{{.ITEM}} | {{.KUBECONFORM}} -
+      - cmd: set -o pipefail && helm template windkraft charts/windkraft --values charts/windkraft/ci/minimal-values.yaml --values charts/windkraft/ci/hardening-off.yaml --set docs.enabled=true --set landing.enabled=true | {{.KUBECONFORM}} -
       - for: [minimal-values.yaml, all-values.yaml, claude-off-values.yaml]
-        cmd: helm template runner charts/windkraft-runner --values charts/windkraft-runner/ci/{{.ITEM}} | {{.KUBECONFORM}} -
-      - cmd: helm template runner charts/windkraft-runner --values charts/windkraft-runner/ci/minimal-values.yaml --values charts/windkraft-runner/ci/hardening-off.yaml | {{.KUBECONFORM}} -
+        cmd: set -o pipefail && helm template runner charts/windkraft-runner --values charts/windkraft-runner/ci/{{.ITEM}} | {{.KUBECONFORM}} -
+      - cmd: set -o pipefail && helm template runner charts/windkraft-runner --values charts/windkraft-runner/ci/minimal-values.yaml --values charts/windkraft-runner/ci/hardening-off.yaml | {{.KUBECONFORM}} -
+      - for: [windkraft, windkraft-runner]
+        cmd: set -o pipefail && helm template 123 charts/{{.ITEM}} -f charts/{{.ITEM}}/ci/all-values.yaml | {{.KUBECONFORM}} -
+      - for: [windkraft, windkraft-runner]
+        cmd: set -o pipefail && helm template test charts/{{.ITEM}} -f charts/{{.ITEM}}/ci/all-values.yaml -f charts/{{.ITEM}}/ci/pod-labels.yaml | {{.KUBECONFORM}} -
+      - cmd: set -o pipefail && helm template test charts/windkraft -f charts/windkraft/ci/all-values.yaml -f charts/windkraft/ci/monitor-labels.yaml | {{.KUBECONFORM}} -
 
   check:chart-lint:
     desc: Lint of the charts with every values file in ci/

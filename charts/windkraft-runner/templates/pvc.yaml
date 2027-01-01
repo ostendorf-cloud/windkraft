@@ -5,10 +5,11 @@ kind: PersistentVolumeClaim
 metadata:
   name: {{ include "windkraft-runner.claimName" . }}
   labels:
-    {{- include "windkraft-runner.labels" . | nindent 4 }}
-  annotations:
-    # The sign-ins are on this volume: an uninstall keeps it.
-    helm.sh/resource-policy: keep
+    {{- include "windkraft-runner.labels" (dict "root" .) | nindent 4 }}
+  # Keep the sign-ins on uninstall.
+  {{- with include "windkraft-runner.annotations" (dict "root" . "owned" (dict "helm.sh/resource-policy" "keep")) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   accessModes: ["ReadWriteOnce"]
   resources:

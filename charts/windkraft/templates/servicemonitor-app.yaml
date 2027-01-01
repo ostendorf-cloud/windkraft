@@ -1,22 +1,2 @@
 {{- /* SPDX-License-Identifier: Elastic-2.0 */ -}}
-{{- if .Values.serviceMonitorEnabled }}
-{{- $ctx := dict "root" . "component" "app" }}
-apiVersion: monitoring.coreos.com/v1
-kind: ServiceMonitor
-metadata:
-  name: {{ include "windkraft.componentName" $ctx }}
-  labels:
-    {{- include "windkraft.labels" $ctx | nindent 4 }}
-    {{- with .Values.serviceMonitorLabels }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
-spec:
-  selector:
-    matchLabels:
-      {{- include "windkraft.selectorLabels" $ctx | nindent 6 }}
-      windkraft.dev/role: metrics
-  endpoints:
-    - port: metrics
-      path: /metrics
-      interval: {{ .Values.serviceMonitorInterval }}
-{{- end }}
+{{ include "windkraft.site.servicemonitor" (dict "root" . "component" "app" "values" .Values.app) }}

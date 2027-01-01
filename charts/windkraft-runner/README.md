@@ -32,6 +32,8 @@ Kubernetes: `>=1.30.0-0`
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| additionalAnnotations | object | `{}` | String annotations for every resource and pod template. Resource and chart annotations take precedence. |
+| additionalLabels | object | `{}` | String labels for every resource and pod template. Scoped labels override these, and chart labels take precedence. |
 | affinity | object | `{}` | Affinity of the pod. |
 | allowedRepositories | list | `[]` | Repositories the runner serves, as `owner` or `owner/repository` (`WINDKRAFT_RUNNER_ALLOWED_REPOSITORIES`). Empty means every repository. |
 | antigravityEnabled | bool | `false` | Download Antigravity at the start and offer it to runs. |

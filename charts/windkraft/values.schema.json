@@ -4,6 +4,14 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "additionalLabels": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "additionalAnnotations": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
     "nameOverride": {
       "type": "string"
     },

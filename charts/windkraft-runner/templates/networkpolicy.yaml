@@ -5,7 +5,10 @@ kind: NetworkPolicy
 metadata:
   name: {{ include "windkraft-runner.fullname" . }}
   labels:
-    {{- include "windkraft-runner.labels" . | nindent 4 }}
+    {{- include "windkraft-runner.labels" (dict "root" .) | nindent 4 }}
+  {{- with include "windkraft-runner.annotations" (dict "root" .) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   podSelector:
     matchLabels:
