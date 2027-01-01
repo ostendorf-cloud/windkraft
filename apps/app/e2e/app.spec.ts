@@ -948,7 +948,8 @@ test.describe('with a session', () => {
     await proposals.getByRole('button', { name: 'Decline proposal' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Decline proposal' }).click()
     await expect(proposals).toHaveCount(0)
-    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Close the details' }).click()
+    await expect(row).toBeVisible()
     await expect(row).not.toContainText('The orchestrator proposes something')
   })
 

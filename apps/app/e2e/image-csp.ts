@@ -145,7 +145,7 @@ const project = {
   updated_at: '2026-12-01T10:00:00Z',
 }
 
-// One account of each product, so that the status line shows every logo.
+// Only warnings appear in the status line. Pause every product to exercise all logos.
 const accounts = ['claude', 'codex', 'antigravity', 'opencode'].map((provider) => ({
   name: provider,
   family: 'other',
@@ -156,7 +156,7 @@ const accounts = ['claude', 'codex', 'antigravity', 'opencode'].map((provider) =
   limits: [],
   usage: { today_tokens: 0, week_tokens: 0 },
   runners: [],
-  paused_until: null,
+  paused_until: '2099-01-01T00:00:00Z',
   blocked_by: null,
 }))
 
