@@ -139,7 +139,9 @@ type incomingEnv struct {
 type incomingOptions struct {
 	github, linear bool
 	onList         func(http.ResponseWriter) bool
-	now            func() time.Time
+	// lostCreate answers every new comment with this status after it is stored.
+	lostCreate int
+	now        func() time.Time
 	// linearUsers replaces the default map of LINEAR_USERS.
 	linearUsers map[string]string
 }
@@ -163,6 +165,11 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 	github := stub.Handler()
 	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if o.onList != nil && strings.HasSuffix(r.URL.Path, "/issues") && o.onList(w) {
+			return
+		}
+		if o.lostCreate != 0 && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments") {
+			github.ServeHTTP(httptest.NewRecorder(), r)
+			w.WriteHeader(o.lostCreate)
 			return
 		}
 		github.ServeHTTP(w, r)
@@ -673,6 +680,34 @@ func TestIncomingStatusCommentIsEditedInPlace(t *testing.T) {
 	}
 	if e.stub.TokenMints() != 1 {
 		t.Errorf("%d installation tokens, want 1: the token is cached", e.stub.TokenMints())
+	}
+}
+
+// A gateway can lose the answer after GitHub stored the comment. Another try
+// in the same run would leave a second comment.
+func TestIncomingLostAnswerCreatesOneComment(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusBadGateway, http.StatusGatewayTimeout} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			e := newIncomingEnv(t, incomingOptions{github: true, lostCreate: status})
+			_, _ = e.githubSource("windkraft")
+			e.githubHook("issues", "opened", "windkraft")
+			// The run logs its failure after its last attempt.
+			eventually(t, "the end of the report", func() bool {
+				return strings.Contains(e.logs.String(), "write the status comment failed")
+			})
+			if c := e.stub.Comments(); len(c) != 1 {
+				t.Errorf("%d comments, want 1: %+v", len(c), c)
+			}
+			var pending int
+			if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM incoming_items WHERE state = 'started' AND reported_status IS NULL`).Scan(&pending); err != nil {
+				t.Fatal(err)
+			}
+			if pending != 1 {
+				t.Errorf("%d pending reports, want 1", pending)
+			}
+		})
 	}
 }
 

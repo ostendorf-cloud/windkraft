@@ -77,7 +77,9 @@ func (c *Client) issueCall(ctx context.Context, repository, method, path string,
 		if method == http.MethodPost && err != nil {
 			var status *statusError
 			var limit *LimitError
-			if !errors.As(err, &status) && !errors.As(err, &limit) {
+			// A gateway can answer 502 or 504 after GitHub stored the comment.
+			lost := hasStatus(err, http.StatusBadGateway) || hasStatus(err, http.StatusGatewayTimeout)
+			if lost || !errors.As(err, &status) && !errors.As(err, &limit) {
 				return false, ErrCreateUncertain
 			}
 		}
