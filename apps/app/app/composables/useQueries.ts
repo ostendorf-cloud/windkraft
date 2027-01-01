@@ -22,13 +22,14 @@ function body<T>(result: { data?: T }): T {
 
 function useCursorList<T, P extends Page<T>>(
   key: () => EntryKey,
-  fetchPage: (cursor: string | null, signal: AbortSignal) => Promise<P>,
+  fetchPage: (cursor: string | null, signal: AbortSignal, key: EntryKey) => Promise<P>,
   /** `all` reads every page, for lists the app needs whole: names and filter options. */
-  options: { all?: boolean } = {},
+  options: { all?: boolean; enabled?: () => boolean } = {},
 ) {
   const query = useInfiniteQuery({
     key,
-    query: ({ pageParam, signal }) => fetchPage(pageParam, signal),
+    enabled: () => options.enabled?.() ?? true,
+    query: ({ pageParam, signal, entry }) => fetchPage(pageParam, signal, entry.key),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
   })
@@ -275,38 +276,37 @@ export function useReleaseListQuery(projectId: MaybeRefOrGetter<string | null>) 
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Release'], Schemas['ReleaseList']>(
     () => ['releases', toValue(projectId)],
-    async (cursor, signal) => {
-      const id = toValue(projectId)
-      if (!id) return { items: [], next_cursor: null }
+    // The ID comes from the key: the project can change before Vue moves the query to its new key.
+    async (cursor, signal, [, id]) => {
+      // For the same reason a refetch can reach the entry without a project.
+      if (!id) throw new Error('There is no project to read the releases of')
       return body(
         await $api.GET('/projects/{project_id}/releases', {
-          params: { path: { project_id: id }, query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+          params: { path: { project_id: String(id) }, query: { limit: 200, ...(cursor ? { cursor } : {}) } },
           signal,
         }),
       )
     },
-    { all: true },
+    { all: true, enabled: () => !!toValue(projectId) },
   )
 }
 
 /**
- * The open and latest releases of all projects, read whole. Without `wanted` it is empty and asks
- * the server nothing.
+ * The open and latest releases of all projects, read whole. Without `wanted` it asks the server
+ * nothing.
  */
 export function useAllReleasesQuery(wanted: MaybeRefOrGetter<boolean>) {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['ProjectRelease'], Schemas['ProjectReleaseList']>(
-    () => ['releases', toValue(wanted) ? 'all' : null],
-    async (cursor, signal) => {
-      if (!toValue(wanted)) return { items: [], next_cursor: null }
-      return body(
+    () => ['releases', 'all'],
+    async (cursor, signal) =>
+      body(
         await $api.GET('/releases', {
           params: { query: { limit: 200, ...(cursor ? { cursor } : {}) } },
           signal,
         }),
-      )
-    },
-    { all: true },
+      ),
+    { all: true, enabled: () => toValue(wanted) },
   )
 }
 
