@@ -80,7 +80,7 @@ func (s *Service) reconcileSource(ctx context.Context, q *sqlcgen.Queries, src s
 		return fmt.Errorf("list issues: %w", err)
 	}
 	owner := func(Issue) ([]uuid.UUID, error) { return []uuid.UUID{src.OwnerUserID}, nil }
-	if err := s.ingest(ctx, src.Kind, issues, true, owner); err != nil {
+	if err := s.ingest(ctx, src.Kind, issues, src.ID, owner); err != nil {
 		return fmt.Errorf("ingest: %w", err)
 	}
 	if err := s.confirmed(ctx, q, src); err != nil {

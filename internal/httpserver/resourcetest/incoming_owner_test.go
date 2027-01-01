@@ -510,3 +510,70 @@ func TestIncomingGitHubConfirmationAfterRestart(t *testing.T) {
 	issues[0].ExternalID = "I_other"
 	deliver(1)
 }
+
+// After a rename the old source keeps its items and can never be confirmed
+// again. The source of the new name must go on without it.
+func TestIncomingPausedSourceLeavesOtherPollsAlone(t *testing.T) {
+	t.Parallel()
+	clock := newClock()
+	e := newIncomingEnv(t, incomingOptions{github: true, now: clock.Now})
+	old, project := e.githubSource()
+	if rec := e.githubHookOf("issues", "opened", "I_shared", "octocat"); rec.Code != http.StatusNoContent {
+		t.Fatalf("hook = %d: %s", rec.Code, rec.Body)
+	}
+	renamed := decode[gen.Source](t, e.do(http.MethodPost, "/sources", map[string]any{
+		"kind": "github", "name": "api", "repository": "example/api", "project_id": project.Id, "start_labels": []string{"go"},
+	}), http.StatusCreated)
+	started := githubstub.AppIssue{NodeID: "I_started", Number: 2, Title: "Started", Author: "octocat", Labels: []string{"go"}, UpdatedAt: clock.Now()}
+	e.stub.SetIssues("example/api", started)
+	e.svc.Reconcile(t.Context())
+	eventually(t, "the first comment", func() bool {
+		var n int
+		if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM incoming_items WHERE reported_status = 'started'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	})
+	source := func(id uuid.UUID) gen.Source {
+		t.Helper()
+		return decode[gen.Source](t, e.do(http.MethodGet, "/sources/"+id.String(), nil), http.StatusOK)
+	}
+	item := func() (out string) {
+		t.Helper()
+		if err := e.pool.QueryRow(t.Context(), `SELECT to_jsonb(i)::text FROM incoming_items i WHERE external_id = 'I_shared'`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	oldBefore, newBefore, itemBefore := source(old.Id), source(renamed.Id), item()
+	if oldBefore.ReconciledAt == nil || newBefore.ReconciledAt == nil {
+		t.Fatal("missing cursor")
+	}
+
+	e.stub.SetInstalled("example/web", false)
+	clock.Advance(incoming.ReconcileInterval)
+	e.stub.SetIssues("example/api",
+		githubstub.AppIssue{NodeID: "I_shared", Number: 1, Title: "Changed", Author: "octocat", Labels: []string{"go"}, UpdatedAt: clock.Now()},
+		githubstub.AppIssue{NodeID: "I_new", Number: 3, Title: "New", Author: "octocat", UpdatedAt: clock.Now()},
+	)
+	// The change is not announced, so only the poll can report it.
+	e.exec(`UPDATE tasks SET state = 'canceled'`)
+	e.svc.Reconcile(t.Context())
+
+	if got := source(renamed.Id); got.ReconciledAt == nil || !got.ReconciledAt.After(*newBefore.ReconciledAt) {
+		t.Errorf("cursor of the new source = %v, want later than %v", got.ReconciledAt, newBefore.ReconciledAt)
+	}
+	if got := source(old.Id); !got.Enabled || got.ReconciledAt == nil || !got.ReconciledAt.Equal(*oldBefore.ReconciledAt) {
+		t.Errorf("old source = %+v, want it enabled with its old cursor", got)
+	}
+	if got := item(); got != itemBefore {
+		t.Errorf("item of the old source = %s, want %s", got, itemBefore)
+	}
+	if n := e.count("incoming_items"); n != 3 {
+		t.Errorf("%d items, want 3", n)
+	}
+	eventually(t, "the pending report", func() bool {
+		c := e.stub.Comments()
+		return len(c) == 1 && c[0].Edits == 1 && strings.Contains(c[0].Body, "canceled")
+	})
+}

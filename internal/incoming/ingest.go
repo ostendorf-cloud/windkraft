@@ -131,7 +131,11 @@ func (s *Service) checkRead(ctx context.Context, owner uuid.UUID, kind, key stri
 	return ok, err
 }
 
-var errPaused = errors.New("the GitHub source needs a new access check")
+// pausedError names the source whose access is not confirmed. An issue can
+// belong to another source than the one that is polled.
+type pausedError struct{ source uuid.UUID }
+
+func (pausedError) Error() string { return "the GitHub source needs a new access check" }
 
 func (s *Service) confirmed(ctx context.Context, q *sqlcgen.Queries, src sqlcgen.Source) error {
 	if src.Kind != KindGitHub {
@@ -146,7 +150,7 @@ func (s *Service) confirmed(ctx context.Context, q *sqlcgen.Queries, src sqlcgen
 	entry := s.access[key]
 	s.accessMu.Unlock()
 	if entry.reader.GitHubID == 0 || entry.reader.GitHubID != who.GithubID || entry.reader.Login != who.GithubLogin || !s.now().Before(entry.started.Add(ReconcileInterval)) {
-		return errPaused
+		return pausedError{src.ID}
 	}
 	return nil
 }
@@ -158,7 +162,7 @@ func (s *Service) Observe(kind, result string) { s.obs.Delivery(kind, result) }
 // concern. Every issue and person is a transaction of its own, so one that fails
 // does not hold back the rest. The errors are returned after all were tried.
 func (s *Service) Ingest(ctx context.Context, kind string, issues []Issue) error {
-	return s.ingest(ctx, kind, issues, false, func(is Issue) ([]uuid.UUID, error) {
+	return s.ingest(ctx, kind, issues, uuid.Nil, func(is Issue) ([]uuid.UUID, error) {
 		owners, err := sqlcgen.New(s.eng.Pool()).ListOwnersOfIssue(ctx, sqlcgen.ListOwnersOfIssueParams{
 			Kind: kind, Keys: candidateKeys(is), ExternalID: is.ExternalID,
 		})
@@ -171,7 +175,10 @@ func (s *Service) Ingest(ctx context.Context, kind string, issues []Issue) error
 
 // ingest feeds each issue to the owners it is given, and counts one delivery
 // for each issue: error when an owner failed, else ok when one stored it.
-func (s *Service) ingest(ctx context.Context, kind string, issues []Issue, polling bool, ownersOf func(Issue) ([]uuid.UUID, error)) error {
+// polled is the source of a poll, and uuid.Nil for a delivery. An issue of any
+// other paused source is skipped: only a pause of the polled source may hold
+// back its cursor.
+func (s *Service) ingest(ctx context.Context, kind string, issues []Issue, polled uuid.UUID, ownersOf func(Issue) ([]uuid.UUID, error)) error {
 	var errs []error
 	for _, is := range issues {
 		result := "ignored"
@@ -186,7 +193,8 @@ func (s *Service) ingest(ctx context.Context, kind string, issues []Issue, polli
 		}
 		for _, owner := range owners {
 			r, err := s.ingestOne(ctx, kind, owner, is)
-			if errors.Is(err, errPaused) && !polling {
+			var paused pausedError
+			if errors.As(err, &paused) && paused.source != polled {
 				continue
 			}
 			switch {
