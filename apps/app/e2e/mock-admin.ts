@@ -1256,10 +1256,24 @@ export function createAdmin(seed: Seed) {
       google: 'antigravity',
       other: 'opencode',
     }
+    const nameError = (name: string) => {
+      if (providerAccounts.some((account) => account.name === name))
+        return problem(400, 'validation_failed', { errors: [{ field: 'name', code: 'not_unique' }] })
+      if (name === 'retired')
+        return problem(400, 'validation_failed', {
+          errors: [
+            {
+              field: 'name',
+              code: 'name_in_history',
+              detail: `No account is called ${name}, but earlier runs, sessions, budgets, runners or computers that report usage still use the name. Choose another one.`,
+            },
+          ],
+        })
+    }
     if (path === '/v1/provider-accounts' && method === 'POST') {
       const body = input as unknown as Schemas['ProviderAccountWrite']
-      if (providerAccounts.some((account) => account.name === body.name))
-        return invalid([{ field: 'name', code: 'not_unique' }])
+      const refusal = nameError(body.name)
+      if (refusal) return refusal
       const created: Schemas['ProviderAccount'] = {
         ...body,
         provider: programOf[body.family] ?? 'opencode',
@@ -1282,10 +1296,8 @@ export function createAdmin(seed: Seed) {
         const from = found.name
         const to = changes.name ?? from
         if (to !== from) {
-          if (providerAccounts.some((account) => account.name === to))
-            return invalid([{ field: 'name', code: 'not_unique' }])
-          // The name of an account that was removed and that old runs still use.
-          if (to === 'retired') return invalid([{ field: 'name', code: 'name_in_history' }])
+          const refusal = nameError(to)
+          if (refusal) return refusal
           for (const host of runners)
             for (const capacity of host.capacity) if (capacity.account === from) capacity.account = to
           for (const budget of budgets) if (budget.account === from) budget.account = to

@@ -2703,6 +2703,10 @@ export interface paths {
          * @description Adds an account. The name must be new. The family decides the program the account signs in: `anthropic`
          *     is Claude Code, `openai` is Codex, `google` is Antigravity and `other` is OpenCode. Put the account on
          *     runners with `PUT /provider-accounts/{name}/runners/{runner_id}`.
+         *
+         *     An unavailable name returns HTTP 400 `validation_failed` on the field `name`. An existing account
+         *     takes precedence (`not_unique`). Otherwise, a run, session, budget, runner capacity or usage reporter
+         *     that still uses the name prevents reuse (`name_in_history`). Choose another name.
          */
         post: operations["createProviderAccount"];
         delete?: never;
@@ -2741,9 +2745,12 @@ export interface paths {
          *     A `name` other than the current one renames the account. Usage, limits, budgets, pauses, runners,
          *     sign-in state, workflows and settings follow in one step, running work goes on, and the old path answers
          *     404 afterwards. Text written before keeps the old name, and the login directory on a host keeps the
-         *     first one. A name of another account is refused with `not_unique`, and a name that no account has but
-         *     that earlier runs, sessions, budgets or runners still use with `name_in_history`. A conflict says that
-         *     the account was in use at the same moment and nothing changed: try again.
+         *     first one. If the account was in use at the same moment, a conflict means nothing changed.
+         *     Try again.
+         *
+         *     An unavailable name returns HTTP 400 `validation_failed` on the field `name`. An existing account
+         *     takes precedence (`not_unique`). Otherwise, a run, session, budget, runner capacity or usage reporter
+         *     that still uses the name prevents reuse (`name_in_history`). Choose another name.
          */
         patch: operations["updateProviderAccount"];
         trace?: never;

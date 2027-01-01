@@ -86,9 +86,7 @@ func toolError(err error) error {
 		for _, t := range p.Tasks {
 			text += fmt.Sprintf("\n#%d %s", t.Number, t.Title)
 		}
-		for _, f := range p.Fields {
-			text += fmt.Sprintf("; %s: %s", f.Field, f.Code)
-		}
+		text += p.FieldErrors()
 		return fmt.Errorf("%s: %s", p.Code, text)
 	}
 	return err

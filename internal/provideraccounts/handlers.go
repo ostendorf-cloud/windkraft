@@ -285,11 +285,11 @@ func (h *Handlers) CreateProviderAccount(ctx context.Context, req gen.CreateProv
 		if body.ReservePercent < 0 || body.ReservePercent > 90 {
 			fields = append(fields, problem.Field("reserve_percent", gen.OutOfRange))
 		}
-		if _, err := q.GetProviderAccount(ctx, body.Name); err == nil {
-			fields = append(fields, problem.Field("name", gen.NotUnique))
-		} else if !db.IsNoRows(err) {
-			return fmt.Errorf("get provider account: %w", err)
+		nameFields, err := checkNewName(ctx, q, body.Name)
+		if err != nil {
+			return err
 		}
+		fields = append(fields, nameFields...)
 		if len(fields) > 0 {
 			return problem.Invalid(fields...)
 		}
@@ -299,7 +299,6 @@ func (h *Handlers) CreateProviderAccount(ctx context.Context, req gen.CreateProv
 		}); err != nil {
 			return fmt.Errorf("create provider account: %w", err)
 		}
-		var err error
 		out, err = h.one(ctx, q, body.Name)
 		return err
 	})

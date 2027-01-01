@@ -13,8 +13,8 @@ import { problem } from './mock-problem.ts'
 import { account, green, red, useAccounts, yellow } from './provider-limits'
 
 // Putting an account of a program with one login on a runner that holds another one answers 409 first; the
-// page then asks to replace it. The mock answers a refused name with 422.
-test.use({ allowStatuses: [409, 422] })
+// page then asks to replace it. An unavailable name answers 400.
+test.use({ allowStatuses: [400, 409, 422] })
 
 test.beforeEach(async ({ page: _page, context, request }) => {
   await signIn(context)
@@ -459,6 +459,40 @@ test('a wide font does not push the page sideways on a phone', async ({ page }) 
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     .toBeLessThanOrEqual(0)
 })
+
+for (const { locale, scheme, width } of [
+  { locale: 'en-US', scheme: 'light', width: 1280 },
+  { locale: 'de-DE', scheme: 'dark', width: 1280 },
+  { locale: 'en-US', scheme: 'dark', width: 360 },
+  { locale: 'de-DE', scheme: 'light', width: 320 },
+] as const) {
+  test(`a retired account name can be corrected in ${locale} at ${width}px`, async ({ page }) => {
+    const english = locale === 'en-US'
+    const add = english ? 'Add account' : 'Konto hinzufügen'
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto(`/${locale}/providers`)
+    const card = page.getByTestId('provider-claude')
+    await card.getByRole('button', { name: add }).click()
+    const dialog = page.getByRole('dialog')
+    const name = dialog.getByLabel(english ? 'Account name' : 'Kontoname')
+    const submit = dialog.getByRole('button', { name: add })
+    await name.fill('retired')
+    await submit.click()
+    await expect(dialog).toContainText(
+      english
+        ? 'Earlier records still use this name. Choose another one.'
+        : 'Diesen Namen tragen noch frühere Einträge. Wähle einen anderen.',
+    )
+    await expect(name).toHaveValue('retired')
+    await expect(name).toBeEditable()
+    await expect(submit).toBeEnabled()
+    await name.fill('fresh')
+    await submit.click()
+    await expect(card.getByTestId('provider-account-fresh')).toBeVisible()
+    await expect(card.getByTestId('provider-account-retired')).toHaveCount(0)
+  })
+}
 
 test('an account is renamed, also with a change of its runners', async ({ page }) => {
   await page.goto('/en-US/providers')
