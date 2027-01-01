@@ -4198,6 +4198,54 @@ paths:
       responses:
         "204": { description: Handled or ignored. }
         default: { $ref: "#/components/responses/Problem" }
+  /hooks/github-checks:
+    post:
+      tags: [incoming]
+      operationId: receiveGitHubChecksHook
+      summary: Deliver a default branch checks event
+      description: |
+        The server mounts this route only when the GitHub App for checks and
+        its webhook secret are configured. It verifies the signature over the
+        original bytes with that App's secret. For `push` and `check_suite`
+        events with a repository owner and name it requests a fresh check
+        through the GitHub API. It ignores other events, including deliveries
+        without an event header. The limit is 600 deliveries per client
+        address per minute and 1 MiB per body. An unreadable event returns
+        400, an invalid or missing signature 401, an oversized body 413 and
+        too many deliveries 429 with `Retry-After` in seconds. Without the
+        route, a delivery without an Origin returns 403. An authenticated
+        request from an allowed origin then gets 404.
+      security: []
+      parameters:
+        - in: header
+          name: X-GitHub-Event
+          description: The event that triggered the delivery.
+          schema: { type: string }
+          example: push
+        - in: header
+          name: X-Hub-Signature-256
+          required: true
+          description: The prefix `sha256=` followed by the hexadecimal HMAC-SHA256 of the raw body.
+          schema: { type: string }
+      requestBody:
+        required: true
+        description: The original bytes of the GitHub delivery.
+        content:
+          application/json:
+            schema: { type: object }
+            example:
+              repository:
+                owner: { login: example }
+                name: shop
+      responses:
+        "202": { description: Accepted or ignored. The response has no body. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /hooks/linear:
     post:
       tags: [incoming]

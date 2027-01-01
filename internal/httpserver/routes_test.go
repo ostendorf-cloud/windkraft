@@ -18,13 +18,14 @@ import (
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 )
 
 // handByHand are the operations the server mounts by hand later.
-var handByHand = []string{"watchRunTerminal", "connectRunner", "watchEvents", "receiveGitHubHook", "receiveLinearHook"}
+var handByHand = []string{"watchRunTerminal", "connectRunner", "watchEvents", "receiveGitHubHook", "receiveGitHubChecksHook", "receiveLinearHook"}
 
 var pathParam = regexp.MustCompile(`\{[^}]+\}`)
 
@@ -165,32 +166,90 @@ func TestMetricsUseRouteTemplatesAndBoundedMethods(t *testing.T) {
 	}
 }
 
-func TestStatusTableCoversEveryErrorCode(t *testing.T) {
+func TestChecksHookContract(t *testing.T) {
 	t.Parallel()
-
 	spec, err := gen.GetSpec()
 	if err != nil {
-		t.Fatalf("load the embedded spec: %v", err)
+		t.Fatal(err)
 	}
-	enum := spec.Components.Schemas["ErrorCode"].Value.Enum
-	if len(enum) != len(httpserver.StatusByCode) {
-		t.Errorf("the contract has %d codes, the table %d", len(enum), len(httpserver.StatusByCode))
+	item := spec.Paths.Find("/hooks/github-checks")
+	if item == nil || item.Post == nil || item.Post.OperationID != "receiveGitHubChecksHook" {
+		t.Fatal("missing POST /hooks/github-checks as receiveGitHubChecksHook")
 	}
-	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "04.reference", "6.errors.md"))
+	op := item.Post
+	if op.Security == nil || len(*op.Security) != 0 || op.Responses.Status(202) == nil || len(op.Responses.Status(202).Value.Content) != 0 {
+		t.Error("the signed hook needs no session and returns an empty 202")
+	}
+}
+
+func TestStatusTableCoversEveryErrorCode(t *testing.T) {
+	t.Parallel()
+	spec, err := gen.GetSpec()
 	if err != nil {
-		t.Fatalf("read the reference: %v", err)
+		t.Fatal(err)
 	}
-	for _, v := range enum {
-		code := gen.ErrorCode(v.(string)) //nolint:forcetypeassert // The enum holds strings.
-		status, ok := httpserver.StatusByCode[code]
-		if !ok {
-			t.Errorf("no status for %s", code)
+	statuses := map[string]string{}
+	for code, status := range httpserver.StatusByCode {
+		statuses[string(code)] = strconv.Itoa(status)
+	}
+	for _, schema := range []string{"ErrorCode", "FieldErrorCode"} {
+		want := map[string]string{}
+		for _, v := range spec.Components.Schemas[schema].Value.Enum {
+			code, ok := v.(string)
+			if _, duplicate := want[code]; !ok || duplicate {
+				t.Fatalf("invalid or duplicate %s %v", schema, v)
+			}
+			if schema == "ErrorCode" {
+				want[code] = statuses[code]
+			} else {
+				want[code] = ""
+			}
+		}
+		if schema == "ErrorCode" {
+			if diff := cmp.Diff(want, statuses); diff != "" {
+				t.Errorf("status table (-contract +server):\n%s", diff)
+			}
+		}
+		for _, language := range []string{"", "de"} {
+			file := filepath.Join("..", "..", "docs", language, "04.reference", "6.errors.md")
+			got := documentedErrors(t, file, schema == "ErrorCode")
+			if diff := cmp.Diff(want, got); diff != "" {
+				t.Errorf("%s %s (-contract +reference):\n%s", file, schema, diff)
+			}
+		}
+	}
+}
+
+func documentedErrors(t *testing.T, file string, withStatus bool) map[string]string {
+	t.Helper()
+	doc, err := os.ReadFile(file) //nolint:gosec // The test names both reference files.
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	active := false
+	for line := range strings.SplitSeq(string(doc), "\n") {
+		if strings.HasPrefix(line, "| Code |") {
+			active = strings.HasPrefix(line, "| Code | Status |") == withStatus
 			continue
 		}
-		if row := "| `" + string(code) + "` | " + strconv.Itoa(status) + " |"; !strings.Contains(string(doc), row) {
-			t.Errorf("docs/04.reference/6.errors.md lacks the row %q", row)
+		if !strings.HasPrefix(line, "|") {
+			active = false
+		}
+		if !active || strings.HasPrefix(line, "|---") {
+			continue
+		}
+		cells := strings.Split(line, "|")
+		code := strings.Trim(strings.TrimSpace(cells[1]), "`")
+		if _, ok := got[code]; ok {
+			t.Errorf("%s repeats %s", file, code)
+		}
+		got[code] = ""
+		if withStatus && len(cells) > 2 {
+			got[code] = strings.TrimSpace(cells[2])
 		}
 	}
+	return got
 }
 
 var guideCall = regexp.MustCompile("`((?:GET|HEAD|POST|PUT|PATCH|DELETE) /[^`]*)`")
