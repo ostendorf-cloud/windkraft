@@ -99,6 +99,8 @@ type Config struct {
 	Alert Alert
 	// Hosts holds the settings of the hosts the server sets up. They are off without a master key.
 	Hosts Hosts
+	// Hetzner holds the access to the project of the rented servers. Rentals are off without it.
+	Hetzner Hetzner
 	// ResumeSessions lets a repeated run continue the session of the agent on
 	// the same runner. Off: every run starts a fresh agent from the brief and
 	// the pushed branch.
@@ -156,6 +158,7 @@ func Load(lookup Lookup) (Config, error) {
 	cfg.VAPID = loadVAPID(&r)
 	cfg.Alert = loadAlert(&r)
 	cfg.Hosts = loadHosts(&r)
+	cfg.Hetzner = loadHetzner(&r)
 	cfg.Incoming = loadIncoming(&r)
 	cfg.Auth = loadAuth(&r)
 	cfg.Auth.check(&r, cfg.AllowedOrigins)

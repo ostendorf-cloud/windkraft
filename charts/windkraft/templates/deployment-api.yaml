@@ -82,6 +82,13 @@ spec:
                   name: {{ . }}
                   key: {{ $.Values.api.hostsSecretKey }}
             {{- end }}
+            {{- with .Values.api.hcloudTokenSecretName }}
+            - name: WINDKRAFT_HCLOUD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.api.hcloudTokenSecretKey }}
+            {{- end }}
             {{- if .Values.api.githubAppId }}
             - name: WINDKRAFT_GITHUB_APP_ID
               value: {{ .Values.api.githubAppId | quote }}

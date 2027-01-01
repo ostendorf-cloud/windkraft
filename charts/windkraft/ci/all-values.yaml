@@ -39,6 +39,7 @@ api:
     hubot: "hubot@example.com"
   databaseUrlSecretName: "windkraft-database"
   hostsSecretName: "windkraft-hosts"
+  hcloudTokenSecretName: "windkraft-hcloud"
   allowedLogins: ["octocat", "hubot"]
   allowedGithubIds: ["583231"]
   clientIpHeader: "CF-Connecting-IP"

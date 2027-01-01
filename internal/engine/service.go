@@ -20,6 +20,14 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
+// The reasons of NotifyRental.
+const (
+	ReasonRentalUnsavedWork   = "unsaved_work"
+	ReasonRentalUnreachable   = "unreachable"
+	ReasonRentalCleanupFailed = "cleanup_failed"
+	ReasonRentalEnded         = "ended"
+)
+
 // NotificationKind says what happened that a person should hear about.
 //
 // The dispatcher sends every kind through every channel, so a
@@ -41,6 +49,9 @@ const (
 	// It is about no task, Title is the name of the runner and Since its last
 	// sight.
 	NotifyRunnerDisconnected NotificationKind = "runner_disconnected"
+	// NotifyRental: a rented server cannot be deleted, or it was deleted. Reason
+	// is one of the Rental reasons, and the title is the name of the rental.
+	NotifyRental NotificationKind = "rental"
 )
 
 // Reasons a task needs a person.

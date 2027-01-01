@@ -23,8 +23,11 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
-// commandLifetime is how long the command of a host is valid.
+// commandLifetime is how long the command of a host is valid when the request names no time.
 const commandLifetime = time.Hour
+
+// minCommandLifetime is the shortest time a request may name.
+const minCommandLifetime = time.Minute
 
 //go:embed install.sh
 var installScript string
@@ -55,6 +58,13 @@ func (h *Handlers) CreateHostCommand(ctx context.Context, req gen.CreateHostComm
 	if err := h.checkRelease(); err != nil {
 		return nil, err
 	}
+	lifetime := commandLifetime
+	if req.Body != nil && req.Body.ExpiresInSeconds != nil {
+		lifetime = time.Duration(*req.Body.ExpiresInSeconds) * time.Second
+		if lifetime < minCommandLifetime || lifetime > commandLifetime {
+			return nil, problem.Invalid(problem.Field("expires_in_seconds", gen.InvalidFormat))
+		}
+	}
 	tok, hash, err := token.GenerateEnroll()
 	if err != nil {
 		return nil, fmt.Errorf("make the token of a command: %w", err)
@@ -64,7 +74,7 @@ func (h *Handlers) CreateHostCommand(ctx context.Context, req gen.CreateHostComm
 		id := u.ID
 		createdBy = &id
 	}
-	ends := h.now().UTC().Add(commandLifetime).Truncate(time.Second)
+	ends := h.now().UTC().Add(lifetime).Truncate(time.Second)
 	err = db.InTx(ctx, h.pool, func(q *sqlcgen.Queries) error {
 		if _, err := q.GetHost(ctx, req.HostId); db.IsNoRows(err) {
 			return problem.ErrNotFound
@@ -80,7 +90,7 @@ func (h *Handlers) CreateHostCommand(ctx context.Context, req gen.CreateHostComm
 		return nil, err
 	}
 	command := fmt.Sprintf("curl -fsSL %s/v1/host-install | sudo sh -s -- --token %s", h.publicURL, tok)
-	return gen.CreateHostCommand201JSONResponse{Command: command, ExpiresAt: ends}, nil
+	return gen.CreateHostCommand201JSONResponse{Command: command, Token: tok, ExpiresAt: ends}, nil
 }
 
 // Enroll exchanges the token of a command for the lasting token of the service. A token works

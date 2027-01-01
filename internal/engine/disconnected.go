@@ -103,13 +103,8 @@ func (s *Service) endDisconnected(ctx context.Context) error {
 }
 
 func (t *Tx) alertDisconnected(id uuid.UUID, status, severity, message string, at time.Time) {
-	alerter := t.s.alerter
-	if alerter == nil {
-		return
-	}
-	a := Alert{
+	t.Alert(Alert{
 		Event: AlertRunnerDisconnected, Status: status, Severity: severity,
 		Message: message, RunnerID: &id, OccurredAt: at,
-	}
-	t.After(func(ctx context.Context) { alerter.Alert(ctx, a) })
+	})
 }

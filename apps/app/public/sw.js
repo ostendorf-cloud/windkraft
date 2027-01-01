@@ -47,7 +47,11 @@ function buildNotification(payload, texts, base = '/') {
   const cause = orchestrator && reasons['orchestrator_' + orchestrator.cause]
   const text = secret
     ? reasons['secret_' + secret.source] || reasons.secret_caught || ''
-    : cause || reasons[payload.reason] || (payload.task_id ? reasons.fallback : '') || ''
+    : cause ||
+      reasons['rental_' + payload.rental] ||
+      reasons[payload.reason] ||
+      (payload.task_id ? reasons.fallback : '') ||
+      ''
   if (!text) return fallbackNotification(payload, base)
   const messages = of('messages')
   const urgent = payload.level === 'urgent'
@@ -112,6 +116,8 @@ function targetOf(payload) {
   if (payload.reason === 'orchestrator_not_reacting') return { tag: 'orchestrator', path: '/inbox' }
   // A usage review is about no task: its report is read below the usage page.
   if (payload.reason === 'usage_review') return { tag: 'usage-review', path: '/usage/reviews' }
+  // A rented server shows with the hosts. Its name is the title, and a newer state replaces the older one.
+  if (payload.reason === 'rental') return { tag: 'rental-' + payload.title, path: '/hosts' }
   // A proposal is decided in the inbox. It may be about no task.
   if (payload.reason === 'proposal') {
     return { tag: ['proposal', payload.task_id].filter(Boolean).join('-'), path: '/inbox' }

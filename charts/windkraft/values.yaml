@@ -84,6 +84,10 @@ api:
   hostsSecretName: ""
   # -- Key in that Secret.
   hostsSecretKey: "master-key"
+  # -- Name of the existing Secret that holds an API token of the Hetzner Cloud project for rented servers, with read and write access (`WINDKRAFT_HCLOUD_TOKEN`). Use a project that holds nothing else. Empty turns rentals off. The chart never takes the value.
+  hcloudTokenSecretName: ""
+  # -- Key in that Secret.
+  hcloudTokenSecretKey: "token"
   # -- ID of the GitHub App with which the server reads the checks of the default branches (`WINDKRAFT_GITHUB_CHECKS_APP_ID`), for example `"123456"`. It may only read, and it is not the App of `githubAppId`. Empty turns the hold on a red default branch off.
   githubChecksAppId: ""
   # -- Name of the existing Secret that holds the private key of the GitHub App, and its webhook secret. Required with `githubChecksAppId`. The chart never takes the values.

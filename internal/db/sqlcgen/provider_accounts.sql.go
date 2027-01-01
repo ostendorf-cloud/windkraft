@@ -236,6 +236,17 @@ func (q *Queries) GetProviderAccountFamily(ctx context.Context, name string) (st
 	return family, err
 }
 
+const getProviderAccountLogin = `-- name: GetProviderAccountLogin :one
+SELECT login_name FROM provider_accounts WHERE name = $1
+`
+
+func (q *Queries) GetProviderAccountLogin(ctx context.Context, name string) (string, error) {
+	row := q.db.QueryRow(ctx, getProviderAccountLogin, name)
+	var login_name string
+	err := row.Scan(&login_name)
+	return login_name, err
+}
+
 const insertCapacity = `-- name: InsertCapacity :exec
 INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login)
 VALUES ($1, $2, $3, $4::text, $5)

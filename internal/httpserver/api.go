@@ -5,6 +5,7 @@ package httpserver
 import (
 	"fmt"
 	"log/slog"
+	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,6 +25,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/project"
 	"github.com/ostendorf-cloud/windkraft/internal/provideraccounts"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
+	"github.com/ostendorf-cloud/windkraft/internal/rentals"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
 	"github.com/ostendorf-cloud/windkraft/internal/runners"
@@ -41,6 +43,7 @@ type (
 	opinionHandlers  = opinion.Handlers
 	runnerHandlers   = runners.Handlers
 	hostHandlers     = hosts.Handlers
+	rentalHandlers   = rentals.Service
 	loginHandlers    = runnerlogin.Handlers
 	runHandlers      = runnerhub.Handlers
 	activityHandlers = activity.Handlers
@@ -73,6 +76,7 @@ type API struct {
 	*opinionHandlers
 	*runnerHandlers
 	*hostHandlers
+	*rentalHandlers
 	*loginHandlers
 	*runHandlers
 	*activityHandlers
@@ -88,7 +92,9 @@ type API struct {
 	*orchestratorHandlers
 	*usageReviewHandlers
 	Server
-	gate *orchestrator.Gate
+	gate   *orchestrator.Gate
+	engine *engine.Service
+	logger *slog.Logger
 
 	// enrollLimit counts the failed enrollments of an address, with the failed runner sign-ins.
 	enrollLimit    *auth.Limiter
@@ -111,6 +117,8 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 	}
 	api := &API{
 		pool:             pool,
+		engine:           svc,
+		logger:           logger,
 		runHandlers:      runnerhub.NewHandlers(runnerhub.HandlerOptions{Pool: pool}),
 		workflowHandlers: workflows,
 		opinionHandlers:  opinion.NewHandlers(pool, svc),
@@ -143,6 +151,7 @@ func NewAPI(pool *pgxpool.Pool, authService *auth.Service, logger *slog.Logger, 
 	api.runnerHandlers.SetDeleter(svc)
 	api.hostHandlers.SetDeleter(svc)
 	api.SetLoginStore(api.loginHandlers)
+	api.rentalHandlers = rentals.New(rentals.Options{Pool: pool, Engine: svc, Hosts: api.hostHandlers, Logger: logger})
 	for _, o := range opts {
 		o(api)
 	}
@@ -197,6 +206,19 @@ func WithHostsKey(key []byte) APIOption {
 		a.loginHandlers.SetMasterKey(key)
 	}
 }
+
+// WithRentals turns the rentals on with the token of their Hetzner project. Without it every
+// operation on a rental except reading answers 409. A test replaces the address and the client.
+func WithRentals(token config.Secret, endpoint string, client *http.Client) APIOption {
+	return func(a *API) {
+		a.rentalHandlers = rentals.New(rentals.Options{
+			Pool: a.pool, Engine: a.engine, Hosts: a.hostHandlers, Token: token, Endpoint: endpoint, HTTPClient: client, Logger: a.logger,
+		})
+	}
+}
+
+// Rentals returns the service of the rentals, so the wiring can run its worker.
+func (a *API) Rentals() *rentals.Service { return a.rentalHandlers }
 
 // WithEnrollLimit counts a failed exchange of the token of a command against the limiter.
 func WithEnrollLimit(l *auth.Limiter, ipHeader string) APIOption {

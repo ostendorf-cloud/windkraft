@@ -69,9 +69,9 @@ func (h connectedHub) Connected() []engine.ConnectedRunner {
 }
 
 // newCommandEnvOn is the server on a database that a test has prepared.
-func newCommandEnvOn(t *testing.T, databaseURL string) *commandEnv {
+func newCommandEnvOn(t *testing.T, databaseURL string, apiOptions ...httpserver.APIOption) *commandEnv {
 	t.Helper()
-	e := newEnvOn(t, databaseURL, nil, nil, nil, nil, nil, httpserver.WithHostsKey(bytes.Repeat([]byte{9}, 32)))
+	e := newEnvOn(t, databaseURL, nil, nil, nil, nil, nil, append(apiOptions, httpserver.WithHostsKey(bytes.Repeat([]byte{9}, 32)))...)
 	store, err := runnerhub.OpenStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -176,13 +176,19 @@ func (e *commandEnv) serve(cfg hostservice.Config, machine *setuptest.Host) <-ch
 func (e *commandEnv) connect(name string, machine *setuptest.Host) uuid.UUID {
 	e.t.Helper()
 	id := e.addHost(name).Id
+	e.connectHost(id, machine)
+	return id
+}
+
+// connectHost is connect for a host that exists.
+func (e *commandEnv) connectHost(id uuid.UUID, machine *setuptest.Host) {
+	e.t.Helper()
 	cfg, err := e.enroll(e.newCommand(id))
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	e.serve(cfg, machine)
 	e.until(id, "connected", func(h gen.Host) bool { return h.Connected })
-	return id
 }
 
 func (e *commandEnv) host(id uuid.UUID) gen.Host {

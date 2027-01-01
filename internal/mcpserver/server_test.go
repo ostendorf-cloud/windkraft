@@ -45,7 +45,7 @@ var wantTools = []string{
 	"decisions_list", "decision_show", "project_concept",
 	"sources_list", "incoming_list",
 	"runners_list", "runner_show", "runner_metrics", "runner_enable", "runner_set", "runner_check_sign_in", "runner_disable", "runner_delete",
-	"hosts_list", "host_show", "host_operation_show", "runner_login_show",
+	"hosts_list", "host_show", "host_operation_show", "rentals_list", "rental_show", "runner_login_show",
 	"workflows_list", "workflow_show", "workflow_set_run", "workflow_set_fallbacks", "workflow_clear_run",
 	"workflow_set_timeout", "workflow_set_limits", "default_limits_set", "workflow_copy", "workflow_replace", "workflow_compare", "workflow_delete",
 	"default_run_show", "default_run_set", "default_run_clear", "opinion_runs_set",
@@ -248,6 +248,12 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			Id: hostOpID, HostId: hostID, Kind: gen.HostOperationKindCheck, State: gen.HostOperationStateSucceeded, StartedAt: at,
 			Steps: []gen.HostStep{{Key: "connect", State: gen.HostStepStateSucceeded, Message: "connected"}},
 		})
+	case p == "/v1/rentals" && r.URL.Query().Get("state") == "ended":
+		reply(200, gen.RentalList{Items: []gen.Rental{testRental("burst-0", gen.RentalEnded)}})
+	case p == "/v1/rentals":
+		reply(200, gen.RentalList{Items: []gen.Rental{testRental("burst-1", gen.RentalActive)}})
+	case p == "/v1/rentals/"+rentalID.String():
+		reply(200, testRental("burst-1", gen.RentalActive))
 	case p == "/v1/runners":
 		reply(200, gen.RunnerList{Items: []gen.Runner{f.runner()}})
 	case strings.HasPrefix(p, "/v1/runners/"+runnerID.String()+"/metrics"):
@@ -360,7 +366,7 @@ func TestToolList(t *testing.T) {
 			t.Errorf("tool %s offers approval", tool.Name)
 		}
 		switch tool.Name {
-		case "status", "decisions_list", "decision_show", "project_concept", "projects_list", "project_show", "priority_groups_list", "list_provider_accounts", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "activity_orchestrator", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "task_opinions", "runs_statistics", "runs_statistics_tasks", "task_rounds", "task_usage", "usage", "usage_series", "usage_external", "budgets", "scheduler", "orchestrator_show", "orchestrator_log", "orchestrator_brief":
+		case "status", "decisions_list", "decision_show", "project_concept", "projects_list", "project_show", "priority_groups_list", "list_provider_accounts", "tasks_list", "tasks_similar", "tasks_done", "task_show", "runs_list", "runs_activity", "runs_endings", "activity_today", "activity_tasks", "activity_resources", "activity_limits", "activity_reading", "activity_orchestrator", "run_show", "run_recording", "runners_list", "runner_show", "runner_metrics", "list_messages", "hosts_list", "host_show", "host_operation_show", "rentals_list", "rental_show", "runner_login_show", "workflows_list", "workflow_show", "workflow_compare", "default_run_show", "task_opinions", "runs_statistics", "runs_statistics_tasks", "task_rounds", "task_usage", "usage", "usage_series", "usage_external", "budgets", "scheduler", "orchestrator_show", "orchestrator_log", "orchestrator_brief":
 			if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
 				t.Errorf("%s is not read only", tool.Name)
 			}
@@ -1232,6 +1238,40 @@ var (
 func testHost() gen.Host {
 	version := "1.2.3"
 	return gen.Host{Id: hostID, RunnerId: &runnerID, Name: "build-01", Connected: true, ServiceVersion: &version, CreatedAt: at, UpdatedAt: at}
+}
+
+var rentalID = uuid.MustParse("0192f0a0-0000-7000-8000-0000000000f9")
+
+func testRental(name string, state gen.RentalState) gen.Rental {
+	return gen.Rental{Id: rentalID, Name: name, State: state, ServerType: "cpx62", Location: "fsn1", Hours: 4, CreatedAt: at, Currency: "EUR", Cost: 0.2}
+}
+
+func TestTheRentalToolsOnlyRead(t *testing.T) {
+	t.Parallel()
+	f := &fakeAPI{}
+	cs := connect(t, f)
+	for _, c := range []struct {
+		tool, want string
+		args       map[string]any
+	}{
+		{"rentals_list", `"burst-1"`, map[string]any{}},
+		{"rentals_list", `"burst-0"`, map[string]any{"ended": true}},
+		{"rental_show", `"active"`, map[string]any{"ref": rentalID.String()}},
+		{"rental_show", `"active"`, map[string]any{"ref": "burst-1"}},
+		{"rental_show", `"ended"`, map[string]any{"ref": "burst-0"}},
+	} {
+		if res := callTool(t, cs, c.tool, c.args); res.IsError || !strings.Contains(text(res), c.want) {
+			t.Errorf("%s %v: %v %s, want %s", c.tool, c.args, res.IsError, text(res), c.want)
+		}
+	}
+	if res := callTool(t, cs, "rental_show", map[string]any{"ref": "nobody"}); !res.IsError {
+		t.Errorf("an unknown rental was found: %s", text(res))
+	}
+	for _, c := range f.calls {
+		if c.method != http.MethodGet {
+			t.Errorf("a rental tool wrote: %+v", c)
+		}
+	}
 }
 
 func TestHostToolsReadAndHaveNoWriteCounterpart(t *testing.T) {

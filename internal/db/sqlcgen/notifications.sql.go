@@ -234,7 +234,7 @@ CROSS JOIN user_webhooks w
 JOIN users u ON u.id = w.user_id
 WHERE n.id = ANY($2::uuid[]) AND w.enabled
   -- The webhook of a user carries tasks only.
-  AND n.kind NOT IN ('runner_not_ready', 'runner_disconnected', 'usage_review')
+  AND n.kind NOT IN ('runner_not_ready', 'runner_disconnected', 'usage_review', 'rental')
   AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
 ORDER BY n.created_at, n.id
 ON CONFLICT DO NOTHING

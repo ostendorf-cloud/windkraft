@@ -426,6 +426,44 @@ func AddCapacities(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list [
 	return nil
 }
 
+// AddAccounts puts the accounts a list names on a runner, each with the slots of the list. The first
+// one of a program takes its default login, every further one a login directory of its own. An
+// account the runner has is not touched. The caller holds the lock of the provider accounts.
+func AddAccounts(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, list []gen.RunnerCapacity) error {
+	existing, err := q.ListRunnerCapacities(ctx, []uuid.UUID{id})
+	if err != nil {
+		return fmt.Errorf("list runner capacities: %w", err)
+	}
+	have := map[string]bool{}
+	for _, e := range existing {
+		have[e.AgentType] = true
+		have[e.AgentType+"/"+deref(e.Account)] = true
+	}
+	p := sqlcgen.InsertRunnerCapacitiesParams{RunnerID: id}
+	for _, c := range list {
+		agentType, account := string(c.AgentType), deref(c.Account)
+		if account == "" || have[agentType+"/"+account] {
+			continue
+		}
+		login := ""
+		if have[agentType] {
+			if login, err = q.GetProviderAccountLogin(ctx, account); err != nil {
+				return fmt.Errorf("get the login of a provider account: %w", err)
+			}
+		}
+		have[agentType], have[agentType+"/"+account] = true, true
+		p.AgentTypes, p.Slots = append(p.AgentTypes, agentType), append(p.Slots, int32(c.Slots)) //nolint:gosec // The schema limits slots to 50.
+		p.Accounts, p.Logins = append(p.Accounts, account), append(p.Logins, login)
+	}
+	if len(p.Accounts) == 0 {
+		return nil
+	}
+	if err := q.InsertRunnerCapacities(ctx, p); err != nil {
+		return fmt.Errorf("insert runner capacities: %w", err)
+	}
+	return nil
+}
+
 // onlyAccount returns the account of the family of a program when there is exactly one, else "".
 func onlyAccount(ctx context.Context, q *sqlcgen.Queries, agentType string) (string, error) {
 	names, err := q.ListAccountNamesOfFamily(ctx, provider.DefaultFamily(agentType))
@@ -761,4 +799,28 @@ func (h *Handlers) DeleteRunner(ctx context.Context, req gen.DeleteRunnerRequest
 		h.hub.Drop(req.RunnerId)
 	}
 	return gen.DeleteRunner204Response{}, nil
+}
+
+// AccountOf returns the account that a program would sign in with: the named one, or the only one of
+// its family. When there is none, sentence says why.
+func AccountOf(ctx context.Context, q *sqlcgen.Queries, agentType string, named *string) (account, sentence string, err error) {
+	if named == nil {
+		if account, err = onlyAccount(ctx, q, agentType); err != nil {
+			return "", "", err
+		}
+		if account == "" {
+			return "", "There is not exactly one account for " + agentType + ", so name one.", nil
+		}
+		return account, "", nil
+	}
+	family, err := q.GetProviderAccountFamily(ctx, *named)
+	switch {
+	case db.IsNoRows(err):
+		return "", "There is no account " + *named + ".", nil
+	case err != nil:
+		return "", "", fmt.Errorf("get provider account: %w", err)
+	case !provider.Fits(agentType, family):
+		return "", "The account " + *named + " is not one for " + agentType + ".", nil
+	}
+	return *named, "", nil
 }

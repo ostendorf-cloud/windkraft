@@ -58,7 +58,7 @@ func (h *Handlers) Changed(ctx context.Context) {
 	}
 	for _, id := range ids {
 		h.bus.Publish(events.Event{Kind: events.KindHost, ID: id})
-		if _, err := h.start(ctx, id, gen.HostOperationKindLogins, nil); err != nil {
+		if _, err := h.start(ctx, id, gen.HostOperationKindLogins, nil, false); err != nil {
 			h.logger.Warn("send the login to a host", slog.String("host_id", id.String()), slog.Any("error", err))
 		}
 	}

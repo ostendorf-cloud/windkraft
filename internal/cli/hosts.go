@@ -162,6 +162,30 @@ func readLimited(path string, limit int) ([]byte, error) {
 // field of the wrong type are errors. An error names the file and the field or the offset and never a
 // value of the file, because the file holds secrets.
 func ReadHostSetupFile(path string) (gen.HostSetup, error) {
+	setup, err := readSetupFile(path)
+	if err != nil {
+		return gen.HostSetup{}, err
+	}
+	if setup.AddAgent != nil && (!setup.AddAgent.Valid() || setup != (gen.HostSetup{AddAgent: setup.AddAgent})) || setup.AddAgent == nil && setup.Agents == nil {
+		return gen.HostSetup{}, fmt.Errorf("the setup file %s needs agents or only add_agent (claude, codex or antigravity)", path)
+	}
+	return setup, nil
+}
+
+// ReadRentalSetupFile is ReadHostSetupFile for a rented server. Its agent programs come from the
+// slots, so the file needs no agents, and add_agent is refused because nothing is set up yet.
+func ReadRentalSetupFile(path string) (gen.HostSetup, error) {
+	setup, err := readSetupFile(path)
+	if err != nil {
+		return gen.HostSetup{}, err
+	}
+	if setup.AddAgent != nil {
+		return gen.HostSetup{}, fmt.Errorf("the setup file %s has add_agent, which needs a host that is set up. The slots name the agent programs of a rental", path)
+	}
+	return setup, nil
+}
+
+func readSetupFile(path string) (gen.HostSetup, error) {
 	data, err := readLimited(path, maxSetupFile)
 	if err != nil {
 		return gen.HostSetup{}, fmt.Errorf("the setup file %s: %w", path, err)
@@ -177,9 +201,6 @@ func ReadHostSetupFile(path string) (gen.HostSetup, error) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return gen.HostSetup{}, fmt.Errorf("the setup file %s holds more than one JSON value: use one object", path)
-	}
-	if setup.AddAgent != nil && (!setup.AddAgent.Valid() || setup != (gen.HostSetup{AddAgent: setup.AddAgent})) || setup.AddAgent == nil && setup.Agents == nil {
-		return gen.HostSetup{}, fmt.Errorf("the setup file %s needs agents or only add_agent (claude, codex or antigravity)", path)
 	}
 	return setup, nil
 }

@@ -280,6 +280,8 @@ tags:
     description: The machines that run agent sessions.
   - name: hosts
     description: Linux hosts Windkraft checks and sets up as runners, through a service on each machine.
+  - name: rentals
+    description: Servers rented from Hetzner Cloud for a few hours. The server of Windkraft ends each of them.
   - name: decisions
     description: |
       The decision records in `decisions/` and the concept in `CONCEPT.md` on the default branch of the
@@ -1687,10 +1689,18 @@ paths:
       operationId: createHostCommand
       summary: Make the command that adds the machine
       description: |
-        Returns the command a person runs on the machine of the host. It is valid for one hour and for one use,
+        Returns the command a person runs on the machine of the host. It is valid for one use and for one hour,
+        or for `expires_in_seconds`,
         and a new command ends the earlier one of the host. It is for a new host and for a machine that lost its
         service. The answer is `409` on a server without a release version, which cannot tell the machine what to
         install.
+      requestBody:
+        description: How long the command is valid. Without a body it is one hour.
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HostCommandCreate" }
+            example: { expires_in_seconds: 600 }
       responses:
         "201":
           description: The command. It is shown this once.
@@ -1785,6 +1795,156 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/HostOperation" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /rental-offers:
+    get:
+      tags: [rentals]
+      operationId: getRentalOffer
+      summary: Price a rental
+      description: |
+        Returns the size of a server type and what it costs in a location, with the highest cost of the hours.
+        All prices are gross. Hetzner rounds a started hour up and also bills a server that is off. The answer
+        is `409` with the code `conflict` while the server has no `WINDKRAFT_HCLOUD_TOKEN`, and `422` for an
+        unknown server type or a location that does not sell it.
+      parameters:
+        - name: server_type
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9-]*$", example: cpx62 }
+        - name: location
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9-]*$", example: fsn1 }
+        - name: hours
+          in: query
+          required: true
+          schema: { type: integer, minimum: 1, maximum: 48, example: 4 }
+      responses:
+        "200":
+          description: The offer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RentalOffer" }
+              example: { server_type: cpx62, location: fsn1, hours: 4, cores: 16, memory_gb: 32, currency: EUR, server_price_hourly: 0.099, server_price_monthly: 61.5, ipv4_price_hourly: 0.001, ipv4_price_monthly: 0.6, highest_cost: 0.4 }
+        default: { $ref: "#/components/responses/Problem" }
+  /rentals:
+    get:
+      tags: [rentals]
+      operationId: listRentals
+      summary: List rentals
+      description: Returns the rentals that did not end, the newest first. `state=ended` returns the ended ones instead.
+      parameters:
+        - name: state
+          in: query
+          description: Only the rentals in this state. Without it every rental that did not end.
+          schema: { $ref: "#/components/schemas/RentalState" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: A page of rentals.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RentalList" }
+              example: { items: [ { id: 01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30, name: burst-1, state: active, host_id: 01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31, runner_id: 01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32, server_type: cpx62, location: fsn1, hours: 4, slots: [ { agent_type: claude, slots: 4, account: claude-a }, { agent_type: codex, slots: 2 } ], priority: -10, created_at: "2027-01-05T09:00:00Z", ends_at: "2027-01-05T13:01:00Z", server_created_at: "2027-01-05T09:01:10Z", ended_at: null, price_hourly: 0.1, currency: EUR, cost: 0.2, running_tasks: [ { id: 01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33, number: 812, title: Add a health check } ], waiting_for: null, runners_url: "https://windkraft.example.com/runners" } ], next_cursor: null }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [rentals]
+      operationId: createRental
+      summary: Prepare a rental
+      description: |
+        Creates the rental and its host in the state `preparing`. It buys nothing: the command
+        `windkraft rentals start` buys the server after `confirmRentalProject`. A rental that is not confirmed
+        within an hour ends by itself. The answer is `409` with the code `conflict` while the server has no
+        `WINDKRAFT_HCLOUD_TOKEN`, `400` with `name: not_unique` while a host or a rental that did not end has the
+        name, and `422` for an unknown server type, a location that does not sell it or an account that does not
+        exist or does not fit its program.
+      requestBody:
+        description: What to rent and how the runner takes work.
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RentalCreate" }
+            example: { name: burst-1, server_type: cpx62, location: fsn1, hours: 4, slots: [ { agent_type: claude, slots: 4, account: claude-a }, { agent_type: codex, slots: 2 } ], priority: -10 }
+      responses:
+        "201":
+          description: The rental.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rental" }
+              example: { id: 01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30, name: burst-1, state: preparing, host_id: 01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31, runner_id: null, server_type: cpx62, location: fsn1, hours: 4, slots: [ { agent_type: claude, slots: 4, account: claude-a }, { agent_type: codex, slots: 2 } ], priority: -10, created_at: "2027-01-05T09:00:00Z", ends_at: null, server_created_at: null, ended_at: null, price_hourly: 0.1, currency: EUR, cost: 0, running_tasks: [], waiting_for: null, runners_url: "https://windkraft.example.com/runners" }
+        default: { $ref: "#/components/responses/Problem" }
+  /rentals/{rental_id}:
+    parameters:
+      - { $ref: "#/components/parameters/RentalId" }
+    get:
+      tags: [rentals]
+      operationId: getRental
+      summary: Get a rental
+      description: Returns one rental, also one that ended.
+      responses:
+        "200":
+          description: The rental.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rental" }
+              example: { id: 01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30, name: burst-1, state: active, host_id: 01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31, runner_id: 01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32, server_type: cpx62, location: fsn1, hours: 4, slots: [ { agent_type: claude, slots: 4, account: claude-a }, { agent_type: codex, slots: 2 } ], priority: -10, created_at: "2027-01-05T09:00:00Z", ends_at: "2027-01-05T13:01:00Z", server_created_at: "2027-01-05T09:01:10Z", ended_at: null, price_hourly: 0.1, currency: EUR, cost: 0.2, running_tasks: [ { id: 01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33, number: 812, title: Add a health check } ], waiting_for: null, runners_url: "https://windkraft.example.com/runners" }
+        default: { $ref: "#/components/responses/Problem" }
+  /rentals/{rental_id}/confirm-project:
+    parameters:
+      - { $ref: "#/components/parameters/RentalId" }
+    post:
+      tags: [rentals]
+      operationId: confirmRentalProject
+      summary: Prove that both credentials belong to one Hetzner project
+      description: |
+        Reads the firewall with the token of the server and compares its label `windkraft-rental` with the ID of
+        the rental. On success the rental becomes `active`, and it ends after its hours from now. The answer is
+        `409` with the code `conflict` when the server cannot see the firewall: the context of the person and
+        the token of the server then belong to different projects, and the server could not delete what the
+        person buys. A repeat with the same firewall changes nothing.
+      requestBody:
+        description: The firewall that was created for the rental.
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RentalProjectConfirm" }
+            example: { firewall_id: 1234567 }
+      responses:
+        "200":
+          description: The rental.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rental" }
+              example: { id: 01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30, name: burst-1, state: active, host_id: 01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31, runner_id: 01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32, server_type: cpx62, location: fsn1, hours: 4, slots: [ { agent_type: claude, slots: 4, account: claude-a }, { agent_type: codex, slots: 2 } ], priority: -10, created_at: "2027-01-05T09:00:00Z", ends_at: "2027-01-05T13:01:00Z", server_created_at: "2027-01-05T09:01:10Z", ended_at: null, price_hourly: 0.1, currency: EUR, cost: 0.2, running_tasks: [ { id: 01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33, number: 812, title: Add a health check } ], waiting_for: null, runners_url: "https://windkraft.example.com/runners" }
+        default: { $ref: "#/components/responses/Problem" }
+  /rentals/{rental_id}/stop:
+    parameters:
+      - { $ref: "#/components/parameters/RentalId" }
+    post:
+      tags: [rentals]
+      operationId: stopRental
+      summary: End a rental
+      description: |
+        Moves the rental to `ending` and returns it. The server then pauses the runner, waits for its runs,
+        proves that all work is pushed and deletes the machine with everything that belongs to it. Work that is
+        not pushed keeps the machine, and it costs money until the work is saved. A repeat is no error: it makes
+        the server try again at once, and `stop_runs` may follow a first call without it.
+      requestBody:
+        description: Whether the live runs are stopped. Without a body they end by themselves.
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RentalStop" }
+            example: { stop_runs: true }
+      responses:
+        "200":
+          description: The rental.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Rental" }
+              example: { id: 01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30, name: burst-1, state: ending, host_id: 01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31, runner_id: 01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32, server_type: cpx62, location: fsn1, hours: 4, slots: [ { agent_type: claude, slots: 4, account: claude-a }, { agent_type: codex, slots: 2 } ], priority: -10, created_at: "2027-01-05T09:00:00Z", ends_at: "2027-01-05T13:01:00Z", server_created_at: "2027-01-05T09:01:10Z", ended_at: null, price_hourly: 0.1, currency: EUR, cost: 0.4, running_tasks: [ { id: 01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33, number: 812, title: Add a health check } ], waiting_for: The runner still has 1 live run., runners_url: "https://windkraft.example.com/runners" }
         default: { $ref: "#/components/responses/Problem" }
 
   /runner-login:
@@ -5151,6 +5311,11 @@ components:
       in: path
       required: true
       schema: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9._-]*$" }
+    RentalId:
+      name: rental_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
     HostId:
       name: host_id
       in: path
@@ -8797,7 +8962,18 @@ components:
         repair task. `orchestrator_not_reacting`: the orchestrator does not react
         and its items went to a person; see `orchestrator`. It is about no task.
         `usage_review`: a usage review has its report. It is about no task.
-      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, proposal, grouped, default_branch_red, orchestrator_not_reacting, usage_review, runner_disconnected]
+        `rental`: a rented server ended or cannot end, see `rental`. It is about no task.
+      enum: [human_step, needs_attention, done, runner_not_ready, secret_caught, proposal, grouped, default_branch_red, orchestrator_not_reacting, usage_review, runner_disconnected, rental]
+    RentalNotice:
+      type: string
+      description: |
+        What happened to a rental. `unsaved_work`: work on the server is not
+        pushed, so the server stays. `unreachable`: the server does not answer,
+        so nobody can tell whether its work is saved. `cleanup_failed`: the
+        runner or a cloud resource could not be removed. `ended`: everything is
+        deleted.
+      enum: [unsaved_work, unreachable, cleanup_failed, ended]
+      x-enum-varnames: [RentalNoticeUnsavedWork, RentalNoticeUnreachable, RentalNoticeCleanupFailed, RentalNoticeEnded]
     SecretSource:
       type: string
       enum: [github_login, runner_token, variable, pattern]
@@ -10470,18 +10646,20 @@ components:
         task_id:
           type: string
           format: uuid
-          description: Absent for `runner_not_ready` and `runner_disconnected`, and for `secret_caught` of a run and `proposal` of an action without a task.
+          description: Absent for `runner_not_ready`, `runner_disconnected` and `rental`, and for `secret_caught` of a run and `proposal` of an action without a task.
         task_number: { type: integer, description: Absent when `task_id` is. }
         title:
           type: string
           maxLength: 200
           description: >-
-            The title of the task, or for `runner_not_ready` and `runner_disconnected` the name of the runner. Empty for `secret_caught`
+            The title of the task, or for `runner_not_ready` and `runner_disconnected` the name of the runner, or for
+            `rental` the name of the rental. Empty for `secret_caught`
             of a run and for `proposal` of an action without a task.
         reason: { $ref: "#/components/schemas/NotificationReason" }
         runner_id: { type: string, format: uuid, description: Present only for `runner_not_ready` and `runner_disconnected`. }
         since: { type: string, format: date-time, description: "When the runner was seen last. Present only for `runner_disconnected`." }
         cause: { $ref: "#/components/schemas/RunnerNotReadyCause" }
+        rental: { $ref: "#/components/schemas/RentalNotice" }
         locale: { type: string }
         secret: { $ref: "#/components/schemas/NotificationSecret" }
         orchestrator: { $ref: "#/components/schemas/NotificationOrchestrator" }
@@ -10491,7 +10669,7 @@ components:
           minimum: 2
           description: >-
             Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the
-            title of one of them, and `task_id`, `task_number`, `runner_id`, `since` and `cause` are absent.
+            title of one of them, and `task_id`, `task_number`, `runner_id`, `since`, `cause` and `rental` are absent.
 
     Webhook:
       type: object
@@ -10600,11 +10778,16 @@ components:
       required: [name]
       properties:
         name: { type: string, minLength: 1, maxLength: 60 }
+    HostCommandCreate:
+      type: object
+      properties:
+        expires_in_seconds: { type: integer, minimum: 60, maximum: 3600, default: 3600, description: How long the command is valid. }
     HostCommand:
       type: object
-      required: [command, expires_at]
+      required: [command, token, expires_at]
       properties:
         command: { type: string, description: "It holds a token that works once.", example: "curl -fsSL https://windkraft.example.com/v1/host-install | sudo sh -s -- --token wke_..." }
+        token: { type: string, description: "The token of the command alone, for the option `--token-stdin` of the script. It works once.", example: wke_... }
         expires_at: { type: string, format: date-time }
     HostEnrollment:
       type: object
@@ -10822,6 +11005,98 @@ components:
           type: array
           description: After a successful setup, the command of each chosen agent to sign in on the host.
           items: { $ref: "#/components/schemas/HostSignIn" }
+
+    RentalState:
+      type: string
+      description: |
+        `preparing`: nothing is bought yet. `active`: the server is bought or about to be, and the rental ends at
+        `ends_at`. `ending`: the server takes no new work and is deleted once its work is saved. `ended`: every
+        cloud resource is deleted.
+      enum: [preparing, active, ending, ended]
+      x-enum-varnames: [RentalPreparing, RentalActive, RentalEnding, RentalEnded]
+    RentalOffer:
+      type: object
+      required: [server_type, location, hours, cores, memory_gb, currency, server_price_hourly, server_price_monthly, ipv4_price_hourly, ipv4_price_monthly, highest_cost]
+      properties:
+        server_type: { type: string, example: cpx62 }
+        location: { type: string, example: fsn1 }
+        hours: { type: integer, example: 4 }
+        cores: { type: integer, example: 16 }
+        memory_gb: { type: number, format: double, example: 32 }
+        currency: { type: string, example: EUR }
+        server_price_hourly: { type: number, format: double, description: Gross. }
+        server_price_monthly: { type: number, format: double, description: "Gross. Hetzner bills at most this much for a month." }
+        ipv4_price_hourly: { type: number, format: double, description: "Gross, for the primary IPv4 address of the server." }
+        ipv4_price_monthly: { type: number, format: double, description: Gross. }
+        highest_cost: { type: number, format: double, description: "What the hours cost at most when the server ends on time. Each further started hour costs the hourly prices again." }
+    RentalCreate:
+      type: object
+      required: [name, server_type, location, hours, slots, priority]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 40, pattern: "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$", description: "The name of the rental, of its host and of the cloud server.", example: burst-1 }
+        server_type: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9-]*$", example: cpx62 }
+        location: { type: string, minLength: 1, maxLength: 60, pattern: "^[a-z0-9][a-z0-9-]*$", example: fsn1 }
+        hours: { type: integer, minimum: 1, maximum: 48, example: 4 }
+        slots:
+          type: array
+          description: The slots the command sets once the sign-in of an account works. Until then the runner has none.
+          minItems: 1
+          maxItems: 50
+          items: { $ref: "#/components/schemas/RunnerCapacity" }
+        priority: { type: integer, minimum: -100, maximum: 100, description: The priority of the runner., example: -10 }
+    RentalProjectConfirm:
+      type: object
+      required: [firewall_id]
+      properties:
+        firewall_id: { type: integer, format: int64, minimum: 1, example: 1234567 }
+    RentalStop:
+      type: object
+      properties:
+        stop_runs: { type: boolean, default: false, description: Stops the live runs of the runner instead of waiting for them. }
+    RentalTask:
+      type: object
+      required: [id, number, title]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer }
+        title: { type: string }
+    Rental:
+      type: object
+      required: [id, name, state, host_id, runner_id, server_type, location, hours, slots, priority, created_at, ends_at, server_created_at, ended_at, price_hourly, currency, cost, running_tasks, waiting_for, runners_url]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        state: { $ref: "#/components/schemas/RentalState" }
+        host_id: { type: string, format: uuid, nullable: true }
+        runner_id: { type: string, format: uuid, nullable: true }
+        server_type: { type: string }
+        location: { type: string }
+        hours: { type: integer }
+        slots:
+          type: array
+          items: { $ref: "#/components/schemas/RunnerCapacity" }
+        priority: { type: integer }
+        created_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time, nullable: true, description: "When the rental ends by itself. `null` while it is `preparing`." }
+        server_created_at: { type: string, format: date-time, nullable: true, description: "When Hetzner created the server. `null` while Windkraft has not seen it." }
+        ended_at: { type: string, format: date-time, nullable: true }
+        price_hourly: { type: number, format: double, description: "Gross, for the server and its primary IPv4 address." }
+        currency: { type: string }
+        cost: { type: number, format: double, description: "The started hours of the server so far times the hourly price, at most the monthly price." }
+        running_tasks:
+          type: array
+          description: The tasks with a live run on the runner.
+          items: { $ref: "#/components/schemas/RentalTask" }
+        waiting_for: { type: string, nullable: true, description: A sentence that says what holds the end up. }
+        runners_url: { type: string, nullable: true, description: "The Runners page of the web app, where Codex is signed in. `null` when the server has no address of a web app." }
+    RentalList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Rental" }
+        next_cursor: { type: string, nullable: true }
 
     SourceKind:
       type: string

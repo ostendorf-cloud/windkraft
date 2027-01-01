@@ -43,6 +43,8 @@ var tokenReadRoutes = map[string]bool{
 	"GET " + apiBasePath + "/hosts":                                      true,
 	"GET " + apiBasePath + "/hosts/{host_id}":                            true,
 	"GET " + apiBasePath + "/hosts/{host_id}/operations/{operation_id}":  true,
+	"GET " + apiBasePath + "/rentals":                                    true,
+	"GET " + apiBasePath + "/rentals/{rental_id}":                        true,
 	"GET " + apiBasePath + "/runner-login":                               true,
 	"GET " + apiBasePath + "/tasks":                                      true,
 	"GET " + apiBasePath + "/tasks/similar":                              true,

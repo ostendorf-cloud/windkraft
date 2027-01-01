@@ -43,6 +43,24 @@ tests:
             name: WINDKRAFT_HOSTS_SECRET
             valueFrom: { secretKeyRef: { name: wk-hosts, key: key } }
 
+  - it: sets no Hetzner token by default
+    asserts:
+      - notContains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_HCLOUD_TOKEN }
+          any: true
+
+  - it: reads the Hetzner token from a Secret and never takes the value
+    set:
+      api.hcloudTokenSecretName: wk-hcloud
+      api.hcloudTokenSecretKey: key
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content:
+            name: WINDKRAFT_HCLOUD_TOKEN
+            valueFrom: { secretKeyRef: { name: wk-hcloud, key: key } }
+
   - it: sets no GitHub App by default
     asserts:
       - notContains:
