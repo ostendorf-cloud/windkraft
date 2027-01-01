@@ -43,23 +43,29 @@ const options = computed(() => {
   ]
 })
 
-async function save() {
-  failure.value = null
+const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
+  if (!touched.value) return
   error.value = undefined
-  busy.value = true
-  try {
-    // Only this field: the server keeps the others. `null` clears it.
-    await mutations.replaceSettings.mutateAsync({ decisions_project: choice.value || null })
-    touched.value = false
-    notify.success(t('settings.decisions.done'))
-  } catch (cause) {
-    const result = describeFailure(cause)
-    failure.value = failureText(cause, t)
-    error.value = result.fields.decisions_project
-  } finally {
-    busy.value = false
+  const body = { decisions_project: choice.value || null }
+  return async (current, latest) => {
+    failure.value = null
+    busy.value = true
+    try {
+      // Only this field: the server keeps the others. `null` clears it.
+      await mutations.replaceSettings.mutateAsync(body)
+      if (!current()) return
+      touched.value = false
+      notify.success(t('settings.decisions.done'))
+    } catch (cause) {
+      if (!latest()) return
+      const result = describeFailure(cause)
+      failure.value = failureText(cause, t)
+      if (current()) error.value = result.fields.decisions_project
+    } finally {
+      busy.value = false
+    }
   }
-}
+})
 </script>
 
 <template>
@@ -71,20 +77,27 @@ async function save() {
       :count="1"
       @retry="settings.refetch()"
     >
-      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+      <form
+        novalidate
+        class="flex flex-col gap-4"
+        @submit.prevent="commit"
+        @change="commitField"
+        @keydown.enter="commitField"
+      >
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <SelectField
           v-model="choice"
+          setting
           :label="t('settings.decisions.label')"
           :options="options"
           :error="error"
-          @update:model-value="touched = true"
+          @update:model-value="edit(true)"
         />
-        <div>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.decisions.save') }}</UiButton>
-        </div>
+        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+          t('states.error.retry')
+        }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

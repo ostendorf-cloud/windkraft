@@ -96,7 +96,11 @@ async function stop(item: Schemas['Run']) {
           {{ t('session.noRuns') }}
         </p>
         <ul v-else class="flex flex-col gap-2">
-          <li v-for="item in session.runs" :key="item.id">
+          <li
+            v-for="item in session.runs"
+            :key="item.id"
+            :data-layout-rows="running(item) ? 'active-run' : undefined"
+          >
             <ListRow :title="t('session.attempt', { attempt: item.attempt })" :selected="item.id === run?.id">
               <template #media>
                 <RotorMark v-if="running(item)" turning />

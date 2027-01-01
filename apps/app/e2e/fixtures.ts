@@ -23,13 +23,13 @@ export async function sentSettings(page: Page, save: () => Promise<void>): Promi
 }
 
 /**
- * Neither the form with the button `label` nor the page scrolls sideways. The card can hide an
+ * Neither the form with the control `label` nor the page scrolls sideways. The card can hide an
  * overflow of the form from the page, so both are measured.
  */
-export async function expectFormFits(page: Page, label: string) {
-  const button = page.getByRole('button', { name: label, exact: true })
-  await expect(button).toBeVisible()
-  const overflow = await button.evaluate((element) =>
+export async function expectFormFits(page: Page, label: string, role: 'button' | 'switch' = 'button') {
+  const control = page.getByRole(role, { name: label, exact: true })
+  await expect(control).toBeVisible()
+  const overflow = await control.evaluate((element) =>
     [element.closest('form')!, document.documentElement].map((box) => box.scrollWidth - box.clientWidth),
   )
   expect(overflow).toEqual([0, 0])

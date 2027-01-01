@@ -82,7 +82,7 @@ function onKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
-  <form class="flex flex-col gap-2" novalidate @submit.prevent="send">
+  <form class="flex max-w-[720px] flex-col gap-2" novalidate @submit.prevent="send">
     <UiLabel :for="id" class="text-lg font-semibold">{{ t('chat.field.label') }}</UiLabel>
     <UiTextarea
       :id="id"

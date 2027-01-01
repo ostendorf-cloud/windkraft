@@ -89,7 +89,9 @@ async function run(command: string, args: string[]): Promise<number> {
       interrupted = true
     })
   }
-  const env = { ...process.env }
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !/^(WINDKRAFT_|GIT_)/.test(key)),
+  )
   // Through a pipe the command would drop its colors.
   if (process.stdout.isTTY && env.FORCE_COLOR === undefined && env.NO_COLOR === undefined)
     env.FORCE_COLOR = '1'

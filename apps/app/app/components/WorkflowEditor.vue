@@ -208,7 +208,7 @@ async function overwrite() {
     </UiAlert>
 
     <div class="flex flex-wrap items-end justify-between gap-4">
-      <div class="min-w-0 flex-1 basis-64">
+      <div class="min-w-0 max-w-[720px] flex-1 basis-64">
         <TextField
           v-model="draft.name"
           :label="t('workflow.name')"
@@ -224,6 +224,7 @@ async function overwrite() {
     </div>
     <TextAreaField
       v-model="draft.rules"
+      class="max-w-[720px]"
       :label="t('workflow.flow.rules')"
       :hint="t('workflow.rulesHint')"
       :error="errors.rules"
@@ -233,8 +234,8 @@ async function overwrite() {
       count
     />
 
-    <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
-      <div class="flex min-w-0 flex-col gap-3">
+    <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,720px)_minmax(22rem,1fr)]">
+      <div class="flex min-w-0 max-w-[720px] flex-col gap-3">
         <div v-if="draft.steps.length > 1" class="flex flex-wrap gap-2">
           <UiButton type="button" variant="outline" size="sm" :disabled="allOpen" @click="setAll(true)">
             <ChevronsUpDown />

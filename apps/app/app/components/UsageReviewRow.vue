@@ -45,7 +45,12 @@ function show(number: RowNumber): string {
     <template v-if="tasks.length">
       <p class="text-muted-foreground">{{ t('usageReview.topTasks') }}</p>
       <ul class="flex min-w-0 flex-col gap-1">
-        <li v-for="task in tasks" :key="task.task_id" class="flex min-w-0 flex-wrap gap-x-2">
+        <li
+          v-for="task in tasks"
+          :key="task.task_id"
+          :data-layout-record="`${row.id}-${task.task_id}`"
+          class="flex min-w-0 flex-wrap gap-x-2"
+        >
           <NuxtLink :to="localePath(`/tasks/${task.task_id}`)" class="min-w-0 underline wrap-anywhere">
             #{{ task.task_number }} {{ task.name }}
           </NuxtLink>

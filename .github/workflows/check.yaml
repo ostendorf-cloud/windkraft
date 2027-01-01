@@ -906,6 +906,12 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: task check:web-e2e
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: failure()
+        with:
+          name: layout-failures
+          path: apps/app/test-results/**/layout-*.png
+          if-no-files-found: ignore
 
   web-e2e-real:
     needs: affected

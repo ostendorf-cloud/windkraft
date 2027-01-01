@@ -139,6 +139,7 @@ const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
                 <li
                   v-for="task in personWait.tasks"
                   :key="task.task_id"
+                  :data-layout-record="`waiting-${task.task_id}`"
                   class="flex min-w-0 flex-wrap gap-x-2"
                 >
                   <NuxtLink
@@ -176,7 +177,13 @@ const chosen = ref<Schemas['UsageReviewFinding'] | null>(null)
         <template v-else>
           <p class="text-sm text-muted-foreground">{{ t('usageReview.wastes.overlap') }}</p>
           <ol class="flex flex-col gap-4">
-            <li v-for="finding in review.findings" :key="finding.number" class="min-w-0">
+            <li
+              v-for="finding in review.findings"
+              :key="finding.number"
+              :data-layout-record="`finding-${finding.number}`"
+              :data-layout-rows="finding.task ? 'filed' : undefined"
+              class="min-w-0"
+            >
               <UiCard class="min-w-0" data-testid="review-finding">
                 <UiCardHeader>
                   <h3 class="min-w-0 leading-snug font-semibold wrap-anywhere">

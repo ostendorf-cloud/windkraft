@@ -2,11 +2,16 @@
 <script setup lang="ts">
 import { settingsLabels, type SettingsGroup } from '#ui/settings'
 
+definePageMeta({
+  settingsFrame: true,
+  middleware: (to) => {
+    const target = accountDestination(useLocalePath()('/account'), to.hash)
+    if (target) return navigateTo(target, { replace: true })
+  },
+})
 const { t, locale } = useI18n()
 const labels = computed(() => settingsLabels[locale.value])
 useHead({ title: () => labels.value.title })
-const session = useSessionStore()
-const { languages, language } = useAppearance()
 const orchestratorBusy = ref(false)
 const groups = computed<SettingsGroup[]>(() =>
   Object.entries(settingsInventory).map(([id, cards]) => ({
@@ -23,12 +28,12 @@ const cardLabels = computed(() => ({
   opinions: t('settings.opinions.title'),
   orchestrator: t('orchestrator.name'),
   'orchestrator-authority': t('orchestrator.settings.authority'),
+  'orchestrator-controls': t('orchestrator.settings.controls'),
   budgets: t('settings.budgets.title'),
   'usage-review': t('settings.usageReview.title'),
   'usage-reporters': t('settings.reporters.title'),
   'runner-login': t('settings.runnerLogin.title'),
   sources: t('source.title'),
-  'api-tokens': t('settings.tokens.title'),
 }))
 </script>
 
@@ -37,15 +42,11 @@ const cardLabels = computed(() => ({
     class="pt-1 [&_h1]:outline-none"
     data-testid="page-frame"
     :labels="labels"
+    app-only
+    :description="t('settings.changes')"
     :groups="groups"
     :card-labels="cardLabels"
   >
-    <template #account
-      ><CustomSettingsAccount :labels="labels" :display-name="session.user?.github_login ?? ''"
-    /></template>
-    <template #appearance
-      ><CustomSettingsAppearance v-model:locale="language" :labels="labels" :locales="languages"
-    /></template>
     <template #notifications><SettingsNotifications /></template>
     <template #scheduler><SettingsScheduler /></template>
     <template #task-limits><SettingsTaskLimits /></template>
@@ -54,11 +55,13 @@ const cardLabels = computed(() => ({
     <template #opinions><SettingsOpinions /></template>
     <template #orchestrator><SettingsOrchestrator v-model:busy="orchestratorBusy" /></template>
     <template #orchestrator-authority><SettingsAuthority v-model:busy="orchestratorBusy" /></template>
+    <template #orchestrator-controls
+      ><SettingsOrchestratorControls v-model:busy="orchestratorBusy"
+    /></template>
     <template #budgets><SettingsBudgets /></template>
     <template #usage-review><SettingsUsageReview /></template>
     <template #usage-reporters><SettingsUsageReporters /></template>
     <template #runner-login><SettingsRunnerLogin /></template>
     <template #sources><SettingsSources /></template>
-    <template #api-tokens><SettingsTokens /></template>
   </CustomSettingsPage>
 </template>

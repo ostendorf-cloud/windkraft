@@ -25,35 +25,49 @@ watch(
 )
 
 function change(value: ChoiceValues[]) {
-  touched.value = true
+  edit(
+    models.value.length !== value.length || value.every((item, i) => item.model === models.value[i]?.model),
+  )
   models.value = value
 }
 
-async function save() {
+const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
+  if (!touched.value) return
   if (!settings.data.value) return
-  failure.value = null
   errors.value = validateModels('opinion_runs', models.value, providers.data.value?.items ?? [], true)
   if (Object.keys(errors.value).length > 0) return
-  busy.value = true
-  try {
-    await mutations.replaceSettings.mutateAsync({ opinion_runs: models.value.map(choiceBody) })
-    touched.value = false
-    notify.success(t('settings.opinions.done'))
-  } catch (error) {
-    const result = describeFailure(error)
-    failure.value = failureText(error, t)
-    errors.value = result.fields
-  } finally {
-    busy.value = false
+  const body = { opinion_runs: models.value.map(choiceBody) }
+  return async (current, latest) => {
+    failure.value = null
+    busy.value = true
+    try {
+      await mutations.replaceSettings.mutateAsync(body)
+      if (!current()) return
+      touched.value = false
+      notify.success(t('settings.opinions.done'))
+    } catch (error) {
+      if (!latest()) return
+      const result = describeFailure(error)
+      failure.value = failureText(error, t)
+      if (current()) errors.value = result.fields
+    } finally {
+      busy.value = false
+    }
   }
-}
+})
 </script>
 
 <template>
   <CustomSettingsCard :title="t('settings.opinions.title')" :description="t('settings.opinions.text')">
     <UiCardDescription data-testid="opinions-auto">{{ t('settings.opinions.auto') }}</UiCardDescription>
     <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-      <form class="flex flex-col gap-4" novalidate @submit.prevent="save">
+      <form
+        class="flex flex-col gap-4"
+        novalidate
+        @submit.prevent="commit"
+        @change="commitField"
+        @keydown.enter="commitField"
+      >
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
@@ -64,11 +78,9 @@ async function save() {
           :errors="errors"
           @update:model-value="change"
         />
-        <div>
-          <UiButton type="submit" :disabled="busy || !settings.data.value">{{
-            t('settings.opinions.save')
-          }}</UiButton>
-        </div>
+        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+          t('states.error.retry')
+        }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

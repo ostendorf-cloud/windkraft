@@ -174,18 +174,20 @@ test.describe('settings', () => {
   test('the settings keep the global project, and another card does not clear it', async ({ page }) => {
     await page.goto('/en-US/settings?tab=work')
     const select = page.getByLabel('Project with the global decisions')
-    await select.selectOption({ label: 'shop-api' })
     const saved = page.waitForRequest((request) => request.method() === 'PUT')
-    await page.getByRole('button', { name: 'Save the global project' }).click()
+    await select.selectOption({ label: 'shop-api' })
     // Only this field: a value read earlier would undo what another admin changed since.
     expect((await saved).postDataJSON()).toEqual({ decisions_project: shop })
     await expect(page.getByText('Settings saved')).toBeVisible()
     // The card of the suggestions replaces the settings without this field.
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    const updated = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && r.url().endsWith('/settings'),
+    )
+    await page.getByLabel('Ideas about Windkraft itself').selectOption({ label: 'shop-api' })
+    await updated
     await page.reload()
     await expect(select).toHaveValue(shop)
     await select.selectOption('')
-    await page.getByRole('button', { name: 'Save the global project' }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
     await page.reload()
     await expect(select).toHaveValue('')

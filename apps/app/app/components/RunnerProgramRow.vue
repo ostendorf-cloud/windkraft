@@ -46,17 +46,17 @@ const badgeKey: Record<SignInBadge, string> = {
 <template>
   <li
     class="grid gap-x-4 gap-y-2 text-sm @md:grid-cols-2 @md:items-center @2xl:grid-cols-[9rem_minmax(0,1fr)_9rem_minmax(0,1.4fr)]"
+    :data-layout-rows="row.account === null ? 'unassigned' : undefined"
     :data-testid="`runner-program-${row.id}`"
   >
     <span class="flex min-w-0 items-center gap-2 font-medium">
       <span aria-hidden="true"><ProviderLogo :provider="row.agentType" /></span>
       {{ program }}
     </span>
-    <span class="min-w-0 wrap-anywhere">
+    <span class="flex min-w-0 flex-wrap items-baseline gap-x-1 wrap-anywhere">
       <span v-if="row.account !== null">{{ row.account }}</span>
       <template v-else>
         <span class="text-destructive">{{ t('runner.accounts.none') }}</span>
-        {{ ' · ' }}
         <NuxtLink :to="localePath('/providers')" class="underline underline-offset-4">{{
           t('runner.accounts.put')
         }}</NuxtLink>

@@ -64,6 +64,8 @@ async function resetOrchestrator({ page, baseURL }: { page: Page; baseURL: strin
     headers: { Origin: baseURL! },
     data: {
       mode: 'off',
+      sort_run: null,
+      decide_run: null,
       authority: [
         { key: 'tasks', mode: 'alone' },
         { key: 'plan', mode: 'alone' },
@@ -78,6 +80,28 @@ test.describe('orchestrator', () => {
   // Before each test for the test itself, after it for the files that run later, also when it failed.
   test.beforeEach(({ page, baseURL }) => resetOrchestrator({ page, baseURL }))
   test.afterEach(({ page, baseURL }) => resetOrchestrator({ page, baseURL }))
+  test('each orchestrator model stays with its role after reload', async ({ page }) => {
+    await page.goto('/en-US/settings?tab=orchestrator')
+    const choices = [
+      ['small', 'haiku'],
+      ['strong', 'opus'],
+    ] as const
+    for (const [role, model] of choices) {
+      const name = 'Own choice for the ' + role + ' model'
+      await saveOrchestrator(page, () => page.getByRole('switch', { name }).click())
+      const input = page.getByRole('group', { name, exact: true }).getByLabel('Model', { exact: true })
+      await input.fill(model)
+      await saveOrchestrator(page, () => input.blur())
+    }
+    await page.reload()
+    for (const [role, model] of choices) {
+      const name = 'Own choice for the ' + role + ' model'
+      await expect(
+        page.getByRole('group', { name, exact: true }).getByLabel('Model', { exact: true }),
+      ).toHaveValue(model)
+      await saveOrchestrator(page, () => page.getByRole('switch', { name }).click())
+    }
+  })
 
   test('a session proposes a task with its token, a person accepts it and takes it back', async ({
     page,

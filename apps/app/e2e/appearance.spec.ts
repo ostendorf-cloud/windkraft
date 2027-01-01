@@ -32,13 +32,13 @@ test.describe('the signed-in app', () => {
     })
   }
 
-  test('settings: the language switches and the choice is marked', async ({ page }) => {
-    await page.goto('/en-US/settings')
+  test('account: the language switches and the choice is marked', async ({ page }) => {
+    await page.goto('/en-US/account')
     const card = page.locator('#appearance')
     await card.getByTitle('Language').click()
     await expect(page.getByRole('menuitemradio', { name: 'English' })).toBeChecked()
     await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
-    await expect(page).toHaveURL(/\/de-DE\/settings/)
+    await expect(page).toHaveURL(/\/de-DE\/account/)
     await expect(card.getByTitle('Sprache')).toContainText('Deutsch')
     await page.getByRole('button', { name: /Kontomenü/ }).click()
     await page.getByRole('menuitem', { name: 'Sprache' }).click()
@@ -46,8 +46,8 @@ test.describe('the signed-in app', () => {
     expect(await cookie(page)).toBe('de-DE')
   })
 
-  test('settings: the color mode switches, is marked and survives a reload', async ({ page }) => {
-    await page.goto('/en-US/settings')
+  test('account: the color mode switches, is marked and survives a reload', async ({ page }) => {
+    await page.goto('/en-US/account')
     const theme = page.locator('#appearance').getByTitle('Theme')
     await theme.click()
     await expect(page.getByRole('menuitemradio', { name: 'System' })).toBeChecked()
@@ -64,12 +64,12 @@ test.describe('the signed-in app', () => {
     expect(await rootClass(page)).not.toContain('dark')
   })
 
-  test('settings: the color mode survives a reload without idle callbacks', async ({ page }) => {
+  test('account: the color mode survives a reload without idle callbacks', async ({ page }) => {
     // A busy browser can put idle callbacks off until after the reload.
     await page.addInitScript(() => {
       window.requestIdleCallback = () => 0
     })
-    await page.goto('/en-US/settings')
+    await page.goto('/en-US/account')
     const theme = page.locator('#appearance').getByTitle('Theme')
     await theme.click()
     await expect(page.getByRole('menuitemradio', { name: 'System' })).toBeChecked()

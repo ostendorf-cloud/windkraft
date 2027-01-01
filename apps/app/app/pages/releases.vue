@@ -160,7 +160,7 @@ const publishVersion = computed(() =>
           <li v-for="item in items" :key="`${item.project} ${item.release}`">
             <UiCard class="gap-2 py-4">
               <UiCardHeader class="px-4">
-                <h2 class="flex flex-wrap items-baseline justify-between gap-2 font-semibold">
+                <h2 class="flex flex-wrap items-baseline gap-2 font-semibold">
                   <NuxtLink
                     :to="linkTo(item.release, item.project)"
                     class="min-w-0 wrap-anywhere text-primary underline underline-offset-4"

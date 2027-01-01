@@ -13,7 +13,6 @@ const { t, locale } = useI18n()
     :title="decision.title"
     :number="decisionNumber(decision.number)"
     :line="[decision.summary]"
-    clamp
     :time="decision.date ? formatDay(decision.date, locale) : undefined"
     :to="to"
   >

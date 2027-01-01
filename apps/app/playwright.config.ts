@@ -13,10 +13,10 @@ const apiOrigin = `http://127.0.0.1:${apiPort}`
 process.env.E2E_APP_ORIGIN = appOrigin
 process.env.E2E_API_URL = apiOrigin
 // The servers return the value of the run, and the global setup checks it (e2e/own-server.ts).
-runId()
 
 export default defineConfig({
   testDir: 'e2e',
+  outputDir: 'test-results/' + runId(),
   globalSetup: './e2e/global-setup.ts',
   testMatch: '**/*.spec.ts',
   fullyParallel: false,

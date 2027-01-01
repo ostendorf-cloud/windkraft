@@ -7,7 +7,7 @@
   "dependencies": {
     "@lucide/vue": "1.93.0",
     "@nuxtjs/i18n": "10.8.0",
-    "@ostendorf-cloud/ui": "0.14.0",
+    "@ostendorf-cloud/ui": "0.19.0",
     "@pinia/colada": "2.0.3",
     "@pinia/nuxt": "1.0.4",
     "@windkraft/api-client": "workspace:*",

@@ -50,28 +50,40 @@ const options = computed(() => [
   ...projects.items.value.map((project) => ({ value: project.id, label: project.name })),
 ])
 
-async function save() {
-  failure.value = null
+const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
+  if (!touched.value) return
   errors.value = {}
-  busy.value = true
-  try {
-    await mutations.replaceSettings.mutateAsync(settingsBody(choice.value))
-    touched.value = false
-    notify.success(t('settings.suggestions.done'))
-  } catch (error) {
-    const result = describeFailure(error)
-    failure.value = failureText(error, t)
-    errors.value = result.fields
-  } finally {
-    busy.value = false
+  const body = settingsBody(choice.value)
+  return async (current, latest) => {
+    failure.value = null
+    busy.value = true
+    try {
+      await mutations.replaceSettings.mutateAsync(body)
+      if (!current()) return
+      touched.value = false
+      notify.success(t('settings.suggestions.done'))
+    } catch (error) {
+      if (!latest()) return
+      const result = describeFailure(error)
+      failure.value = failureText(error, t)
+      if (current()) errors.value = result.fields
+    } finally {
+      busy.value = false
+    }
   }
-}
+})
 </script>
 
 <template>
   <CustomSettingsCard :title="t('settings.suggestions.title')" :description="t('settings.suggestions.text')">
     <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+      <form
+        novalidate
+        class="flex flex-col gap-4"
+        @submit.prevent="commit"
+        @change="commitField"
+        @keydown.enter="commitField"
+      >
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
@@ -79,15 +91,16 @@ async function save() {
           v-for="target in suggestionTargets"
           :key="target"
           v-model="choice[target]"
+          setting
           :label="t(`settings.suggestions.target.${target}.label`)"
           :hint="t(`settings.suggestions.target.${target}.hint`)"
           :options="optionsFor(target)"
           :error="errors[`suggestion_projects.${target}`]"
-          @update:model-value="touched = true"
+          @update:model-value="edit(true)"
         />
-        <div>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.suggestions.save') }}</UiButton>
-        </div>
+        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+          t('states.error.retry')
+        }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

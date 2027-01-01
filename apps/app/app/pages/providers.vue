@@ -102,7 +102,7 @@ async function setIndependent(value: boolean) {
     @retry="accounts.refetch()"
   >
     <template #skeleton>
-      <LoadingSkeleton shape="cards" grid="grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3" :count="6" />
+      <LoadingSkeleton shape="cards" grid="grid-cols-1 xl:grid-cols-2" :count="6" />
     </template>
     <template #intro>
       <p>{{ t('providers.intro') }}</p>
@@ -122,7 +122,7 @@ async function setIndependent(value: boolean) {
 
     <DefaultRunCard />
 
-    <div class="grid grid-cols-1 gap-4 xl:grid-cols-2 2xl:grid-cols-3">
+    <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
       <ProviderCard
         v-for="card in cards"
         :key="card.provider"
@@ -135,7 +135,7 @@ async function setIndependent(value: boolean) {
         @sign-in="askSignIn"
       />
       <UiCard data-testid="provider-api-keys">
-        <UiCardHeader>
+        <UiCardHeader data-layout-column>
           <h2 class="leading-none font-semibold">{{ t('providers.apiKeys.title') }}</h2>
           <UiCardDescription>{{ t('providers.apiKeys.soon') }}</UiCardDescription>
         </UiCardHeader>

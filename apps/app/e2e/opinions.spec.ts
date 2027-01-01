@@ -108,9 +108,15 @@ test.describe('the models of the settings', () => {
 
   test('are saved alone', async ({ page }) => {
     await page.goto('/en-US/settings?tab=work')
-    const save = page.getByRole('button', { name: 'Save the models' })
-    await expect(save).toBeEnabled()
-    expect(await sentSettings(page, () => save.click())).toEqual(['opinion_runs'])
+    const add = page.locator('#opinions').getByRole('button', { name: 'Add model' })
+    await add.click()
+    await add.click()
+    const model = page
+      .locator('#opinions')
+      .getByRole('group', { name: 'Model 2' })
+      .getByLabel('Model', { exact: true })
+    await model.fill('opus')
+    expect(await sentSettings(page, () => model.blur())).toEqual(['opinion_runs'])
   })
 })
 
@@ -294,7 +300,7 @@ test.describe('the setting', () => {
 
   test('the models for opinions are saved in the settings', async ({ page }) => {
     await page.goto('/en-US/settings?tab=work')
-    const card = page.locator('form', { has: page.getByRole('button', { name: 'Save the models' }) })
+    const card = page.locator('#opinions form')
     await expect(card).toContainText('No models are set.')
     await expect(page.getByTestId('opinions-auto')).toContainText(
       'Every new concept text starts a round by itself.',
@@ -302,8 +308,8 @@ test.describe('the setting', () => {
     await card.getByRole('button', { name: 'Add model' }).click()
     await card.getByRole('button', { name: 'Add model' }).click()
     await card.getByRole('group', { name: 'Model 2' }).getByLabel('Model', { exact: true }).fill('opus')
-    await card.getByRole('button', { name: 'Save the models' }).click()
-    await expect(page.getByText('Models saved')).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(page.getByText('Models saved').last()).toBeVisible()
     await page.reload()
     await expect(card.getByRole('group', { name: /^Model \d$/ })).toHaveCount(2)
 

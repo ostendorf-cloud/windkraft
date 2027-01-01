@@ -20,7 +20,7 @@ const { t } = useI18n()
 
 <template>
   <UiCard :data-testid="`provider-${provider}`" class="min-w-0">
-    <UiCardHeader>
+    <UiCardHeader data-layout-column>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h2 class="flex items-center gap-2 leading-none font-semibold">
           <ProviderLogo :provider="provider" />

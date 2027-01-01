@@ -11,6 +11,7 @@ const status = useViewState(settings, () => (settings.data.value ? 1 : 0))
 const controls = ref<TokenFields>({})
 const drafts = ref<LimitDrafts>(emptyLimitDrafts())
 const errors = ref<Partial<Record<LimitField, string>>>({})
+const tokenError = ref<string>()
 const failure = ref<string | null>(null)
 const busy = ref(false)
 
@@ -26,39 +27,54 @@ watch(
   { immediate: true },
 )
 
-async function save() {
+const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
+  if (!touched.value) return
   if (!settings.data.value) return
-  failure.value = null
   const result = limitsBody(drafts.value)
   errors.value = result.errors
+  tokenError.value = tokenDefaultProblem(controls.value)
+  if (tokenError.value) return
   if (Object.keys(result.errors).length > 0) return
-  busy.value = true
-  try {
-    const saved = await mutations.replaceSettings.mutateAsync({ ...controls.value, task_limits: result.body })
-    controls.value = tokenFields(saved)
-    drafts.value = limitDrafts(saved.task_limits)
-    touched.value = false
-    notify.success(t('settings.limits.done'))
-  } catch (error) {
-    failure.value = failureText(error, t)
-  } finally {
-    busy.value = false
+  const body = { ...controls.value, task_limits: result.body }
+  return async (current, latest) => {
+    failure.value = null
+    busy.value = true
+    try {
+      const saved = await mutations.replaceSettings.mutateAsync(body)
+      if (!current()) return
+      controls.value = tokenFields(saved)
+      drafts.value = limitDrafts(saved.task_limits)
+      touched.value = false
+      notify.success(t('settings.limits.done'))
+    } catch (error) {
+      if (!latest()) return
+      failure.value = failureText(error, t)
+    } finally {
+      busy.value = false
+    }
   }
-}
+})
 </script>
 
 <template>
   <CustomSettingsCard :title="t('settings.limits.title')" :description="t('settings.limits.text')">
     <ViewState :status="status" :error="settings.error.value" shape="form" @retry="settings.refetch()">
-      <form novalidate class="flex flex-col gap-4" @submit.prevent="save">
+      <form
+        novalidate
+        class="flex flex-col gap-4"
+        @submit.prevent="commit"
+        @change="commitField"
+        @keydown.enter="commitField"
+      >
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
-        <TokenFieldsForm v-model="controls" @update:model-value="touched = true" />
-        <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="touched = true" />
-        <div>
-          <UiButton type="submit" :disabled="busy">{{ t('settings.limits.save') }}</UiButton>
-        </div>
+        <p v-if="tokenError" role="alert" class="text-sm text-destructive">{{ t(tokenError) }}</p>
+        <TokenFieldsForm v-model="controls" @update:model-value="edit()" />
+        <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="edit()" />
+        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+          t('states.error.retry')
+        }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

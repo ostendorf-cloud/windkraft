@@ -20,13 +20,11 @@ test.describe('decisions', () => {
     await page.goto('/en-US/settings?tab=work')
     const select = page.getByLabel('Project with the global decisions')
     await select.selectOption({ label: name })
-    await page.getByRole('button', { name: 'Save the global project' }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
     await page.reload()
     await expect(select.locator('option:checked')).toHaveText(name)
     // Other specs count on the default.
     await select.selectOption('')
-    await page.getByRole('button', { name: 'Save the global project' }).click()
     await expect(page.getByText('Settings saved').last()).toBeVisible()
     await page.reload()
     await expect(select).toHaveValue('')

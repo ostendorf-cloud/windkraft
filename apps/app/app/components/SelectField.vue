@@ -8,8 +8,9 @@ const props = withDefaults(
     error?: string
     hint?: string
     required?: boolean
+    setting?: boolean
   }>(),
-  { error: undefined, hint: undefined, required: false },
+  { setting: false, error: undefined, hint: undefined, required: false },
 )
 
 const model = defineModel<string>({ required: true })
@@ -22,12 +23,13 @@ const describedBy = computed(
 </script>
 
 <template>
-  <UiField :data-invalid="!!error">
+  <UiField :data-invalid="!!error" :class="setting ? 'sm:grid sm:grid-cols-2 sm:items-center' : undefined">
     <UiFieldLabel :for="id">{{ label }}</UiFieldLabel>
     <UiNativeSelect
       :id="id"
       v-model="model"
       class="w-full"
+      :class="setting ? 'sm:col-start-2 sm:row-start-1 sm:row-span-2' : undefined"
       :aria-required="required ? 'true' : undefined"
       :aria-invalid="!!error"
       :aria-describedby="describedBy"

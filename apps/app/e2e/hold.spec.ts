@@ -165,7 +165,7 @@ test.describe('the settings', () => {
     const field = page.getByLabel('Minutes without a reaction')
     await expect(field).toHaveValue('60')
     await field.fill('15')
-    await page.getByRole('button', { name: 'Save minutes' }).click()
+    await field.press('Enter')
     await expect(page.getByText('Orchestrator saved')).toBeVisible()
     await page.reload()
     await expect(field).toHaveValue('15')

@@ -43,9 +43,23 @@ const save = useMutation({
   },
   onError: (error) => notify.failure(error),
 })
-const busy = computed(() => !current.value || save.isLoading.value)
+const busy = computed(() => !current.value)
 
-async function store(change: Partial<Schemas['NotificationPreferences']>, message: string) {
+const pending = reactive({ quiet_hours: 0, away_until: 0 })
+let writes = Promise.resolve()
+function store(change: Partial<Schemas['NotificationPreferences']>, message: string) {
+  const key = 'quiet_hours' in change ? 'quiet_hours' : 'away_until' in change ? 'away_until' : undefined
+  if (key) pending[key]++
+  writes = writes.then(async () => {
+    try {
+      await persist(change, message)
+    } finally {
+      if (key) pending[key]--
+    }
+  })
+}
+
+async function persist(change: Partial<Schemas['NotificationPreferences']>, message: string) {
   try {
     await save.mutateAsync(change)
     notify.success(t(message))
@@ -76,30 +90,33 @@ async function store(change: Partial<Schemas['NotificationPreferences']>, messag
         :count="1"
         @retry="preferences.refetch()"
       >
-        <UiField v-if="withOrchestrator" orientation="horizontal" class="w-auto">
-          <UiSwitch
-            id="notify-orchestrator"
-            :model-value="current?.include_orchestrator ?? false"
-            :disabled="busy"
-            @update:model-value="save.mutate({ include_orchestrator: $event })"
-          />
+        <CustomSettingsRow v-if="withOrchestrator"
+          ><template #control>
+            <UiSwitch
+              id="notify-orchestrator"
+              :model-value="current?.include_orchestrator ?? false"
+              :disabled="busy"
+              @update:model-value="store({ include_orchestrator: $event }, 'settings.notifications.saved')"
+          /></template>
           <UiFieldContent>
             <UiFieldLabel for="notify-orchestrator">{{
               t('settings.notifications.orchestrator')
             }}</UiFieldLabel>
             <UiFieldDescription>{{ t('settings.notifications.orchestratorText') }}</UiFieldDescription>
           </UiFieldContent>
-        </UiField>
+        </CustomSettingsRow>
       </ViewState>
       <template v-if="current">
         <p class="text-sm text-muted-foreground">{{ t('settings.notifications.held') }}</p>
         <QuietHoursSetting
           :hours="current.quiet_hours"
+          :pending="pending.quiet_hours > 0"
           :disabled="busy"
           @save="store({ quiet_hours: $event }, 'settings.notifications.quiet.saved')"
         />
         <AwaySetting
           :until="away"
+          :pending="pending.away_until > 0"
           :disabled="busy"
           @save="
             store(

@@ -101,7 +101,7 @@ async function send(outcome: string, decideAll = false) {
       <UiCardDescription v-if="request.instruction">{{ request.instruction }}</UiCardDescription>
     </UiCardHeader>
     <UiCardContent>
-      <form ref="form" novalidate class="flex flex-col gap-4" @submit.prevent>
+      <form ref="form" novalidate class="flex max-w-[720px] flex-col gap-4" @submit.prevent>
         <UiAlert v-if="conflict" role="alert">
           <CircleAlert />
           <UiAlertDescription>{{ t('respond.conflict') }}</UiAlertDescription>

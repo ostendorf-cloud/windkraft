@@ -10,6 +10,7 @@ const props = withDefaults(
     maxlength?: number
     required?: boolean
     disabled?: boolean
+    setting?: boolean
     mono?: boolean
     min?: number
     max?: number
@@ -22,6 +23,7 @@ const props = withDefaults(
     maxlength: undefined,
     required: false,
     disabled: false,
+    setting: false,
     mono: false,
     min: undefined,
     max: undefined,
@@ -39,7 +41,7 @@ const describedBy = computed(
 </script>
 
 <template>
-  <UiField :data-invalid="!!error">
+  <UiField :data-invalid="!!error" :class="setting ? 'sm:grid sm:grid-cols-2 sm:items-center' : undefined">
     <UiFieldLabel :for="id">{{ label }}</UiFieldLabel>
     <UiInput
       :id="id"
@@ -49,7 +51,10 @@ const describedBy = computed(
       :min="min"
       :max="max"
       :disabled="disabled"
-      :class="mono ? 'font-mono' : undefined"
+      :class="{
+        'font-mono': mono,
+        'max-w-64 sm:col-start-2 sm:row-start-1 sm:row-span-2 sm:justify-self-end': setting,
+      }"
       :autocomplete="autocomplete"
       :aria-required="required ? 'true' : undefined"
       :aria-invalid="!!error"

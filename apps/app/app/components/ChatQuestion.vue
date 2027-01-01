@@ -149,7 +149,7 @@ function outcome(value: string): string {
     <form v-if="open && !off" class="flex flex-col items-start gap-2" @submit.prevent="sendText">
       <TextAreaField
         v-model="text"
-        class="w-full"
+        class="w-full max-w-[720px]"
         :label="card ? t('chat.card.output') : t('chat.question.own')"
         :hint="card ? t('chat.card.outputHint') : t('chat.question.ownHint')"
         :maxlength="messageMaxLength"

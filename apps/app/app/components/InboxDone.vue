@@ -38,7 +38,7 @@ async function acknowledgeAll() {
     @retry="query.refetch()"
   />
   <section v-else-if="total > 0" class="flex flex-col gap-4" aria-labelledby="inbox-done-title">
-    <header class="flex flex-wrap items-end justify-between gap-4">
+    <header class="flex flex-wrap items-end gap-4">
       <h2 id="inbox-done-title" class="text-lg font-semibold">
         {{ t('inbox.done.title', { count: total }) }}
       </h2>

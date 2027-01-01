@@ -52,13 +52,13 @@ interface Failure {
 const task = `/en-US/tasks/${taskId(1)}`
 const main = (page: Page) => page.locator('#main')
 const settingsCard = (
-  tab: SettingsTab,
+  tab: SettingsTab | 'account',
   name: string,
   request: RegExp,
   content: (place: Locator) => Locator,
 ): Failure => ({
   name: `settings, ${name}`,
-  address: `/en-US/settings?tab=${tab}`,
+  address: tab === 'account' ? '/en-US/account?panel=api-keys' : `/en-US/settings?tab=${tab}`,
   request,
   place: (page) => card(page, name),
   content: (page) => content(card(page, name)),
@@ -115,14 +115,14 @@ const failures: Failure[] = [
     place: (page) => page.getByTestId('task-usage'),
     content: (page) => page.getByTestId('task-usage').locator('table, [data-slot="empty"]'),
   },
-  settingsCard('work', 'Suggestions', /\/v1\/settings$/, button('Save')),
-  settingsCard('work', 'Models for opinions', /\/v1\/settings$/, button('Save')),
-  settingsCard('usage', 'Usage review', /\/v1\/settings$/, button('Save')),
-  settingsCard('work', 'Task limits', /\/v1\/settings$/, button('Save')),
+  settingsCard('work', 'Suggestions', /\/v1\/settings$/, (place) => place.getByRole('combobox').first()),
+  settingsCard('work', 'Models for opinions', /\/v1\/settings$/, button('Add model')),
+  settingsCard('usage', 'Usage review', /\/v1\/settings$/, (place) => place.getByRole('switch').first()),
+  settingsCard('work', 'Task limits', /\/v1\/settings$/, (place) => place.getByLabel('Runs')),
   settingsCard('orchestrator', 'Orchestrator', /\/v1\/orchestrator$/, (place) =>
     place.getByRole('combobox').first(),
   ),
-  settingsCard('orchestrator', 'Orchestrator', /\/v1\/orchestrator\/rules/, button('Add rule')),
+  settingsCard('orchestrator', 'Limits, rules and token', /\/v1\/orchestrator\/rules/, button('Add rule')),
   settingsCard('work', 'Scheduler', /\/v1\/scheduler$/, (place) =>
     place.getByRole('heading', { level: 3 }).first(),
   ),
@@ -133,8 +133,8 @@ const failures: Failure[] = [
   ),
   settingsCard('general', 'Notifications', /\/v1\/me\/webhook$/, (place) => place.locator('#webhook-url')),
   settingsCard('connections', 'Sources', /\/v1\/sources/, button('Add a source')),
-  settingsCard('connections', 'API tokens', /\/v1\/me\/tokens$/, button('New token')),
-  settingsCard('work', 'Global decisions', /\/v1\/settings$/, button('Save the global project')),
+  settingsCard('account', 'API tokens', /\/v1\/me\/tokens$/, button('New token')),
+  settingsCard('work', 'Global decisions', /\/v1\/settings$/, (place) => place.getByRole('combobox')),
   {
     name: 'the concept of a project',
     // With a search: the page hides the card of a project that was never read and has no records.
@@ -359,11 +359,11 @@ test.describe('empty settings', () => {
     await request.post(`${apiOrigin}/__mock/empty`)
     await answer(page, /\/v1\/me\/tokens$/, { items: [] })
     await answer(page, /\/v1\/orchestrator\/rules/, { items: [] })
-    await page.goto('/en-US/settings?tab=connections')
+    await page.goto('/en-US/account?panel=api-keys')
     await expectEmpty(card(page, 'API tokens'), 'Create one')
     await expect(card(page, 'API tokens').getByRole('button', { name: 'New token' })).toHaveCount(1)
     await page.goto('/en-US/settings?tab=orchestrator')
-    await expectEmpty(card(page, 'Orchestrator'), 'Add one to tell the orchestrator')
+    await expectEmpty(card(page, 'Limits, rules and token'), 'Add one to tell the orchestrator')
   })
 })
 
@@ -378,8 +378,10 @@ test('the empty states of the comments and the usage of a task', async ({ page }
 // The three states in both languages on a phone, and what axe says about them in both color modes.
 const states = ['error', 'loading', 'empty']
 const settingsReads = /\/v1\/(budgets|me\/tokens)$/
-/** The tabs of the cards behind these reads. */
-const stateTabs: SettingsTab[] = ['usage', 'connections']
+const statePaths = [
+  ['settings?tab=usage', '#main'],
+  ['account?panel=api-keys', '[role=dialog]'],
+] as const
 
 async function reach(page: Page, context: BrowserContext, state: string) {
   if (state === 'error') await failing(page, settingsReads)
@@ -390,8 +392,8 @@ async function reach(page: Page, context: BrowserContext, state: string) {
   }
 }
 
-const shown = (page: Page, state: string) =>
-  main(page).locator(
+const shown = (root: Locator, state: string) =>
+  root.locator(
     state === 'error' ? '[role="alert"]' : state === 'loading' ? '[data-shape]' : '[data-slot="empty"]',
   )
 
@@ -403,14 +405,14 @@ test.describe('on a phone and in both color modes', () => {
       test(`${state} fits 360 px in ${locale}`, async ({ page, context }) => {
         await page.setViewportSize({ width: 360, height: 800 })
         await reach(page, context, state)
-        for (const tab of stateTabs) {
-          await page.goto(`/${locale}/settings?tab=${tab}`)
-          await expect(shown(page, state).first()).toBeVisible()
+        for (const [path, selector] of statePaths) {
+          await page.goto(`/${locale}/${path}`)
+          await expect(shown(page.locator(selector), state).first()).toBeVisible()
           expect(
             await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
           ).toBeLessThanOrEqual(0)
           // Nothing of a title is cut off.
-          for (const title of await main(page).locator('[data-slot="alert-title"]').all()) {
+          for (const title of await page.locator(selector).locator('[data-slot="alert-title"]').all()) {
             expect(
               await title.evaluate((e) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight]),
             ).toEqual([0, 0])
@@ -423,10 +425,10 @@ test.describe('on a phone and in both color modes', () => {
       test(`axe finds nothing in the ${state} state, ${colorScheme}`, async ({ page, context }) => {
         await page.emulateMedia({ colorScheme })
         await reach(page, context, state)
-        for (const tab of stateTabs) {
-          await page.goto(`/en-US/settings?tab=${tab}`)
-          await expect(shown(page, state).first()).toBeVisible()
-          expect(await accessibilityFindings(page, '#main')).toEqual([])
+        for (const [path, selector] of statePaths) {
+          await page.goto(`/en-US/${path}`)
+          await expect(shown(page.locator(selector), state).first()).toBeVisible()
+          expect(await accessibilityFindings(page, selector)).toEqual([])
         }
       })
     }

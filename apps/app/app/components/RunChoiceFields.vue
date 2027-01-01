@@ -6,6 +6,7 @@ import { agentTypes, type Schemas } from '@windkraft/api-client'
 // one. The model is free text with the known names as suggestions, because the programs get new models
 // faster than windkraft does. The errors come with the path of this choice as their prefix.
 const props = defineProps<{
+  compact?: boolean
   prefix: string
   accounts: readonly Schemas['ProviderAccount'][]
   knownModels: Record<string, string[]>
@@ -62,7 +63,7 @@ const modelError = computed(() => props.errors[`${props.prefix}.model`])
 </script>
 
 <template>
-  <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+  <div class="grid grid-cols-1 gap-3" :class="{ 'sm:grid-cols-2 lg:grid-cols-4': !compact }">
     <SelectField
       v-model="provider"
       :label="t('runChoice.provider')"

@@ -711,7 +711,7 @@ test.describe('computers that report usage', () => {
 
 test.describe('API tokens', () => {
   test('a token is created, shows once, is listed and is revoked', async ({ page }) => {
-    await page.goto('/en-US/settings?tab=connections')
+    await page.goto('/en-US/account?panel=api-keys')
     await expect(page.getByText('You have no API tokens.')).toBeVisible()
     await page.getByRole('button', { name: 'New token' }).click()
     const dialog = page.getByRole('dialog', { name: 'New API token' })
@@ -756,7 +756,7 @@ test.describe('API tokens', () => {
   })
 
   test('a token without expiry says never', async ({ page }) => {
-    await page.goto('/en-US/settings?tab=connections')
+    await page.goto('/en-US/account?panel=api-keys')
     await page.getByRole('button', { name: 'New token' }).click()
     const dialog = page.getByRole('dialog', { name: 'New API token' })
     await page.setViewportSize({ width: 390, height: 844 })
@@ -1385,12 +1385,12 @@ test.describe('settings', () => {
     await quiet.click()
     await expect(page.getByLabel('From')).toHaveValue('22:00')
     await page.getByLabel('From').fill('21:30')
-    await page.getByRole('button', { name: 'Save quiet hours' }).click()
+    await page.getByLabel('From').press('Enter')
     await expect(page.getByText('Quiet hours saved').first()).toBeVisible()
 
     const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
     await page.getByLabel('Away until').fill('2099-01-02T08:30')
-    await page.getByRole('button', { name: 'Save absence' }).click()
+    await page.getByLabel('Away until').press('Enter')
     await expect(page.getByText('You are away until')).toBeVisible()
 
     await page.reload()
@@ -1416,7 +1416,7 @@ test.describe('settings', () => {
     const quiet = page.getByRole('switch', { name: 'Quiet hours' })
     await quiet.click()
     await page.getByLabel('From').fill('07:00')
-    await page.getByRole('button', { name: 'Save quiet hours' }).click()
+    await page.getByLabel('From').press('Enter')
     await expect(page.getByText('Choose two different times.')).toBeVisible()
     await quiet.click()
     await expect(page.getByLabel('From')).toBeHidden()
@@ -1561,9 +1561,11 @@ test.describe('settings', () => {
 
   test('the project for suggestions is chosen', async ({ page }) => {
     await page.goto('/en-US/settings?tab=work')
-    await page.getByLabel('Ideas about Windkraft itself').selectOption({ label: 'shop-api' })
     const sent = await sentSettings(page, () =>
-      page.getByRole('button', { name: 'Save', exact: true }).click(),
+      page
+        .getByLabel('Ideas about Windkraft itself')
+        .selectOption({ label: 'shop-api' })
+        .then(() => {}),
     )
     expect(sent).toEqual(['suggestion_projects'])
     await expect(page.getByText('Settings saved')).toBeVisible()
@@ -1578,12 +1580,12 @@ test.describe('settings', () => {
     await page.getByLabel('Runs').fill('12')
     await page.getByLabel('Run time (minutes)').fill('90')
     await page.getByLabel('Cost (USD)').fill('0')
-    await page.getByRole('button', { name: 'Save limits' }).click()
+    await page.getByLabel('Cost (USD)').blur()
     await expect(page.getByText('Enter an amount above zero.')).toBeVisible()
     await page.getByLabel('Cost (USD)').fill('5,5')
-    const sent = await sentSettings(page, () => page.getByRole('button', { name: 'Save limits' }).click())
+    const sent = await sentSettings(page, () => page.getByLabel('Cost (USD)').blur())
     expect(sent).toEqual(['task_limits'])
-    await expect(page.getByText('Limits saved')).toBeVisible()
+    await expect(page.getByText('Limits saved').last()).toBeVisible()
     await page.reload()
     await expect(page.getByLabel('Weighted tokens per task')).toHaveValue('8000000')
     await expect(page.getByLabel('Runs')).toHaveValue('12')
@@ -1595,10 +1597,10 @@ test.describe('settings', () => {
     await page.goto('/en-US/settings?tab=usage')
     await page.getByRole('button', { name: 'Add a budget' }).click()
     await page.getByLabel('Account', { exact: true }).fill('team-api')
-    await page.getByRole('button', { name: 'Save budgets' }).click()
+    await page.keyboard.press('Tab')
     await expect(page.getByText('Enter a daily or a monthly amount.')).toBeVisible()
     await page.getByLabel('Daily budget (USD)').fill('2,5')
-    await page.getByRole('button', { name: 'Save budgets' }).click()
+    await page.keyboard.press('Tab')
     await expect(page.getByText('Budgets saved')).toBeVisible()
     await page.reload()
     await expect(page.getByLabel('Daily budget (USD)')).toHaveValue('2.5')
@@ -1616,7 +1618,6 @@ test.describe('settings', () => {
 
     await page.goto('/en-US/settings?tab=work')
     await page.getByLabel('Ideas about prompts').selectOption({ label: 'docs' })
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Settings saved')).toBeVisible()
 
     await page.goto('/en-US/projects')
@@ -1747,8 +1748,7 @@ test.describe('accessibility of the admin views', () => {
         // axe skips a disabled button, so its contrast counts only once the settings are there.
         if (name === 'providers')
           await expect(page.getByRole('button', { name: 'Save the default' })).toBeEnabled()
-        if (name === 'settings')
-          await expect(page.getByRole('button', { name: 'Save the models' })).toBeEnabled()
+        if (name === 'settings') await expect(page.locator('#opinions form button').last()).toBeEnabled()
         expect(await accessibilityFindings(page)).toEqual([])
       })
     }

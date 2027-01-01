@@ -3,7 +3,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 
 // The frame every view has: back link (detail pages), title with the primary button beside it, intro,
-// filters and the four states of `ViewState`, in one of two widths, both left.
+// filters and the four states of `ViewState`, in a centered frame.
 withDefaults(
   defineProps<{
     title: string
@@ -14,8 +14,6 @@ withDefaults(
     shape?: SkeletonShape
     count?: number
     back?: { to: RouteLocationRaw; label: string }
-    // `reading` is the narrow width of pages to read and of forms.
-    width?: 'full' | 'reading'
   }>(),
   {
     status: 'content',
@@ -25,7 +23,6 @@ withDefaults(
     shape: 'rows',
     count: undefined,
     back: undefined,
-    width: 'full',
   },
 )
 
@@ -33,12 +30,7 @@ const emit = defineEmits<{ retry: [] }>()
 </script>
 
 <template>
-  <section
-    class="flex flex-col gap-6"
-    :class="{ 'max-w-3xl': width === 'reading' }"
-    :aria-busy="status === 'loading'"
-    data-testid="page-frame"
-  >
+  <section class="flex flex-col gap-6" :aria-busy="status === 'loading'" data-testid="page-frame">
     <header class="flex flex-col gap-3">
       <BackLink v-if="back" v-bind="back" />
       <div class="flex flex-wrap items-start gap-3">
@@ -49,7 +41,7 @@ const emit = defineEmits<{ retry: [] }>()
           </h1>
           <slot name="badge" />
         </div>
-        <slot name="action" />
+        <div v-if="$slots.action" class="flex max-w-full flex-wrap gap-2"><slot name="action" /></div>
       </div>
       <div v-if="$slots.intro" class="max-w-3xl text-sm text-muted-foreground empty:hidden">
         <slot name="intro" />
