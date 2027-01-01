@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,21 +12,8 @@ import (
 // down, and lets a proposal notify only above the migration.
 func TestNextActorMigration(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), query); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	value := func(query string) string {
 		t.Helper()
 		var got string
@@ -41,10 +23,8 @@ func TestNextActorMigration(t *testing.T) {
 		return got
 	}
 	const version = 20261223191348
-	if _, err := provider.UpTo(t.Context(), 106); err != nil {
-		t.Fatalf("migrate to 106: %v", err)
-	}
-	exec(`
+	upTo(t, provider, 106)
+	execAll(t, conn, `
 		INSERT INTO workflows (name) VALUES ('flow');
 		INSERT INTO projects (name, repository_url, workflow_id)
 		SELECT 'shop', 'https://github.com/example/shop', id FROM workflows WHERE name = 'flow';
@@ -65,9 +45,7 @@ func TestNextActorMigration(t *testing.T) {
 		(SELECT string_agg(audience, ',' ORDER BY audience) FROM notifications),
 		(SELECT code FROM comments), (SELECT operation FROM orchestrator_log))`
 
-	if _, err := provider.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
+	upTo(t, provider, version)
 	if got, want := value(stored), "orchestrator,person orchestrator,person orchestrator,person passed_on passOnTask"; got != want {
 		t.Errorf("after up = %q, want %q", got, want)
 	}
@@ -75,7 +53,7 @@ func TestNextActorMigration(t *testing.T) {
 		t.Errorf("passed on = %q", got)
 	}
 	// A proposal notifies, with a task or without.
-	exec(`INSERT INTO notifications (kind, reason, title, audience) VALUES ('needs_person', 'proposal', '', 'person')`)
+	execAll(t, conn, `INSERT INTO notifications (kind, reason, title, audience) VALUES ('needs_person', 'proposal', '', 'person')`)
 
 	if _, err := provider.DownTo(t.Context(), 106); err != nil {
 		t.Fatalf("migrate down: %v", err)

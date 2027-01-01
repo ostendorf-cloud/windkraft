@@ -3,14 +3,12 @@
 package db_test
 
 import (
-	"database/sql"
 	"io/fs"
 	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
@@ -20,11 +18,7 @@ import (
 // start again.
 func TestHostsOnlyByCommandMigration(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := open(t, dbtest.New(t))
 	const before, version = 20261224234618, 20261225014908
 	all := os.DirFS("migrations")
 	// The migrations of the version before.
@@ -47,24 +41,17 @@ func TestHostsOnlyByCommandMigration(t *testing.T) {
 		}
 		earlier[name] = &fstest.MapFile{Data: data}
 	}
-	provider := func(files fs.FS) *goose.Provider {
+	previous := func() *goose.Provider {
 		t.Helper()
-		p, err := goose.NewProvider(goose.DialectPostgres, conn, files)
+		p, err := goose.NewProvider(goose.DialectPostgres, conn, earlier)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
-	old, newest := provider(earlier), provider(all)
-	if _, err := old.UpTo(t.Context(), before); err != nil {
-		t.Fatalf("migrate to %d: %v", before, err)
-	}
-	exec := func(q string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
+	old := previous()
+	newest := migrations(t, conn)
+	upTo(t, old, before)
 	text := func(q string) string {
 		t.Helper()
 		var s string
@@ -75,13 +62,11 @@ func TestHostsOnlyByCommandMigration(t *testing.T) {
 	}
 	const sshHost = `INSERT INTO hosts (name, address, login_user, public_key, private_key_ciphertext) VALUES ($1, 'a.example.com', 'root', 'ssh-ed25519 AAAA windkraft', '\x01')`
 	for _, name := range []string{"build", "100% %s"} {
-		if _, err := conn.ExecContext(t.Context(), sshHost, name); err != nil {
-			t.Fatal(err)
-		}
+		execSQL(t, conn, sshHost, name)
 	}
-	exec(`INSERT INTO hosts (name, connection, port, key_version) VALUES ('by-command', 'command', NULL, NULL)`)
+	execAll(t, conn, `INSERT INTO hosts (name, connection, port, key_version) VALUES ('by-command', 'command', NULL, NULL)`)
 	for _, kind := range []string{"check", "move"} {
-		exec(`INSERT INTO host_operations (host_id, kind, state, ended_at) SELECT id, '` + kind + `', 'succeeded', now() FROM hosts WHERE name = 'by-command'`)
+		execAll(t, conn, `INSERT INTO host_operations (host_id, kind, state, ended_at) SELECT id, '`+kind+`', 'succeeded', now() FROM hosts WHERE name = 'by-command'`)
 	}
 	const everything = `SELECT (SELECT jsonb_agg(to_jsonb(h) ORDER BY h.name) FROM hosts h)::text || (SELECT jsonb_agg(to_jsonb(o) ORDER BY o.id) FROM host_operations o)::text`
 	rows := text(everything)
@@ -94,22 +79,20 @@ func TestHostsOnlyByCommandMigration(t *testing.T) {
 		t.Errorf("rows changed:\n%s\n%s", rows, got)
 	}
 	// Going back: the version before starts on the database.
-	if _, err := provider(earlier).Up(t.Context()); err != nil {
+	if _, err := previous().Up(t.Context()); err != nil {
 		t.Fatalf("the version before cannot migrate: %v", err)
 	}
 
 	// The person moves the hosts to their command.
-	exec(`UPDATE hosts SET connection = 'command', address = NULL, port = NULL, login_user = NULL, public_key = NULL, private_key_ciphertext = NULL, key_version = NULL`)
-	if _, err := newest.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	execAll(t, conn, `UPDATE hosts SET connection = 'command', address = NULL, port = NULL, login_user = NULL, public_key = NULL, private_key_ciphertext = NULL, key_version = NULL`)
+	upTo(t, newest, version)
 	if got := text(`SELECT string_agg(kind, ',' ORDER BY kind) FROM host_operations`); got != "check" {
 		t.Errorf("operations = %s", got)
 	}
 	if _, err := conn.ExecContext(t.Context(), sshHost, "again"); err == nil {
 		t.Error("a host that uses SSH was taken")
 	}
-	exec(`INSERT INTO hosts (name) VALUES ('new')`)
+	execAll(t, conn, `INSERT INTO hosts (name) VALUES ('new')`)
 	if got := text(`SELECT concat_ws(' ', connection, port, key_version) FROM hosts WHERE name = 'new'`); got != "command" {
 		t.Errorf("a new host = %q", got)
 	}
@@ -117,7 +100,5 @@ func TestHostsOnlyByCommandMigration(t *testing.T) {
 	if _, err := newest.DownTo(t.Context(), before); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	if _, err := newest.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("migrate up again: %v", err)
-	}
+	upTo(t, newest, version)
 }

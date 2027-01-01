@@ -3,13 +3,8 @@
 package db_test
 
 import (
-	"database/sql"
 	"encoding/json"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -19,18 +14,9 @@ import (
 // conversation and a session, and checks what the migration made of them.
 func TestRunChoicesMigrationTurnsProfilesIntoChoices(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 64); err != nil {
-		t.Fatalf("migrate to 64: %v", err)
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, 64)
 	doc, err := json.Marshal(map[string]any{"name": "flow", "steps": []map[string]any{
 		{"key": "a", "name": "A", "type": "agent", "agent": map[string]any{"agent_profile": "opus", "instruction": "x"}},
 		{"key": "b", "name": "B", "type": "agent", "agent": map[string]any{"agent_profile": "opus", "agent_profiles": []string{"opus", "ghost", "gpt", "tuned", "extra", "five"}}},
@@ -53,9 +39,7 @@ func TestRunChoicesMigrationTurnsProfilesIntoChoices(t *testing.T) {
 		{`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_profile, agent_type, model, arguments)
 		  SELECT t.id, 'a', 'A', r.id, 'opus', 'claude', 'opus', '{--x}' FROM tasks t, runners r`, nil},
 	} {
-		if _, err := conn.ExecContext(t.Context(), q.sql, q.args...); err != nil {
-			t.Fatalf("seed %q: %v", q.sql, err)
-		}
+		execSQL(t, conn, q.sql, q.args...)
 	}
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatalf("migrate up: %v", err)
@@ -128,30 +112,17 @@ func jsonEqual(a, b any) bool {
 // column, seeds a session, and checks that it has the default level and that the column takes no other level.
 func TestSessionThinkingMigrationGivesTheDefaultAndChecksTheLevels(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 65); err != nil {
-		t.Fatalf("migrate to 65: %v", err)
-	}
-	for _, q := range []string{
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, 65)
+	execAll(t, conn,
 		`INSERT INTO workflows (name, document) VALUES ('flow', '{"shape":1,"steps":[{"key":"plan"}]}'::jsonb)`,
 		`INSERT INTO runners (name, account, enabled, token_hash) VALUES ('r', 'work', true, sha256('r'::bytea))`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'shop', 'https://github.com/example/shop', id FROM workflows`,
 		`INSERT INTO tasks (project_id, title, state, step_key, step_status, created_by) SELECT id, 't', 'active', 'a', 'waiting', 'agent' FROM projects`,
 		`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_type, model)
 		 SELECT t.id, 'a', 'A', r.id, 'claude', 'opus' FROM tasks t, runners r`,
-	} {
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("seed %q: %v", q, err)
-		}
-	}
+	)
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}

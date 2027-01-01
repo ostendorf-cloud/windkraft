@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -18,23 +13,10 @@ import (
 // Down removes them again.
 func TestWorkStatisticsMigration(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 92); err != nil {
-		t.Fatalf("migrate to 92: %v", err)
-	}
-	exec := func(query string) error {
-		_, err := conn.ExecContext(t.Context(), query)
-		return err
-	}
-	for _, q := range []string{
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, 92)
+	execAll(t, conn,
 		`INSERT INTO workflows (name) VALUES ('flow')`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'shop', 'https://github.com/example/shop', id FROM workflows WHERE name = 'flow'`,
 		`INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 't', 'canceled', 'agent' FROM projects`,
@@ -43,14 +25,8 @@ func TestWorkStatisticsMigration(t *testing.T) {
 		// A task closed as a duplicate before the migration.
 		`INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 'original', 'canceled', 'agent' FROM projects`,
 		`INSERT INTO task_reports (task_id, reporter_id, duplicate) SELECT o.id, r.id, true FROM tasks o, tasks r WHERE o.title = 'original' AND r.title = 't'`,
-	} {
-		if err := exec(q); err != nil {
-			t.Fatalf("seed %q: %v", q, err)
-		}
-	}
-	if _, err := provider.UpTo(t.Context(), 94); err != nil {
-		t.Fatalf("migrate to 94: %v", err)
-	}
+	)
+	upTo(t, provider, 94)
 	var recorded string
 	if err := conn.QueryRowContext(t.Context(),
 		`SELECT string_agg(title || ' ' || COALESCE(cancel_reason, '-'), ', ' ORDER BY title) FROM tasks`).Scan(&recorded); err != nil {
@@ -73,7 +49,7 @@ func TestWorkStatisticsMigration(t *testing.T) {
 		{`UPDATE tasks SET cancel_reason = 'other'`, false},
 		{`UPDATE tasks SET state = 'new'`, false},
 	} {
-		if err := exec(tc.query); (err == nil) != tc.ok {
+		if _, err := conn.ExecContext(t.Context(), tc.query); (err == nil) != tc.ok {
 			t.Errorf("%s: %v", tc.query, err)
 		}
 	}
@@ -81,7 +57,7 @@ func TestWorkStatisticsMigration(t *testing.T) {
 		t.Fatalf("migrate down: %v", err)
 	}
 	for _, query := range []string{`SELECT return_reason FROM comments`, `SELECT cancel_reason FROM tasks`} {
-		if err := exec(query); err == nil {
+		if _, err := conn.ExecContext(t.Context(), query); err == nil {
 			t.Errorf("%s works after Down", query)
 		}
 	}

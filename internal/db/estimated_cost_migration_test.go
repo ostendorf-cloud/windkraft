@@ -5,12 +5,8 @@ package db_test
 import (
 	"database/sql"
 	"fmt"
-	"os"
 	"testing"
 	"time"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -21,38 +17,25 @@ import (
 // provider.EstimateCost gave for the list the migration was copied from.
 func TestEstimatedCostMigration(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	migrations, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	const version, before = 20261225105226, 20261225074429
-	if _, err := migrations.UpTo(t.Context(), before); err != nil {
-		t.Fatal(err)
-	}
-	exec := func(q string, args ...any) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), q, args...); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	exec(`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{"key":"plan"}]}')`)
-	exec(`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/o/r', id FROM workflows WHERE name = 'w'`)
-	exec(`INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 't', 'new', 'agent' FROM projects`)
-	exec(`INSERT INTO runners (name, token_hash) VALUES ('r', sha256('r'::bytea))`)
-	exec(`INSERT INTO sessions (task_id, step_key, step_name, agent_type, model, runner_id) SELECT tasks.id, 'plan', 'Plan', 'codex', 'm', runners.id FROM tasks, runners`)
+	upTo(t, provider, before)
+	execAll(t, conn,
+		`INSERT INTO workflows (name, document) VALUES ('w', '{"shape":1,"steps":[{"key":"plan"}]}')`,
+		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'p', 'https://github.com/o/r', id FROM workflows WHERE name = 'w'`,
+		`INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 't', 'new', 'agent' FROM projects`,
+		`INSERT INTO runners (name, token_hash) VALUES ('r', sha256('r'::bytea))`,
+		`INSERT INTO sessions (task_id, step_key, step_name, agent_type, model, runner_id) SELECT tasks.id, 'plan', 'Plan', 'codex', 'm', runners.id FROM tasks, runners`,
+	)
 
 	// run adds an ended run with the sums a report without the estimate left.
 	run := func(attempt int, requests, costed, micros any) {
-		exec(`INSERT INTO runs (session_id, attempt, state, ended_at, usage_requests, usage_costed_requests, usage_cost_micros)
+		execSQL(t, conn, `INSERT INTO runs (session_id, attempt, state, ended_at, usage_requests, usage_costed_requests, usage_cost_micros)
 			SELECT id, $1, 'succeeded', now(), $2, $3, $4 FROM sessions`, attempt, requests, costed, micros)
 	}
 	request := func(attempt int, id, model string, at time.Time, tokens [4]int64, cost any) {
-		exec(`INSERT INTO usage_events (run_id, request_id, model, input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens, cost_micros, occurred_at)
+		execSQL(t, conn, `INSERT INTO usage_events (run_id, request_id, model, input_tokens, cache_read_tokens, cache_creation_tokens, output_tokens, cost_micros, occurred_at)
 			SELECT id, $2, $3, $4, $5, $6, $7, $8, $9 FROM runs WHERE attempt = $1`,
 			attempt, id, model, tokens[0], tokens[1], tokens[2], tokens[3], cost, at)
 	}
@@ -142,9 +125,7 @@ func TestEstimatedCostMigration(t *testing.T) {
 		request(6, id, w.model, w.at, odd, nil)
 	}
 
-	if _, err := migrations.UpTo(t.Context(), version); err != nil {
-		t.Fatal(err)
-	}
+	upTo(t, provider, version)
 	rows, err := conn.QueryContext(t.Context(), `SELECT e.request_id, e.cost_micros, e.cost_estimated FROM usage_events e JOIN runs r ON r.id = e.run_id WHERE r.attempt = 6`)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +168,7 @@ func TestEstimatedCostMigration(t *testing.T) {
 		t.Errorf("estimated requests = %q, %v", marked, err)
 	}
 
-	if _, err := migrations.DownTo(t.Context(), before); err != nil {
+	if _, err := provider.DownTo(t.Context(), before); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := sums(), "1:1:0:0 2:1:1:700 3:2:1:700 4:1:0:0 5:-:-:-"; got != want {

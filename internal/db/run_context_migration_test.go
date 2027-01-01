@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -18,21 +13,8 @@ import (
 func TestRunContextMigration(t *testing.T) {
 	t.Parallel()
 	const before, after = 20261225105226, 20261225131242
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), query); err != nil {
-			t.Fatalf("exec: %v", err)
-		}
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	one := func(query string) bool {
 		t.Helper()
 		var ok bool
@@ -41,10 +23,8 @@ func TestRunContextMigration(t *testing.T) {
 		}
 		return ok
 	}
-	if _, err := provider.UpTo(t.Context(), before); err != nil {
-		t.Fatalf("migrate to %d: %v", before, err)
-	}
-	exec(`
+	upTo(t, provider, before)
+	execAll(t, conn, `
 		INSERT INTO workflows (name) VALUES ('flow');
 		INSERT INTO projects (name, repository_url, workflow_id)
 		SELECT 'shop', 'https://github.com/example/shop', id FROM workflows WHERE name = 'flow';
@@ -54,13 +34,11 @@ func TestRunContextMigration(t *testing.T) {
 		INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_type, model, ended)
 		SELECT t.id, 'build', 'Build', r.id, 'claude', 'opus', true FROM tasks t, runners r;
 		INSERT INTO runs (session_id, attempt, state, ended_at) SELECT id, 1, 'succeeded', now() FROM sessions;`)
-	if _, err := provider.UpTo(t.Context(), after); err != nil {
-		t.Fatalf("migrate to %d: %v", after, err)
-	}
+	upTo(t, provider, after)
 	if !one(`SELECT brief_bytes IS NULL AND plugins IS NULL AND skills IS NULL FROM runs`) {
 		t.Error("an old run is not unknown")
 	}
-	exec(`UPDATE runs SET brief_bytes = 1, plugins = '[]', skills = '{a}'`)
+	execAll(t, conn, `UPDATE runs SET brief_bytes = 1, plugins = '[]', skills = '{a}'`)
 	for name, query := range map[string]string{
 		"negative size": `UPDATE runs SET brief_bytes = -1`,
 		"no array":      `UPDATE runs SET plugins = '{}'`,
@@ -75,7 +53,5 @@ func TestRunContextMigration(t *testing.T) {
 	if !one(`SELECT count(*) = 1 FROM runs`) {
 		t.Error("the run is gone")
 	}
-	if _, err := provider.UpTo(t.Context(), after); err != nil {
-		t.Fatalf("migrate up again: %v", err)
-	}
+	upTo(t, provider, after)
 }

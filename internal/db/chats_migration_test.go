@@ -7,14 +7,12 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db"
@@ -37,18 +35,9 @@ type chatFixture struct {
 func newChatFixture(t *testing.T) *chatFixture {
 	t.Helper()
 	url := dbtest.New(t)
-	conn, err := sql.Open("pgx", url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), chatsMigration-1); err != nil {
-		t.Fatalf("migrate to before the chats: %v", err)
-	}
+	conn := open(t, url)
+	provider := migrations(t, conn)
+	upTo(t, provider, chatsMigration-1)
 	f := &chatFixture{t: t, url: url, conn: conn, goose: provider}
 	f.user = f.id(`INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at) VALUES (uuidv7(), 1, 'octocat', 'https://example.com/a.png', now(), now()) RETURNING id`)
 	return f
@@ -56,9 +45,7 @@ func newChatFixture(t *testing.T) *chatFixture {
 
 func (f *chatFixture) exec(q string, args ...any) {
 	f.t.Helper()
-	if _, err := f.conn.ExecContext(f.t.Context(), q, args...); err != nil {
-		f.t.Fatalf("%s: %v", q, err)
-	}
+	execSQL(f.t, f.conn, q, args...)
 }
 
 func (f *chatFixture) id(q string, args ...any) uuid.UUID {
@@ -93,9 +80,7 @@ func (f *chatFixture) strings(q string, args ...any) []string {
 
 func (f *chatFixture) upgrade() {
 	f.t.Helper()
-	if _, err := f.goose.UpTo(f.t.Context(), chatsMigration); err != nil {
-		f.t.Fatalf("convert the chats: %v", err)
-	}
+	upTo(f.t, f.goose, chatsMigration)
 }
 
 func (f *chatFixture) project(name string, archived bool) uuid.UUID {

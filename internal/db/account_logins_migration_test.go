@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,25 +12,10 @@ import (
 // then hold a second account of a program.
 func TestAccountLoginMigrationKeepsDataOnTheDefaultLogin(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 85); err != nil {
-		t.Fatalf("migrate to 82: %v", err)
-	}
-	exec := func(q string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	for _, q := range []string{
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, 85)
+	execAll(t, conn,
 		`INSERT INTO runners (name, token_hash) VALUES ('r', sha256('r'::bytea))`,
 		`INSERT INTO provider_accounts (name, family) VALUES ('pro', 'openai'), ('max', 'openai')`,
 		`INSERT INTO runner_capacities (runner_id, agent_type, slots, account) SELECT id, 'codex', 2, 'pro' FROM runners`,
@@ -45,12 +25,8 @@ func TestAccountLoginMigrationKeepsDataOnTheDefaultLogin(t *testing.T) {
 		`INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 't', 'new', 'agent' FROM projects`,
 		`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
 			SELECT t.id, 'a', 'A', r.id, 'pro', 'codex', 'm' FROM tasks t, runners r`,
-	} {
-		exec(q)
-	}
-	if _, err := provider.UpTo(t.Context(), 86); err != nil {
-		t.Fatalf("migrate to 86: %v", err)
-	}
+	)
+	upTo(t, provider, 86)
 	var got string
 	if err := conn.QueryRowContext(t.Context(), `SELECT concat_ws(' ',
 		(SELECT string_agg(concat_ws(':', agent_type, slots, coalesce(account, '-'), '[' || login || ']'), ',' ORDER BY agent_type) FROM runner_capacities),
@@ -61,7 +37,7 @@ func TestAccountLoginMigrationKeepsDataOnTheDefaultLogin(t *testing.T) {
 		t.Errorf("after = %q, want %q", got, want)
 	}
 
-	exec(`INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login) SELECT id, 'codex', 1, 'max', 'max' FROM runners`)
+	execAll(t, conn, `INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login) SELECT id, 'codex', 1, 'max', 'max' FROM runners`)
 	// A second default login, and a login that is not the one of its account, are refused.
 	for _, q := range []string{
 		`INSERT INTO runner_capacities (runner_id, agent_type, slots, account, login) SELECT id, 'codex', 1, 'other', '' FROM runners`,
@@ -77,9 +53,11 @@ func TestAccountLoginMigrationKeepsDataOnTheDefaultLogin(t *testing.T) {
 	if _, err := provider.Up(t.Context()); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
-	exec(`UPDATE provider_accounts SET name = 'ultra' WHERE name = 'max'`)
-	exec(`UPDATE runner_capacities SET account = 'ultra' WHERE account = 'max'`)
-	exec(`INSERT INTO provider_accounts (name, family) VALUES ('max', 'openai')`)
+	execAll(t, conn,
+		`UPDATE provider_accounts SET name = 'ultra' WHERE name = 'max'`,
+		`UPDATE runner_capacities SET account = 'ultra' WHERE account = 'max'`,
+		`INSERT INTO provider_accounts (name, family) VALUES ('max', 'openai')`,
+	)
 	if err := conn.QueryRowContext(t.Context(),
 		`SELECT string_agg(name || ':' || login_name, ',' ORDER BY name) FROM provider_accounts`).Scan(&got); err != nil {
 		t.Fatal(err)

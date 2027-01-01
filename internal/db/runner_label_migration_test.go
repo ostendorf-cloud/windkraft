@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,25 +12,10 @@ import (
 // then have no account.
 func TestRunnerLabelMigrationKeepsAccountsAndRuns(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 72); err != nil {
-		t.Fatalf("migrate to 72: %v", err)
-	}
-	exec := func(q string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	for _, q := range []string{
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, 72)
+	execAll(t, conn,
 		`INSERT INTO runners (name, account, token_hash) VALUES ('r', 'label', sha256('r'::bytea))`,
 		`INSERT INTO provider_accounts (name, family) VALUES ('pro', 'openai')`,
 		`INSERT INTO runner_capacities (runner_id, agent_type, slots, account) SELECT id, 'codex', 2, 'pro' FROM runners`,
@@ -46,9 +26,7 @@ func TestRunnerLabelMigrationKeepsAccountsAndRuns(t *testing.T) {
 		`INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
 			SELECT t.id, 'a', 'A', r.id, 'pro', 'codex', 'm' FROM tasks t, runners r`,
 		`INSERT INTO runs (session_id, attempt, state, account) SELECT id, 1, 'running', 'pro' FROM sessions`,
-	} {
-		exec(q)
-	}
+	)
 	read := func() string {
 		t.Helper()
 		var s string
@@ -72,5 +50,5 @@ func TestRunnerLabelMigrationKeepsAccountsAndRuns(t *testing.T) {
 	if err := conn.QueryRowContext(t.Context(), `SELECT name FROM runners_public`).Scan(&name); err != nil || name != "r" {
 		t.Errorf("view = %q, %v", name, err)
 	}
-	exec(`UPDATE runner_capacities SET account = NULL`)
+	execAll(t, conn, `UPDATE runner_capacities SET account = NULL`)
 }

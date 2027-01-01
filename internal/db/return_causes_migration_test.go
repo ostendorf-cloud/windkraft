@@ -4,11 +4,7 @@ package db_test
 
 import (
 	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -18,31 +14,16 @@ import (
 func TestReturnCausesMigrationUpAndDown(t *testing.T) {
 	t.Parallel()
 	const version, before = 20261225060803, 20261225031211
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), before); err != nil {
-		t.Fatalf("migrate to %d: %v", before, err)
-	}
-	for _, q := range []string{
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, before)
+	execAll(t, conn,
 		`INSERT INTO workflows (name, document) VALUES ('flow', '{"name":"flow","steps":[{"key":"ci","type":"check"}]}')`,
 		`INSERT INTO projects (name, repository_url, workflow_id) SELECT 'shop', 'https://github.com/example/shop', id FROM workflows`,
 		`INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 'old', 'new', 'agent' FROM projects`,
 		`INSERT INTO task_step_counters (task_id, step_key, visits, conflict_returns) SELECT id, 'ci', 2, 1 FROM tasks`,
-	} {
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("seed %q: %v", q, err)
-		}
-	}
-	if _, err := provider.UpTo(t.Context(), version); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
+	)
+	upTo(t, provider, version)
 	var visits, conflicts, outdated, unchanged int
 	var open bool
 	var commit, change sql.NullString

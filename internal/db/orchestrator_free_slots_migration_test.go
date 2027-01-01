@@ -3,11 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -18,22 +14,11 @@ func TestOrchestratorFreeSlotsMigration(t *testing.T) {
 	t.Parallel()
 	const before, version = 20261225103813, 20261225121509
 	ctx := t.Context()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(ctx, version); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, version)
 	const insert = `INSERT INTO orchestrator_events (kind, dedupe, due_at) VALUES ('free_slots', 'f', now())`
-	if _, err := conn.ExecContext(ctx, insert); err != nil {
-		t.Fatal(err)
-	}
+	execAll(t, conn, insert)
 	if _, err := provider.DownTo(ctx, before); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
@@ -44,7 +29,5 @@ func TestOrchestratorFreeSlotsMigration(t *testing.T) {
 	if _, err := conn.ExecContext(ctx, insert); err == nil {
 		t.Error("the old check took free_slots")
 	}
-	if _, err := provider.UpTo(ctx, version); err != nil {
-		t.Fatalf("migrate up again: %v", err)
-	}
+	upTo(t, provider, version)
 }

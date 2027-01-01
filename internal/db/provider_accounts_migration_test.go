@@ -3,14 +3,9 @@
 package db_test
 
 import (
-	"database/sql"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
@@ -23,32 +18,17 @@ import (
 // from the agent types, the account on each capacity and public projects, which every account serves.
 func TestProviderAccountsMigrationBackfillsTheExistingRunners(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := provider.UpTo(t.Context(), 50); err != nil {
-		t.Fatalf("migrate to 50: %v", err)
-	}
-	for _, q := range []string{
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
+	upTo(t, provider, 50)
+	execAll(t, conn,
 		`INSERT INTO runners (name, account, enabled, token_hash) SELECT n, a, true, sha256(n::bytea) FROM (VALUES ('a', 'work'), ('b', 'work'), ('c', 'mixed'), ('d', 'solo')) v(n, a)`,
 		`INSERT INTO runner_capacities (runner_id, agent_type, slots) SELECT id, 'claude', 1 FROM runners WHERE name IN ('a', 'b')`,
 		`INSERT INTO runner_capacities (runner_id, agent_type, slots) SELECT id, t, 1 FROM runners, unnest(ARRAY['claude', 'codex']) t WHERE name = 'c'`,
 		`INSERT INTO runner_capacities (runner_id, agent_type, slots) SELECT id, 'codex', 2 FROM runners WHERE name = 'd'`,
-	} {
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("seed %q: %v", q, err)
-		}
-	}
+	)
 	// Later migrations move the mixed account apart, so this stops before them.
-	if _, err := provider.UpTo(t.Context(), 66); err != nil {
-		t.Fatalf("migrate to 66: %v", err)
-	}
+	upTo(t, provider, 66)
 
 	want := map[string]string{"work": "anthropic", "mixed": "other", "solo": "openai"}
 	rows, err := conn.QueryContext(t.Context(), `SELECT name, family, billing, reserve_percent, public_projects FROM provider_accounts`)
@@ -215,23 +195,10 @@ func TestCapacityAccountsMigrationGivesEveryAccountOneProgram(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			url := dbtest.New(t)
-			conn, err := sql.Open("pgx", url)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = conn.Close() })
-			provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := provider.UpTo(t.Context(), 68); err != nil {
-				t.Fatalf("migrate to 68: %v", err)
-			}
-			for _, q := range tt.seed {
-				if _, err := conn.ExecContext(t.Context(), q); err != nil {
-					t.Fatalf("seed %q: %v", q, err)
-				}
-			}
+			conn := open(t, url)
+			provider := migrations(t, conn)
+			upTo(t, provider, 68)
+			execAll(t, conn, tt.seed...)
 			text := func(query string) string {
 				var s string
 				if err := conn.QueryRowContext(t.Context(), query).Scan(&s); err != nil {

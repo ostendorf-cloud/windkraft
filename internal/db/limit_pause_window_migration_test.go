@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,15 +12,8 @@ import (
 func TestLimitPauseWindowMigration(t *testing.T) {
 	t.Parallel()
 	const version = 20261228134300
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	// Everything before this migration.
 	var before int64
 	for _, s := range provider.ListSources() {
@@ -33,16 +21,8 @@ func TestLimitPauseWindowMigration(t *testing.T) {
 			before = s.Version
 		}
 	}
-	if _, err := provider.UpTo(t.Context(), before); err != nil {
-		t.Fatalf("migrate to %d: %v", before, err)
-	}
-	exec := func(q string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("%q: %v", q, err)
-		}
-	}
-	exec(`INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('kept', 'claude', '2030-01-01 UTC')`)
+	upTo(t, provider, before)
+	execAll(t, conn, `INSERT INTO limit_pauses (account, agent_type, paused_until) VALUES ('kept', 'claude', '2030-01-01 UTC')`)
 	check := func(up bool) {
 		t.Helper()
 		var ok bool
@@ -65,9 +45,7 @@ func TestLimitPauseWindowMigration(t *testing.T) {
 	original := schema()
 	var upgraded string
 	for i := range 2 {
-		if _, err := provider.UpTo(t.Context(), version); err != nil {
-			t.Fatal(err)
-		}
+		upTo(t, provider, version)
 		check(true)
 		if i == 0 {
 			upgraded = schema()
@@ -77,7 +55,7 @@ func TestLimitPauseWindowMigration(t *testing.T) {
 		if _, err := conn.ExecContext(t.Context(), `UPDATE limit_pauses SET limit_window='model:'`); err == nil {
 			t.Fatal("accepted empty model key")
 		}
-		exec(`UPDATE limit_pauses SET hit_at=now(), limit_window='model:a/b'`)
+		execAll(t, conn, `UPDATE limit_pauses SET hit_at=now(), limit_window='model:a/b'`)
 		if i == 0 {
 			if _, err := provider.DownTo(t.Context(), before); err != nil {
 				t.Fatal(err)

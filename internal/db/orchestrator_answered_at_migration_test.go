@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,26 +12,11 @@ import (
 // the old entries where it is still known, up, down and up again.
 func TestOrchestratorAnsweredAtMigration(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	exec := func(query string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), query); err != nil {
-			t.Fatalf("%s: %v", query, err)
-		}
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	const before, version = 20261224145352, 20261224181016
-	if _, err := provider.UpTo(t.Context(), before); err != nil {
-		t.Fatalf("migrate to %d: %v", before, err)
-	}
-	exec(`
+	upTo(t, provider, before)
+	execAll(t, conn, `
 		INSERT INTO users (id, github_id, github_login, avatar_url, created_at, updated_at)
 		VALUES (uuidv7(), 1, 'someone', '', now(), now());
 		INSERT INTO orchestrator_log (source, key, operation, request, dedupe, reason, state, decided_by, decided_at, created_at)
@@ -55,9 +35,7 @@ func TestOrchestratorAnsweredAtMigration(t *testing.T) {
 			ON e.name = l.operation;`)
 	check := func() {
 		t.Helper()
-		if _, err := provider.UpTo(t.Context(), version); err != nil {
-			t.Fatalf("migrate up: %v", err)
-		}
+		upTo(t, provider, version)
 		var got string
 		if err := conn.QueryRowContext(t.Context(), `SELECT string_agg(operation || '=' ||
 			COALESCE(to_char(answered_at AT TIME ZONE 'UTC', 'DD HH24:MI'), '-'), ', ' ORDER BY operation)
@@ -73,6 +51,6 @@ func TestOrchestratorAnsweredAtMigration(t *testing.T) {
 	if _, err := provider.DownTo(t.Context(), before); err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	exec(`UPDATE orchestrator_log SET updated_at = now()`)
+	execAll(t, conn, `UPDATE orchestrator_log SET updated_at = now()`)
 	check()
 }

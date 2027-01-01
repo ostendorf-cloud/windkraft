@@ -3,12 +3,7 @@
 package db_test
 
 import (
-	"database/sql"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
-	"github.com/pressly/goose/v3"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
@@ -17,32 +12,13 @@ import (
 // a session outside, so that no run starts for it.
 func TestOutsideSessionMigrationUpAndDown(t *testing.T) {
 	t.Parallel()
-	conn, err := sql.Open("pgx", dbtest.New(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	provider, err := goose.NewProvider(goose.DialectPostgres, conn, os.DirFS("migrations"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	conn := open(t, dbtest.New(t))
+	provider := migrations(t, conn)
 	const before, version = 20261224044738, 20261224065650
-	exec := func(q string) {
-		t.Helper()
-		if _, err := conn.ExecContext(t.Context(), q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
-	}
-	up := func(to int64) {
-		t.Helper()
-		if _, err := provider.UpTo(t.Context(), to); err != nil {
-			t.Fatalf("migrate up to %d: %v", to, err)
-		}
-	}
-	up(before)
-	exec(`INSERT INTO orchestrator_turns (stage, state) VALUES ('decide', 'done')`)
-	up(version)
-	exec(`INSERT INTO orchestrator_turns (source, stage, state, wait_id, interrupted_from)
+	upTo(t, provider, before)
+	execAll(t, conn, `INSERT INTO orchestrator_turns (stage, state) VALUES ('decide', 'done')`)
+	upTo(t, provider, version)
+	execAll(t, conn, `INSERT INTO orchestrator_turns (source, stage, state, wait_id, interrupted_from)
 		SELECT 'external', 'decide', 'running', uuidv7(), id FROM orchestrator_turns`)
 	if _, err := provider.DownTo(t.Context(), before); err != nil {
 		t.Fatalf("migrate down: %v", err)
@@ -55,5 +31,5 @@ func TestOutsideSessionMigrationUpAndDown(t *testing.T) {
 	if done != 1 || dropped != 1 {
 		t.Errorf("done = %d, dropped = %d, want 1 and 1", done, dropped)
 	}
-	up(version)
+	upTo(t, provider, version)
 }
