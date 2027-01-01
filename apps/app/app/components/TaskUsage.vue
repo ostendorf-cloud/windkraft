@@ -35,34 +35,34 @@ const limitLines = computed(() => {
         used: format.number(limits.used_tokens),
         allowed: limits.tokens === 0 ? t('limits.off') : format.number(limits.tokens),
       }),
-      reached: limits.tokens > 0 && limits.used_tokens >= limits.tokens,
+      reached: limitReached(limits, 'tokens'),
     })
-  if (limits.runs !== null)
+  if (limits.runs != null)
     lines.push({
       key: 'runs',
       text: t('task.usage.limit.runs', {
         used: format.number(limits.used_runs),
         allowed: format.number(limits.runs),
       }),
-      reached: limits.used_runs >= limits.runs,
+      reached: limitReached(limits, 'runs'),
     })
-  if (limits.cost_usd !== null)
+  if (limits.cost_usd != null)
     lines.push({
       key: 'cost',
       text: t('task.usage.limit.cost', {
         used: format.cost(limits.used_cost_usd),
         allowed: format.cost(limits.cost_usd),
       }),
-      reached: limits.used_cost_usd >= limits.cost_usd,
+      reached: limitReached(limits, 'cost_usd'),
     })
-  if (limits.run_seconds !== null)
+  if (limits.run_seconds != null)
     lines.push({
       key: 'time',
       text: t('task.usage.limit.time', {
         used: format.duration(limits.used_run_seconds),
         allowed: format.duration(limits.run_seconds),
       }),
-      reached: limits.used_run_seconds >= limits.run_seconds,
+      reached: limitReached(limits, 'run_seconds'),
     })
   return lines
 })
@@ -110,9 +110,7 @@ function cached(sums: Schemas['UsageSums']): string {
 
 function cost(sums: Schemas['UsageSums']): string {
   const text = format.cost(sums.cost_usd)
-  return sums.costed_requests < sums.requests
-    ? t('usage.approxPartial', { cost: text })
-    : t('usage.approx', { cost: text })
+  return costIsPartial(sums) ? t('usage.approxPartial', { cost: text }) : t('usage.approx', { cost: text })
 }
 </script>
 
@@ -138,7 +136,7 @@ function cost(sums: Schemas['UsageSums']): string {
       :count="1"
       @retry="usage.refetch()"
     >
-      <UiTable>
+      <UiTable tabindex="0" role="region" :aria-label="t('task.usage.caption')">
         <UiTableCaption>{{ t('task.usage.caption') }}</UiTableCaption>
         <UiTableHeader>
           <UiTableRow>

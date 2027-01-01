@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { describe, expect, it } from 'vitest'
+import english from '../i18n/locales/en-US.json'
+import german from '../i18n/locales/de-DE.json'
 import {
   checkFamilies,
+  families,
+  findUnknownFamilies,
   compareLocales,
   findCalledKeys,
   findFixedText,
@@ -230,5 +234,61 @@ describe('landing page instructions', () => {
 
   it('allows ordinary task vocabulary', () => {
     expect(findDeveloperTools('hero', 'a task waits')).toEqual([])
+  })
+})
+
+describe('production translation families', () => {
+  it.each([
+    ['source.kind', 'linear'],
+    ['activity.behind.reason', 'first_pass'],
+    ['settings.runnerLogin.keySource', 'keep'],
+    ['incoming.state', 'ignored'],
+    ['host.operation.state', 'failed'],
+    ['chat.notes.stage', 'sort'],
+    ['incoming.empty', 'ignored.text'],
+  ])('detects %s.%s missing in both languages', (prefix, value) => {
+    const en = locale('en-US', flatten(english))
+    const de = locale('de-DE', flatten(german))
+    for (const catalog of [en, de]) {
+      expect(checkFamilies(Object.keys(catalog.messages), families)).toEqual([])
+      Reflect.deleteProperty(catalog.messages, `${prefix}.${value}`)
+      expect(checkFamilies(Object.keys(catalog.messages), families)).toEqual([
+        { kind: 'family', where: prefix, detail: `no text for ${value}` },
+      ])
+    }
+    expect(compareLocales(en, [de])).toEqual([])
+  })
+
+  it.each([
+    'function errorMessageKey(code: string) {\n return `new.status.${code}`\n}',
+    'for (const id of [`new.status.${state}`]) if (te(id)) return t(id)',
+    't(visible ? `new.status.${state}` : key)',
+    't(`new.status.${state}`)',
+    '<template>{{ $t(`new.status.${state}`) }}</template>',
+    'const key = `new.status.${state}`; return te(key) ? t(key) : state',
+    "label('new.status', state)",
+    "const family = 'new.status'; label(family, value)",
+    "export type LabelFamily = 'task.state' | 'new.status'",
+    'const key = `new.status.${code}`; return hasMessage(key) ? { key } : null',
+    "const render = useEnumLabel(); render('new.status', state)",
+  ])('rejects unknown translation prefixes in %s', (source) => {
+    expect(findUnknownFamilies('View.vue', source)).toEqual([
+      { kind: 'family', where: 'View.vue', detail: 'unregistered prefix new.status' },
+    ])
+  })
+  it('accepts registered choices, open step keys and unrelated interpolations', () => {
+    expect(
+      findUnknownFamilies(
+        'View.vue',
+        [
+          't(`theme.${value}`)',
+          't(`host.step.${key}`)',
+          't(`source.kind.${kind}`)',
+          "label('task.state', state)",
+          'errors[`suggestion_projects.${target}`]',
+          'const path = `unused.prefix.${value}`',
+        ].join('\n'),
+      ),
+    ).toEqual([])
   })
 })

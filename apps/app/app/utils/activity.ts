@@ -2,7 +2,7 @@
 
 import type { Schemas } from '@windkraft/api-client'
 import type { StackBucket } from './chart'
-import { rangeDays, rangeIsValid } from './usage-report'
+import { rangeDays, rangeIsValid } from './usage-report.ts'
 
 type Activity = Schemas['RunActivity']
 type Endings = Schemas['RunEndings']

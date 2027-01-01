@@ -2,7 +2,7 @@
 
 import { ApiError } from '@windkraft/api-client'
 import type { Schemas } from '@windkraft/api-client'
-import { activityStarts, maxGroups } from './activity'
+import { activityStarts, maxGroups } from './activity.ts'
 import type { StackBucket } from './chart'
 
 type Tasks = Schemas['TaskActivity']

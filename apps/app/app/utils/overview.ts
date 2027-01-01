@@ -3,7 +3,7 @@
 import type { Schemas } from '@windkraft/api-client'
 import type { ChartPoint } from './chart'
 import type { MetricsRange } from './runner-metrics'
-import { costIsEstimated } from './usage-report'
+import { costIsEstimated } from './usage-report.ts'
 
 type Bucket = Schemas['UsageSeries']['bucket']
 
@@ -241,12 +241,6 @@ export function providerCards(
     found.points.sort((a, b) => a.x - b.x)
   }
   return [...cards.values()].sort((a, b) => b.costUsd - a.costUsd || a.account.localeCompare(b.account))
-}
-
-/** The worst budget of a card, in percent: the larger of today and this month, or `null` without a budget. */
-export function budgetPercent(card: Pick<ProviderCard, 'budgetToday' | 'budgetMonth'>): number | null {
-  const values = [card.budgetToday, card.budgetMonth].filter((v): v is number => v !== null)
-  return values.length > 0 ? Math.max(...values) : null
 }
 
 export interface AgentCounts {

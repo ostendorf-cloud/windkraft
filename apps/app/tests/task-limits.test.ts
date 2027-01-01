@@ -47,23 +47,27 @@ describe('limits of the form', () => {
     expect(limitsBody({ ...form, tokens: '' }).body.tokens).toBeNull()
     expect(limitsBody({ ...form, tokens: '-1' }).errors.tokens).toBeTruthy()
   })
-  it('says when a limit is reached', () => {
-    const base = {
-      cost_usd: null,
-      runs: null,
-      run_seconds: null,
-      used_cost_usd: 5,
-      used_runs: 3,
-      used_run_seconds: 100,
-    }
-    expect(limitReached({ ...base, tokens: 7, used_tokens: 7 })).toBe(true)
-    expect(limitReached({ ...base, tokens: 0, used_tokens: 7 })).toBe(false)
-    expect(limitReached(base)).toBe(false)
-    expect(limitReached({ ...base, runs: 3 })).toBe(true)
-    expect(limitReached({ ...base, runs: 4 })).toBe(false)
-    expect(limitReached({ ...base, cost_usd: 5 })).toBe(true)
-    expect(limitReached({ ...base, run_seconds: 101 })).toBe(false)
-    expect(limitReached({ ...base, run_seconds: 100 })).toBe(true)
+
+  const usage = {
+    tokens: 7,
+    used_tokens: 7,
+    runs: 4,
+    used_runs: 3,
+    cost_usd: 5,
+    used_cost_usd: 6,
+    run_seconds: 100,
+    used_run_seconds: 99,
+  }
+  it.each(['tokens', 'runs', 'cost_usd', 'run_seconds'] as const)('checks only %s', (field) => {
+    const used = usage[`used_${field}`]
+    expect(limitReached({ ...usage, [field]: null }, field)).toBe(false)
+    expect(limitReached({ ...usage, [field]: used + 1 }, field)).toBe(false)
+    expect(limitReached({ ...usage, [field]: used }, field)).toBe(true)
+    expect(limitReached({ ...usage, [field]: used - 1 }, field)).toBe(true)
+  })
+  it('ignores disabled or unmeasured tokens even when cost is over the limit', () => {
+    expect(limitReached({ ...usage, tokens: 0 }, 'tokens')).toBe(false)
+    expect(limitReached({ ...usage, used_tokens: null }, 'tokens')).toBe(false)
   })
 })
 
