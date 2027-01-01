@@ -67,6 +67,8 @@ type HostOperation struct {
 	Setup *gen.HostSetup `json:"setup,omitempty"`
 	// Login is the stored login for a setup, an update and a send of the login.
 	Login *HostLogin `json:"login,omitempty"`
+	// RequireSaved makes a remove refuse unless the work of every task is proved to be pushed.
+	RequireSaved bool `json:"require_saved,omitempty"`
 }
 
 // PluginPlan is the credential-free snapshot for a managed runner.

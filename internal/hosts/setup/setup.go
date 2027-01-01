@@ -76,6 +76,8 @@ type state struct {
 	// message says then.
 	checked   bool
 	checkNote string
+	// workSaved is set once the runner said that the work of every task is pushed.
+	workSaved bool
 	// smokeNote is the message of the smoke run, set once it ran in this operation.
 	smokeNote string
 	// The facts of an update, read or done by its steps.

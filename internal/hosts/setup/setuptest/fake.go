@@ -88,6 +88,8 @@ type Host struct {
 	FailUserdel int
 	// Unpushed maps the ID of a task to the number of its commits that no remote has.
 	Unpushed map[string]int
+	// WorkSaved answers windkraft-runner work-saved. Without it every task is saved.
+	WorkSaved hoststest.Answer
 	// SourceConflicts are apt sources of the host that name another key file for a repository of
 	// windkraft. While there is one, apt reads no source.
 	SourceConflicts []string
@@ -808,6 +810,19 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			return f.PluginCheck(stdin)
 		}
 		return hoststest.Answer{Out: "{}"}
+	case strings.Contains(cmd, "windkraft-runner work-saved --config "):
+		if f.Active {
+			return hoststest.Answer{Code: 1, Err: "the runner still runs"}
+		}
+		return f.WorkSaved
+	case cmd == "systemctl stop windkraft-runner.service":
+		mutate()
+		f.Active = false
+		return ok
+	case cmd == "systemctl start windkraft-runner.service":
+		mutate()
+		f.Active = true
+		return ok
 	case strings.Contains(cmd, "windkraft-runner check --run"):
 		return hoststest.Answer{Code: f.SmokeExit, Out: f.SmokeOutput, Err: f.SmokeError}
 	case strings.Contains(cmd, "windkraft-runner check --config "):

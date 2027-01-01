@@ -227,7 +227,13 @@ func (r *rig) update(ctx context.Context) ([]gen.HostStep, bool) {
 // remove runs a remove.
 func (r *rig) remove() ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(r.t.Context(), r.setup.RemoveSteps)
+	return r.runOp(r.t.Context(), func(t ops.Target, id uuid.UUID) ([]ops.Step, error) { return r.setup.RemoveSteps(t, id, false) })
+}
+
+// removeSaved runs the strict remove of a rented host.
+func (r *rig) removeSaved() ([]gen.HostStep, bool) {
+	r.t.Helper()
+	return r.runOp(r.t.Context(), func(t ops.Target, id uuid.UUID) ([]ops.Step, error) { return r.setup.RemoveSteps(t, id, true) })
 }
 
 // hostID is the host of the rig: the same one in every operation.

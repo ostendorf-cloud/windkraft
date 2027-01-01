@@ -377,7 +377,7 @@ func (s *Service) steps(f *hostwire.HostOperation, reg ops.Registrar) ([]ops.Ste
 	case gen.HostOperationKindLogins:
 		return built.LoginSteps(target, host, login)
 	case gen.HostOperationKindRemove:
-		return built.RemoveSteps(target, host)
+		return built.RemoveSteps(target, host, f.RequireSaved)
 	}
 	return nil, fmt.Errorf("unknown operation %q", f.Kind)
 }
