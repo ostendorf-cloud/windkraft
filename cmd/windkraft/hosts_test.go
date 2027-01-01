@@ -475,3 +475,30 @@ func TestHostsOperationSetupSendsTheSmallestFile(t *testing.T) {
 		t.Errorf("sent = %s", got)
 	}
 }
+
+func TestHostsShowNamesAProgramItsRunnerLacks(t *testing.T) {
+	t.Parallel()
+	api, env := newHostsAPI(t)
+	runner := fakeRunner(workstationRunnerID, "workstation")
+	runner.Capacity[1].SignIn = gen.RunnerSignIn{State: gen.RunnerSignInStateUnknown, Reason: ptr(string(gen.ProgramMissing))}
+	api.hosts[0].RunnerId = &runner.Id
+	api.f.answer = func(w http.ResponseWriter, req *http.Request) bool {
+		if req.URL.Path != "/v1/runners/"+runner.Id.String() {
+			return api.answer(w, req)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(runner)
+		return true
+	}
+	res := run(t, env, "", "hosts", "show", "build-01")
+	if res.code != 0 || !strings.Contains(res.out, "codex") || !strings.Contains(res.out, "program_missing (install the program on the runner)") {
+		t.Errorf("code %d: %s\n%s", res.code, res.errOut, res.out)
+	}
+	var got struct {
+		Runner gen.Runner `json:"runner"`
+	}
+	js := run(t, env, "", "hosts", "show", "build-01", "-o", "json")
+	if err := json.Unmarshal([]byte(js.out), &got); err != nil || len(got.Runner.Capacity) != 2 || got.Runner.Capacity[1].SignIn.Reason == nil || *got.Runner.Capacity[1].SignIn.Reason != "program_missing" {
+		t.Errorf("json = %s, %v", js.out, err)
+	}
+}

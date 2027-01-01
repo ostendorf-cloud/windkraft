@@ -579,7 +579,7 @@ func (a *app) runnersCheckSignIn() *cobra.Command {
 		Short: "Ask a runner to check the sign-in of its agent programs",
 		Long: "Asks a connected runner to read the sign-in state of its agent programs, waits until the runner answers and prints the state.\n" +
 			"The runner checks every program at once. --program and --account only narrow what the command waits for and prints. --wait is how long it waits: after that it prints the state it has, says the runner has not answered and ends with success.\n" +
-			"A program that is not signed in is signed in on the runner page of the web app. The command never starts a sign-in.\n" +
+			"A program that is not signed in is signed in on the runner page of the web app. A program that is missing on the runner (reason program_missing) is not waited for: install it first. The command never starts a sign-in.\n" +
 			"-o json prints the runner as the API returns it.",
 		Example: "  windkraft runners check-sign-in workstation\n  windkraft runners check-sign-in workstation --program claude --wait 1m",
 		Args:    cobra.ExactArgs(1),
@@ -652,7 +652,16 @@ func (a *app) runnersCheckSignIn() *cobra.Command {
 			if !answered {
 				_, _ = fmt.Fprintf(a.stdout, "\nThe runner has not answered within %s. This is the state it reported before.\n", wait)
 			}
+			missing := map[gen.AgentType]bool{}
 			for _, cp := range rows {
+				if cli.ProgramMissing(cp.SignIn) {
+					// Every account of the program has the same next step.
+					if !missing[cp.AgentType] {
+						_, _ = fmt.Fprintf(a.stdout, "\n%s is missing on the runner. The runner page of the web app says how to install it.\n", oneLine(string(cp.AgentType)))
+					}
+					missing[cp.AgentType] = true
+					continue
+				}
 				if !cp.SignIn.Checking && cp.SignIn.State != gen.RunnerSignInStateSignedIn {
 					name := oneLine(string(cp.AgentType))
 					if slices.ContainsFunc(r.Capacity, func(o gen.RunnerCapacityState) bool {
@@ -706,6 +715,7 @@ func storedSignIn(capacity []gen.RunnerCapacityState) []gen.RunnerCapacityState 
 
 // answeredAll tells whether every asked capacity has a check that is newer than before and that
 // the server no longer waits for. The server stores the new check time before it ends the check.
+// A program the runner lacks has no check time: that it is missing is the answer.
 func answeredAll(r gen.Runner, asked []capacityKey, before map[capacityKey]*time.Time) bool {
 	for _, cp := range r.Capacity {
 		if cp.SignIn.Checking && slices.Contains(asked, keyOf(cp)) {
@@ -714,6 +724,9 @@ func answeredAll(r gen.Runner, asked []capacityKey, before map[capacityKey]*time
 	}
 	now := checkedAt(r)
 	for _, t := range asked {
+		if slices.ContainsFunc(r.Capacity, func(c gen.RunnerCapacityState) bool { return keyOf(c) == t && cli.ProgramMissing(c.SignIn) }) {
+			continue
+		}
 		n, ok := now[t]
 		if !ok || n == nil {
 			return false

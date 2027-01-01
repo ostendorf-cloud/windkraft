@@ -971,3 +971,58 @@ func TestRunnersShowPrintsTheRefusedProjects(t *testing.T) {
 		}
 	}
 }
+
+// codexMissing makes the last report of the first runner lack Codex: the server then gives no check time.
+func codexMissing(api *runnersAPI) {
+	for i := range api.runners[0].Capacity {
+		if c := &api.runners[0].Capacity[i]; c.AgentType == gen.Codex {
+			c.SignIn = gen.RunnerSignIn{State: gen.RunnerSignInStateUnknown, Reason: ptr(string(gen.ProgramMissing))}
+		}
+	}
+}
+
+func TestRunnersCheckSignInDoesNotWaitForAMissingProgram(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	twoCodexAccounts(api)
+	codexMissing(api)
+	start := time.Now()
+	res := run(t, env, "", "runners", "check-sign-in", "workstation", "--program", "codex", "--wait", "1m")
+	if res.code != 0 || time.Since(start) > 30*time.Second {
+		t.Fatalf("code %d after %s: %s", res.code, time.Since(start), res.errOut)
+	}
+	if strings.Count(res.out, "codex is missing on the runner. The runner page of the web app says how to install it.") != 1 || !strings.Contains(res.out, "program_missing") {
+		t.Errorf("no installation step:\n%s", res.out)
+	}
+	for _, wrong := range []string{"has not answered", "not signed in", "Sign in"} {
+		if strings.Contains(res.out, wrong) {
+			t.Errorf("output has %q:\n%s", wrong, res.out)
+		}
+	}
+	js := run(t, env, "", "runners", "check-sign-in", "workstation", "--program", "codex", "--wait", "1m", "-o", "json")
+	var got gen.Runner
+	if err := json.Unmarshal([]byte(js.out), &got); err != nil || got.Capacity[1].SignIn.Reason == nil || *got.Capacity[1].SignIn.Reason != "program_missing" {
+		t.Errorf("json = %s, %v", js.out, err)
+	}
+}
+
+// A missing program does not end the wait for the other ones.
+func TestRunnersCheckSignInStillWaitsForTheOtherPrograms(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	codexMissing(api)
+	res := run(t, env, "", "runners", "check-sign-in", "workstation", "--wait", "50ms")
+	if res.code != 0 || !strings.Contains(res.out, "has not answered") || !strings.Contains(res.out, "codex is missing on the runner.") {
+		t.Errorf("code %d:\n%s", res.code, res.out)
+	}
+}
+
+func TestRunnersShowNamesAMissingProgram(t *testing.T) {
+	t.Parallel()
+	api, _, env := newRunnersAPI(t)
+	codexMissing(api)
+	res := run(t, env, "", "runners", "show", "workstation")
+	if res.code != 0 || !strings.Contains(res.out, "program_missing (install the program on the runner)") || strings.Contains(res.out, "signed_out") {
+		t.Errorf("code %d:\n%s", res.code, res.out)
+	}
+}

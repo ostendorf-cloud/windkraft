@@ -17,7 +17,7 @@ import (
 
 func accountSignIn(r gen.ProviderAccountRunner) string {
 	text := cli.SignInText(r.SignIn)
-	if r.SignIn.Reason != nil && *r.SignIn.Reason == string(gen.ProgramMissing) {
+	if cli.ProgramMissing(r.SignIn) {
 		return oneLine(string(r.AgentType)) + " " + text
 	}
 	return text
