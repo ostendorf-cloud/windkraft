@@ -177,26 +177,17 @@ type HeldTask struct {
 }
 
 type Host struct {
-	ID                   uuid.UUID
-	Name                 string
-	Address              *string
-	Port                 *int32
-	LoginUser            *string
-	PublicKey            *string
-	PrivateKeyCiphertext []byte
-	KeyVersion           *int32
-	HostKey              *string
-	PendingHostKey       *string
-	RunnerID             *uuid.UUID
-	CreatedAt            time.Time
-	UpdatedAt            time.Time
-	LoginVersion         *int64
-	LoginPlugins         []byte
-	HasLogin             *bool
-	Connection           string
-	ServiceTokenHash     []byte
-	ServiceVersion       *string
-	LastSeenAt           *time.Time
+	ID               uuid.UUID
+	Name             string
+	RunnerID         *uuid.UUID
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	LoginVersion     *int64
+	LoginPlugins     []byte
+	HasLogin         *bool
+	ServiceTokenHash []byte
+	ServiceVersion   *string
+	LastSeenAt       *time.Time
 }
 
 type HostEnrollment struct {
