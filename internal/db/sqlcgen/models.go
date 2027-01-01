@@ -778,6 +778,36 @@ type PushSubscription struct {
 	UpdatedAt time.Time
 }
 
+type Rental struct {
+	ID                      uuid.UUID
+	Name                    string
+	ServerType              string
+	Location                string
+	Hours                   int32
+	Priority                int32
+	Slots                   []byte
+	State                   string
+	StopRuns                bool
+	HostID                  *uuid.UUID
+	CreatedBy               *uuid.UUID
+	PriceHourly             pgtype.Numeric
+	PriceMonthly            pgtype.Numeric
+	Currency                string
+	FirewallID              *int64
+	ServerID                *int64
+	ResourceIds             []byte
+	EndsAt                  *time.Time
+	ServerCreatedAt         *time.Time
+	ServerDeletedAt         *time.Time
+	FirewallDeleteStartedAt *time.Time
+	MessageReason           *string
+	MessageSentAt           *time.Time
+	EndedAt                 *time.Time
+	WaitingFor              *string
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+}
+
 type RepairTask struct {
 	TaskID    uuid.UUID
 	BranchKey string

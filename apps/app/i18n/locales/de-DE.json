@@ -1730,7 +1730,12 @@
       "orchestrator_daily_limit": "Das Tageslimit des Orchestrators ist erreicht",
       "orchestrator_failed_turns": "Der Orchestrator reagiert nicht, weil seine Durchgänge fehlschlagen",
       "orchestrator_no_call": "Der Orchestrator reagiert nicht: Die externe Sitzung meldet sich nicht",
-      "usage_review": "Eine Verbrauchsprüfung ist fertig"
+      "usage_review": "Eine Verbrauchsprüfung ist fertig",
+      "rental": "Neues zu einem gemieteten Server",
+      "rental_unsaved_work": "Gemieteter Server bleibt: Arbeit nicht gepusht",
+      "rental_unreachable": "Gemieteter Server bleibt: nicht erreichbar",
+      "rental_cleanup_failed": "Gemieteter Server ließ sich nicht löschen",
+      "rental_ended": "Gemieteter Server gelöscht"
     },
     "cause": {
       "login": "Git-Anmeldung fehlgeschlagen",

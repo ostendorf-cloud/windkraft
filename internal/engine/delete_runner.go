@@ -35,14 +35,16 @@ func (s *Service) DeleteRunner(ctx context.Context, id uuid.UUID, discardUnpushe
 		if err := tx.q.LockRunnerDeletes(ctx); err != nil {
 			return fmt.Errorf("lock the deletes: %w", err)
 		}
-		return tx.deleteRunner(ctx, id, discardUnpushed, false)
+		return tx.deleteRunner(ctx, id, runnerDelete{discardUnpushed: discardUnpushed})
 	})
 }
 
 // DeleteHostRunner deletes the runner of a managed host and takes it from the
 // host, whether it is enabled or not. The removal warned about unpushed commits
-// before it started, so it asks no more. It returns nil without a runner.
-func (s *Service) DeleteHostRunner(ctx context.Context, hostID uuid.UUID) (*uuid.UUID, error) {
+// before it started, so it asks no more. workSaved says that the removal proved
+// the work of every task to be on the remote: then no task lost a commit,
+// however its last run ended. It returns nil without a runner.
+func (s *Service) DeleteHostRunner(ctx context.Context, hostID uuid.UUID, workSaved bool) (*uuid.UUID, error) {
 	var deleted *uuid.UUID
 	err := s.Do(ctx, func(tx *Tx) error {
 		if err := tx.q.LockRunnerDeletes(ctx); err != nil {
@@ -59,7 +61,7 @@ func (s *Service) DeleteHostRunner(ctx context.Context, hostID uuid.UUID) (*uuid
 			return fmt.Errorf("clear host runner: %w", err)
 		}
 		tx.Publish(events.Event{Kind: events.KindHost, ID: hostID})
-		if err := tx.deleteRunner(ctx, *id, true, true); err != nil && !errors.Is(err, problem.ErrNotFound) {
+		if err := tx.deleteRunner(ctx, *id, runnerDelete{discardUnpushed: true, ofHost: true, workSaved: workSaved}); err != nil && !errors.Is(err, problem.ErrNotFound) {
 			return err
 		}
 		deleted = id
@@ -94,7 +96,17 @@ func commitsAtRisk(lastRunState string) bool {
 	return lastRunState != "" && lastRunState != "succeeded"
 }
 
-func (t *Tx) deleteRunner(ctx context.Context, id uuid.UUID, discardUnpushed, ofHost bool) error {
+// runnerDelete is how a runner is deleted.
+type runnerDelete struct {
+	// discardUnpushed skips the question about commits that may be lost.
+	discardUnpushed bool
+	// ofHost deletes the runner of a managed host, also while it is enabled.
+	ofHost bool
+	// workSaved says that no task has unpushed commits on the runner.
+	workSaved bool
+}
+
+func (t *Tx) deleteRunner(ctx context.Context, id uuid.UUID, how runnerDelete) error {
 	q := t.q
 	runner, err := q.LockRunnerForDelete(ctx, id)
 	if db.IsNoRows(err) {
@@ -103,7 +115,7 @@ func (t *Tx) deleteRunner(ctx context.Context, id uuid.UUID, discardUnpushed, of
 	if err != nil {
 		return fmt.Errorf("lock runner: %w", err)
 	}
-	if !ofHost {
+	if !how.ofHost {
 		hosts, err := q.CountHostsOfRunner(ctx, id)
 		if err != nil {
 			return fmt.Errorf("count hosts of the runner: %w", err)
@@ -130,7 +142,7 @@ func (t *Tx) deleteRunner(ctx context.Context, id uuid.UUID, discardUnpushed, of
 	if err != nil {
 		return fmt.Errorf("list tasks of the runner: %w", err)
 	}
-	if !discardUnpushed {
+	if !how.discardUnpushed {
 		var atRisk []gen.ProblemTask
 		for _, task := range tasks {
 			if commitsAtRisk(task.LastRunState) {
@@ -143,7 +155,8 @@ func (t *Tx) deleteRunner(ctx context.Context, id uuid.UUID, discardUnpushed, of
 	}
 	for _, task := range tasks {
 		if _, err := t.Transition(ctx, task.ID, Command{
-			Kind: CmdRunnerDeleted, RunnerID: &id, ReadAccess: runner.ReadAccess, CommitsAtRisk: commitsAtRisk(task.LastRunState),
+			Kind: CmdRunnerDeleted, RunnerID: &id, ReadAccess: runner.ReadAccess,
+			CommitsAtRisk: !how.workSaved && commitsAtRisk(task.LastRunState),
 		}); err != nil {
 			return fmt.Errorf("release task %d: %w", task.Number, err)
 		}

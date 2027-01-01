@@ -582,6 +582,15 @@ func unbindAllowed(ctx context.Context, q *sqlcgen.Queries, runnerID uuid.UUID) 
 	return access, nil
 }
 
+// RunnersURL is the address of the Runners page in the web app, empty when the server has no address
+// of the web app.
+func (s *Service) RunnersURL() string {
+	if s.appURL == "" {
+		return ""
+	}
+	return s.appURL + "/runners"
+}
+
 // TaskURL is the address of a task in the web app, empty when the server has no
 // address of the web app. It has no language: the server does not know the
 // language of a reader, and the app adds it.

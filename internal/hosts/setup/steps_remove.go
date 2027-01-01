@@ -27,13 +27,19 @@ const binDir = "/usr/local/bin"
 // system check, the guard, and then the removal. Every step holds when its part is already gone,
 // so a remove that stopped halfway runs again and continues. Every path is a constant of this
 // package: no path is read from the host.
-func (s *Setup) RemoveSteps(t ops.Target, hostID uuid.UUID) ([]ops.Step, error) {
+// With requireSaved the step about unpushed work refuses instead of reporting, and nothing is
+// deleted before it.
+func (s *Setup) RemoveSteps(t ops.Target, hostID uuid.UUID, requireSaved bool) ([]ops.Step, error) {
 	st := &state{s: s, hostID: hostID, target: t}
+	work := st.step("unpushed-work", st.unpushedCheck, nil)
+	if requireSaved {
+		work = st.step("unpushed-work", st.savedCheck, st.savedApply)
+	}
 	steps := ops.CheckSteps()
 	steps = append(steps,
 		st.guardStep(false),
 		st.step("idle", st.idleCheck, st.idleApply),
-		st.step("unpushed-work", st.unpushedCheck, nil),
+		work,
 		st.step("units", st.unitsCheck, st.unitsApply),
 		st.step("user", st.removeUserCheck, st.removeUserApply),
 		st.step("config", st.removeConfigCheck, st.removeConfigApply),

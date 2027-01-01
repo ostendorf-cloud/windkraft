@@ -175,6 +175,13 @@
           "type": "string",
           "minLength": 1
         },
+        "hcloudTokenSecretName": {
+          "type": "string"
+        },
+        "hcloudTokenSecretKey": {
+          "type": "string",
+          "minLength": 1
+        },
         "hostsSecretName": {
           "type": "string"
         },

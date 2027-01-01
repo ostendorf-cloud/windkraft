@@ -44,6 +44,8 @@ const (
 	AlertNoRunnerConnected  = "no_runner_connected"
 	AlertRunnerNotReady     = "runner_not_ready"
 	AlertRunnerDisconnected = "runner_disconnected"
+	// AlertRentalKept: the end of a rental is stuck, so its server still costs money.
+	AlertRentalKept = "rental_kept"
 )
 
 // Alert statuses and severities.
@@ -78,6 +80,15 @@ type Alert struct {
 // commit or from the scheduler and must not block.
 type Alerter interface {
 	Alert(ctx context.Context, a Alert)
+}
+
+// Alert sends an alarm after the commit. Without an alerter it does nothing.
+func (t *Tx) Alert(a Alert) {
+	alerter := t.s.alerter
+	if alerter == nil {
+		return
+	}
+	t.After(func(ctx context.Context) { alerter.Alert(ctx, a) })
 }
 
 // endRun ends a run and queues the observation of its end for after the

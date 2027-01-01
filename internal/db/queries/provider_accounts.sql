@@ -131,6 +131,9 @@ SELECT name FROM provider_accounts WHERE family = @family ORDER BY name LIMIT 2;
 -- name: GetProviderAccountFamily :one
 SELECT family FROM provider_accounts WHERE name = @name;
 
+-- name: GetProviderAccountLogin :one
+SELECT login_name FROM provider_accounts WHERE name = @name;
+
 -- name: LockProviderAccounts :exec
 SELECT pg_advisory_xact_lock(hashtext('provider_accounts'));
 

@@ -134,7 +134,9 @@ func TestPersonalRoutesFollowTheContract(t *testing.T) {
 				if _, ok := req["token"]; ok && op.OperationID != "getRunnerSignIn" {
 					pattern := method + " " + apiBasePath + path
 					routes[pattern] = true
-					if method == http.MethodGet && !tokenReadRoutes[pattern] {
+					// The price of a server is for the person who is about to buy one, which a read-only
+					// token cannot do.
+					if method == http.MethodGet && op.OperationID != "getRentalOffer" && !tokenReadRoutes[pattern] {
 						t.Errorf("unlisted %s", pattern)
 					}
 				}
@@ -172,6 +174,11 @@ func TestTokenAccess(t *testing.T) {
 		{"POST", "POST /v1/push/subscriptions", readOnly, createOnly},
 		{"DELETE", "DELETE /v1/push/subscriptions/{push_subscription_id}", readOnly, createOnly},
 		{"GET", "GET /v1/runners/{runner_id}/sign-ins/{sign_in_id}", forbidden, createOnly},
+		{"GET", "GET /v1/rentals", allowed, createOnly},
+		{"GET", "GET /v1/rentals/{rental_id}", allowed, createOnly},
+		{"GET", "GET /v1/rental-offers", forbidden, createOnly},
+		{"POST", "POST /v1/rentals", readOnly, createOnly},
+		{"POST", "POST /v1/rentals/{rental_id}/stop", readOnly, createOnly},
 		{"GET", "", forbidden, createOnly},
 	} {
 		for access, want := range map[gen.ApiTokenAccess]string{

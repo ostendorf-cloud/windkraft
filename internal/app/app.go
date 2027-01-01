@@ -32,6 +32,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
 	"github.com/ostendorf-cloud/windkraft/internal/orchestrator"
 	"github.com/ostendorf-cloud/windkraft/internal/push"
+	"github.com/ostendorf-cloud/windkraft/internal/rentals"
 	"github.com/ostendorf-cloud/windkraft/internal/runnerhub"
 	"github.com/ostendorf-cloud/windkraft/internal/tagcheck"
 )
@@ -64,6 +65,9 @@ type Options struct {
 	// WebhookClient calls the webhooks of users. The default reaches public
 	// addresses only; a test sets one that reaches its receiver.
 	WebhookClient *http.Client
+	// HetznerEndpoint and HetznerClient replace the API of Hetzner in a test.
+	HetznerEndpoint string
+	HetznerClient   *http.Client
 }
 
 // App is the built server.
@@ -77,6 +81,7 @@ type App struct {
 	notify    *notify.Service
 	alert     *alert.Sender
 	hosts     *hosts.Handlers
+	rentals   *rentals.Service
 	incoming  *incoming.Service
 	// branches watches the default branches. Nil without a GitHub App.
 	branches *branchwatch.Watcher
@@ -186,7 +191,8 @@ func New(o Options) (*App, error) {
 	}
 	resources, err := httpserver.NewAPI(o.Pool, o.Auth, o.Logger, engineService, append(app,
 		httpserver.WithServerVersion(o.Version),
-		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub), httpserver.WithHostsKey(cfg.Hosts.Key()), httpserver.WithInstance(cfg.Instance),
+		httpserver.WithPush(pushService), httpserver.WithRunHandlers(runHandlers), httpserver.WithRunnerHub(hub), httpserver.WithHostsKey(cfg.Hosts.Key()),
+		httpserver.WithRentals(cfg.Hetzner.Token, o.HetznerEndpoint, o.HetznerClient), httpserver.WithInstance(cfg.Instance),
 		httpserver.WithUsageRetention(cfg.Usage.Retention),
 		httpserver.WithIncoming(incomingService, o.Pool),
 		httpserver.WithEnrollLimit(hub.FailedAuth(), cfg.Auth.ClientIPHeader))...)
@@ -264,7 +270,7 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("build the handler: %w", err)
 	}
 	return &App{
-		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, notify: notifier, alert: alertSender, hosts: resources.Hosts(), incoming: incomingService, branches: branches, tags: tags,
+		Handler: handler, Lifecycle: lifecycle, Engine: engineService, Hub: hub, Store: store, Bus: bus, notify: notifier, alert: alertSender, hosts: resources.Hosts(), rentals: resources.Rentals(), incoming: incomingService, branches: branches, tags: tags,
 		tick: o.Tick, logger: o.Logger, cfg: cfg,
 	}, nil
 }
@@ -306,7 +312,7 @@ func (a *App) Start(ctx context.Context) {
 			a.tags.Run(ctx)
 		}()
 	}
-	a.running.Add(3)
+	a.running.Add(4)
 	go func() {
 		defer a.running.Done()
 		a.Engine.RunScheduler(ctx, a.tick)
@@ -318,6 +324,10 @@ func (a *App) Start(ctx context.Context) {
 	go func() {
 		defer a.running.Done()
 		a.incoming.Run(ctx)
+	}()
+	go func() {
+		defer a.running.Done()
+		a.rentals.RunWorker(ctx)
 	}()
 }
 

@@ -4,6 +4,7 @@ package hosts
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"time"
@@ -28,9 +29,10 @@ type Hub interface {
 	Connected() []engine.ConnectedRunner
 }
 
-// Deleter deletes the runner of a host. The engine is one.
+// Deleter deletes the runner of a host. The engine is one. workSaved says that the work of every
+// task on the host was proved to be on the remote.
 type Deleter interface {
-	DeleteHostRunner(ctx context.Context, hostID uuid.UUID) (*uuid.UUID, error)
+	DeleteHostRunner(ctx context.Context, hostID uuid.UUID, workSaved bool) (*uuid.UUID, error)
 }
 
 // SetDeleter sets the engine that deletes runners. Call it before the handlers serve.
@@ -75,6 +77,25 @@ func (r registrar) Register(ctx context.Context, hostID uuid.UUID, p RegisterPar
 		if err != nil {
 			return fmt.Errorf("get host runner: %w", err)
 		}
+		rental, rented, err := liveRental(ctx, q, hostID)
+		if err != nil {
+			return err
+		}
+		var accounts []gen.RunnerCapacity
+		if rented {
+			// Nobody is signed in on it yet. The runner is not paused, because the hub refuses a
+			// paused one and no sign-in could be checked. windkraft rentals sets the slots.
+			p.Capacity = slices.Clone(p.Capacity)
+			for i := range p.Capacity {
+				p.Capacity[i].Slots = 0
+			}
+			if err := json.Unmarshal(rental.Slots, &accounts); err != nil {
+				return fmt.Errorf("read the slots of a rental: %w", err)
+			}
+			for i := range accounts {
+				accounts[i].Slots = 0
+			}
+		}
 		if existing != nil {
 			// Before the runner row is written, as in runners.Register: AddCapacities needs this lock.
 			if err := q.LockProviderAccounts(ctx); err != nil {
@@ -83,6 +104,9 @@ func (r registrar) Register(ctx context.Context, hostID uuid.UUID, p RegisterPar
 			tok, err := runners.RotateToken(ctx, q, *existing, nil)
 			switch {
 			case err == nil:
+				if err := runners.AddAccounts(ctx, q, *existing, accounts); err != nil {
+					return err
+				}
 				// A newly chosen program gets its capacity. Slots and accounts that exist stay.
 				if err := runners.AddCapacities(ctx, q, *existing, capacityOf(p.Capacity)); err != nil {
 					return err
@@ -93,9 +117,22 @@ func (r registrar) Register(ctx context.Context, hostID uuid.UUID, p RegisterPar
 				return err
 			}
 		}
-		id, tok, err := runners.Register(ctx, q, runners.RegisterParams{Name: p.Name, Enabled: true, ReadAccess: true, Capacity: capacityOf(p.Capacity), StoreOff: true})
+		params := runners.RegisterParams{Name: p.Name, Enabled: true, ReadAccess: true, Capacity: capacityOf(p.Capacity), StoreOff: true}
+		if rented {
+			priority := int(rental.Priority)
+			params.Priority, params.Capacity = &priority, nil
+		}
+		id, tok, err := runners.Register(ctx, q, params)
 		if err != nil {
 			return err
+		}
+		if rented {
+			if err := runners.AddAccounts(ctx, q, id, accounts); err != nil {
+				return err
+			}
+			if err := runners.AddCapacities(ctx, q, id, capacityOf(p.Capacity)); err != nil {
+				return err
+			}
 		}
 		if err := q.SetHostRunner(ctx, sqlcgen.SetHostRunnerParams{ID: hostID, RunnerID: &id}); err != nil {
 			return fmt.Errorf("set host runner: %w", err)
@@ -235,12 +272,21 @@ func (h *Handlers) liveRuns(ctx context.Context, q *sqlcgen.Queries, hostID uuid
 // CutOff deletes the runner of the host and takes it from the host, then ends its
 // connection. The history keeps its name.
 func (r registrar) CutOff(ctx context.Context, hostID uuid.UUID) error {
-	runnerID, err := r.h.deleter.DeleteHostRunner(ctx, hostID)
+	// Every removal of a rented host is a strict one, so its cut-off comes after the proof.
+	_, rented, err := liveRental(ctx, sqlcgen.New(r.h.pool), hostID)
+	if err != nil {
+		return err
+	}
+	return r.h.cutOff(ctx, hostID, rented)
+}
+
+func (h *Handlers) cutOff(ctx context.Context, hostID uuid.UUID, workSaved bool) error {
+	runnerID, err := h.deleter.DeleteHostRunner(ctx, hostID, workSaved)
 	if err != nil || runnerID == nil {
 		return err
 	}
-	if r.h.hub != nil {
-		r.h.hub.Drop(*runnerID)
+	if h.hub != nil {
+		h.hub.Drop(*runnerID)
 	}
 	return nil
 }

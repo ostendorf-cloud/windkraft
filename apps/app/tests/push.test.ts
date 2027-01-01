@@ -378,6 +378,24 @@ describe('the service worker', () => {
     }
   })
 
+  it('says what happened to a rented server and opens the hosts', () => {
+    const texts = JSON.parse(readFileSync(new URL('../public/push-texts.json', import.meta.url), 'utf8'))
+    const payload = { reason: 'rental', title: 'burst-1', level: 'important' }
+    for (const [locale, rental, title] of [
+      ['en-US', 'unsaved_work', 'Rented server kept: work is not pushed'],
+      ['en-US', 'ended', 'Rented server deleted'],
+      ['de-DE', 'unreachable', 'Gemieteter Server bleibt: nicht erreichbar'],
+      ['de-DE', 'cleanup_failed', 'Gemieteter Server ließ sich nicht löschen'],
+      ['en-US', 'a_later_one', 'News about a rented server'],
+    ]) {
+      const note = worker.buildNotification({ ...payload, rental, locale }, texts, '/app/')
+      expect(note.title).toBe(title)
+      expect(note.options.body).toBe('burst-1')
+      expect(note.options.tag).toBe('rental-burst-1')
+      expect(note.options.data.url).toBe(`/app/${locale}/hosts`)
+    }
+  })
+
   it('shows a proposal, also one about no task, and opens the inbox', () => {
     const texts = JSON.parse(readFileSync(new URL('../public/push-texts.json', import.meta.url), 'utf8'))
     const proposal = { reason: 'proposal', title: '', level: 'important', locale: 'en-US' }

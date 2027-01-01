@@ -382,7 +382,11 @@ func (h *Handlers) DeleteHost(ctx context.Context, req gen.DeleteHostRequestObje
 	if err := h.enabled(); err != nil {
 		return nil, err
 	}
-	n, err := sqlcgen.New(h.pool).DeleteHost(ctx, req.HostId)
+	q := sqlcgen.New(h.pool)
+	if err := refuseRented(ctx, q, req.HostId); err != nil {
+		return nil, err
+	}
+	n, err := q.DeleteHost(ctx, req.HostId)
 	if err != nil {
 		return nil, fmt.Errorf("delete host: %w", err)
 	}
@@ -437,15 +441,20 @@ func (h *Handlers) StartHostOperation(ctx context.Context, req gen.StartHostOper
 			return nil, problem.Invalid(fields...)
 		}
 	}
-	out, err := h.start(ctx, req.HostId, kind, req.Body.Setup)
+	if kind == gen.HostOperationKindRemove {
+		if err := refuseRented(ctx, sqlcgen.New(h.pool), req.HostId); err != nil {
+			return nil, err
+		}
+	}
+	out, err := h.start(ctx, req.HostId, kind, req.Body.Setup, false)
 	if err != nil {
 		return nil, err
 	}
 	return gen.StartHostOperation202JSONResponse(out), nil
 }
 
-// start starts a checked operation on a host.
-func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOperationKind, form *gen.HostSetup) (gen.HostOperation, error) {
+// start starts a checked operation on a host. requireSaved makes a remove the strict one of a rental.
+func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOperationKind, form *gen.HostSetup, requireSaved bool) (gen.HostOperation, error) {
 	var none gen.HostOperation
 	q := sqlcgen.New(h.pool)
 	row, err := q.GetHost(ctx, hostID)
@@ -467,8 +476,13 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 	if adding && row.RunnerID == nil {
 		return none, problem.Conflict(msgNotSetUpHere)
 	}
+	if kind != gen.HostOperationKindCheck && kind != gen.HostOperationKindRemove {
+		if err := refuseEnding(ctx, q, hostID); err != nil {
+			return none, err
+		}
+	}
 	if adding || kind == "update" || kind == "remove" {
-		if err := h.checkSetUpHere(ctx, q, hostID, kind == "remove"); err != nil {
+		if err := h.checkSetUpHere(ctx, q, hostID, kind == "remove", requireSaved); err != nil {
 			return none, err
 		}
 	}
@@ -488,7 +502,7 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		}
 	case gen.HostOperationKindCheck, gen.HostOperationKindUpdate, gen.HostOperationKindRemove:
 	}
-	frame := hostwire.HostOperation{Kind: string(kind), Setup: body}
+	frame := hostwire.HostOperation{Kind: string(kind), Setup: body, RequireSaved: requireSaved}
 	managed := kind == gen.HostOperationKindUpdate || (kind == gen.HostOperationKindCheck && row.RunnerID != nil)
 	if (kind == gen.HostOperationKindSetup && !adding) || kind == gen.HostOperationKindLogins || managed {
 		of, err := h.loginOf(ctx, row)
@@ -547,13 +561,14 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 
 // checkSetUpHere refuses an update or a remove on a host that this server did not set up. A
 // runner_id alone is not enough: a host that Ansible or a person set up has the same paths. A
-// remove is also refused while a run is active on the runner.
-func (h *Handlers) checkSetUpHere(ctx context.Context, q *sqlcgen.Queries, hostID uuid.UUID, remove bool) error {
+// remove is also refused while a run is active on the runner. A rented host needs no set-up that
+// succeeded: the rental says whose it is, and the guard on the machine checks it.
+func (h *Handlers) checkSetUpHere(ctx context.Context, q *sqlcgen.Queries, hostID uuid.UUID, remove, rented bool) error {
 	done, err := q.HasSucceededHostSetup(ctx, hostID)
 	if err != nil {
 		return fmt.Errorf("check host setup: %w", err)
 	}
-	if !done {
+	if !done && !rented {
 		return problem.Conflict(msgNotSetUpHere)
 	}
 	if !remove {

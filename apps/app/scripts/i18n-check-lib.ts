@@ -363,7 +363,7 @@ export const families: Family[] = [
   { prefix: 'task.level', values: contract.notificationLevels },
   // The texts of the push notification. The service worker reads them from public/push-texts.json.
   // A caught secret has one more text per source of the secret, each cause of a silent orchestrator
-  // one of its own.
+  // one of its own, and so has each thing that happens to a rented server.
   {
     prefix: 'push.reason',
     values: contract.notificationReasons,
@@ -376,6 +376,10 @@ export const families: Family[] = [
       'orchestrator_daily_limit',
       'orchestrator_failed_turns',
       'orchestrator_no_call',
+      'rental_unsaved_work',
+      'rental_unreachable',
+      'rental_cleanup_failed',
+      'rental_ended',
     ],
   },
   { prefix: 'push.cause', values: contract.runnerNotReadyCauses },

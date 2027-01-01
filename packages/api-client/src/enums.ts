@@ -176,6 +176,7 @@ export const personReasons = listOf<Schemas['PersonReason']>({
 })
 
 export const notificationReasons = listOf<Schemas['NotificationReason']>({
+  rental: true,
   human_step: true,
   needs_attention: true,
   done: true,

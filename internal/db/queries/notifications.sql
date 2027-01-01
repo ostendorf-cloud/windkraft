@@ -114,7 +114,7 @@ CROSS JOIN user_webhooks w
 JOIN users u ON u.id = w.user_id
 WHERE n.id = ANY(@ids::uuid[]) AND w.enabled
   -- The webhook of a user carries tasks only.
-  AND n.kind NOT IN ('runner_not_ready', 'runner_disconnected', 'usage_review')
+  AND n.kind NOT IN ('runner_not_ready', 'runner_disconnected', 'usage_review', 'rental')
   AND (n.kind = 'done' OR n.audience = 'person' OR u.notify_orchestrator)
 -- One batch can hold several notifications for one user. Their deliveries get
 -- their write_order in this order.

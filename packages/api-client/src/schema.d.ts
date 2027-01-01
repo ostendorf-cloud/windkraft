@@ -1148,7 +1148,8 @@ export interface paths {
         put?: never;
         /**
          * Make the command that adds the machine
-         * @description Returns the command a person runs on the machine of the host. It is valid for one hour and for one use,
+         * @description Returns the command a person runs on the machine of the host. It is valid for one use and for one hour,
+         *     or for `expires_in_seconds`,
          *     and a new command ends the earlier one of the host. It is for a new host and for a machine that lost its
          *     service. The answer is `409` on a server without a release version, which cannot tell the machine what to
          *     install.
@@ -1255,6 +1256,131 @@ export interface paths {
         get: operations["getHostOperation"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rental-offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Price a rental
+         * @description Returns the size of a server type and what it costs in a location, with the highest cost of the hours.
+         *     All prices are gross. Hetzner rounds a started hour up and also bills a server that is off. The answer
+         *     is `409` with the code `conflict` while the server has no `WINDKRAFT_HCLOUD_TOKEN`, and `422` for an
+         *     unknown server type or a location that does not sell it.
+         */
+        get: operations["getRentalOffer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rentals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List rentals
+         * @description Returns the rentals that did not end, the newest first. `state=ended` returns the ended ones instead.
+         */
+        get: operations["listRentals"];
+        put?: never;
+        /**
+         * Prepare a rental
+         * @description Creates the rental and its host in the state `preparing`. It buys nothing: the command
+         *     `windkraft rentals start` buys the server after `confirmRentalProject`. A rental that is not confirmed
+         *     within an hour ends by itself. The answer is `409` with the code `conflict` while the server has no
+         *     `WINDKRAFT_HCLOUD_TOKEN`, `400` with `name: not_unique` while a host or a rental that did not end has the
+         *     name, and `422` for an unknown server type, a location that does not sell it or an account that does not
+         *     exist or does not fit its program.
+         */
+        post: operations["createRental"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rentals/{rental_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rental_id: components["parameters"]["RentalId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a rental
+         * @description Returns one rental, also one that ended.
+         */
+        get: operations["getRental"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rentals/{rental_id}/confirm-project": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rental_id: components["parameters"]["RentalId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prove that both credentials belong to one Hetzner project
+         * @description Reads the firewall with the token of the server and compares its label `windkraft-rental` with the ID of
+         *     the rental. On success the rental becomes `active`, and it ends after its hours from now. The answer is
+         *     `409` with the code `conflict` when the server cannot see the firewall: the context of the person and
+         *     the token of the server then belong to different projects, and the server could not delete what the
+         *     person buys. A repeat with the same firewall changes nothing.
+         */
+        post: operations["confirmRentalProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rentals/{rental_id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rental_id: components["parameters"]["RentalId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End a rental
+         * @description Moves the rental to `ending` and returns it. The server then pauses the runner, waits for its runs,
+         *     proves that all work is pushed and deletes the machine with everything that belongs to it. Work that is
+         *     not pushed keeps the machine, and it costs money until the work is saved. A repeat is no error: it makes
+         *     the server try again at once, and `stop_runs` may follow a first call without it.
+         */
+        post: operations["stopRental"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6757,9 +6883,19 @@ export interface components {
          *     repair task. `orchestrator_not_reacting`: the orchestrator does not react
          *     and its items went to a person; see `orchestrator`. It is about no task.
          *     `usage_review`: a usage review has its report. It is about no task.
+         *     `rental`: a rented server ended or cannot end, see `rental`. It is about no task.
          * @enum {string}
          */
-        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red" | "orchestrator_not_reacting" | "usage_review" | "runner_disconnected";
+        NotificationReason: "human_step" | "needs_attention" | "done" | "runner_not_ready" | "secret_caught" | "proposal" | "grouped" | "default_branch_red" | "orchestrator_not_reacting" | "usage_review" | "runner_disconnected" | "rental";
+        /**
+         * @description What happened to a rental. `unsaved_work`: work on the server is not
+         *     pushed, so the server stays. `unreachable`: the server does not answer,
+         *     so nobody can tell whether its work is saved. `cleanup_failed`: the
+         *     runner or a cloud resource could not be removed. `ended`: everything is
+         *     deleted.
+         * @enum {string}
+         */
+        RentalNotice: "unsaved_work" | "unreachable" | "cleanup_failed" | "ended";
         /**
          * @description `github_login`: the login of `gh` on the runner. `runner_token`: the token of the runner. `variable`: a variable of the runner. `pattern`: something that looks like a token, from a login Windkraft does not know.
          * @enum {string}
@@ -8710,12 +8846,12 @@ export interface components {
         PushPayload: {
             /**
              * Format: uuid
-             * @description Absent for `runner_not_ready` and `runner_disconnected`, and for `secret_caught` of a run and `proposal` of an action without a task.
+             * @description Absent for `runner_not_ready`, `runner_disconnected` and `rental`, and for `secret_caught` of a run and `proposal` of an action without a task.
              */
             task_id?: string;
             /** @description Absent when `task_id` is. */
             task_number?: number;
-            /** @description The title of the task, or for `runner_not_ready` and `runner_disconnected` the name of the runner. Empty for `secret_caught` of a run and for `proposal` of an action without a task. */
+            /** @description The title of the task, or for `runner_not_ready` and `runner_disconnected` the name of the runner, or for `rental` the name of the rental. Empty for `secret_caught` of a run and for `proposal` of an action without a task. */
             title: string;
             reason: components["schemas"]["NotificationReason"];
             /**
@@ -8729,11 +8865,12 @@ export interface components {
              */
             since?: string;
             cause?: components["schemas"]["RunnerNotReadyCause"];
+            rental?: components["schemas"]["RentalNotice"];
             locale: string;
             secret?: components["schemas"]["NotificationSecret"];
             orchestrator?: components["schemas"]["NotificationOrchestrator"];
             level?: components["schemas"]["NotificationLevel"];
-            /** @description Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id`, `since` and `cause` are absent. */
+            /** @description Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id`, `since`, `cause` and `rental` are absent. */
             count?: number;
         };
         /** @description The webhook of a user, without its secret. */
@@ -8823,12 +8960,24 @@ export interface components {
         HostUpdate: {
             name: string;
         };
+        HostCommandCreate: {
+            /**
+             * @description How long the command is valid.
+             * @default 3600
+             */
+            expires_in_seconds: number;
+        };
         HostCommand: {
             /**
              * @description It holds a token that works once.
              * @example curl -fsSL https://windkraft.example.com/v1/host-install | sudo sh -s -- --token wke_...
              */
             command: string;
+            /**
+             * @description The token of the command alone, for the option `--token-stdin` of the script. It works once.
+             * @example wke_...
+             */
+            token: string;
             /** Format: date-time */
             expires_at: string;
         };
@@ -9022,6 +9171,145 @@ export interface components {
             ended_at?: string | null;
             /** @description After a successful setup, the command of each chosen agent to sign in on the host. */
             sign_in?: components["schemas"]["HostSignIn"][];
+        };
+        /**
+         * @description `preparing`: nothing is bought yet. `active`: the server is bought or about to be, and the rental ends at
+         *     `ends_at`. `ending`: the server takes no new work and is deleted once its work is saved. `ended`: every
+         *     cloud resource is deleted.
+         * @enum {string}
+         */
+        RentalState: "preparing" | "active" | "ending" | "ended";
+        RentalOffer: {
+            /** @example cpx62 */
+            server_type: string;
+            /** @example fsn1 */
+            location: string;
+            /** @example 4 */
+            hours: number;
+            /** @example 16 */
+            cores: number;
+            /**
+             * Format: double
+             * @example 32
+             */
+            memory_gb: number;
+            /** @example EUR */
+            currency: string;
+            /**
+             * Format: double
+             * @description Gross.
+             */
+            server_price_hourly: number;
+            /**
+             * Format: double
+             * @description Gross. Hetzner bills at most this much for a month.
+             */
+            server_price_monthly: number;
+            /**
+             * Format: double
+             * @description Gross, for the primary IPv4 address of the server.
+             */
+            ipv4_price_hourly: number;
+            /**
+             * Format: double
+             * @description Gross.
+             */
+            ipv4_price_monthly: number;
+            /**
+             * Format: double
+             * @description What the hours cost at most when the server ends on time. Each further started hour costs the hourly prices again.
+             */
+            highest_cost: number;
+        };
+        RentalCreate: {
+            /**
+             * @description The name of the rental, of its host and of the cloud server.
+             * @example burst-1
+             */
+            name: string;
+            /** @example cpx62 */
+            server_type: string;
+            /** @example fsn1 */
+            location: string;
+            /** @example 4 */
+            hours: number;
+            /** @description The slots the command sets once the sign-in of an account works. Until then the runner has none. */
+            slots: components["schemas"]["RunnerCapacity"][];
+            /**
+             * @description The priority of the runner.
+             * @example -10
+             */
+            priority: number;
+        };
+        RentalProjectConfirm: {
+            /**
+             * Format: int64
+             * @example 1234567
+             */
+            firewall_id: number;
+        };
+        RentalStop: {
+            /**
+             * @description Stops the live runs of the runner instead of waiting for them.
+             * @default false
+             */
+            stop_runs: boolean;
+        };
+        RentalTask: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            title: string;
+        };
+        Rental: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            state: components["schemas"]["RentalState"];
+            /** Format: uuid */
+            host_id: string | null;
+            /** Format: uuid */
+            runner_id: string | null;
+            server_type: string;
+            location: string;
+            hours: number;
+            slots: components["schemas"]["RunnerCapacity"][];
+            priority: number;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date-time
+             * @description When the rental ends by itself. `null` while it is `preparing`.
+             */
+            ends_at: string | null;
+            /**
+             * Format: date-time
+             * @description When Hetzner created the server. `null` while Windkraft has not seen it.
+             */
+            server_created_at: string | null;
+            /** Format: date-time */
+            ended_at: string | null;
+            /**
+             * Format: double
+             * @description Gross, for the server and its primary IPv4 address.
+             */
+            price_hourly: number;
+            currency: string;
+            /**
+             * Format: double
+             * @description The started hours of the server so far times the hourly price, at most the monthly price.
+             */
+            cost: number;
+            /** @description The tasks with a live run on the runner. */
+            running_tasks: components["schemas"]["RentalTask"][];
+            /** @description A sentence that says what holds the end up. */
+            waiting_for: string | null;
+            /** @description The Runners page of the web app, where Codex is signed in. `null` when the server has no address of a web app. */
+            runners_url: string | null;
+        };
+        RentalList: {
+            items: components["schemas"]["Rental"][];
+            next_cursor: string | null;
         };
         /**
          * @description `github`: the issues of one repository, through a GitHub App. `linear`:
@@ -9995,6 +10283,7 @@ export interface components {
         PriorityGroupId: string;
         WorkflowId: string;
         ProviderAccountName: string;
+        RentalId: string;
         HostId: string;
         RunnerId: string;
         SignInId: string;
@@ -11666,7 +11955,17 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description How long the command is valid. Without a body it is one hour. */
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "expires_in_seconds": 600
+                 *     }
+                 */
+                "application/json": components["schemas"]["HostCommandCreate"];
+            };
+        };
         responses: {
             /** @description The command. It is shown this once. */
             201: {
@@ -11769,6 +12068,408 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HostOperation"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRentalOffer: {
+        parameters: {
+            query: {
+                server_type: string;
+                location: string;
+                hours: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The offer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "server_type": "cpx62",
+                     *       "location": "fsn1",
+                     *       "hours": 4,
+                     *       "cores": 16,
+                     *       "memory_gb": 32,
+                     *       "currency": "EUR",
+                     *       "server_price_hourly": 0.099,
+                     *       "server_price_monthly": 61.5,
+                     *       "ipv4_price_hourly": 0.001,
+                     *       "ipv4_price_monthly": 0.6,
+                     *       "highest_cost": 0.4
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RentalOffer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRentals: {
+        parameters: {
+            query?: {
+                /** @description Only the rentals in this state. Without it every rental that did not end. */
+                state?: components["schemas"]["RentalState"];
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+                /** @description The `next_cursor` of the page before. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of rentals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30",
+                     *           "name": "burst-1",
+                     *           "state": "active",
+                     *           "host_id": "01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31",
+                     *           "runner_id": "01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32",
+                     *           "server_type": "cpx62",
+                     *           "location": "fsn1",
+                     *           "hours": 4,
+                     *           "slots": [
+                     *             {
+                     *               "agent_type": "claude",
+                     *               "slots": 4,
+                     *               "account": "claude-a"
+                     *             },
+                     *             {
+                     *               "agent_type": "codex",
+                     *               "slots": 2
+                     *             }
+                     *           ],
+                     *           "priority": -10,
+                     *           "created_at": "2027-01-05T09:00:00Z",
+                     *           "ends_at": "2027-01-05T13:01:00Z",
+                     *           "server_created_at": "2027-01-05T09:01:10Z",
+                     *           "ended_at": null,
+                     *           "price_hourly": 0.1,
+                     *           "currency": "EUR",
+                     *           "cost": 0.2,
+                     *           "running_tasks": [
+                     *             {
+                     *               "id": "01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33",
+                     *               "number": 812,
+                     *               "title": "Add a health check"
+                     *             }
+                     *           ],
+                     *           "waiting_for": null,
+                     *           "runners_url": "https://windkraft.example.com/runners"
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RentalList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createRental: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description What to rent and how the runner takes work. */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "burst-1",
+                 *       "server_type": "cpx62",
+                 *       "location": "fsn1",
+                 *       "hours": 4,
+                 *       "slots": [
+                 *         {
+                 *           "agent_type": "claude",
+                 *           "slots": 4,
+                 *           "account": "claude-a"
+                 *         },
+                 *         {
+                 *           "agent_type": "codex",
+                 *           "slots": 2
+                 *         }
+                 *       ],
+                 *       "priority": -10
+                 *     }
+                 */
+                "application/json": components["schemas"]["RentalCreate"];
+            };
+        };
+        responses: {
+            /** @description The rental. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30",
+                     *       "name": "burst-1",
+                     *       "state": "preparing",
+                     *       "host_id": "01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31",
+                     *       "runner_id": null,
+                     *       "server_type": "cpx62",
+                     *       "location": "fsn1",
+                     *       "hours": 4,
+                     *       "slots": [
+                     *         {
+                     *           "agent_type": "claude",
+                     *           "slots": 4,
+                     *           "account": "claude-a"
+                     *         },
+                     *         {
+                     *           "agent_type": "codex",
+                     *           "slots": 2
+                     *         }
+                     *       ],
+                     *       "priority": -10,
+                     *       "created_at": "2027-01-05T09:00:00Z",
+                     *       "ends_at": null,
+                     *       "server_created_at": null,
+                     *       "ended_at": null,
+                     *       "price_hourly": 0.1,
+                     *       "currency": "EUR",
+                     *       "cost": 0,
+                     *       "running_tasks": [],
+                     *       "waiting_for": null,
+                     *       "runners_url": "https://windkraft.example.com/runners"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Rental"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRental: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rental_id: components["parameters"]["RentalId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rental. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30",
+                     *       "name": "burst-1",
+                     *       "state": "active",
+                     *       "host_id": "01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31",
+                     *       "runner_id": "01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32",
+                     *       "server_type": "cpx62",
+                     *       "location": "fsn1",
+                     *       "hours": 4,
+                     *       "slots": [
+                     *         {
+                     *           "agent_type": "claude",
+                     *           "slots": 4,
+                     *           "account": "claude-a"
+                     *         },
+                     *         {
+                     *           "agent_type": "codex",
+                     *           "slots": 2
+                     *         }
+                     *       ],
+                     *       "priority": -10,
+                     *       "created_at": "2027-01-05T09:00:00Z",
+                     *       "ends_at": "2027-01-05T13:01:00Z",
+                     *       "server_created_at": "2027-01-05T09:01:10Z",
+                     *       "ended_at": null,
+                     *       "price_hourly": 0.1,
+                     *       "currency": "EUR",
+                     *       "cost": 0.2,
+                     *       "running_tasks": [
+                     *         {
+                     *           "id": "01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33",
+                     *           "number": 812,
+                     *           "title": "Add a health check"
+                     *         }
+                     *       ],
+                     *       "waiting_for": null,
+                     *       "runners_url": "https://windkraft.example.com/runners"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Rental"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmRentalProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rental_id: components["parameters"]["RentalId"];
+            };
+            cookie?: never;
+        };
+        /** @description The firewall that was created for the rental. */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "firewall_id": 1234567
+                 *     }
+                 */
+                "application/json": components["schemas"]["RentalProjectConfirm"];
+            };
+        };
+        responses: {
+            /** @description The rental. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30",
+                     *       "name": "burst-1",
+                     *       "state": "active",
+                     *       "host_id": "01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31",
+                     *       "runner_id": "01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32",
+                     *       "server_type": "cpx62",
+                     *       "location": "fsn1",
+                     *       "hours": 4,
+                     *       "slots": [
+                     *         {
+                     *           "agent_type": "claude",
+                     *           "slots": 4,
+                     *           "account": "claude-a"
+                     *         },
+                     *         {
+                     *           "agent_type": "codex",
+                     *           "slots": 2
+                     *         }
+                     *       ],
+                     *       "priority": -10,
+                     *       "created_at": "2027-01-05T09:00:00Z",
+                     *       "ends_at": "2027-01-05T13:01:00Z",
+                     *       "server_created_at": "2027-01-05T09:01:10Z",
+                     *       "ended_at": null,
+                     *       "price_hourly": 0.1,
+                     *       "currency": "EUR",
+                     *       "cost": 0.2,
+                     *       "running_tasks": [
+                     *         {
+                     *           "id": "01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33",
+                     *           "number": 812,
+                     *           "title": "Add a health check"
+                     *         }
+                     *       ],
+                     *       "waiting_for": null,
+                     *       "runners_url": "https://windkraft.example.com/runners"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Rental"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopRental: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rental_id: components["parameters"]["RentalId"];
+            };
+            cookie?: never;
+        };
+        /** @description Whether the live runs are stopped. Without a body they end by themselves. */
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "stop_runs": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["RentalStop"];
+            };
+        };
+        responses: {
+            /** @description The rental. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30",
+                     *       "name": "burst-1",
+                     *       "state": "ending",
+                     *       "host_id": "01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31",
+                     *       "runner_id": "01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32",
+                     *       "server_type": "cpx62",
+                     *       "location": "fsn1",
+                     *       "hours": 4,
+                     *       "slots": [
+                     *         {
+                     *           "agent_type": "claude",
+                     *           "slots": 4,
+                     *           "account": "claude-a"
+                     *         },
+                     *         {
+                     *           "agent_type": "codex",
+                     *           "slots": 2
+                     *         }
+                     *       ],
+                     *       "priority": -10,
+                     *       "created_at": "2027-01-05T09:00:00Z",
+                     *       "ends_at": "2027-01-05T13:01:00Z",
+                     *       "server_created_at": "2027-01-05T09:01:10Z",
+                     *       "ended_at": null,
+                     *       "price_hourly": 0.1,
+                     *       "currency": "EUR",
+                     *       "cost": 0.4,
+                     *       "running_tasks": [
+                     *         {
+                     *           "id": "01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33",
+                     *           "number": 812,
+                     *           "title": "Add a health check"
+                     *         }
+                     *       ],
+                     *       "waiting_for": "1 live run on the runner has to end first.",
+                     *       "runners_url": "https://windkraft.example.com/runners"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Rental"];
                 };
             };
             default: components["responses"]["Problem"];

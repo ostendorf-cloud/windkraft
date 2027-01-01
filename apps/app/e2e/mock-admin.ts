@@ -956,6 +956,7 @@ export function createAdmin(seed: Seed) {
         status: 201,
         body: {
           command: `curl -fsSL https://windkraft.example.com/v1/host-install | sudo sh -s -- --token wke_${'x'.repeat(43)}`,
+          token: `wke_${'x'.repeat(43)}`,
           expires_at: '2026-12-21T11:00:00Z',
         } satisfies Schemas['HostCommand'],
       }

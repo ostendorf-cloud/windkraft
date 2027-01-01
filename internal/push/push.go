@@ -142,6 +142,9 @@ func payloadOf(m notify.Message, locale string) gen.PushPayload {
 		p.RunnerId, p.Cause = &n.RunnerID, &cause
 	case n.Kind == engine.NotifyRunnerDisconnected:
 		p.RunnerId, p.Since = &n.RunnerID, n.Since
+	case n.Kind == engine.NotifyRental:
+		notice := gen.RentalNotice(n.Reason)
+		p.Rental = &notice
 	case n.TaskID != uuid.Nil:
 		number := int(n.TaskNumber)
 		p.TaskId, p.TaskNumber = &n.TaskID, &number
@@ -160,6 +163,8 @@ func reasonOf(n engine.Notification) gen.NotificationReason {
 		return gen.NotificationReasonDone
 	case n.Kind == engine.NotifyUsageReview:
 		return gen.NotificationReasonUsageReview
+	case n.Kind == engine.NotifyRental:
+		return gen.NotificationReasonRental
 	case n.Reason == engine.ReasonDefaultBranchRed:
 		return gen.NotificationReasonDefaultBranchRed
 	case n.Reason == engine.ReasonSecretCaught:

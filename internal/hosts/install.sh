@@ -251,13 +251,17 @@ after_wsl() {
 }
 
 main() {
-	token='' yes=0
+	token='' stdin=0 yes=0
 	while [ $# -gt 0 ]; do
 		case $1 in
 		--token)
 			[ $# -gt 1 ] || die "--token needs a value"
 			token=$2
 			shift 2
+			;;
+		--token-stdin)
+			stdin=1
+			shift
 			;;
 		--yes)
 			yes=1
@@ -266,6 +270,11 @@ main() {
 		*) die "unknown argument: $1" ;;
 		esac
 	done
+	if [ "$stdin" = 1 ]; then
+		[ -z "$token" ] || die "--token and --token-stdin do not go together"
+		# Without a line break at the end read fails, but the token is there.
+		IFS= read -r token || [ -n "$token" ] || die "--token-stdin found no token on the standard input"
+	fi
 	arch='' cosign_url='' cosign_sha=''
 	check_machine
 	[ -n "$token" ] || [ -s "$ROOT/etc/windkraft-host/token" ] || need "the token of the command: copy the whole command from Windkraft"

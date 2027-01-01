@@ -1730,7 +1730,12 @@
       "orchestrator_daily_limit": "The daily cost limit of the orchestrator is reached",
       "orchestrator_failed_turns": "The orchestrator does not react: its turns failed",
       "orchestrator_no_call": "The orchestrator does not react: the outside session makes no call",
-      "usage_review": "A usage review is ready"
+      "usage_review": "A usage review is ready",
+      "rental": "News about a rented server",
+      "rental_unsaved_work": "Rented server kept: work is not pushed",
+      "rental_unreachable": "Rented server kept: it is not reachable",
+      "rental_cleanup_failed": "Rented server could not be deleted",
+      "rental_ended": "Rented server deleted"
     },
     "cause": {
       "login": "git sign-in failed",

@@ -905,6 +905,7 @@ const (
 	NotificationReasonNeedsAttention          NotificationReason = "needs_attention"
 	NotificationReasonOrchestratorNotReacting NotificationReason = "orchestrator_not_reacting"
 	NotificationReasonProposal                NotificationReason = "proposal"
+	NotificationReasonRental                  NotificationReason = "rental"
 	NotificationReasonRunnerDisconnected      NotificationReason = "runner_disconnected"
 	NotificationReasonRunnerNotReady          NotificationReason = "runner_not_ready"
 	NotificationReasonSecretCaught            NotificationReason = "secret_caught"
@@ -927,6 +928,8 @@ func (e NotificationReason) Valid() bool {
 	case NotificationReasonOrchestratorNotReacting:
 		return true
 	case NotificationReasonProposal:
+		return true
+	case NotificationReasonRental:
 		return true
 	case NotificationReasonRunnerDisconnected:
 		return true
@@ -1913,6 +1916,54 @@ func (e ReleaseTagSkipReason) Valid() bool {
 	case ReleaseTagSkipReasonOtherRepository:
 		return true
 	case ReleaseTagSkipReasonUnreadable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RentalNotice.
+const (
+	RentalNoticeCleanupFailed RentalNotice = "cleanup_failed"
+	RentalNoticeEnded         RentalNotice = "ended"
+	RentalNoticeUnreachable   RentalNotice = "unreachable"
+	RentalNoticeUnsavedWork   RentalNotice = "unsaved_work"
+)
+
+// Valid indicates whether the value is a known member of the RentalNotice enum.
+func (e RentalNotice) Valid() bool {
+	switch e {
+	case RentalNoticeCleanupFailed:
+		return true
+	case RentalNoticeEnded:
+		return true
+	case RentalNoticeUnreachable:
+		return true
+	case RentalNoticeUnsavedWork:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RentalState.
+const (
+	RentalActive    RentalState = "active"
+	RentalEnded     RentalState = "ended"
+	RentalEnding    RentalState = "ending"
+	RentalPreparing RentalState = "preparing"
+)
+
+// Valid indicates whether the value is a known member of the RentalState enum.
+func (e RentalState) Valid() bool {
+	switch e {
+	case RentalActive:
+		return true
+	case RentalEnded:
+		return true
+	case RentalEnding:
+		return true
+	case RentalPreparing:
 		return true
 	default:
 		return false
@@ -4832,6 +4883,17 @@ type HostCommand struct {
 	// Example: curl -fsSL https://windkraft.example.com/v1/host-install | sudo sh -s -- --token wke_...
 	Command   string    `json:"command"`
 	ExpiresAt time.Time `json:"expires_at"`
+
+	// Token The token of the command alone, for the option `--token-stdin` of the script. It works once.
+	//
+	// Example: wke_...
+	Token string `json:"token"`
+}
+
+// HostCommandCreate defines model for HostCommandCreate.
+type HostCommandCreate struct {
+	// ExpiresInSeconds How long the command is valid.
+	ExpiresInSeconds *int `json:"expires_in_seconds,omitempty"`
 }
 
 // HostCreate defines model for HostCreate.
@@ -5341,6 +5403,7 @@ type NotificationPreferences struct {
 // repair task. `orchestrator_not_reacting`: the orchestrator does not react
 // and its items went to a person; see `orchestrator`. It is about no task.
 // `usage_review`: a usage review has its report. It is about no task.
+// `rental`: a rented server ended or cannot end, see `rental`. It is about no task.
 type NotificationReason string
 
 // NotificationSecret The secret a runner caught. It names the login to replace and never holds the value.
@@ -6862,7 +6925,7 @@ type PushPayload struct {
 	// plugin or commit signing).
 	Cause *RunnerNotReadyCause `json:"cause,omitempty"`
 
-	// Count Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id`, `since` and `cause` are absent.
+	// Count Present only for the reason `grouped`: how many notifications the push stands for. `title` is then the title of one of them, and `task_id`, `task_number`, `runner_id`, `since`, `cause` and `rental` are absent.
 	Count *int `json:"count,omitempty"`
 
 	// Level How urgent an item is that needs a person. `normal`: it waits in the
@@ -6887,7 +6950,15 @@ type PushPayload struct {
 	// repair task. `orchestrator_not_reacting`: the orchestrator does not react
 	// and its items went to a person; see `orchestrator`. It is about no task.
 	// `usage_review`: a usage review has its report. It is about no task.
+	// `rental`: a rented server ended or cannot end, see `rental`. It is about no task.
 	Reason NotificationReason `json:"reason"`
+
+	// Rental What happened to a rental. `unsaved_work`: work on the server is not
+	// pushed, so the server stays. `unreachable`: the server does not answer,
+	// so nobody can tell whether its work is saved. `cleanup_failed`: the
+	// runner or a cloud resource could not be removed. `ended`: everything is
+	// deleted.
+	Rental *RentalNotice `json:"rental,omitempty"`
 
 	// RunnerId Present only for `runner_not_ready` and `runner_disconnected`.
 	RunnerId *openapi_types.UUID `json:"runner_id,omitempty"`
@@ -6898,13 +6969,13 @@ type PushPayload struct {
 	// Since When the runner was seen last. Present only for `runner_disconnected`.
 	Since *time.Time `json:"since,omitempty"`
 
-	// TaskId Absent for `runner_not_ready` and `runner_disconnected`, and for `secret_caught` of a run and `proposal` of an action without a task.
+	// TaskId Absent for `runner_not_ready`, `runner_disconnected` and `rental`, and for `secret_caught` of a run and `proposal` of an action without a task.
 	TaskId *openapi_types.UUID `json:"task_id,omitempty"`
 
 	// TaskNumber Absent when `task_id` is.
 	TaskNumber *int `json:"task_number,omitempty"`
 
-	// Title The title of the task, or for `runner_not_ready` and `runner_disconnected` the name of the runner. Empty for `secret_caught` of a run and for `proposal` of an action without a task.
+	// Title The title of the task, or for `runner_not_ready` and `runner_disconnected` the name of the runner, or for `rental` the name of the rental. Empty for `secret_caught` of a run and for `proposal` of an action without a task.
 	Title string `json:"title"`
 }
 
@@ -7167,6 +7238,145 @@ type ReleaseTagSkipped struct {
 	Reason ReleaseTagSkipReason `json:"reason"`
 	TaskId openapi_types.UUID   `json:"task_id"`
 	Title  string               `json:"title"`
+}
+
+// Rental defines model for Rental.
+type Rental struct {
+	// Cost The started hours of the server so far times the hourly price, at most the monthly price.
+	Cost      float64    `json:"cost"`
+	CreatedAt time.Time  `json:"created_at"`
+	Currency  string     `json:"currency"`
+	EndedAt   *time.Time `json:"ended_at"`
+
+	// EndsAt When the rental ends by itself. `null` while it is `preparing`.
+	EndsAt   *time.Time          `json:"ends_at"`
+	HostId   *openapi_types.UUID `json:"host_id"`
+	Hours    int                 `json:"hours"`
+	Id       openapi_types.UUID  `json:"id"`
+	Location string              `json:"location"`
+	Name     string              `json:"name"`
+
+	// PriceHourly Gross, for the server and its primary IPv4 address.
+	PriceHourly float64             `json:"price_hourly"`
+	Priority    int                 `json:"priority"`
+	RunnerId    *openapi_types.UUID `json:"runner_id"`
+
+	// RunnersUrl The Runners page of the web app, where Codex is signed in. `null` when the server has no address of a web app.
+	RunnersUrl *string `json:"runners_url"`
+
+	// RunningTasks The tasks with a live run on the runner.
+	RunningTasks []RentalTask `json:"running_tasks"`
+
+	// ServerCreatedAt When Hetzner created the server. `null` while Windkraft has not seen it.
+	ServerCreatedAt *time.Time       `json:"server_created_at"`
+	ServerType      string           `json:"server_type"`
+	Slots           []RunnerCapacity `json:"slots"`
+
+	// State `preparing`: nothing is bought yet. `active`: the server is bought or about to be, and the rental ends at
+	// `ends_at`. `ending`: the server takes no new work and is deleted once its work is saved. `ended`: every
+	// cloud resource is deleted.
+	State RentalState `json:"state"`
+
+	// WaitingFor A sentence that says what holds the end up.
+	WaitingFor *string `json:"waiting_for"`
+}
+
+// RentalCreate defines model for RentalCreate.
+type RentalCreate struct {
+	// Hours Example: 4
+	Hours int `json:"hours"`
+
+	// Location Example: fsn1
+	Location string `json:"location"`
+
+	// Name The name of the rental, of its host and of the cloud server.
+	//
+	// Example: burst-1
+	Name string `json:"name"`
+
+	// Priority The priority of the runner.
+	//
+	// Example: -10
+	Priority int `json:"priority"`
+
+	// ServerType Example: cpx62
+	ServerType string `json:"server_type"`
+
+	// Slots The slots the command sets once the sign-in of an account works. Until then the runner has none.
+	Slots []RunnerCapacity `json:"slots"`
+}
+
+// RentalList defines model for RentalList.
+type RentalList struct {
+	Items      []Rental `json:"items"`
+	NextCursor *string  `json:"next_cursor"`
+}
+
+// RentalNotice What happened to a rental. `unsaved_work`: work on the server is not
+// pushed, so the server stays. `unreachable`: the server does not answer,
+// so nobody can tell whether its work is saved. `cleanup_failed`: the
+// runner or a cloud resource could not be removed. `ended`: everything is
+// deleted.
+type RentalNotice string
+
+// RentalOffer defines model for RentalOffer.
+type RentalOffer struct {
+	// Cores Example: 16
+	Cores int `json:"cores"`
+
+	// Currency Example: EUR
+	Currency string `json:"currency"`
+
+	// HighestCost What the hours cost at most when the server ends on time. Each further started hour costs the hourly prices again.
+	HighestCost float64 `json:"highest_cost"`
+
+	// Hours Example: 4
+	Hours int `json:"hours"`
+
+	// Ipv4PriceHourly Gross, for the primary IPv4 address of the server.
+	Ipv4PriceHourly float64 `json:"ipv4_price_hourly"`
+
+	// Ipv4PriceMonthly Gross.
+	Ipv4PriceMonthly float64 `json:"ipv4_price_monthly"`
+
+	// Location Example: fsn1
+	Location string `json:"location"`
+
+	// MemoryGb Example: 32
+	MemoryGb float64 `json:"memory_gb"`
+
+	// ServerPriceHourly Gross.
+	ServerPriceHourly float64 `json:"server_price_hourly"`
+
+	// ServerPriceMonthly Gross. Hetzner bills at most this much for a month.
+	ServerPriceMonthly float64 `json:"server_price_monthly"`
+
+	// ServerType Example: cpx62
+	ServerType string `json:"server_type"`
+}
+
+// RentalProjectConfirm defines model for RentalProjectConfirm.
+type RentalProjectConfirm struct {
+	// FirewallId Example: 1234567
+	FirewallId int64 `json:"firewall_id"`
+}
+
+// RentalState `preparing`: nothing is bought yet. `active`: the server is bought or about to be, and the rental ends at
+// `ends_at`. `ending`: the server takes no new work and is deleted once its work is saved. `ended`: every
+// cloud resource is deleted.
+type RentalState string
+
+// RentalStop defines model for RentalStop.
+type RentalStop struct {
+	// StopRuns Stops the live runs of the runner instead of waiting for them.
+	StopRuns *bool `json:"stop_runs,omitempty"`
+}
+
+// RentalTask defines model for RentalTask.
+type RentalTask struct {
+	Id     openapi_types.UUID `json:"id"`
+	Number int                `json:"number"`
+	Title  string             `json:"title"`
 }
 
 // RepeatCost defines model for RepeatCost.
@@ -11077,6 +11287,9 @@ type ProjectId = openapi_types.UUID
 // ProviderAccountName defines model for ProviderAccountName.
 type ProviderAccountName = string
 
+// RentalId defines model for RentalId.
+type RentalId = openapi_types.UUID
+
 // RunId defines model for RunId.
 type RunId = openapi_types.UUID
 
@@ -11462,6 +11675,25 @@ type AttachProviderAccountParams struct {
 
 // ListAllReleasesParams defines parameters for ListAllReleases.
 type ListAllReleasesParams struct {
+	// Limit Page size.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the page before.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetRentalOfferParams defines parameters for GetRentalOffer.
+type GetRentalOfferParams struct {
+	ServerType string `form:"server_type" json:"server_type"`
+	Location   string `form:"location" json:"location"`
+	Hours      int    `form:"hours" json:"hours"`
+}
+
+// ListRentalsParams defines parameters for ListRentals.
+type ListRentalsParams struct {
+	// State Only the rentals in this state. Without it every rental that did not end.
+	State *RentalState `form:"state,omitempty" json:"state,omitempty"`
+
 	// Limit Page size.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
@@ -12035,6 +12267,9 @@ type CreateHostJSONRequestBody = HostCreate
 // ReplaceHostJSONRequestBody defines body for ReplaceHost for application/json ContentType.
 type ReplaceHostJSONRequestBody = HostUpdate
 
+// CreateHostCommandJSONRequestBody defines body for CreateHostCommand for application/json ContentType.
+type CreateHostCommandJSONRequestBody = HostCommandCreate
+
 // StartHostOperationJSONRequestBody defines body for StartHostOperation for application/json ContentType.
 type StartHostOperationJSONRequestBody = HostOperationStart
 
@@ -12115,6 +12350,15 @@ type UpdateProviderAccountJSONRequestBody = ProviderAccountPatch
 
 // CreatePushSubscriptionJSONRequestBody defines body for CreatePushSubscription for application/json ContentType.
 type CreatePushSubscriptionJSONRequestBody = PushSubscriptionCreate
+
+// CreateRentalJSONRequestBody defines body for CreateRental for application/json ContentType.
+type CreateRentalJSONRequestBody = RentalCreate
+
+// ConfirmRentalProjectJSONRequestBody defines body for ConfirmRentalProject for application/json ContentType.
+type ConfirmRentalProjectJSONRequestBody = RentalProjectConfirm
+
+// StopRentalJSONRequestBody defines body for StopRental for application/json ContentType.
+type StopRentalJSONRequestBody = RentalStop
 
 // UpdateRunnerLoginJSONRequestBody defines body for UpdateRunnerLogin for application/json ContentType.
 type UpdateRunnerLoginJSONRequestBody = RunnerLoginUpdate
@@ -12737,6 +12981,24 @@ type ServerInterface interface {
 	// ListAllReleases List the open and latest releases of all projects
 	// (GET /releases)
 	ListAllReleases(w http.ResponseWriter, r *http.Request, params ListAllReleasesParams)
+	// GetRentalOffer Price a rental
+	// (GET /rental-offers)
+	GetRentalOffer(w http.ResponseWriter, r *http.Request, params GetRentalOfferParams)
+	// ListRentals List rentals
+	// (GET /rentals)
+	ListRentals(w http.ResponseWriter, r *http.Request, params ListRentalsParams)
+	// CreateRental Prepare a rental
+	// (POST /rentals)
+	CreateRental(w http.ResponseWriter, r *http.Request)
+	// GetRental Get a rental
+	// (GET /rentals/{rental_id})
+	GetRental(w http.ResponseWriter, r *http.Request, rentalId RentalId)
+	// ConfirmRentalProject Prove that both credentials belong to one Hetzner project
+	// (POST /rentals/{rental_id}/confirm-project)
+	ConfirmRentalProject(w http.ResponseWriter, r *http.Request, rentalId RentalId)
+	// StopRental End a rental
+	// (POST /rentals/{rental_id}/stop)
+	StopRental(w http.ResponseWriter, r *http.Request, rentalId RentalId)
 	// ListRunBlockers List what blocks runs
 	// (GET /run-blockers)
 	ListRunBlockers(w http.ResponseWriter, r *http.Request)
@@ -16179,6 +16441,216 @@ func (siw *ServerInterfaceWrapper) ListAllReleases(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAllReleases(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRentalOffer operation middleware
+func (siw *ServerInterfaceWrapper) GetRentalOffer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetRentalOfferParams
+
+	// ------------- Required query parameter "server_type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "server_type", r.URL.Query(), &params.ServerType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "server_type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "server_type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "location" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "location", r.URL.Query(), &params.Location, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "location"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "location", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "hours" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "hours", r.URL.Query(), &params.Hours, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "hours"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hours", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRentalOffer(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRentals operation middleware
+func (siw *ServerInterfaceWrapper) ListRentals(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRentalsParams
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRentals(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRental operation middleware
+func (siw *ServerInterfaceWrapper) CreateRental(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRental(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRental operation middleware
+func (siw *ServerInterfaceWrapper) GetRental(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "rental_id" -------------
+	var rentalId RentalId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "rental_id", r.PathValue("rental_id"), &rentalId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "rental_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRental(w, r, rentalId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmRentalProject operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmRentalProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "rental_id" -------------
+	var rentalId RentalId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "rental_id", r.PathValue("rental_id"), &rentalId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "rental_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmRentalProject(w, r, rentalId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StopRental operation middleware
+func (siw *ServerInterfaceWrapper) StopRental(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "rental_id" -------------
+	var rentalId RentalId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "rental_id", r.PathValue("rental_id"), &rentalId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "rental_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StopRental(w, r, rentalId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -20169,6 +20641,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/host-enrollments", wrapper.EnrollHost)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/hosts/{host_id}/operations", wrapper.StartHostOperation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/hosts/{host_id}/operations/{operation_id}", wrapper.GetHostOperation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/rental-offers", wrapper.GetRentalOffer)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/rentals", wrapper.ListRentals)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/rentals", wrapper.CreateRental)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/rentals/{rental_id}", wrapper.GetRental)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/rentals/{rental_id}/confirm-project", wrapper.ConfirmRentalProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/rentals/{rental_id}/stop", wrapper.StopRental)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/runner-login", wrapper.DeleteRunnerLogin)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runner-login", wrapper.GetRunnerLogin)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/runner-login", wrapper.UpdateRunnerLogin)
@@ -21092,6 +21570,7 @@ func (response ReplaceHostdefaultApplicationProblemPlusJSONResponse) VisitReplac
 
 type CreateHostCommandRequestObject struct {
 	HostId HostId `json:"host_id"`
+	Body   *CreateHostCommandJSONRequestBody
 }
 
 type CreateHostCommandResponseObject interface {
@@ -23971,6 +24450,242 @@ type ListAllReleasesdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ListAllReleasesdefaultApplicationProblemPlusJSONResponse) VisitListAllReleasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRentalOfferRequestObject struct {
+	Params GetRentalOfferParams
+}
+
+type GetRentalOfferResponseObject interface {
+	VisitGetRentalOfferResponse(w http.ResponseWriter) error
+}
+
+type GetRentalOffer200JSONResponse RentalOffer
+
+func (response GetRentalOffer200JSONResponse) VisitGetRentalOfferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRentalOfferdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRentalOfferdefaultApplicationProblemPlusJSONResponse) VisitGetRentalOfferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRentalsRequestObject struct {
+	Params ListRentalsParams
+}
+
+type ListRentalsResponseObject interface {
+	VisitListRentalsResponse(w http.ResponseWriter) error
+}
+
+type ListRentals200JSONResponse RentalList
+
+func (response ListRentals200JSONResponse) VisitListRentalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRentalsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListRentalsdefaultApplicationProblemPlusJSONResponse) VisitListRentalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRentalRequestObject struct {
+	Body *CreateRentalJSONRequestBody
+}
+
+type CreateRentalResponseObject interface {
+	VisitCreateRentalResponse(w http.ResponseWriter) error
+}
+
+type CreateRental201JSONResponse Rental
+
+func (response CreateRental201JSONResponse) VisitCreateRentalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRentaldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateRentaldefaultApplicationProblemPlusJSONResponse) VisitCreateRentalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRentalRequestObject struct {
+	RentalId RentalId `json:"rental_id"`
+}
+
+type GetRentalResponseObject interface {
+	VisitGetRentalResponse(w http.ResponseWriter) error
+}
+
+type GetRental200JSONResponse Rental
+
+func (response GetRental200JSONResponse) VisitGetRentalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRentaldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRentaldefaultApplicationProblemPlusJSONResponse) VisitGetRentalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmRentalProjectRequestObject struct {
+	RentalId RentalId `json:"rental_id"`
+	Body     *ConfirmRentalProjectJSONRequestBody
+}
+
+type ConfirmRentalProjectResponseObject interface {
+	VisitConfirmRentalProjectResponse(w http.ResponseWriter) error
+}
+
+type ConfirmRentalProject200JSONResponse Rental
+
+func (response ConfirmRentalProject200JSONResponse) VisitConfirmRentalProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmRentalProjectdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ConfirmRentalProjectdefaultApplicationProblemPlusJSONResponse) VisitConfirmRentalProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRentalRequestObject struct {
+	RentalId RentalId `json:"rental_id"`
+	Body     *StopRentalJSONRequestBody
+}
+
+type StopRentalResponseObject interface {
+	VisitStopRentalResponse(w http.ResponseWriter) error
+}
+
+type StopRental200JSONResponse Rental
+
+func (response StopRental200JSONResponse) VisitStopRentalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StopRentaldefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StopRentaldefaultApplicationProblemPlusJSONResponse) VisitStopRentalResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -27851,6 +28566,24 @@ type StrictServerInterface interface {
 	// ListAllReleases List the open and latest releases of all projects
 	// (GET /releases)
 	ListAllReleases(ctx context.Context, request ListAllReleasesRequestObject) (ListAllReleasesResponseObject, error)
+	// GetRentalOffer Price a rental
+	// (GET /rental-offers)
+	GetRentalOffer(ctx context.Context, request GetRentalOfferRequestObject) (GetRentalOfferResponseObject, error)
+	// ListRentals List rentals
+	// (GET /rentals)
+	ListRentals(ctx context.Context, request ListRentalsRequestObject) (ListRentalsResponseObject, error)
+	// CreateRental Prepare a rental
+	// (POST /rentals)
+	CreateRental(ctx context.Context, request CreateRentalRequestObject) (CreateRentalResponseObject, error)
+	// GetRental Get a rental
+	// (GET /rentals/{rental_id})
+	GetRental(ctx context.Context, request GetRentalRequestObject) (GetRentalResponseObject, error)
+	// ConfirmRentalProject Prove that both credentials belong to one Hetzner project
+	// (POST /rentals/{rental_id}/confirm-project)
+	ConfirmRentalProject(ctx context.Context, request ConfirmRentalProjectRequestObject) (ConfirmRentalProjectResponseObject, error)
+	// StopRental End a rental
+	// (POST /rentals/{rental_id}/stop)
+	StopRental(ctx context.Context, request StopRentalRequestObject) (StopRentalResponseObject, error)
 	// ListRunBlockers List what blocks runs
 	// (GET /run-blockers)
 	ListRunBlockers(ctx context.Context, request ListRunBlockersRequestObject) (ListRunBlockersResponseObject, error)
@@ -28671,6 +29404,16 @@ func (sh *strictHandler) CreateHostCommand(w http.ResponseWriter, r *http.Reques
 	var request CreateHostCommandRequestObject
 
 	request.HostId = hostId
+
+	var body CreateHostCommandJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.CreateHostCommand(ctx, request.(CreateHostCommandRequestObject))
@@ -30747,6 +31490,184 @@ func (sh *strictHandler) ListAllReleases(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListAllReleasesResponseObject); ok {
 		if err := validResponse.VisitListAllReleasesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRentalOffer operation middleware
+func (sh *strictHandler) GetRentalOffer(w http.ResponseWriter, r *http.Request, params GetRentalOfferParams) {
+	var request GetRentalOfferRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRentalOffer(ctx, request.(GetRentalOfferRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRentalOffer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRentalOfferResponseObject); ok {
+		if err := validResponse.VisitGetRentalOfferResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRentals operation middleware
+func (sh *strictHandler) ListRentals(w http.ResponseWriter, r *http.Request, params ListRentalsParams) {
+	var request ListRentalsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRentals(ctx, request.(ListRentalsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRentals")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRentalsResponseObject); ok {
+		if err := validResponse.VisitListRentalsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRental operation middleware
+func (sh *strictHandler) CreateRental(w http.ResponseWriter, r *http.Request) {
+	var request CreateRentalRequestObject
+
+	var body CreateRentalJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRental(ctx, request.(CreateRentalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRental")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRentalResponseObject); ok {
+		if err := validResponse.VisitCreateRentalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRental operation middleware
+func (sh *strictHandler) GetRental(w http.ResponseWriter, r *http.Request, rentalId RentalId) {
+	var request GetRentalRequestObject
+
+	request.RentalId = rentalId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRental(ctx, request.(GetRentalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRental")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRentalResponseObject); ok {
+		if err := validResponse.VisitGetRentalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmRentalProject operation middleware
+func (sh *strictHandler) ConfirmRentalProject(w http.ResponseWriter, r *http.Request, rentalId RentalId) {
+	var request ConfirmRentalProjectRequestObject
+
+	request.RentalId = rentalId
+
+	var body ConfirmRentalProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConfirmRentalProject(ctx, request.(ConfirmRentalProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmRentalProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmRentalProjectResponseObject); ok {
+		if err := validResponse.VisitConfirmRentalProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StopRental operation middleware
+func (sh *strictHandler) StopRental(w http.ResponseWriter, r *http.Request, rentalId RentalId) {
+	var request StopRentalRequestObject
+
+	request.RentalId = rentalId
+
+	var body StopRentalJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StopRental(ctx, request.(StopRentalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StopRental")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StopRentalResponseObject); ok {
+		if err := validResponse.VisitStopRentalResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

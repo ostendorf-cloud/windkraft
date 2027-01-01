@@ -92,9 +92,13 @@ func (m *machine) stub(t *testing.T, name, body string) {
 	m.write(t, filepath.Join(m.bin, name), "#!/bin/sh\n"+body+"\n", 0o700)
 }
 
-func (m *machine) run(args ...string) (string, error) {
+func (m *machine) run(args ...string) (string, error) { return m.runWith("", args...) }
+
+// runWith runs the script with a standard input.
+func (m *machine) runWith(stdin string, args ...string) (string, error) {
 	cmd := exec.CommandContext(context.Background(), "sh", append([]string{m.script}, args...)...) //nolint:gosec // The script of the test.
 	cmd.Env = []string{"PATH=" + m.bin + ":" + os.Getenv("PATH"), "WSL_DISTRO_NAME=Ubuntu-24.04"}
+	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -265,5 +269,64 @@ func TestInstallScriptDownloadsTheRunnerOfTheRelease(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script lacks %s", want)
 		}
+	}
+}
+
+// installed is a machine on which the program of the service only keeps what it is given.
+func installed(t *testing.T) *machine {
+	t.Helper()
+	m := newMachine(t)
+	opt := m.root + "/opt/windkraft-host"
+	m.stub(t, "sha256sum", "exit 0")
+	m.stub(t, "ln", "exit 0")
+	m.write(t, opt+"/cosign", "", 0o600)
+	m.write(t, opt+"/1.2.3/windkraft-runner", "#!/bin/sh\n", 0o700)
+	m.write(t, opt+"/current/windkraft-runner", "#!/bin/sh\n[ $# = 0 ] || cat >'"+m.root+"/given'\n", 0o700)
+	return m
+}
+
+func TestTheScriptReadsTheTokenFromTheStandardInput(t *testing.T) {
+	t.Parallel()
+	for name, input := range map[string]string{"with a line break": commandToken + "\n", "without one": commandToken} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := installed(t)
+			out, err := m.runWith(input, "--yes", "--token-stdin")
+			if err != nil {
+				t.Fatalf("%v:\n%s", err, out)
+			}
+			got, err := os.ReadFile(m.root + "/given")
+			if err != nil || string(got) != commandToken+"\n" {
+				t.Errorf("the service got %q, %v", got, err)
+			}
+			if strings.Contains(out, commandToken) {
+				t.Error("the script printed the token")
+			}
+		})
+	}
+}
+
+func TestTheScriptRefusesTwoTokensAndAnEmptyInput(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, input, want string
+		args              []string
+	}{
+		{"both options", commandToken + "\n", "do not go together", []string{"--token", commandToken, "--token-stdin", "--yes"}},
+		{"both options the other way round", commandToken + "\n", "do not go together", []string{"--token-stdin", "--token", commandToken, "--yes"}},
+		{"no input", "", "no token on the standard input", []string{"--token-stdin", "--yes"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := installed(t)
+			out, err := m.runWith(tt.input, tt.args...)
+			if err == nil || !strings.Contains(out, tt.want) {
+				t.Errorf("%v:\n%s", err, out)
+			}
+			if _, err := os.Stat(m.root + "/given"); err == nil {
+				t.Error("the service was enrolled")
+			}
+		})
 	}
 }

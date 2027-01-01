@@ -17,10 +17,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	windkraftcli "github.com/ostendorf-cloud/windkraft/internal/cli"
+	"github.com/ostendorf-cloud/windkraft/internal/rentals/hetznertest"
 )
 
 // TestHostOfACommand adds a machine with the command of a host, checks it, sets it up, waits for its
@@ -64,7 +66,8 @@ func TestHostOfACommand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, addr := startServer(t, "http://127.0.0.1:"+tunnelPort)
+	project := hetznertest.New(t)
+	client, addr, pool := startServer(t, "http://127.0.0.1:"+tunnelPort, project)
 	go forward(context.WithoutCancel(t.Context()), tunnel, addr)
 
 	// A password, so that the test sees the hardening close it.
@@ -149,15 +152,80 @@ func TestHostOfACommand(t *testing.T) {
 	if token != "" {
 		connectedNow(t, client)
 	}
-	succeeded(t, operate(t, client, created.Id, token, "remove", gen.HostOperationStart{Kind: gen.HostOperationKindRemove}))
+	// Without a token the runner never started, so only the removal without the proof can work.
+	if token != "" {
+		host.endsARental(t, client, pool, project, created.Id)
+	} else {
+		succeeded(t, operate(t, client, created.Id, token, "remove", gen.HostOperationStart{Kind: gen.HostOperationKindRemove}))
+		if err := client.DeleteHost(t.Context(), created.Id); err != nil {
+			t.Fatalf("DeleteHost: %v", err)
+		}
+	}
 
 	// A deleted host stops its service for good.
-	if err := client.DeleteHost(t.Context(), created.Id); err != nil {
-		t.Fatalf("DeleteHost: %v", err)
-	}
 	waitFor(t, "the service to stop", func() bool {
 		return strings.TrimSpace(host.shell(t, "systemctl is-active windkraft-host || true")) != "active"
 	})
+}
+
+// rentHost writes a rental for a host as if it had been bought, with a task that ran on its runner:
+// a runner without one is removed without a look at the machine.
+func rentHost(t *testing.T, pool *pgxpool.Pool, project *hetznertest.Cloud, hostID, rentalID uuid.UUID) {
+	t.Helper()
+	firewall := project.Add(hetznertest.Firewalls, rentalID.String())
+	project.AddServer(rentalID.String(), firewall, time.Now())
+	if _, err := pool.Exec(t.Context(), `INSERT INTO rentals (id, name, server_type, location, hours, priority, slots, state, host_id, price_hourly, price_monthly, currency, firewall_id, ends_at)
+VALUES ($1, 'rented', 'cpx62', 'fsn1', 4, 0, '[]', 'active', $2, 0.1, 50, 'EUR', $3, now() + interval '4 hours')`, rentalID, hostID, firewall); err != nil {
+		t.Fatalf("make the host a rented one: %v", err)
+	}
+	if _, err := pool.Exec(t.Context(), `WITH w AS (INSERT INTO workflows (name) VALUES ('rented') RETURNING id),
+p AS (INSERT INTO projects (name, repository_url, workflow_id) SELECT 'rented', 'https://github.com/example/rented', id FROM w RETURNING id),
+t AS (INSERT INTO tasks (project_id, title, state, created_by) SELECT id, 'rented', 'new', 'agent' FROM p RETURNING id)
+INSERT INTO sessions (task_id, step_key, step_name, runner_id, account, agent_type, model)
+SELECT t.id, 'build', 'Build', h.runner_id, 'personal', 'claude', 'opus' FROM t, hosts h WHERE h.id = $1`, hostID); err != nil {
+		t.Fatalf("add a task of the runner: %v", err)
+	}
+}
+
+// endsARental makes the host a rented one and ends the rental. The program on the host is asked whether
+// the work is pushed: it cannot tell for a directory without a record, so nothing is deleted. Without
+// that directory the removal goes through and the server of the rental is deleted.
+func (c *container) endsARental(t *testing.T, client *windkraftcli.Client, pool *pgxpool.Pool, project *hetznertest.Cloud, hostID uuid.UUID) {
+	t.Helper()
+	id := uuid.New()
+	rentHost(t, pool, project, hostID, id)
+	rental := func() gen.Rental {
+		r, err := client.GetRental(t.Context(), id)
+		if err != nil {
+			t.Fatalf("GetRental: %v", err)
+		}
+		return r
+	}
+	stop := func() {
+		if _, err := client.StopRental(t.Context(), id, false); err != nil {
+			t.Fatalf("StopRental: %v", err)
+		}
+	}
+
+	lost := "/var/lib/windkraft/work/tasks/" + uuid.NewString()
+	c.shell(t, "install -d -o windkraft -g windkraft /var/lib/windkraft/work/tasks "+lost)
+	stop()
+	waitFor(t, "the end to refuse the directory", func() bool {
+		r := rental()
+		return r.WaitingFor != nil && strings.Contains(*r.WaitingFor, "could not be checked")
+	})
+	if len(project.Left()) != 2 {
+		t.Errorf("the project holds %v, want the server and its firewall", project.Left())
+	}
+	c.shell(t, "test -d "+lost)
+
+	c.shell(t, "rmdir "+lost)
+	stop()
+	waitFor(t, "the rental to end", func() bool { return rental().State == gen.RentalEnded })
+	if left := project.Left(); len(left) != 0 {
+		t.Errorf("the project still holds %v", left)
+	}
+	c.shell(t, "! id windkraft && test ! -e /var/lib/windkraft")
 }
 
 // runsTheCommand runs the command of the host in the container. The runner of this tree is put in

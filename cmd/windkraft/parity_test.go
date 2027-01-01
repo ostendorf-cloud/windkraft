@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/apitest"
+	"github.com/ostendorf-cloud/windkraft/internal/rentals/hetznertest"
 )
 
 // The parity test keeps the API and the command line tool in step: every
@@ -124,6 +125,12 @@ var commands = map[string]string{
 	"getRunner":                 "runners show " + apitest.ID,
 	"deleteRunner":              "runners delete " + apitest.ID,
 	"listRunners":               "runners list",
+	"getRentalOffer":            "rentals start --name burst-1 --location fsn1 --hours 1 --slots claude=1 --yes",
+	"listRentals":               "rentals status",
+	"createRental":              "rentals start --name burst-1 --location fsn1 --hours 1 --slots claude=1 --yes",
+	"getRental":                 "rentals status " + apitest.ID,
+	"confirmRentalProject":      "rentals start --name burst-1 --location fsn1 --hours 1 --slots claude=1 --yes",
+	"stopRental":                "rentals stop " + apitest.ID + " --no-wait",
 	"listHosts":                 "hosts list",
 	"getHost":                   "hosts show " + apitest.ID,
 	"createHost":                "hosts create --name x",
@@ -248,6 +255,9 @@ func TestCommandsCallTheirOperation(t *testing.T) {
 			lookup := func(k string) (string, bool) {
 				v, ok := env[k]
 				return v, ok
+			}
+			if strings.HasPrefix(line, "rentals start") {
+				maps.Copy(env, renterEnv(t, hetznertest.NewComputer(t, hetznertest.New(t))))
 			}
 			// A line that waits for something the fake never answers ends here.
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
