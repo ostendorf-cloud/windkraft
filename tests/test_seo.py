@@ -4,6 +4,8 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -393,6 +395,74 @@ class GatewayTest(unittest.TestCase):
                 f"{ports[0]}/application",
                 f"{ports[1]}/docs",
             ],
+        )
+
+
+class EngineTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(mock.patch.object(seo_browser, "SITES_DIR", ROOT / "apps"))
+        self.enterContext(mock.patch.object(seo_browser, "ThreadingHTTPServer"))
+        self.enterContext(mock.patch.object(threading, "Thread"))
+
+    def test_both_layouts_use_the_selected_engine_for_start_and_cleanup(self) -> None:
+        cases = [
+            ({}, "podman", False),
+            ({"COMPOSE": '"docker" compose --profile seo'}, "docker", False),
+            ({"COMPOSE": "podman compose", "CONTAINER": "docker"}, "podman", False),
+            ({"CONTAINER": "docker"}, "docker", True),
+            ({"COMPOSE": " ", "CONTAINER": "docker"}, "docker", True),
+            ({"CONTAINER": " "}, "podman", False),
+        ]
+        for settings, engine, deprecated in cases:
+            with (
+                self.subTest(settings=settings),
+                mock.patch.dict(os.environ, settings, clear=True),
+                mock.patch.object(seo_browser, "wait_for", return_value=True),
+                mock.patch.object(seo_browser, "served_problems", return_value=[]),
+                mock.patch.object(subprocess, "run") as run,
+                contextlib.redirect_stderr(io.StringIO()) as errors,
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                run.return_value.returncode = 0
+                self.assertEqual(seo_browser.main([]), 0)
+                commands = [c.args[0] for c in run.call_args_list if c.args[0][0] != "pnpm"]
+                self.assertEqual(len(commands), 8)
+                for layout in ("hosts", "paths"):
+                    names = []
+                    for site in ("landing", "docs", "app"):
+                        name = f"windkraft-seo-{os.getpid()}-{layout}-{site}"
+                        names.append(name)
+                        start = commands.pop(0)
+                        self.assertEqual(
+                            start[:6], [engine, "run", "--rm", "--detach", "--name", name]
+                        )
+                        self.assertEqual(start[-1], seo_browser.base_image())
+                        self.assertIn(f"{ROOT / 'apps' / site}:/public:ro", start)
+                    self.assertEqual(commands.pop(0), [engine, "rm", "--force", *names])
+                warning = errors.getvalue()
+                if deprecated:
+                    self.assertEqual(len(warning.splitlines()), 1)
+                    self.assertIn("CONTAINER is deprecated", warning)
+                    self.assertIn('COMPOSE="docker compose"', warning)
+                    self.assertIn("next minor", warning)
+                else:
+                    self.assertEqual(warning, "")
+
+    def test_failed_start_removes_every_attempted_container(self) -> None:
+        with (
+            mock.patch.dict(os.environ, {"COMPOSE": "docker compose"}, clear=True),
+            mock.patch.object(
+                subprocess,
+                "run",
+                side_effect=[None, subprocess.CalledProcessError(1, "docker"), None],
+            ) as run,
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            seo_browser.main([])
+        prefix = f"windkraft-seo-{os.getpid()}-hosts-"
+        self.assertEqual(
+            run.call_args_list[-1].args[0],
+            ["docker", "rm", "--force", prefix + "landing", prefix + "docs"],
         )
 
 

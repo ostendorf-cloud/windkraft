@@ -110,7 +110,7 @@ def smoke_cli(run: Run, binary: str, base: Mapping[str, str]) -> list[str]:
     )
 
     # A context of this machine must not count.
-    code, output = run([binary, "projects", "list"], {**env, f"{PREFIX}NO_CONFIG": "1"})
+    code, output = run([binary, "projects", "list"], {**env, f"{CLEAN_PREFIX}NO_CONFIG": "1"})
     expect(
         problems,
         "windkraft projects list without a configuration",

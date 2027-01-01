@@ -455,6 +455,59 @@ class Repository(unittest.TestCase):
             ],
         )
 
+    def discover_test_inputs(self) -> set[tuple[str, str, str]]:
+        tracked = set(self.tracked())
+        inputs = set()
+        for source in tracked:
+            if source.startswith("apps/app/tests/") and source.endswith((".ts", ".js")):
+                job = "web-test"
+                owned = ("apps/app/",)
+                text = (ROOT / source).read_text(encoding="utf-8")
+                paths = re.findall(
+                    r"""readFileSync\(\s*(?:fileURLToPath\(\s*)?new URL\(\s*['"]([^'"]+)['"]"""
+                    r"\s*,\s*import\.meta\.url\s*\)",
+                    text,
+                )
+            elif source.endswith("_test.go"):
+                job = "go-test"
+                owned = ("cmd/", "internal/")
+                text = (ROOT / source).read_text(encoding="utf-8")
+                if "os.ReadFile(" not in text or re.search(
+                    r"^//go:build (?:e2e|hostsetup|windows)$", text, re.M
+                ):
+                    continue
+                paths = re.findall(r'os\.ReadFile\(\s*["`]([^"`]+)["`]\s*\)', text)
+                for name, body in re.findall(
+                    r"(\w+)\s*:=\s*map\[string\][^{\n]+\{(.*?)\n\s*\}", text, re.S
+                ):
+                    if re.search(
+                        rf"for (\w+)(?:, \w+)? := range {name} \{{\s*[^\n]*os\.ReadFile\(\1\)",
+                        text,
+                    ):
+                        paths.extend(re.findall(r'["`]([^"`]+)["`]\s*:', body))
+            else:
+                continue
+            for path in paths:
+                target = os.path.normpath(Path(source).parent / path)
+                if target in tracked and not target.startswith(owned):
+                    inputs.add((source, target, job))
+        return inputs
+
+    def test_cross_component_test_inputs(self) -> None:
+        inputs = self.discover_test_inputs()
+        runner = "internal/runnerpod/agent_env_test.go"
+        expected = {
+            ("apps/app/tests/sign-in.test.ts", "internal/hosts/setup/setup.go", "web-test"),
+            ("apps/app/tests/activity-hold-ups.test.ts", "api/openapi.yaml", "web-test"),
+            ("internal/api/gen/spec_test.go", "api/openapi.yaml", "go-test"),
+            (runner, "charts/windkraft-runner/templates/deployment.yaml", "go-test"),
+            (runner, "build/runner/Containerfile", "go-test"),
+        }
+        self.assertFalse(expected - inputs, f"undetected reads: {expected - inputs}")
+        for source, path, job in sorted(inputs):
+            with self.subTest(source=source, path=path, job=job):
+                self.assertIn(job, self.affected(path))
+
     def test_files_that_checks_read_across_components(self):
         samples = {
             "docs/04.reference/6.errors.md": [

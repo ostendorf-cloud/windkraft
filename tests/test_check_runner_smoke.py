@@ -63,10 +63,10 @@ class FakeCli:
 
     def __init__(self, broken: str = "") -> None:
         self.broken = broken
-        self.environments: list[Mapping[str, str]] = []
+        self.calls: list[tuple[list[str], dict[str, str]]] = []
 
     def __call__(self, command: Sequence[str], env: Mapping[str, str]) -> tuple[int, str]:
-        self.environments.append(env)
+        self.calls.append((list(command), dict(env)))
         args = list(command[1:])
         if args in (["--version"], ["version"]):
             if self.broken == "version":
@@ -96,11 +96,18 @@ class SmokeCliTest(unittest.TestCase):
     def test_the_settings_of_the_host_do_not_reach_the_command(self) -> None:
         fake = FakeCli()
         base = {"WINDKRAFT_SERVER": "https://host.example", "WINDKRAFT_TOKEN": "x", "PATH": "/bin"}
-        smoke.smoke_cli(fake, "windkraft", base)
-        for env in fake.environments:
-            self.assertNotIn("WINDKRAFT_SERVER", env)
-            self.assertNotIn("WINDKRAFT_TOKEN", env)
-            self.assertEqual(env["PATH"], "/bin")
+        base.update(WINDKRAFT_RUNNER_NO_CONFIG="x", WINDKRAFT_NO_CONFIG="x")
+        self.assertEqual(smoke.smoke_cli(fake, "windkraft", base), [])
+        clean = {"PATH": "/bin"}
+        self.assertEqual(
+            fake.calls,
+            [
+                (["windkraft", "--version"], clean),
+                (["windkraft", "version"], clean),
+                (["windkraft", "--help"], clean),
+                (["windkraft", "projects", "list"], {**clean, "WINDKRAFT_NO_CONFIG": "1"}),
+            ],
+        )
 
     def test_the_build_command_names_the_package(self) -> None:
         self.assertEqual(smoke.build_command("out")[-1], "./cmd/runner")
