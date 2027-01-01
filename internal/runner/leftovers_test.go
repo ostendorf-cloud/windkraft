@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"testing"
 
@@ -24,30 +23,12 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
-// logBuffer collects the log lines of a runner.
-type logBuffer struct {
-	mu  sync.Mutex
-	buf strings.Builder
-}
-
-func (b *logBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *logBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
 func slogText(w io.Writer) *slog.Logger {
 	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
 
 // leftoverRig is a rig with a log buffer, a directory for the fake agent and a queue of one start.
-func leftoverRig(t *testing.T, mode string) (*rig, *logBuffer, string) {
+func leftoverRig(t *testing.T, mode string) (*rig, *testutil.LogBuffer, string) {
 	t.Helper()
 	dir := t.TempDir()
 	queue := mustJSON([]map[string]string{{"mode": mode}})
@@ -55,7 +36,7 @@ func leftoverRig(t *testing.T, mode string) (*rig, *logBuffer, string) {
 		t.Fatal(err)
 	}
 	t.Setenv("FAKE_AGENT_DIR", dir)
-	logs := &logBuffer{}
+	logs := &testutil.LogBuffer{}
 	g := newRig(t, func(o *runner.Options) { o.Logger = slogText(logs) })
 	return g, logs, dir
 }

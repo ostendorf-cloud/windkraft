@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
 
@@ -217,14 +218,7 @@ func TestAFailedStartAndACancelDoNotDeadlock(t *testing.T) {
 	}
 	tick := make(chan error, 1)
 	go func() { tick <- e.svc.Tick(ctx) }()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if e.count("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the failed start does not wait for the round")
-		}
-	}
+	dbtest.WaitForLocks(t, e.pool, cancel, 10*time.Second, 1, false)
 	// What the cancel does next.
 	if _, err := cancel.Exec(ctx, "UPDATE sessions SET ended = true WHERE opinion_job_id IN (SELECT id FROM opinion_jobs WHERE round_id = $1)", round.Id); err != nil {
 		t.Fatalf("end the sessions: %v", err)

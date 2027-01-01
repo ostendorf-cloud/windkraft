@@ -3,7 +3,6 @@
 package httpserver_test
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -29,6 +28,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
 const (
@@ -55,24 +55,6 @@ func (c *fakeClock) Advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.t = c.t.Add(d)
-}
-
-// syncBuffer is a log sink that handlers on other goroutines may write to.
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
 }
 
 // browser keeps cookies by hand, so the test can send a cookie the way a
@@ -163,7 +145,7 @@ type signInEnv struct {
 	stubURL string
 	srv     *httptest.Server
 	clock   *fakeClock
-	logs    *syncBuffer
+	logs    *testutil.LogBuffer
 	cfg     config.Auth
 	svc     *auth.Service
 	github  *http.Client // The client of the service under test for the stand-in.
@@ -212,7 +194,7 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 		ClientIPHeader:     o.ipHeader,
 	}
 	clock := &fakeClock{t: time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)}
-	logs := &syncBuffer{}
+	logs := &testutil.LogBuffer{}
 	var database auth.DB = pool
 	if o.failTouch {
 		database = failTouchDB{pool}

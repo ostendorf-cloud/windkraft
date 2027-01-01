@@ -63,6 +63,10 @@ Accepting the trust dialog of the agent loads the settings and hooks of a reposi
 
 ## Checks
 
+For a database lock test, use `dbtest.WaitForWaiter` for a row in your transaction or `dbtest.WaitForBlocked` for a named query and a specific blocker. Use `dbtest.WaitForLocks` to count the queue behind a transaction. These helpers live in `internal/db/dbtest/locks.go`.
+
+When a test reads logs while a worker writes them, pass a pointer to a `testutil.LogBuffer` from `internal/runner/testutil`. Its zero value is ready to use.
+
 ```sh
 task check
 ```

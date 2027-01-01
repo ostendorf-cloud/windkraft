@@ -31,6 +31,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
 // clearOTEL removes every inherited OTEL_ variable for the time of the test.
@@ -46,26 +47,8 @@ func clearOTEL(t *testing.T) {
 	}
 }
 
-// buffer is a log that several goroutines write.
-type buffer struct {
-	mu   sync.Mutex
-	text strings.Builder
-}
-
-func (b *buffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.text.Write(p)
-}
-
-func (b *buffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.text.String()
-}
-
-func newLogger() (*slog.Logger, *buffer) {
-	out := &buffer{}
+func newLogger() (*slog.Logger, *testutil.LogBuffer) {
+	out := &testutil.LogBuffer{}
 	return slog.New(slog.NewJSONHandler(out, nil)), out
 }
 

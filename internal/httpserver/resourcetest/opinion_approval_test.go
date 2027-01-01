@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/notify"
 )
@@ -570,24 +571,11 @@ func (a *approvalEnv) lockTx(query string, args ...any) pgx.Tx {
 	return tx
 }
 
-// waitForLocks returns once n transactions of the database wait for a lock. It
+// waitForLocks returns once n transactions queue behind held. It
 // asks on watch, a connection of the test.
-func (a *approvalEnv) waitForLocks(watch *pgx.Conn, n int) {
+func (a *approvalEnv) waitForLocks(watch *pgx.Conn, held pgx.Tx, n int) {
 	a.t.Helper()
-	ctx, cancel := context.WithTimeout(a.t.Context(), waitLimit)
-	defer cancel()
-	for {
-		var waiting int
-		if err := watch.QueryRow(ctx,
-			"SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-		).Scan(&waiting); err != nil {
-			a.t.Fatalf("fewer than %d transactions wait for a lock: %v", n, err)
-		}
-		if waiting >= n {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	dbtest.WaitForLocks(a.t, watch, held, waitLimit, n, false)
 }
 
 // async runs one side of an overlap. The channel closes when it returned.
@@ -644,14 +632,14 @@ func TestAnApprovalAndARefusalAtTheSameTime(t *testing.T) {
 	held := a.lockTx(sessionOfRun, run)
 
 	refusal := async(func() { a.refuse(run) })
-	a.waitForLocks(watch, 1)
+	a.waitForLocks(watch, held, 1)
 	body := map[string]any{"request_id": a.task.PendingRequest.Id, "outcome": "approve"}
 	approval := async(func() {
 		if rec := a.do(http.MethodPost, respondPath(a.task), body); rec.Code != http.StatusOK {
 			t.Errorf("approve = %d: %s", rec.Code, rec.Body.String())
 		}
 	})
-	a.waitForLocks(watch, 2)
+	a.waitForLocks(watch, held, 2)
 	commit(t, held)
 	await(t, refusal, approval)
 	if r := a.rounds()[0]; r.State != gen.OpinionRoundStateCanceled {
@@ -674,9 +662,9 @@ func TestARefusalWhileTheNextRunOfTheRoundStarts(t *testing.T) {
 	held := a.lockTx(sessionOfRun, run)
 
 	refusal := async(func() { a.refuse(run) })
-	a.waitForLocks(watch, 1)
+	a.waitForLocks(watch, held, 1)
 	tick := async(a.tick)
-	a.waitForLocks(watch, 2)
+	a.waitForLocks(watch, held, 2)
 	commit(t, held)
 	await(t, refusal, tick)
 	if n := a.count("SELECT count(*) FROM opinion_jobs WHERE state = 'pending'"); n != 2 {
@@ -715,7 +703,7 @@ func TestAStartThatFailsLocksTheRoundBeforeTheSession(t *testing.T) {
 	if held.err != nil {
 		t.Fatal(held.err)
 	}
-	a.waitForLocks(watch, 1)
+	a.waitForLocks(watch, held.tx, 1)
 	// Fails at once when the session is locked already.
 	free, err := a.lock(other, "SELECT 1 FROM sessions WHERE opinion_job_id IS NOT NULL FOR UPDATE NOWAIT")
 	if err != nil {
@@ -740,13 +728,13 @@ func TestARenameWhileARoundStarts(t *testing.T) {
 
 	// write can stop the test, which on this goroutine only ends the side.
 	report := async(func() { a.write("Text.") })
-	a.waitForLocks(watch, 1)
+	a.waitForLocks(watch, held, 1)
 	rename := async(func() {
 		if rec := a.do(http.MethodPatch, "/provider-accounts/oldname", map[string]any{"name": "newname"}); rec.Code != http.StatusOK {
 			t.Errorf("rename = %d: %s", rec.Code, rec.Body.String())
 		}
 	})
-	a.waitForLocks(watch, 2)
+	a.waitForLocks(watch, held, 2)
 	commit(t, held)
 	await(t, report, rename)
 	if n := a.count("SELECT count(*) FROM opinion_jobs WHERE choice ->> 'account' = 'newname'"); n != 2 {

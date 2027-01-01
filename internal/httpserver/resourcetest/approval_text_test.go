@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 )
 
 // change patches a task and returns it.
@@ -147,12 +148,13 @@ func TestAReadNeverPairsTheOldTextWithTheNewRequest(t *testing.T) {
 
 	read := make(chan *httptest.ResponseRecorder, 1)
 	go func() { read <- w.e.do(http.MethodGet, "/tasks/"+w.task.String(), nil) }()
-	for waits := false; !waits; {
-		err := w.e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_database d ON d.oid = l.database
-			WHERE d.datname = current_database() AND NOT l.granted AND l.relation = 'human_requests'::regclass)`).Scan(&waits)
-		if err != nil {
-			t.Fatalf("wait for the read: %v", err)
-		}
+	if err := dbtest.Wait(ctx, 30*time.Second, "a read waiting on human_requests", func(ctx context.Context) (bool, int, error) {
+		var n int
+		err := w.e.pool.QueryRow(ctx, `SELECT count(*) FROM pg_locks l JOIN pg_database d ON d.oid = l.database
+			WHERE d.datname = current_database() AND NOT l.granted AND l.relation = 'human_requests'::regclass`).Scan(&n)
+		return n > 0, n, err
+	}); err != nil {
+		t.Fatal(err)
 	}
 	exec("UPDATE tasks SET description = '## Another plan' WHERE id = $1", w.task)
 	exec("UPDATE human_requests SET id = uuidv7() WHERE task_id = $1 AND closed_at IS NULL", w.task)

@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -23,7 +24,7 @@ import (
 // of the requests and the name of the skill leave the runner.
 func TestOnlyTheNameOfASkillLeavesTheRunner(t *testing.T) {
 	t.Parallel()
-	logs := &syncBuffer{}
+	logs := &testutil.LogBuffer{}
 	g := newRig(t, withUsage, func(o *runner.Options) {
 		o.Logger = slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	})

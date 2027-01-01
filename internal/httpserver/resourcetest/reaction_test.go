@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 )
 
@@ -516,37 +517,40 @@ func TestNothingIsCheckedWhileTheOrchestratorIsOff(t *testing.T) {
 func TestTheHandOverLooksAgainUnderTheLock(t *testing.T) {
 	t.Parallel()
 	e := newSilentEnv(t)
-	task := e.waiting(gen.AttentionAudienceOrchestrator)
+	ctx := t.Context()
+	task := e.failedTask()
+	e.stands(task, gen.AttentionAudienceOrchestrator, "")
 	e.clock.Advance(61 * time.Minute)
-	e.exec("UPDATE orchestrator SET token_last_used_at = $1", e.clock.Now())
+	decode[gen.OrchestratorLogList](t, e.asToken(e.token, http.MethodGet, "/orchestrator/log", "", nil), http.StatusOK)
 
-	tx, err := e.pool.Begin(t.Context())
+	var checked <-chan error
+	err := e.svc.Do(ctx, func(tx *engine.Tx) error {
+		if _, err := tx.Hold(ctx, task, engine.Actor{Orchestrator: true}, "Just now.", nil); err != nil {
+			return err
+		}
+		// The row's xmax identifies the transaction that locked it for the hold.
+		var holder uint32
+		if err := e.pool.QueryRow(ctx, `SELECT l.pid FROM tasks t JOIN pg_locks l ON l.transactionid = t.xmax
+          WHERE t.id = $1 AND l.granted AND l.mode = 'ExclusiveLock'`, task).Scan(&holder); err != nil {
+			return fmt.Errorf("find hold transaction: %w", err)
+		}
+		var waitErr error
+		checked, waitErr = dbtest.WaitForBlocked(ctx, e.pool, holder, "GetTaskForUpdate", func() error { return e.svc.CheckReaction(ctx) })
+		return waitErr
+	})
+	if checked != nil {
+		if checkErr := recv(t, checked, "reaction check"); checkErr != nil {
+			t.Errorf("reaction check: %v", checkErr)
+		}
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = tx.Rollback(t.Context()) }()
-	for _, query := range []string{
-		"SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE",
-		"INSERT INTO task_holds (task_id, reason, by_orchestrator) VALUES ($1, 'Just now.', true)",
-	} {
-		if _, err := tx.Exec(t.Context(), query, task); err != nil {
-			t.Fatal(err)
-		}
+	got := e.getTask(task)
+	if got.Hold == nil || got.Hold.Reason != "Just now." || !got.Hold.HeldBy.ByOrchestrator ||
+		got.AttentionAudience == nil || *got.AttentionAudience != gen.AttentionAudienceOrchestrator || got.PersonReason != nil || got.NoReactionSince != nil {
+		t.Errorf("task after the reaction check = %+v", got)
 	}
-	checked := make(chan error)
-	go func() { checked <- e.svc.CheckReaction(t.Context()) }()
-	select {
-	case err := <-checked:
-		t.Fatalf("the check did not wait for the lock: %v", err)
-	case <-time.After(500 * time.Millisecond):
-	}
-	if err := tx.Commit(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-checked; err != nil {
-		t.Fatal(err)
-	}
-	e.stands(task, gen.AttentionAudienceOrchestrator, "")
 }
 
 // A change of the mode moves a held item to a person and keeps its hold.

@@ -108,15 +108,7 @@ func hostedDir(t *testing.T, env []string) string {
 	return filepath.ToSlash(filepath.Join(filepath.Dir(config), "hosted")) + "/"
 }
 
-// AddGitRemote creates one more bare repository next to the one of GitRemote,
-// with the branch main and one commit. Call GitRemote first.
-func AddGitRemote(t *testing.T, owner, name string) string {
-	t.Helper()
-	return AddGitRemoteEnv(t, nil, owner, name)
-}
-
-// AddGitRemoteEnv is AddGitRemote next to the repository of GitRemoteEnv, whose
-// variables env holds.
+// AddGitRemoteEnv creates another bare repository next to the one from GitRemoteEnv.
 func AddGitRemoteEnv(t *testing.T, env []string, owner, name string) string {
 	t.Helper()
 	return seedRemote(t, env, t.TempDir(), hostedDir(t, env), owner, name)

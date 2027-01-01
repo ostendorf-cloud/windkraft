@@ -161,7 +161,7 @@ func TestPreReviewConcurrentReplay(t *testing.T) {
 			return err
 		})
 	}()
-	e.waitForLocks(2)
+	e.waitForLocks(lock, 2)
 	if err := lock.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/config"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/usagereview"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
@@ -434,19 +435,7 @@ func TestExternalUsageModelLimitAtOnce(t *testing.T) {
 		}
 		go func() { answers <- e.asToken(created.Token, http.MethodPost, "/usage/external-requests", string(raw)) }()
 	}
-	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		var waiting int
-		if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting == 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d reports wait for the computer, want 2", waiting)
-		}
-	}
+	dbtest.WaitForLocks(t, e.pool, tx, 30*time.Second, 2, true)
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}

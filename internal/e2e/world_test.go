@@ -85,24 +85,6 @@ func (c *clock) Advance(d time.Duration) {
 	c.t = c.t.Add(d)
 }
 
-// syncBuffer is a log buffer the server and the test share.
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-func (s *syncBuffer) String() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.String()
-}
-
 // fakeAdapter starts the fake agent program of the runner tests and says how it
 // was started in its arguments.
 type fakeAdapter struct {
@@ -157,7 +139,7 @@ const ghLogin = "value-of-the-gh-login-of-the-test"
 type world struct {
 	t        *testing.T
 	pool     *pgxpool.Pool
-	logs     *syncBuffer
+	logs     *testutil.LogBuffer
 	logger   *slog.Logger
 	user     auth.User
 	tokens   *auth.Service
@@ -218,7 +200,7 @@ func newWorldOf(t *testing.T, slots int, program gen.AgentType) *world {
 
 func newWorldWithClock(t *testing.T, slots int, program gen.AgentType, shared *clock, configure ...func(*world)) *world {
 	t.Helper()
-	w := &world{t: t, program: program, logs: &syncBuffer{}, clock: &clock{t: time.Now().UTC()}, settle: 300 * time.Millisecond}
+	w := &world{t: t, program: program, logs: &testutil.LogBuffer{}, clock: &clock{t: time.Now().UTC()}, settle: 300 * time.Millisecond}
 	if shared != nil {
 		w.clock = shared
 		w.hubClock = shared
