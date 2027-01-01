@@ -352,6 +352,12 @@ test.describe('managed installation', () => {
       await expect(install).toBeVisible()
       await expect(page.getByText(/Choose Update to install/)).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+      if (path !== 'runners') continue
+      // The details do not call a login unknown when its program is missing.
+      await page.getByRole('button', { name: /^Actions for / }).click()
+      await page.getByRole('menuitem', { name: 'Show details' }).click()
+      await expect(page.getByTestId('runner-details')).toBeVisible()
+      await expect(page.getByTestId('runner-details').getByTestId(/^sign-in-/)).toHaveCount(0)
     }
     const calls: unknown[] = []
     page.on('request', (req) => {
