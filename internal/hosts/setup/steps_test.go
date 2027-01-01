@@ -54,6 +54,8 @@ type fakeRegistrar struct {
 	// live is the number of live runs. After each call of LiveRuns it takes the next of liveAfter, when there is one.
 	live      int
 	liveAfter []int
+	// onLive runs when the runs are read.
+	onLive func()
 	// owner is the token hash the runner of the host owns.
 	owner        []byte
 	setEnabled   []bool
@@ -138,6 +140,9 @@ func (r *fakeRegistrar) Connection(ctx context.Context, id uuid.UUID) (ops.Runne
 }
 
 func (r *fakeRegistrar) LiveRuns(context.Context, uuid.UUID) (int, error) {
+	if r.onLive != nil {
+		r.onLive()
+	}
 	n := r.live
 	if len(r.liveAfter) > 0 {
 		r.live, r.liveAfter = r.liveAfter[0], r.liveAfter[1:]
@@ -873,8 +878,9 @@ func TestAddProgramWithAnActiveRunSaysToInstallAgain(t *testing.T) {
 			if stop {
 				r.setup.SetDrain(time.Millisecond, time.Hour, 0)
 				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, 500*time.Millisecond)
+				ctx, cancel = context.WithCancel(ctx)
 				defer cancel()
+				r.reg.onLive = cancel
 				want = "the installation stopped while it waited"
 			}
 			r.reg.live = 1
