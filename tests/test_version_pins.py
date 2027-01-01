@@ -67,6 +67,13 @@ class RepositoryPins(unittest.TestCase):
     def test_repository(self) -> None:
         check(ROOT)
 
+    def test_python_tools_have_their_installer(self) -> None:
+        """mise installs a pypi: tool with uv, which a clean machine does not have."""
+        with (ROOT / "mise.toml").open("rb") as file:
+            tools = tomllib.load(file)["tools"]
+        if any(name.startswith("pypi:") for name in tools):
+            self.assertRegex(tools.get("uv", ""), f"^{VERSION}$")
+
 
 class VersionPins(unittest.TestCase):
     def setUp(self) -> None:
