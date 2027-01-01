@@ -583,6 +583,25 @@ test.describe('with a session', () => {
     await expect(page.getByText('Response sent')).toBeVisible()
   })
 
+  for (const [text, description] of [
+    ['one line', 'Fix the typo in the footer.'],
+    ['no text', ''],
+  ] as const) {
+    test(`an approval with ${text} shows the instruction of its step`, async ({ page }) => {
+      await page.route(`${apiOrigin}/v1/tasks/${taskId(3)}`, async (route) => {
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...(await response.json()), description } })
+      })
+      await page.goto(`/en-US/inbox?task=${taskId(3)}`)
+      const form = page.getByTestId('respond')
+      await expect(form).toContainText('Read the plan and decide.')
+      if (description) await expect(form).toContainText(description)
+      // Nothing is left to open.
+      await expect(form.getByRole('button', { expanded: false })).toHaveCount(0)
+      await expect(form.getByRole('button', { name: 'Approve' })).toBeVisible()
+    })
+  }
+
   test('every question is left to the agent with "Decide all open questions"', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
     // One answer is given, the others stay open: nothing blocks the button.

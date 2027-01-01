@@ -55,6 +55,11 @@ const commentLabel = computed(() =>
   props.request.kind === 'approval' ? t('respond.commentApproval') : t('respond.comment'),
 )
 const reading = ref(false)
+// The button opens the whole text, and the instruction of an approval with it. Without the button the
+// instruction always shows.
+const expandable = computed(
+  () => !!props.description && (!excerpt.value.whole || props.request.kind !== 'approval'),
+)
 const textId = useId()
 const can = (outcome: string) => pickOutcome(props.request, outcome) !== null
 
@@ -126,7 +131,7 @@ async function send(outcome: string, decideAll = false) {
       heading
     }}</component>
     <p
-      v-if="request.instruction && (request.kind !== 'approval' || reading)"
+      v-if="request.instruction && (request.kind !== 'approval' || reading || !expandable)"
       class="mt-1.5 text-sm wrap-anywhere"
       :class="request.kind === 'action' ? '' : 'text-muted-foreground'"
     >
@@ -146,7 +151,7 @@ async function send(outcome: string, decideAll = false) {
       <MarkdownText v-else-if="request.kind === 'approval' && excerpt.text" :source="excerpt.text" />
     </div>
     <button
-      v-if="description && (!excerpt.whole || request.kind !== 'approval')"
+      v-if="expandable"
       type="button"
       class="mt-3 inline-flex min-h-6 items-center gap-1 rounded-sm text-sm text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
       :aria-expanded="reading"
