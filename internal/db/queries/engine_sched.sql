@@ -240,9 +240,6 @@ FROM runs r
 JOIN sessions s ON s.id = r.session_id
 WHERE r.state IN ('starting', 'running');
 
--- name: GetLimitPause :one
-SELECT paused_until FROM limit_pauses WHERE account = @account AND agent_type = @agent_type;
-
 -- name: UpsertLimitPause :exec
 INSERT INTO limit_pauses (account, agent_type, paused_until, hit_at, limit_window)
 VALUES (@account, @agent_type, @paused_until, @hit_at::timestamptz, sqlc.narg(limit_window))

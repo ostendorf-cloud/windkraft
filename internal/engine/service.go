@@ -986,26 +986,6 @@ func (t *Tx) queueAttentionAlert(before, task Task) {
 	t.After(func(ctx context.Context) { alerter.Alert(ctx, a) })
 }
 
-// CreateTask inserts a task and publishes it. The scheduler starts a task in new.
-func (s *Service) CreateTask(ctx context.Context, p sqlcgen.InsertTaskParams) (sqlcgen.Task, error) {
-	var out sqlcgen.Task
-	err := s.Do(ctx, func(tx *Tx) error {
-		var err error
-		out, err = tx.q.InsertTask(ctx, p)
-		if err != nil {
-			return fmt.Errorf("insert task: %w", err)
-		}
-		if err := tx.RecordStay(ctx, out.ID); err != nil {
-			return err
-		}
-		pid, tid := out.ProjectID, out.ID
-		tx.Publish(events.Event{Kind: events.KindTask, ID: tid, TaskID: &tid, ProjectID: &pid})
-		tx.After(func(context.Context) { s.Wake() })
-		return nil
-	})
-	return out, err
-}
-
 // SystemComment writes a note of the server on a task and announces it.
 func (t *Tx) SystemComment(ctx context.Context, taskID, projectID uuid.UUID, code, body string) error {
 	c, err := t.q.InsertComment(ctx, sqlcgen.InsertCommentParams{TaskID: taskID, Kind: "system", Code: &code, Body: body})

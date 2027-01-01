@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-package usagestore_test
+package resourcetest
 
 import (
 	"fmt"
@@ -42,7 +42,7 @@ func TestRecordRunEstimatesAMissingCost(t *testing.T) {
 	t.Parallel()
 	mixed := codexReport("gpt-6.3-astra")
 	reported := mixed.Events[0]
-	reported.RequestID, reported.CostMicros = "reported", ptr(700)
+	reported.RequestID, reported.CostMicros = "reported", ptr(int64(700))
 	mixed.Add(reported)
 	mixed.Events = append(mixed.Events, reported)
 
@@ -61,8 +61,7 @@ func TestRecordRunEstimatesAMissingCost(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			pool := newPool(t)
-			run := seedRun(t, pool)
+			pool, run := usageRun(t)
 			store := usagestore.New(pool)
 			events := append([]usage.Event(nil), tt.report.Events...)
 			// The second report is the same frame again: it changes nothing.
@@ -93,29 +92,25 @@ func TestRecordRunEstimatesAMissingCost(t *testing.T) {
 // against the cost limit of its task.
 func TestEstimatedCostReachesBudgetAndTaskLimit(t *testing.T) {
 	t.Parallel()
-	pool := newPool(t)
-	run := seedRun(t, pool)
-	store := usagestore.New(pool)
-	now := time.Now()
-	var task uuid.UUID
-	if err := pool.QueryRow(t.Context(), `UPDATE runs r SET state = 'succeeded', ended_at = $2, account = 'codex' FROM sessions s
-		WHERE s.id = r.session_id AND r.id = $1 RETURNING s.task_id`, run, now).Scan(&task); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ReplaceBudgets(t.Context(), []usagestore.Budget{{Account: "codex", DailyMicros: ptr(30_000)}}); err != nil {
+	e, start, _ := startUsageRun(t)
+	run, task := start.RunID, start.TaskID
+	store := usagestore.New(e.pool)
+	now := e.clock.Now()
+	if err := store.ReplaceBudgets(t.Context(), []usagestore.Budget{{Account: "personal", DailyMicros: ptr(int64(30_000))}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.RecordRun(t.Context(), run, codexReport("gpt-6.3-astra")); err != nil {
 		t.Fatal(err)
 	}
+	e.finishRun(run, okResult("ok"))
 	over, err := store.OverBudget(t.Context(), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stop := over["codex"]; stop.SpentMicros != 32_000 {
-		t.Errorf("stops = %+v, want one of codex at 32000 micros", over)
+	if stop := over["personal"]; stop.SpentMicros != 32_000 {
+		t.Errorf("stops = %+v, want one of personal at 32000 micros", over)
 	}
-	state, err := store.TaskLimitState(t.Context(), task, usagestore.Limits{CostMicros: ptr(30_000)})
+	state, err := store.TaskLimitState(t.Context(), task, usagestore.Limits{CostMicros: ptr(int64(30_000))})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -322,30 +322,6 @@ func (q *Queries) ListAccountFamilies(ctx context.Context, names []string) ([]Li
 	return items, nil
 }
 
-const listAccountNamesInUse = `-- name: ListAccountNamesInUse :many
-SELECT DISTINCT account::text AS account FROM runner_capacities WHERE account IS NOT NULL
-`
-
-func (q *Queries) ListAccountNamesInUse(ctx context.Context) ([]string, error) {
-	rows, err := q.db.Query(ctx, listAccountNamesInUse)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var account string
-		if err := rows.Scan(&account); err != nil {
-			return nil, err
-		}
-		items = append(items, account)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listAccountNamesOfFamily = `-- name: ListAccountNamesOfFamily :many
 SELECT name FROM provider_accounts WHERE family = $1 ORDER BY name LIMIT 2
 `
