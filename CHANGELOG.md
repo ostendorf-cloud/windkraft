@@ -1,5 +1,39 @@
 # Changelog
 
+## [v0.19.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.18.1...v0.19.0) (2027-01-01)
+
+### Features
+
+- **rentals:** rent a Hetzner server as a runner for some hours ([#629](https://github.com/ostendorf-cloud/windkraft/pull/629))
+- **landing:** add an imprint and a privacy page ([#623](https://github.com/ostendorf-cloud/windkraft/pull/623))
+- **runners:** name a missing agent program and offer to install it ([#626](https://github.com/ostendorf-cloud/windkraft/pull/626))
+- **app:** center pages and separate account preferences from settings ([#616](https://github.com/ostendorf-cloud/windkraft/pull/616))
+- **workflow:** let runners publish reviewed custom workflows ([#620](https://github.com/ostendorf-cloud/windkraft/pull/620))
+- **charts:** share site templates and merge resource metadata ([#619](https://github.com/ostendorf-cloud/windkraft/pull/619))
+
+### Bug Fixes
+
+- **app:** keep each release list to its own answers ([#632](https://github.com/ostendorf-cloud/windkraft/pull/632))
+- **incoming:** share the GitHub App client and limit unconfirmed access ([#630](https://github.com/ostendorf-cloud/windkraft/pull/630))
+- **app:** keep saved limits when a number is unreadable ([#627](https://github.com/ostendorf-cloud/windkraft/pull/627))
+- **workflow:** split tasks that belong in one other repository ([#622](https://github.com/ostendorf-cloud/windkraft/pull/622))
+- **httpserver:** require concrete handlers for every API operation ([#607](https://github.com/ostendorf-cloud/windkraft/pull/607))
+- **runner:** require complete job lists and cut errors at characters ([#610](https://github.com/ostendorf-cloud/windkraft/pull/610))
+- **hosts:** sync and verify plugins during Update ([#602](https://github.com/ostendorf-cloud/windkraft/pull/602))
+- **runner:** preserve reviewed commit messages on prepared rebases ([#613](https://github.com/ostendorf-cloud/windkraft/pull/613))
+- **web:** match project and release filters to their requests ([#617](https://github.com/ostendorf-cloud/windkraft/pull/617))
+- **landing:** start the usage picture at the cards ([#615](https://github.com/ostendorf-cloud/windkraft/pull/615))
+- **cli:** follow cursors through empty pages ([#612](https://github.com/ostendorf-cloud/windkraft/pull/612))
+- **providers:** refuse names that earlier records still use ([#609](https://github.com/ostendorf-cloud/windkraft/pull/609))
+- keep task pictures for Open PR and recreate them after a runner move ([#606](https://github.com/ostendorf-cloud/windkraft/pull/606))
+- **server:** add request IDs to domain logs and name invalid fields ([#605](https://github.com/ostendorf-cloud/windkraft/pull/605))
+- **chart:** pass API environment and volumes to the migration Job ([#603](https://github.com/ostendorf-cloud/windkraft/pull/603))
+- **landing:** use grayscale text smoothing for screenshots ([#598](https://github.com/ostendorf-cloud/windkraft/pull/598))
+- **web:** check translated API labels and task usage ([#596](https://github.com/ostendorf-cloud/windkraft/pull/596))
+- **checks:** use Podman by default for SEO and prefer explicit COMPOSE="docker compose" over deprecated CONTAINER, which still works with a warning until at least the next minor version after the warning first ships ([#594](https://github.com/ostendorf-cloud/windkraft/pull/594))
+- **runner:** scope Git hooks to the task repository ([#591](https://github.com/ostendorf-cloud/windkraft/pull/591))
+- show server and site versions in footers ([#589](https://github.com/ostendorf-cloud/windkraft/pull/589))
+
 ## [v0.18.1](https://github.com/ostendorf-cloud/windkraft/compare/v0.18.0...v0.18.1) (2026-12-30)
 
 ### Bug Fixes
