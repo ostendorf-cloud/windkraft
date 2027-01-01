@@ -128,9 +128,14 @@ func (w *world) webhook(user uuid.UUID, enabled bool) {
 // service builds a dispatcher with the fake as both channels.
 func (w *world) service(ch *fake) *notify.Service {
 	w.t.Helper()
+	return w.serviceWithInterval(ch, 50*time.Millisecond)
+}
+
+func (w *world) serviceWithInterval(ch *fake, interval time.Duration) *notify.Service {
+	w.t.Helper()
 	return notify.New(notify.Options{
 		Pool: w.pool, Channels: map[string]notify.Channel{notify.ChannelPush: ch, notify.ChannelWebhook: ch},
-		Logger: slog.New(slog.DiscardHandler), Now: w.clock.now, Interval: 50 * time.Millisecond,
+		Logger: slog.New(slog.DiscardHandler), Now: w.clock.now, Interval: interval,
 	})
 }
 
@@ -482,19 +487,33 @@ func TestWakeSendsANewNotification(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.webhook(w.user(), true)
-	ch := &fake{results: []notify.Result{{OK: true}}}
-	s := w.service(ch)
+	ch := &fake{results: []notify.Result{{OK: true}, {OK: true}}}
+	s := w.serviceWithInterval(ch, time.Hour)
 	t.Cleanup(func() { s.Close(context.WithoutCancel(t.Context())) })
-	s.Start(context.Background())
+	waitDelivered := func(want int) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			n := w.count("SELECT count(*) FROM notification_deliveries WHERE status = 'delivered' AND attempts = 1")
+			if n == want && ch.count() == want {
+				return
+			}
+			select {
+			case <-ticker.C:
+			case <-ctx.Done():
+				t.Fatalf("sends = %d, delivered in one attempt = %d, want %d each", ch.count(), n, want)
+			}
+		}
+	}
 	w.notification(s, engine.NotifyDone, w.clock.now())
+	s.Start(t.Context())
+	waitDelivered(1)
+	w.notification(s, engine.NotifyNeedsPerson, w.clock.now())
 	s.Wake()
-	deadline := time.Now().Add(10 * time.Second)
-	for ch.count() == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if ch.count() != 1 {
-		t.Fatalf("sends = %d, want 1", ch.count())
-	}
+	waitDelivered(2)
 }
 
 func TestOldNotificationsAreDeleted(t *testing.T) {

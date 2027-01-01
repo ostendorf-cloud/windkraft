@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 )
 
 func TestMain(m *testing.M) {
+	testutil.ClearEnvironment()
 	os.Exit(dbtest.Run(m))
 }

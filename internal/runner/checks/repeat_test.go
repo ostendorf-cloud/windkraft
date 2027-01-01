@@ -364,7 +364,16 @@ func TestRepeatFailedChecks(t *testing.T) {
 		})
 	}
 	badGateway := step{Stderr: "gh: Server Error (HTTP 502)", Exit: 1}
-	for name, first := range map[string]step{"a server error": badGateway, "a rate limit": {Stderr: "gh: API rate limit exceeded (HTTP 403)", Exit: 1}, "the network": {Stderr: "error connecting to api.github.com", Exit: 1}} {
+	t.Run("a rate limit is tried again", func(t *testing.T) {
+		s := scriptOf(false, firstRed, passedAgain)
+		s.Rerun = []step{{Stderr: "gh: API rate limit exceeded (HTTP 403)", Exit: 1}, {}}
+		s.Run = []step{runStep(red(11, 1))}
+		res, calls := runOnFakeClock(t, s, newChecker(), gen.WaitForCi, 20*time.Second)
+		if got := posts(calls); res.Outcome != wire.OutcomeOK || !slices.Equal(got, []string{rerunPath(11), rerunPath(11)}) {
+			t.Fatalf("got %+v, POSTs %q", res, got)
+		}
+	})
+	for name, first := range map[string]step{"a server error": badGateway, "the network": {Stderr: "error connecting to api.github.com", Exit: 1}} {
 		t.Run(name+" is tried again", func(t *testing.T) {
 			s := scriptOf(false, firstRed, passedAgain)
 			s.Rerun = []step{first, {}}
