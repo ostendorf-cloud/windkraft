@@ -359,18 +359,25 @@ test.describe('managed installation', () => {
       await expect(page.getByTestId('runner-details')).toBeVisible()
       await expect(page.getByTestId('runner-details').getByTestId(/^sign-in-/)).toHaveCount(0)
     }
+    // The page says that the operation runs before the server has it.
+    const accepted = () =>
+      page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/operations'))
     const calls: unknown[] = []
     page.on('request', (req) => {
       if (req.method() === 'POST' && req.url().endsWith('/operations')) calls.push(req.postDataJSON())
     })
+    let started = accepted()
     await page.getByRole('button', { name: 'Install Codex' }).press('Enter')
+    await started
     await expect(page.getByRole('status').filter({ hasText: 'Host operation in progress' })).toBeVisible()
     expect(calls).toEqual([{ kind: 'setup', setup: { add_agent: 'codex' } }])
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await request.post(`${apiOrigin}/__mock/finish-install?state=failed`)
     await request.post(`${apiOrigin}/__mock/emit/host`)
     await expect(page.getByText('Check the failed step under Hosts, then try again.')).toBeVisible()
+    started = accepted()
     await page.getByRole('button', { name: 'Install Codex' }).click()
+    await started
     await expect(page.getByRole('status').filter({ hasText: 'Host operation in progress' })).toBeVisible()
     expect(calls).toEqual(Array(2).fill({ kind: 'setup', setup: { add_agent: 'codex' } }))
     await atTheRunner(request, 'finish-install?state=succeeded')
