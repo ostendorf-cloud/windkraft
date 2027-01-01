@@ -122,7 +122,7 @@ const failures: Failure[] = [
   settingsCard('orchestrator', 'Orchestrator', /\/v1\/orchestrator$/, (place) =>
     place.getByRole('combobox').first(),
   ),
-  settingsCard('orchestrator', 'Orchestrator', /\/v1\/orchestrator\/rules/, button('Add rule')),
+  settingsCard('orchestrator', 'Limits, rules and token', /\/v1\/orchestrator\/rules/, button('Add rule')),
   settingsCard('work', 'Scheduler', /\/v1\/scheduler$/, (place) =>
     place.getByRole('heading', { level: 3 }).first(),
   ),
@@ -363,7 +363,7 @@ test.describe('empty settings', () => {
     await expectEmpty(card(page, 'API tokens'), 'Create one')
     await expect(card(page, 'API tokens').getByRole('button', { name: 'New token' })).toHaveCount(1)
     await page.goto('/en-US/settings?tab=orchestrator')
-    await expectEmpty(card(page, 'Orchestrator'), 'Add one to tell the orchestrator')
+    await expectEmpty(card(page, 'Limits, rules and token'), 'Add one to tell the orchestrator')
   })
 })
 
