@@ -22,6 +22,8 @@ import (
 )
 
 const (
+	maxAPIBody            = 8 << 20
+	maxListPages          = 30
 	linearSignatureHeader = "Linear-Signature"
 	// linearMaxAge is how old the timestamp of a delivery may be, and how far
 	// ahead of the clock.

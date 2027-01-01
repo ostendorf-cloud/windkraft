@@ -131,7 +131,7 @@ func (c *Client) read(ctx context.Context, owner, repo string, call func(token, 
 		case http.StatusNotFound:
 			// A removed App gets this answer too, so ask which it is. The token
 			// stays while the App is there: what a task names can be missing.
-			if _, _, err := c.installation(ctx, owner, repo); err != nil {
+			if _, _, err := c.installation(ctx, owner, repo, tagPermissions); err != nil {
 				return err
 			}
 			return ErrUnreadable

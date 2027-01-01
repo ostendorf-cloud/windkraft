@@ -360,7 +360,7 @@ func newIncoming(cfg config.Config, eng *engine.Service, o Options, obs incoming
 			return nil, fmt.Errorf("read the private key of the GitHub App: %w", err)
 		}
 		adapters = append(adapters, incoming.NewGitHub(incoming.GitHubOptions{
-			AppID: g.AppID, Key: key, WebhookSecret: g.WebhookSecret.Reveal(), APIURL: g.APIURL, Now: o.Now,
+			WebhookSecret: g.WebhookSecret.Reveal(), Client: githubapp.New(githubapp.Options{AppID: g.AppID, Key: key, APIURL: g.APIURL, Now: o.Now}),
 		}))
 	}
 	if l := cfg.Incoming.Linear; l.Enabled() {

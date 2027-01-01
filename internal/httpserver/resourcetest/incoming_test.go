@@ -30,6 +30,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/githubapp"
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/incoming"
@@ -169,7 +170,7 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 			t.Fatalf("key: %v", err)
 		}
 		stub.SetApp("77", &key.PublicKey)
-		adapters = append(adapters, incoming.NewGitHub(incoming.GitHubOptions{AppID: "77", Key: key, WebhookSecret: githubSecret, APIURL: ghServer.URL, Client: ghServer.Client()}))
+		adapters = append(adapters, incoming.NewGitHub(incoming.GitHubOptions{WebhookSecret: githubSecret, Client: githubapp.New(githubapp.Options{AppID: "77", Key: key, APIURL: ghServer.URL, HTTP: ghServer.Client()})}))
 	}
 	if o.linear {
 		users := o.linearUsers
@@ -950,8 +951,8 @@ func TestIncomingNewInstallation(t *testing.T) {
 	if n := e.count("incoming_items"); n != 2 {
 		t.Fatalf("%d items, want 2", n)
 	}
-	if n := e.stub.TokenMints(); n != 2 {
-		t.Errorf("%d installation tokens, want one for each installation", n)
+	if n := e.stub.TokenMints(); n != 4 {
+		t.Errorf("%d installation tokens, want four, one per repository and installation", n)
 	}
 }
 
