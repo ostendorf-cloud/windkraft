@@ -25,11 +25,6 @@ func TestRestoreOriginalPluginDirectory(t *testing.T) {
 			if err := os.Mkdir(local, 0o750); err != nil {
 				t.Fatal(err)
 			}
-			root, err := os.OpenRoot(local)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = root.Close() })
 			before, err := os.Stat(local)
 			if err != nil {
 				t.Fatal(err)
@@ -38,7 +33,12 @@ func TestRestoreOriginalPluginDirectory(t *testing.T) {
 				if failure {
 					return os.ErrPermission
 				}
-				if err := root.WriteFile("personal", []byte("added"), 0o600); err != nil {
+				// Windows refuses to rename a directory that is open, so the addition goes in by path.
+				saved, err := filepath.Glob(filepath.Join(dir, ".plugins-*", "original"))
+				if err != nil || len(saved) != 1 {
+					t.Fatalf("staged directories %v: %v", saved, err)
+				}
+				if err := os.WriteFile(filepath.Join(saved[0], "personal"), []byte("added"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 				return os.Symlink(target, path)
