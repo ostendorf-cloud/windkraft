@@ -349,22 +349,6 @@ func (q *Queries) GetCheck(ctx context.Context, id uuid.UUID) (GetCheckRow, erro
 	return i, err
 }
 
-const getLimitPause = `-- name: GetLimitPause :one
-SELECT paused_until FROM limit_pauses WHERE account = $1 AND agent_type = $2
-`
-
-type GetLimitPauseParams struct {
-	Account   string
-	AgentType string
-}
-
-func (q *Queries) GetLimitPause(ctx context.Context, arg GetLimitPauseParams) (time.Time, error) {
-	row := q.db.QueryRow(ctx, getLimitPause, arg.Account, arg.AgentType)
-	var paused_until time.Time
-	err := row.Scan(&paused_until)
-	return paused_until, err
-}
-
 const getProjectOfRun = `-- name: GetProjectOfRun :one
 SELECT t.project_id
 FROM runs r

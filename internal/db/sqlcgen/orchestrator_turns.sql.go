@@ -116,17 +116,6 @@ func (q *Queries) CountOpenStateTasks(ctx context.Context) (int64, error) {
 	return count, err
 }
 
-const countOpenTimes = `-- name: CountOpenTimes :one
-SELECT count(*) FROM orchestrator_times WHERE state = 'open'
-`
-
-func (q *Queries) CountOpenTimes(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countOpenTimes)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const deleteOrchestratorRule = `-- name: DeleteOrchestratorRule :execrows
 DELETE FROM orchestrator_rules WHERE id = $1
 `

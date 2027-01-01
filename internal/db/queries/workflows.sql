@@ -108,11 +108,6 @@ LIMIT 100;
 -- The row and its revisions stay for the tasks that name them.
 UPDATE workflows SET deleted_at = now(), updated_at = now() WHERE id = @id;
 
--- name: ExistingWorkflowIDs :many
-SELECT id
-FROM workflows
-WHERE id = ANY(@ids::uuid[]) AND deleted_at IS NULL;
-
 -- name: SetWorkflowBuiltin :exec
 UPDATE workflows SET builtin = @builtin WHERE id = @id;
 
