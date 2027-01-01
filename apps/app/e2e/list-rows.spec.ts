@@ -20,8 +20,6 @@ const pages: Record<string, { path: string; full: boolean }> = {
   decisions: { path: '/decisions', full: true },
   activityTasks: { path: '/activity/tasks?metric=returned', full: true },
   settings: { path: '/settings?tab=connections', full: false },
-  // Its rows stand in narrow columns, where the end wraps under the text by itself.
-  overview: { path: '', full: false },
 }
 
 // The settings read the webhook of the person, which the mock does not have.

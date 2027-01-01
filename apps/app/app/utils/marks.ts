@@ -4,7 +4,8 @@ import type { Schemas } from '@windkraft/api-client'
 
 type AgentType = Schemas['AgentType']
 
-const projectColors = 7
+/** The colors of the charts a mark can have, in the order the hash picks them. */
+const projectSeries = [7, 3, 1, 4, 5, 6, 2]
 
 /** The two letters of a name: of its first two words, such as `SA` for `shop-api`, else its first two. */
 export function initialsOf(name: string): string {
@@ -19,7 +20,7 @@ export function projectColor(name: string): string {
   let hash = 0
   for (const character of name) hash = (Math.imul(hash, 31) + character.codePointAt(0)!) | 0
   hash = Math.imul(hash ^ (hash >>> 16), 0x45d9f3b)
-  return `var(--series-${(((hash ^ (hash >>> 16)) >>> 0) % projectColors) + 1})`
+  return `var(--series-${projectSeries[((hash ^ (hash >>> 16)) >>> 0) % projectSeries.length]})`
 }
 
 export const providerLetters: Record<AgentType, string> = {

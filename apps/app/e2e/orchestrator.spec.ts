@@ -45,10 +45,9 @@ test.describe('the settings', () => {
 
 test('a person accepts a proposal and takes an action back', async ({ page, request }) => {
   await request.post(`${apiOrigin}/__mock/orchestrator`)
-  await page.goto('/en-US/orchestrator')
-  await expect(
-    page.getByRole('navigation', { name: 'Main navigation' }).getByLabel('1 proposal waits for you'),
-  ).toBeVisible()
+  await page.goto('/en-US/inbox')
+  await page.getByRole('link', { name: 'Orchestrator 1 proposal waits for you' }).click()
+  await expect(page).toHaveURL(/\/en-US\/orchestrator$/)
   const proposals = page.getByRole('region', { name: 'Waiting for you' })
   await expect(proposals).toContainText('runs: 20')
   await expect(proposals).toContainText('<b>Not markup</b>')

@@ -57,7 +57,7 @@ const more = computed(() => runners.items.value.length - rows.value.length)
           <UiProgress
             :model-value="row.percent"
             :aria-label="t('runners.slotsOf', { name: row.runner.name })"
-            class="h-1.5 bg-muted"
+            class="h-1.5 bg-muted *:rounded-full"
           />
           <span v-if="!row.runner.connected" class="mt-1 block text-[12.5px] text-destructive">{{
             t('runners.state.disconnected')

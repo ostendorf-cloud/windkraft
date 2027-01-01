@@ -8,7 +8,6 @@ import type { Schemas } from '@windkraft/api-client'
 const { t } = useI18n()
 const notify = useNotify()
 const mutations = useAdminMutations()
-const { $settings } = useNuxtApp()
 
 const { query, items } = useRunnerListQuery()
 const status = useViewState(query, () => items.value.length)
@@ -141,7 +140,7 @@ async function rotate(runner: Runner) {
   }
 }
 
-// The dialogs that the menu of a card or New runner starts.
+// The dialogs that the menu of a card or Set up a runner starts.
 const remember = useOpener(
   () =>
     creating.value ||
@@ -160,8 +159,6 @@ function createRunner(event: MouseEvent) {
   remember(event.currentTarget as HTMLElement)
   creating.value = true
 }
-
-const startCommand = computed(() => `runner run --server ${$settings.api_url} --token-file /path/to/token`)
 </script>
 
 <template>
@@ -219,25 +216,6 @@ const startCommand = computed(() => `runner run --server ${$settings.api_url} --
       :loading="query.isLoading.value"
       @more="query.loadNextPage()"
     />
-
-    <DisclosureSection :title="t('runner.start.title')" level="h2" data-testid="runner-start">
-      <div class="flex max-w-3xl flex-col gap-3">
-        <p class="text-sm text-muted-foreground">{{ t('runner.start.text') }}</p>
-        <pre
-          class="whitespace-pre-wrap wrap-anywhere rounded-md bg-muted p-3 font-mono text-sm"
-        ><code>{{ startCommand }}</code></pre>
-        <p>
-          <a
-            :href="runnerGuideUrl($settings.docs_url)"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-sm text-primary underline underline-offset-4"
-          >
-            {{ t('runner.start.docs') }}
-          </a>
-        </p>
-      </div>
-    </DisclosureSection>
 
     <template #dialogs>
       <RunnerDialog v-model:open="creating" @created="showToken($event, t('runner.create.tokenTitle'))" />

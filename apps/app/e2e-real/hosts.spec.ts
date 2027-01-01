@@ -8,8 +8,8 @@ import { problem } from '../e2e/mock-problem.ts'
 /** Creates a runner through the dialog of the Runners page and returns its ID. */
 async function createRunner(page: Page, name: string, slots: Record<string, number> = {}): Promise<string> {
   await page.goto('/en-US/runners')
-  await page.getByRole('button', { name: 'New runner' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'New runner' })
+  await page.getByRole('button', { name: 'Set up a runner' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Set up a runner' })
   await dialog.getByLabel('Name').fill(name)
   for (const [program, count] of Object.entries(slots))
     await dialog.getByLabel(`Slots for ${program}`).fill(String(count))

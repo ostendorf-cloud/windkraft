@@ -58,12 +58,22 @@ const UiSheetTitle = resolveComponent('UiSheetTitle')
 const divided = 'border-t pt-4'
 const level = computed(() => (props.variant === 'page' ? 'h2' : 'h3'))
 const editing = ref(false)
-// The page is the full view: nothing is folded there.
-const describing = ref(props.variant === 'page')
+// The page is the full view: nothing is folded there, except a description that the approval above it holds.
+const folded = ref<boolean | null>(null)
+const describing = computed({
+  get: () =>
+    folded.value === null
+      ? props.variant === 'page' && shown.value?.request.kind !== 'approval'
+      : !folded.value,
+  set: (open: boolean) => {
+    folded.value = !open
+  },
+})
 const more = ref(props.variant === 'page')
 watch(id, () => {
   editing.value = false
-  describing.value = more.value = props.variant === 'page'
+  folded.value = null
+  more.value = props.variant === 'page'
 })
 const moreId = useId()
 // The comment a round links to.
@@ -444,8 +454,8 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
         </DisclosureSection>
 
         <div
-          class="flex flex-wrap items-center gap-2 [&_button]:max-w-full"
-          :class="[divided, variant === 'panel' ? '-mx-3 px-3' : '']"
+          class="flex flex-wrap items-center gap-x-4 gap-y-1 [&_[data-variant=ghost]]:-mx-2 [&_[data-variant=ghost]]:px-2 [&_[data-variant=ghost]]:font-semibold [&_button]:max-w-full"
+          :class="divided"
           role="group"
           :aria-label="t('task.detail.actions')"
           data-testid="task-handy"

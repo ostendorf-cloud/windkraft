@@ -150,7 +150,7 @@ test('the settings switch the weekly review on', async ({ page }) => {
 test('a long title stays inside a phone, in German and dark', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.emulateMedia({ colorScheme: 'dark' })
-  for (const path of ['', '/usage/reviews', `/usage/reviews/${reviewId}`]) {
+  for (const path of ['?details=accounts', '/usage/reviews', `/usage/reviews/${reviewId}`]) {
     await page.goto(`/de-DE${path}`)
     await expect(page.getByText(/Accounts_unbroken/).first()).toBeVisible()
     const overflow = await page.evaluate(

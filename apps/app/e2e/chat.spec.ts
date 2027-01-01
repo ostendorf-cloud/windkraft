@@ -275,9 +275,9 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
-test('with the orchestrator off the start page creates a task in the project', async ({ page, request }) => {
+test('with the orchestrator off the chat creates a task in the project', async ({ page, request }) => {
   await request.post(`${apiOrigin}/__mock/orchestrator-off`)
-  await page.goto('/en-US')
+  await page.goto('/en-US/chat')
   const field = page.getByRole('textbox', { name: 'What should happen?' })
   await expect(page.getByText('Your text becomes a task in the project you pick.')).toBeVisible()
   await field.fill(`${'x'.repeat(250)}\nMore about it.`)
@@ -292,12 +292,11 @@ test('with the orchestrator off the start page creates a task in the project', a
   await expect(field).toHaveValue('')
 })
 
-test('with the orchestrator on the start page writes into the conversation', async ({ page, request }) => {
+test('with the orchestrator on the chat writes into the conversation', async ({ page, request }) => {
   await fill(request, 'empty')
-  await page.goto('/en-US')
+  await page.goto('/en-US/chat')
   await page.getByRole('textbox', { name: 'What should happen?' }).fill('Look at the export.')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await page.getByRole('link', { name: 'Show the chat' }).click()
   await expect(page.getByRole('article')).toContainText('Look at the export.')
 })
 

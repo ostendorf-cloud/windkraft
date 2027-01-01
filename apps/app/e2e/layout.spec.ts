@@ -42,7 +42,7 @@ const routes = {
   'workflows/[id]/compare.vue': '/en-US/workflows/' + workflow + '/compare',
 }
 const markers: Record<Exclude<keyof typeof routes, 'settings.vue'>, string> = {
-  'index.vue': 'Runs end at the time limit',
+  'index.vue': 'Plan the export',
   'account.vue': 'octocat',
   'activity/index.vue': 'Slots now: 4',
   'activity/tasks.vue': 'Counted 2 times',
@@ -159,7 +159,11 @@ for (const address of urls) {
               ? 'project-first'
               : undefined
       if (seed) expect((await request.post(apiOrigin + '/__mock/' + seed)).ok()).toBe(true)
-      const expected = url.replace('/initiatives/', '/tasks/').replace(/\/initiatives$/, '/chat')
+      const expected = url
+        .replace('/initiatives/', '/tasks/')
+        .replace(/\/initiatives$/, '/chat')
+        .replace(/\/board$/, '/tasks?view=board')
+        .replace(/\/hosts$/, '/runners?tab=hosts')
       const ready = async (theme: string) => {
         await expect(page).toHaveURL(expected)
         await expect(page.locator('main h1')).toBeVisible()

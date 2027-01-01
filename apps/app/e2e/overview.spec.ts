@@ -59,7 +59,7 @@ test('a running task names its agent and runner, and a check has no agent', asyn
   await page.goto('/en-US')
   const running = page.getByTestId('overview-running')
   const row = running.getByRole('listitem').filter({ hasText: 'Add cursor pagination' })
-  await expect(row).toContainText('Claude Code on workstation')
+  await expect(row).toContainText('Claude on workstation')
   await expect(row).toContainText('Implement')
   await request.post(`${apiOrigin}/__mock/step-status/${taskId(1)}/checking`)
   await page.reload()
@@ -70,7 +70,7 @@ test('a running task names its agent and runner, and a check has no agent', asyn
 test('a wait opens with its reason, and never counts what waits for the person', async ({ page }) => {
   await page.goto('/en-US')
   const waiting = page.getByTestId('overview-waiting')
-  const other = waiting.getByRole('button', { name: '2 wait for something else' })
+  const other = waiting.getByRole('button', { name: '1 waits for something else' })
   await expect(other).toHaveAttribute('aria-expanded', 'false')
   await expect(waiting).not.toContainText('for you')
   await other.click()
@@ -208,9 +208,10 @@ test('an account on the overview colors the pace and says it in words', async ({
   await expect(row('claude-main')).toContainText(/40\s?%/)
   await expect(bar('claude-main')).toHaveCSS('background-color', 'oklch(0.5 0.19 27)')
   await expect(bar('codex-main')).not.toHaveCSS('background-color', 'oklch(0.5 0.19 27)')
-  await expect(row('claude-main')).toContainText('lasts until')
+  await expect(row('claude-main')).toContainText('Used up on')
+  await expect(row('codex-main')).toContainText('Lasts until')
   await page.goto('/de-DE')
-  await expect(row('claude-main')).toContainText(/bis|reicht|aufgebraucht/i)
+  await expect(row('claude-main')).toContainText(/Bei diesem Tempo am \S+ leer/)
 })
 
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
@@ -476,7 +477,7 @@ test('the panel closes with Escape, the back key and its button, and the focus i
   for (const close of [
     () => page.keyboard.press('Escape'),
     () => page.goBack(),
-    () => page.getByRole('button', { name: 'Close the task' }).click(),
+    () => page.getByRole('button', { name: 'Close the details' }).click(),
   ]) {
     await row.focus()
     await page.keyboard.press('Enter')

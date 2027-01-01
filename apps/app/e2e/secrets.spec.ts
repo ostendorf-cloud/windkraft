@@ -22,7 +22,10 @@ test('a caught secret leaves list, heading and badge when a person closes it', a
   await add(request, 'github_login', '', 1)
   await page.goto('/en-US/inbox')
   await expect(page.getByRole('heading', { name: 'Needs you (3)', level: 1 })).toBeVisible()
-  await expect(page.getByRole('link', { name: '3 need you' })).toBeVisible()
+  const count = page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: /^Inbox/ })
+  await expect(count).toContainText('3 items wait for you')
   const secret = row(page, 'GitHub login of workstation')
   await expect(secret).toContainText('Revoke the token on GitHub')
   await expect(secret).toContainText('shop-api')
@@ -33,7 +36,7 @@ test('a caught secret leaves list, heading and badge when a person closes it', a
   await secret.getByRole('button', { name: 'Login replaced' }).click()
   await expect(secret).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 1 })).toBeVisible()
-  await expect(page.getByRole('link', { name: '2 need you' })).toBeVisible()
+  await expect(count).toContainText('2 items wait for you')
 })
 
 test('a pattern match without a task can be closed as no real login', async ({ page, request }) => {

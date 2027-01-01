@@ -47,8 +47,8 @@ const shortSentence = computed(() => paceText(outlook.value.forecast, outlook.va
       v-if="counts && limit.left_percent !== null"
       :model-value="limit.left_percent"
       :aria-label="t('providers.limit.barLabel', { window: windowName, percent: limit.left_percent })"
-      class="h-1.5"
-      :class="colors?.bar ?? 'bg-muted'"
+      class="h-1.5 *:rounded-full"
+      :class="[colors?.bar, 'bg-muted']"
     />
     <p class="mt-1 text-[12.5px] text-muted-foreground empty:hidden">
       <template v-if="counts && limit.left_percent !== null">{{ shortSentence }}</template>

@@ -109,7 +109,9 @@ const links: Record<WaitReason, { path: string; query?: Record<string, string>; 
       @retry="sessions.query.refetch()"
     />
     <div v-if="groups.length > 0" class="mt-5" data-testid="overview-waiting">
-      <div class="flex flex-wrap gap-x-7 gap-y-2 px-0.5">
+      <div
+        class="grid grid-cols-2 gap-x-6 gap-y-2 px-0.5 @2xl/page-frame:flex @2xl/page-frame:flex-wrap @2xl/page-frame:gap-x-7"
+      >
         <button
           v-for="group in groups"
           :key="group.reason"

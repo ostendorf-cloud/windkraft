@@ -670,11 +670,11 @@
     },
     "status": {
       "notReady": "Nicht bereit: {cause}",
+      "lastContact": "Nicht erreichbar, letzter Kontakt {time}",
       "refused": "Nimmt bis {time} keine Läufe an",
       "refusedProject": "Nimmt bis {time} keine Läufe für das Projekt {project} an",
-      "disconnected": "Nicht verbunden seit {time}",
-      "neverConnected": "Dieser Runner war noch nie verbunden.",
-      "unreachable": "Seitdem hat der Server nichts mehr gehört. Was der Runner gerade macht, ist nicht bekannt."
+      "disconnected": "Der Server hat seit dem {time} nichts mehr gehört. Was der Runner gerade macht, ist nicht bekannt.",
+      "neverConnected": "Dieser Runner war noch nie verbunden."
     },
     "slots": "{used} von {n} Slots | {used} von {n} Slot | {used} von {n} Slots",
     "slotsLabel": "Belegte Slots von {program}",
@@ -1310,8 +1310,8 @@
   },
   "runner": {
     "create": {
-      "button": "Neuer Runner",
-      "title": "Neuer Runner",
+      "button": "Runner einrichten",
+      "title": "Runner einrichten",
       "description": "Registriere den Rechner, auf dem die Agenten arbeiten sollen. Du siehst das Token nur einmal und brauchst es, um den Runner auf dem Rechner zu starten.",
       "submit": "Runner anlegen",
       "tokenTitle": "Token des neuen Runners"
@@ -2104,7 +2104,6 @@
         "title": "Nichts wartet auf dich",
         "text": "Sobald ein Agent eine Antwort oder Freigabe von dir braucht, steht die Aufgabe hier."
       },
-      "secret": "Abgefangenes Secret",
       "closeSecret": "Secret ersetzen"
     },
     "stats": {

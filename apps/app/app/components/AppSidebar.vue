@@ -99,7 +99,9 @@ const counts = computed<Record<string, { count: number; labelKey: string }>>(() 
         <InstanceBadge />
       </div>
     </UiSidebarHeader>
-    <UiSidebarContent>
+    <UiSidebarContent
+      class="md:[&_[data-sidebar=menu-button]]:h-8.5 md:[&_[data-sidebar=menu]]:gap-0 [&_[data-sidebar=group-label]]:font-semibold"
+    >
       <CustomSidebarNavigation :label="t('nav.label')" :groups="groups">
         <template #trailing="{ entry }">
           <span

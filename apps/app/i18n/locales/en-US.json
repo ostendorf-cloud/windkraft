@@ -670,11 +670,11 @@
     },
     "status": {
       "notReady": "Not ready: {cause}",
+      "lastContact": "Not reachable, last contact {time}",
       "refused": "Refuses runs until {time}",
       "refusedProject": "Refuses runs of {project} until {time}",
-      "disconnected": "Not connected since {time}",
-      "neverConnected": "This runner has never connected.",
-      "unreachable": "The server has heard nothing since then. What the runner does now is not known."
+      "disconnected": "The server has heard nothing since {time}. What the runner does now is not known.",
+      "neverConnected": "This runner has never connected."
     },
     "slots": "{used} of {n} slots | {used} of {n} slot | {used} of {n} slots",
     "slotsLabel": "Slots in use of {program}",
@@ -1310,8 +1310,8 @@
   },
   "runner": {
     "create": {
-      "button": "New runner",
-      "title": "New runner",
+      "button": "Set up a runner",
+      "title": "Set up a runner",
       "description": "Register a computer that runs agents. You get a token once. Use it to start the runner on that computer.",
       "submit": "Create runner",
       "tokenTitle": "Token of the new runner"
@@ -2104,7 +2104,6 @@
         "title": "Nothing waits for you",
         "text": "An agent that needs your answer or approval shows up here. Right now nothing needs you."
       },
-      "secret": "Caught secret",
       "closeSecret": "Replace the secret"
     },
     "stats": {

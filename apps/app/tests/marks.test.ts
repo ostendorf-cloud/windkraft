@@ -14,7 +14,8 @@ describe('initialsOf', () => {
 
 describe('projectColor', () => {
   it('is the same for a name on every page, and not the same for all names', () => {
-    expect(projectColor('shop-api')).toBe(projectColor('shop-api'))
+    expect(projectColor('shop-api')).toBe('var(--series-2)')
+    expect(projectColor('infrastructure')).toBe('var(--series-1)')
     const names = Array.from({ length: 40 }, (_, n) => `project-${n}`)
     expect(new Set(names.map(projectColor)).size).toBe(7)
     for (const name of names) expect(projectColor(name)).toMatch(/^var\(--series-[1-7]\)$/)

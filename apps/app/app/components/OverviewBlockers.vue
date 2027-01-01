@@ -75,8 +75,9 @@ const id = useId()
 </script>
 
 <template>
+  <!-- Both cards read the same list, so only the first one says that it failed. -->
   <LoadError
-    v-if="failed"
+    v-if="failed && about === 'accounts'"
     :error="query.error.value"
     :title="t('overview.blockers.failed')"
     @retry="query.refetch()"

@@ -101,8 +101,8 @@ test('the board shrinks to the matches and links to the others', async ({ page }
 
 test('a long search stays inside a phone, in German', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
-  for (const path of ['/de-DE/tasks', '/de-DE/tasks?view=board']) {
-    await page.goto(`${path}?q=${'x'.repeat(150)}`)
+  for (const view of ['list', 'board']) {
+    await page.goto(`/de-DE/tasks?view=${view}&q=${'x'.repeat(150)}`)
     await expect(page.getByText('Keine passende Aufgabe')).toBeVisible()
     await expect(page.getByRole('searchbox', { name: 'Suche' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
@@ -215,7 +215,10 @@ for (const [view, path, key] of [
 ] as const) {
   test(`archived link on ${view} survives reload`, async ({ page, request }) => {
     await request.post(`${apiOrigin}/__mock/archive-project`)
-    const link = `/en-US/${view}?project=${shop}${view === 'board' ? '&release=1.2.3' : ''}`
+    const link =
+      view === 'board'
+        ? `/en-US/tasks?view=board&project=${shop}&release=1.2.3`
+        : `/en-US/${view}?project=${shop}`
     for (const reload of [false, true]) {
       const requests: URL[] = []
       page.on('request', (r) => requests.push(new URL(r.url())))

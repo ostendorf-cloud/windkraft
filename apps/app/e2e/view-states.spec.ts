@@ -447,13 +447,13 @@ test.describe('phone task panel', () => {
     ['de-DE', 'Erneut versuchen', 'Details schließen'],
   ] as const) {
     for (const colorScheme of ['light', 'dark'] as const) {
-      for (const path of ['tasks', 'inbox', 'board']) {
+      for (const path of ['tasks?', 'inbox?', 'tasks?view=board&']) {
         test(`a missing task closes by keyboard on ${path}, ${locale}, ${colorScheme}`, async ({ page }) => {
           await page.emulateMedia({ colorScheme })
-          const list = `/${locale}/${path}?q=login&keep=yes`
+          const list = `/${locale}/${path}q=login&keep=yes`
           await page.goto(`${list}&task=${taskId(9999)}`)
           await expect(page.getByRole('button', { name: retry })).toBeVisible()
-          const close = page.getByRole('link', { name: closeLabel })
+          const close = page.getByRole('button', { name: closeLabel })
           await expect(close).toBeVisible()
           expect(await accessibilityFindings(page)).toEqual([])
           await close.focus()
@@ -461,7 +461,7 @@ test.describe('phone task panel', () => {
           await page.keyboard.press('Enter')
           await expect(page).toHaveURL(list)
           await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-          if (path !== 'inbox') await expect(page.getByRole('searchbox')).toHaveValue('login')
+          if (path !== 'inbox?') await expect(page.getByRole('searchbox')).toHaveValue('login')
         })
       }
     }

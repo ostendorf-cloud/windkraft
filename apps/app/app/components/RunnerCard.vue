@@ -37,12 +37,24 @@ const pauseText = computed(() => {
   const work = t(`runners.outside.${view.text}`, { count: view.count }, view.count)
   return `${work} ${t('runners.outside.again', { time: format.dayTime(view.until) })}`
 })
-const summary = computed(() =>
-  [stateLabel.value, props.runner.version ? t('runner.version', { version: props.runner.version }) : '']
-    .filter(Boolean)
-    .join(', '),
+// A runner without a connection says when the server heard from it, its version stands in the details.
+const unreachable = computed(
+  () => !pause.value && !props.runner.connected && !props.runner.not_ready && !!props.runner.last_seen_at,
 )
-const healthy = computed(() => props.runner.connected && !props.runner.not_ready)
+const summary = computed(() => {
+  if (unreachable.value)
+    return t('runners.status.lastContact', { time: format.relative(props.runner.last_seen_at) })
+  return [
+    stateLabel.value,
+    props.runner.version ? t('runner.version', { version: props.runner.version }) : '',
+  ]
+    .filter(Boolean)
+    .join(', ')
+})
+/** The line is red only when no other part of the card says what is wrong. */
+const quiet = computed(
+  () => !!pause.value || unreachable.value || (props.runner.connected && !props.runner.not_ready),
+)
 
 const refused = computed(() => {
   const found = props.runner.refused
@@ -119,15 +131,17 @@ const open = ref(false)
   <UiCard class="min-w-0 gap-3 py-5">
     <UiCardContent class="@container flex min-w-0 flex-col gap-3 px-5">
       <div class="flex items-center gap-3">
-        <span class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted">
-          <PlatformLogo v-if="runner.platform" :platform="runner.platform" />
-          <Server v-else class="size-5 text-muted-foreground" aria-hidden="true" />
+        <span
+          class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary"
+          aria-hidden="true"
+        >
+          <Server class="size-4" />
         </span>
         <div class="min-w-0 flex-1">
           <h2 class="text-base leading-snug font-semibold wrap-anywhere">{{ runner.name }}</h2>
           <p
             class="text-sm wrap-anywhere"
-            :class="healthy ? 'text-muted-foreground' : 'text-destructive'"
+            :class="quiet ? 'text-muted-foreground' : 'text-destructive'"
             data-testid="runner-state"
           >
             {{ summary }}
@@ -179,18 +193,15 @@ const open = ref(false)
         {{ t('runners.status.notReady', { cause: t(`runners.cause.${runner.not_ready.cause}`) }) }}
       </p>
       <div
-        v-if="!runner.connected"
-        class="rounded-lg border border-destructive/50 bg-destructive/5 px-3.5 py-3 text-sm wrap-anywhere"
+        v-if="!pause && !runner.connected"
+        class="rounded-lg border border-destructive/50 bg-destructive/5 px-3.5 py-3 text-sm wrap-anywhere text-destructive"
         data-testid="runner-disconnected"
       >
-        <p class="text-destructive">
-          {{
-            runner.last_seen_at
-              ? t('runners.status.disconnected', { time: format.dateTime(runner.last_seen_at) })
-              : t('runners.status.neverConnected')
-          }}
-        </p>
-        <p v-if="runner.last_seen_at" class="text-muted-foreground">{{ t('runners.status.unreachable') }}</p>
+        {{
+          runner.last_seen_at
+            ? t('runners.status.disconnected', { time: format.dateTime(runner.last_seen_at) })
+            : t('runners.status.neverConnected')
+        }}
       </div>
       <p v-if="refused" class="text-sm text-destructive" data-testid="runner-refused">
         {{ t('runners.status.refused', { time: format.dateTime(refused.until) }) }}
@@ -264,24 +275,30 @@ const open = ref(false)
 
       <dl
         v-if="bars.length"
-        class="grid gap-x-5 gap-y-3 border-t pt-3.5 text-[13px] @md:grid-cols-3"
+        class="grid grid-cols-3 gap-x-3 pt-2 text-[13px] @md:gap-x-5"
         :aria-label="t('runners.metrics.label')"
         data-testid="runner-metrics"
       >
-        <div v-for="bar in bars" :key="bar.key" class="grid min-w-0 grid-cols-[1fr_auto] gap-x-2 gap-y-1.5">
-          <dt class="truncate text-muted-foreground">{{ bar.label }}</dt>
-          <dd class="text-right tabular-nums">{{ bar.value }}</dd>
-          <dd v-if="bar.percent !== null" class="col-span-2">
+        <div v-for="bar in bars" :key="bar.key" class="flex min-w-0 flex-col gap-y-1.5">
+          <div class="flex min-w-0 flex-col @md:flex-row @md:justify-between @md:gap-2">
+            <dt class="truncate text-muted-foreground">{{ bar.label }}</dt>
+            <dd class="tabular-nums">{{ bar.value }}</dd>
+          </div>
+          <dd v-if="bar.percent !== null">
             <UiProgress
               :model-value="bar.percent"
               :aria-label="bar.label"
-              class="h-1.5"
+              class="h-1.5 *:rounded-full"
               :class="bar.percent >= nearlyFull ? 'bg-muted *:bg-(--pace-soon)' : 'bg-muted'"
             />
           </dd>
         </div>
       </dl>
-      <p v-else class="border-t pt-3.5 text-sm text-muted-foreground" data-testid="runner-no-metrics">
+      <p
+        v-else-if="runner.connected"
+        class="pt-2 text-sm text-muted-foreground"
+        data-testid="runner-no-metrics"
+      >
         {{ t('overview.hosts.noMetrics') }}
       </p>
 
@@ -290,6 +307,11 @@ const open = ref(false)
           class="flex min-w-0 flex-col gap-2 border-t pt-3 text-sm wrap-anywhere"
           data-testid="runner-details"
         >
+          <p v-if="runner.platform" class="flex items-center gap-2" data-testid="runner-platform">
+            <PlatformLogo :platform="runner.platform" />
+            <span aria-hidden="true">{{ t(`runners.platform.${runner.platform}`) }}</span>
+          </p>
+          <p v-if="unreachable && runner.version">{{ t('runner.version', { version: runner.version }) }}</p>
           <p v-if="runner.last_seen_at">
             {{ t('runners.lastSeen', { time: format.relative(runner.last_seen_at) }) }}
           </p>
@@ -354,6 +376,7 @@ const open = ref(false)
               {{ message.text }}
             </li>
           </ul>
+          <RunnerStart />
         </UiCollapsibleContent>
       </UiCollapsible>
     </UiCardContent>

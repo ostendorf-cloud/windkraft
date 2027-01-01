@@ -24,7 +24,8 @@ const operation = computed(() => {
   return key ? t(key) : name
 })
 const title = computed(() => {
-  if (props.item.secret) return t('overview.needsYou.secret')
+  const { secret } = props.item
+  if (secret) return t(`inbox.secret.title.${secret.source}`, { name: secret.name, runner: secret.runner })
   return task.value?.title ?? operation.value
 })
 const action = computed(() => {

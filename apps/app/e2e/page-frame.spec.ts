@@ -35,7 +35,7 @@ const pages: Record<string, Parts> = {
   workflows: { path: '/workflows', width: 'full' },
   projects: { path: '/projects', width: 'full', action: 'New project', filter: 'Show' },
   hosts: { path: '/runners?tab=hosts', width: 'full', action: 'Add host' },
-  runners: { path: '/runners', width: 'full', action: 'New runner' },
+  runners: { path: '/runners', width: 'full', action: 'Set up a runner' },
   providers: { path: '/providers', width: 'full', intro: 'Add the accounts' },
   usage: { path: '/usage', width: 'full', intro: 'What the runs used', filter: 'Range' },
   usageReviews: {

@@ -802,7 +802,10 @@ test.describe('web push', () => {
     await enable(page)
     expect(await browserHasSubscription(page)).toBe(true)
     await context.clearCookies()
-    await page.getByRole('link', { name: 'Inbox' }).click()
+    await page
+      .getByRole('navigation', { name: 'Main navigation' })
+      .getByRole('link', { name: /^Inbox/ })
+      .click()
     await expect(page).toHaveURL(/\/en-US\/login/)
     await expect.poll(() => browserHasSubscription(page)).toBe(false)
   })

@@ -300,11 +300,14 @@ test.describe('with live events', () => {
       await expect(onRunner).toContainText(english ? 'Signed in' : 'Angemeldet')
 
       await page.goto(`/${view.locale}/runners`)
+      const menu = page.getByRole('button', {
+        name: english ? 'Actions for workstation' : 'Aktionen für workstation',
+      })
+      await menu.click()
+      await page.getByRole('menuitem', { name: english ? 'Show details' : 'Details zeigen' }).click()
       await expect(page.getByTestId(`sign-in-codex-${second}`)).toBeVisible()
       await expect(page.getByTestId('sign-in-codex-team')).toBeVisible()
-      await page
-        .getByRole('button', { name: english ? 'Actions for workstation' : 'Aktionen für workstation' })
-        .click()
+      await menu.click()
       await page.getByRole('menuitem', { name: english ? 'Edit' : 'Bearbeiten', exact: true }).click()
       const form = page.getByRole('dialog')
       const account = english ? 'account' : 'Konto'
@@ -322,8 +325,8 @@ test.describe('with live events', () => {
 
 test('a new runner gets the only account of a program and is listed once under it', async ({ page }) => {
   await page.goto('/en-US/runners')
-  await page.getByRole('button', { name: 'New runner' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'New runner' })
+  await page.getByRole('button', { name: 'Set up a runner' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Set up a runner' })
   await dialog.getByLabel('Name').fill('build-box')
   await dialog.getByLabel('Slots for claude').fill('0')
   await dialog.getByLabel('Slots for codex').fill('2')
@@ -407,6 +410,8 @@ test('the limits of the page and the overview have the color and the sentence of
 
 test('the header of a phone shows the limit and lists the windows on a tap', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
+  // The header shows the program with the tightest limit: without this account that is Claude.
+  expect((await page.request.delete(`${apiOrigin}/v1/provider-accounts/team`)).status()).toBe(204)
   await page.goto('/en-US/providers')
   const item = page.getByTestId('phone-limit')
   await expect(item).toContainText(/62\s?%/)
@@ -421,8 +426,9 @@ for (const scheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme: scheme })
     await page.setViewportSize({ width: 360, height: 800 })
-    // Without the other account of Claude Code, the weekly limit is the tightest one.
+    // Without these two accounts, the weekly limit is the tightest one.
     expect((await page.request.delete(`${apiOrigin}/v1/provider-accounts/personal`)).status()).toBe(204)
+    expect((await page.request.delete(`${apiOrigin}/v1/provider-accounts/team`)).status()).toBe(204)
     await page.goto('/en-US/providers')
     const account = page.getByTestId('provider-claude').getByTestId('provider-account-weekly')
     await expect(account).toContainText('Week')

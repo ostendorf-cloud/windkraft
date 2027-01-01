@@ -68,10 +68,11 @@ for (const text of cases) {
     await notice.getByRole('link', { name: text.link }).click()
     await expect(page).toHaveURL(new RegExp(`/${text.locale}/runners$`))
     await expect(page.getByTestId('runner-not-ready')).toHaveText(text.line)
-    await expect(page.getByText(text.state, { exact: true })).toBeVisible()
+    await expect(page.getByTestId('runner-state')).toContainText(text.state)
     await fits(page)
 
-    await page.getByRole('button', { name: text.details }).click()
+    await page.getByRole('button', { name: /^(Actions for|Aktionen für) / }).click()
+    await page.getByRole('menuitem', { name: text.details }).click()
     const state = page.getByTestId('runner-details')
     await expect(state).toContainText(text.since)
     await expect(state).toContainText(reason)

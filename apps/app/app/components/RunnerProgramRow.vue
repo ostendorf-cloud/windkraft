@@ -15,7 +15,7 @@ const { t } = useI18n()
 const format = useFormat()
 const localePath = useLocalePath()
 
-const program = computed(() => t(`signIn.agent.${props.row.agentType}`))
+const program = computed(() => t(`providers.name.${props.row.agentType}`))
 const badge = computed(() => signInBadge(props.row.signIn))
 const end = computed(() => signInEnd(props.row.signIn))
 const toDo = computed(() => needsSignIn(props.row))
@@ -59,7 +59,7 @@ watch(toDo, async (needed) => {
       <span v-if="row.account !== null" class="text-muted-foreground">{{ row.account }}</span>
       <template v-else>
         <span class="text-destructive">{{ t('runner.accounts.none') }}</span>{{ ' ' }}
-        <NuxtLink :to="localePath('/providers')" class="underline underline-offset-4">{{
+        <NuxtLink :to="localePath('/providers')" class="inline-block underline underline-offset-4">{{
           t('runner.accounts.put')
         }}</NuxtLink>
       </template>
@@ -70,8 +70,8 @@ watch(toDo, async (needed) => {
         <span
           v-for="(used, index) in parts"
           :key="index"
-          class="h-2.5 w-3.5 rounded-sm @md:w-5.5"
-          :class="used ? 'bg-primary' : 'bg-muted'"
+          class="h-2.5 rounded-sm"
+          :class="[used ? 'bg-primary' : 'bg-muted', parts.length > 3 ? 'w-3.5 @md:w-5.5' : 'w-5.5']"
         />
       </span>
       <UiProgress

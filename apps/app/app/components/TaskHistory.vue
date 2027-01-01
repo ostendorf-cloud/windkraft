@@ -82,7 +82,7 @@ const spoken: Record<HistoryStep['state'], string> = {
           <span v-if="row.note" class="text-muted-foreground">{{ ' ' + row.note }}</span>
           <template v-if="row.state === 'current' && terminal">
             {{ ' '
-            }}<NuxtLink :to="terminal" class="text-primary underline underline-offset-4">{{
+            }}<NuxtLink :to="terminal" class="inline-block text-primary underline underline-offset-4">{{
               t('task.openTerminal')
             }}</NuxtLink>
           </template>
