@@ -68,7 +68,7 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
-            {{- with include "windkraft.legalEnv" .root }}
+            {{- with include "windkraft.legalEnv" (dict "root" .root "component" .component) }}
             {{- . | nindent 12 }}
             {{- end }}
             {{- if eq .component "docs" }}
@@ -86,6 +86,9 @@ spec:
             {{- with $values.repositoryUrl }}
             - name: STATIC_SERVER_VAR_REPOSITORY_URL
               value: {{ . | quote }}
+            {{- end }}
+            {{- with include "windkraft.landingLegalEnv" $values }}
+            {{- . | nindent 12 }}
             {{- end }}
             {{- end }}
             - name: STATIC_SERVER_BEHIND_TLS_PROXY

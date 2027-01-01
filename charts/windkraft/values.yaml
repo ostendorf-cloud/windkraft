@@ -20,8 +20,9 @@ testImage:
   # -- Digest of the test image. The default pins the tag. Renovate keeps all three values current.
   digest: "sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
 
-# The imprint and the privacy policy are hosted by the operator, elsewhere. The web app, the documentation
-# site and the landing page link them when an address is set, and show no link when it is empty.
+# The web app, the documentation site and the landing page link the imprint and the privacy policy when an
+# address is set, and show no link when it is empty. With `landing.operator` the documentation site and the
+# landing page link the two pages of the landing page instead.
 legal:
   # -- Address of the imprint, an absolute `https` or `http` address (`STATIC_SERVER_VAR_IMPRINT_URL`). Empty means no link.
   imprintUrl: ""
@@ -294,6 +295,38 @@ landing:
   docsUrl: ""
   # -- Address of the source repository the page links (`STATIC_SERVER_VAR_REPOSITORY_URL`). Empty means the address the image was built with.
   repositoryUrl: ""
+  # -- The privacy page says that the site runs on your own hardware in Germany.
+  privacySelfHosting: false
+  # -- The privacy page says that the site runs on a rented server in the European Union. It names no provider.
+  privacyHetznerHosting: false
+  # -- The privacy page describes the delivery through the proxy of Cloudflare.
+  privacyCloudflare: false
+  # The operator that the imprint and the privacy page of the landing page name. The two pages show their text only with `name`, `street`, `postalCode`, `city` and `email`. With these five and `landing.ingressHost`, the landing page and the documentation link the two pages. The values are ASCII only, for example `Beispielstrasse`.
+  operator:
+    # -- Name of the operator.
+    name: ""
+    # -- Street and house number.
+    street: ""
+    # -- Postal code, as text.
+    postalCode: ""
+    # -- City.
+    city: ""
+    # -- Email address.
+    email: ""
+    # -- Country. The German text shows none.
+    country: ""
+    # -- Phone number.
+    phone: ""
+    # -- Person who represents the operator.
+    representative: ""
+    # -- Register and number of the entry.
+    register: ""
+    # -- VAT identification number.
+    vatId: ""
+    # -- Person responsible for the content.
+    contentResponsible: ""
+    # -- Contact for data protection.
+    dataProtection: ""
   # -- Repository of the landing image.
   imageRepository: "ghcr.io/ostendorf-cloud/windkraft-landing"
   # -- Tag of the landing image. Empty means the `appVersion` of the chart.

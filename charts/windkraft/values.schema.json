@@ -667,6 +667,81 @@
           "type": "string",
           "pattern": "^(https?://[^\\s\"'<>;,#]+)?$"
         },
+        "privacySelfHosting": {
+          "type": "boolean"
+        },
+        "privacyHetznerHosting": {
+          "type": "boolean"
+        },
+        "privacyCloudflare": {
+          "type": "boolean"
+        },
+        "operator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "street": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "postalCode": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "city": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "email": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "country": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "phone": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "representative": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "register": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "vatId": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "contentResponsible": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            },
+            "dataProtection": {
+              "type": "string",
+              "maxLength": 200,
+              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+            }
+          }
+        },
         "imageRepository": {
           "type": "string",
           "minLength": 1,

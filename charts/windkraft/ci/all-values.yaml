@@ -138,6 +138,21 @@ docs:
     limits: { memory: 64Mi }
 landing:
   enabled: true
+  privacySelfHosting: true
+  privacyCloudflare: true
+  operator:
+    name: "Erika Beispiel"
+    street: "Beispielweg 1"
+    postalCode: "12345"
+    city: "Beispielstadt"
+    email: "mail@example.com"
+    country: "Germany"
+    phone: "+49 30 000000"
+    representative: "Max Beispiel"
+    register: "HRB 0000 Beispielstadt"
+    vatId: "DE000000000"
+    contentResponsible: "Mia Beispiel"
+    dataProtection: "privacy@example.com"
   imageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
   replicaCount: 2
   logLevel: "debug"

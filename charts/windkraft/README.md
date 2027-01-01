@@ -183,10 +183,25 @@ Kubernetes: `>=1.30.0-0`
 | landing.ingressTlsSecret | string | `""` | Name of the TLS Secret of the landing host. Empty adds no TLS block. |
 | landing.logLevel | string | `"info"` | Log level: `debug`, `info`, `warn` or `error` (`STATIC_SERVER_LOG_LEVEL`). |
 | landing.nodeSelector | object | `{}` | Node selector of the landing pods. |
+| landing.operator.city | string | `""` | City. |
+| landing.operator.contentResponsible | string | `""` | Person responsible for the content. |
+| landing.operator.country | string | `""` | Country. The German text shows none. |
+| landing.operator.dataProtection | string | `""` | Contact for data protection. |
+| landing.operator.email | string | `""` | Email address. |
+| landing.operator.name | string | `""` | Name of the operator. |
+| landing.operator.phone | string | `""` | Phone number. |
+| landing.operator.postalCode | string | `""` | Postal code, as text. |
+| landing.operator.register | string | `""` | Register and number of the entry. |
+| landing.operator.representative | string | `""` | Person who represents the operator. |
+| landing.operator.street | string | `""` | Street and house number. |
+| landing.operator.vatId | string | `""` | VAT identification number. |
 | landing.podAnnotations | object | `{}` | Annotations of the landing pods. |
 | landing.podLabels | object | `{}` | Labels of the landing pods. |
 | landing.podSecurityContext | object | `{}` | Security context of the landing pod. Used only with `hardeningEnabled: false`. |
 | landing.preStopSleepSeconds | int | `5` | Seconds the pod waits in `preStop` before the server gets `SIGTERM`. The server stops accepting at once, so this gives the Service time to drop the pod from its endpoints and a rolling update does not produce 502 answers. Needs Kubernetes 1.30. |
+| landing.privacyCloudflare | bool | `false` | The privacy page describes the delivery through the proxy of Cloudflare. |
+| landing.privacyHetznerHosting | bool | `false` | The privacy page says that the site runs on a rented server in the European Union. It names no provider. |
+| landing.privacySelfHosting | bool | `false` | The privacy page says that the site runs on your own hardware in Germany. |
 | landing.replicaCount | int | `1` | Number of landing pods. The site is stateless. |
 | landing.repositoryUrl | string | `""` | Address of the source repository the page links (`STATIC_SERVER_VAR_REPOSITORY_URL`). Empty means the address the image was built with. |
 | landing.resources | object | `{}` | Resources of the landing container. Empty by default. Example: `{requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}`. |

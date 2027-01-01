@@ -112,3 +112,89 @@ tests:
       landing.repositoryUrl: 'https://example.com/"x'
     asserts:
       - failedTemplate: {}
+
+  - it: gives the landing page the operator and only the selected blocks
+    template: templates/sites.yaml
+    values: [../ci/all-values.yaml]
+    set:
+      docs.enabled: false
+    documentSelector: { path: kind, value: Deployment }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_NAME, value: "Erika Beispiel" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_STREET, value: "Beispielweg 1" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_POSTAL_CODE, value: "12345" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_CITY, value: "Beispielstadt" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_EMAIL, value: "mail@example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_COUNTRY, value: "Germany" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_PHONE, value: "+49 30 000000" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_REPRESENTATIVE, value: "Max Beispiel" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_REGISTER, value: "HRB 0000 Beispielstadt" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_VAT_ID, value: "DE000000000" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_CONTENT_RESPONSIBLE, value: "Mia Beispiel" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_DATA_PROTECTION, value: "privacy@example.com" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_PRIVACY_SELF_HOSTING, value: "true" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_PRIVACY_CLOUDFLARE, value: "true" } }
+      - isNull: { path: 'spec.template.spec.containers[0].env[?(@.name=="STATIC_SERVER_VAR_PRIVACY_HETZNER_HOSTING")]' }
+
+  - it: links the documentation to the pages of the landing page when it names an operator
+    template: templates/sites.yaml
+    set:
+      legal.imprintUrl: "https://legal.example.com/imprint"
+      legal.privacyUrl: "https://legal.example.com/privacy"
+      docs.enabled: true
+      landing.enabled: true
+      landing.ingressHost: example.com
+      landing.operator: { name: Erika Beispiel, street: Beispielweg 1, postalCode: "12345", city: Beispielstadt, email: mail@example.com }
+    documentIndex: 1
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://example.com/imprint" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_PRIVACY_URL, value: "https://example.com/privacy" } }
+
+  - it: links the landing page to the pages of the landing page when it names an operator
+    template: templates/sites.yaml
+    set:
+      legal.imprintUrl: "https://legal.example.com/imprint"
+      legal.privacyUrl: "https://legal.example.com/privacy"
+      docs.enabled: true
+      landing.enabled: true
+      landing.ingressHost: example.com
+      landing.operator: { name: Erika Beispiel, street: Beispielweg 1, postalCode: "12345", city: Beispielstadt, email: mail@example.com }
+    documentIndex: 5
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://example.com/imprint" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_PRIVACY_URL, value: "https://example.com/privacy" } }
+
+  - it: keeps the addresses of the app when the landing page names an operator
+    template: templates/deployment-app.yaml
+    set:
+      legal.imprintUrl: "https://legal.example.com/imprint"
+      legal.privacyUrl: "https://legal.example.com/privacy"
+      docs.enabled: true
+      landing.enabled: true
+      landing.ingressHost: example.com
+      landing.operator: { name: Erika Beispiel, street: Beispielweg 1, postalCode: "12345", city: Beispielstadt, email: mail@example.com }
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_PRIVACY_URL, value: "https://legal.example.com/privacy" } }
+
+  - it: keeps the addresses of legal when a required value of the operator is missing
+    template: templates/sites.yaml
+    set:
+      legal.imprintUrl: "https://legal.example.com/imprint"
+      legal.privacyUrl: "https://legal.example.com/privacy"
+      docs.enabled: true
+      landing.enabled: true
+      landing.ingressHost: example.com
+      landing.operator: { name: Erika Beispiel, street: Beispielweg 1, postalCode: "12345", city: Beispielstadt, email: mail@example.com }
+      landing.operator.email: ""
+    documentIndex: 5
+    asserts:
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
+
+  - it: refuses a value of the operator that static-server would refuse
+    template: templates/sites.yaml
+    set:
+      landing.enabled: true
+      landing.operator.name: "Erika Mueller=x"
+    asserts:
+      - failedTemplate: {}
