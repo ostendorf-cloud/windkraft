@@ -329,6 +329,46 @@ test.describe('the settings of the turns', () => {
     await page.reload()
     await expect(page.getByLabel('Daily limit in USD')).toHaveValue('12.5')
     await expect(form.getByLabel('Model', { exact: true })).toHaveValue('haiku')
+
+    const limit = page.getByLabel('Daily limit in USD')
+    const writes: unknown[] = []
+    page.on('request', (r) => {
+      if (
+        r.url().endsWith('/v1/orchestrator') &&
+        r.method() === 'PATCH' &&
+        'daily_limit_usd' in r.postDataJSON()
+      )
+        writes.push(r.postDataJSON())
+    })
+    for (const key of ['Tab', 'Enter']) {
+      await limit.selectText()
+      await limit.pressSequentially('1e')
+      await limit.press(key)
+      await expect(limit).toHaveAttribute('aria-invalid', 'true')
+      await expect(limit).toHaveAccessibleDescription(/The format is not valid/)
+      expect(writes).toEqual([])
+      if (key === 'Tab') {
+        await page.reload()
+        await expect(limit).toHaveValue('12.5')
+        expect(writes).toEqual([])
+      }
+    }
+    await limit.selectText()
+    await limit.pressSequentially('15')
+    await expect(limit).toHaveAttribute('aria-invalid', 'false')
+    await limit.press('Tab')
+    await expect.poll(() => writes).toEqual([{ daily_limit_usd: 15 }])
+    await page.reload()
+    await expect(limit).toHaveValue('15')
+    await limit.clear()
+    await limit.press('Tab')
+    await expect.poll(() => writes).toEqual([{ daily_limit_usd: 15 }, { daily_limit_usd: null }])
+    await page.reload()
+    await expect(limit).toHaveValue('')
+    await limit.pressSequentially('1e')
+    await limit.press('Tab')
+    await expect(limit).toHaveAccessibleDescription(/The format is not valid/)
+    expect(writes).toHaveLength(2)
   })
 
   test('a person adds, changes, turns off and deletes rules', async ({ page, request }) => {

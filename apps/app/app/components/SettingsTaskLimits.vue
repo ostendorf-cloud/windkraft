@@ -8,6 +8,7 @@ const mutations = useAdminMutations()
 const settings = useSettingsQuery()
 const status = useViewState(settings, () => (settings.data.value ? 1 : 0))
 
+const invalidTokens = ref(false)
 const controls = ref<TokenFields>({})
 const drafts = ref<LimitDrafts>(emptyLimitDrafts())
 const errors = ref<Partial<Record<LimitField, string>>>({})
@@ -28,7 +29,7 @@ watch(
 )
 
 const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
-  if (!touched.value) return
+  if (!touched.value || invalidTokens.value) return
   if (!settings.data.value) return
   const result = limitsBody(drafts.value)
   errors.value = result.errors
@@ -70,11 +71,16 @@ const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <p v-if="tokenError" role="alert" class="text-sm text-destructive">{{ t(tokenError) }}</p>
-        <TokenFieldsForm v-model="controls" @update:model-value="edit()" />
+        <TokenFieldsForm v-model="controls" @edit="edit()" @invalid="invalidTokens = $event" />
         <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="edit()" />
-        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
-          t('states.error.retry')
-        }}</UiButton>
+        <UiButton
+          v-if="failure"
+          type="button"
+          :disabled="busy || invalidTokens"
+          @mousedown.prevent
+          @click="retry"
+          >{{ t('states.error.retry') }}</UiButton
+        >
       </form>
     </ViewState>
   </CustomSettingsCard>

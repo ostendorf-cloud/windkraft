@@ -488,6 +488,57 @@ const overflowOf = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 test.describe('the workflow editor', () => {
+  test('unreadable token limits block workflow saves even after folding a step', async ({ page }) => {
+    await customize(page)
+    const step = await openStep(page, 3, 'Implement')
+    const writes: Request[] = []
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && r.url().includes('/v1/workflows/')) writes.push(r)
+    })
+    const warning = step.getByLabel('Warn at weighted tokens')
+    const stop = step.getByLabel('Stop at weighted tokens')
+    for (const input of [warning, stop]) {
+      await input.pressSequentially('1e')
+      await input.press('Tab')
+      await expect(input).toHaveAttribute('aria-invalid', 'true')
+    }
+    await warning.fill('0')
+    await step.getByRole('button', { expanded: true }).click()
+    const save = page.getByRole('button', { name: 'Save workflow' })
+    await save.click()
+    await expect(stop).toBeFocused()
+    expect(writes).toEqual([])
+    await stop.fill('0')
+    await save.click()
+    await expect(page.getByText('Saved as revision 2')).toBeVisible()
+    expect(writes).toHaveLength(1)
+    expect(writes[0]!.postDataJSON().steps[2].agent).toMatchObject({
+      run_warning_tokens: 0,
+      run_stop_tokens: 0,
+    })
+  })
+
+  test('an unreadable task override blocks the run dialog', async ({ page }) => {
+    await page.goto('/en-US/workflows/' + defaultWorkflow)
+    await page.getByRole('button', { name: 'Change what runs Plan' }).click()
+    const dialog = page.getByRole('dialog', { name: 'What runs Plan' })
+    const limit = dialog.getByLabel('Weighted tokens per task')
+    const writes: Request[] = []
+    page.on('request', (r) => {
+      if (r.method() === 'PUT' && r.url().includes('/v1/workflows/')) writes.push(r)
+    })
+    await limit.pressSequentially('1e')
+    const save = dialog.getByRole('button', { name: 'Save' })
+    await save.click()
+    await expect(limit).toHaveAccessibleDescription(/The format is not valid/)
+    expect(writes).toEqual([])
+    await limit.fill('0')
+    await save.click()
+    await expect(dialog).toBeHidden()
+    expect(writes).toHaveLength(1)
+    expect(writes[0]!.postDataJSON().steps[0].agent.task_limit_tokens).toBe(0)
+  })
+
   test('a new Open PR step offers runner publication', async ({ page }) => {
     await customize(page)
     await page.getByLabel('Type of the new step').selectOption('agent')
@@ -1572,6 +1623,45 @@ test.describe('settings', () => {
     await page.reload()
     await expect(page.getByLabel('Ideas about Windkraft itself')).toHaveValue(/0192f0a0/)
     await expect(page.getByLabel('Ideas about skills')).toHaveValue('')
+  })
+
+  test('an unreadable command limit blocks sibling settings writes', async ({ page }) => {
+    let chars: number | null = 8000
+    const writes: unknown[] = []
+    await page.route(apiOrigin + '/v1/settings', async (route) => {
+      const r = route.request()
+      const response = await route.fetch()
+      if (r.method() === 'PUT') {
+        chars = r.postDataJSON().command_output_chars
+        writes.push(chars)
+      }
+      await route.fulfill({ response, json: { ...(await response.json()), command_output_chars: chars } })
+    })
+    await page.goto('/en-US/settings?tab=work')
+    const limit = page.getByLabel('Characters per command output')
+    await expect(limit).toHaveValue('8000')
+    await limit.selectText()
+    await limit.pressSequentially('1e')
+    await limit.press('Tab')
+    await page.getByLabel('Runs').fill('12')
+    await page.getByLabel('Runs').blur()
+    await expect(limit).toHaveAccessibleDescription(/The format is not valid/)
+    await page.reload()
+    await expect(limit).toHaveValue('8000')
+    expect(writes).toEqual([])
+    await limit.selectText()
+    await limit.pressSequentially('1e')
+    await limit.fill('0')
+    await limit.press('Enter')
+    await expect(limit).toHaveAttribute('aria-invalid', 'false')
+    await expect.poll(() => writes).toEqual([0])
+    await page.reload()
+    await expect(limit).toHaveValue('0')
+    await limit.clear()
+    await limit.press('Tab')
+    await expect.poll(() => writes).toEqual([0, null])
+    await page.reload()
+    await expect(limit).toHaveValue('')
   })
 
   test('the default limits of a task are saved and kept after a reload', async ({ page }) => {

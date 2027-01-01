@@ -492,6 +492,10 @@ export function createAdmin(seed: Seed) {
           'result_schema',
           'instruction',
           'timeout_seconds',
+          'command_output_chars',
+          'run_warning_tokens',
+          'run_stop_tokens',
+          'task_limit_tokens',
           'read_other_repositories',
           'independent',
           'push',
@@ -858,7 +862,16 @@ export function createAdmin(seed: Seed) {
           JSON.stringify(
             withDefaults(steps).map((step) => {
               if (!step.agent) return step
-              const { run: _run, fallbacks: _fallbacks, timeout_seconds: _limit, ...agent } = step.agent
+              const {
+                run: _run,
+                fallbacks: _fallbacks,
+                timeout_seconds: _limit,
+                command_output_chars: _chars,
+                run_warning_tokens: _warn,
+                run_stop_tokens: _stop,
+                task_limit_tokens: _task,
+                ...agent
+              } = step.agent
               return { ...step, agent }
             }),
           )

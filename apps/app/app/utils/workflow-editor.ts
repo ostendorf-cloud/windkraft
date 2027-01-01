@@ -39,6 +39,7 @@ export interface StepNumbers {
 }
 
 export interface EditorAgent {
+  invalidTokens?: boolean
   controls?: TokenFields
   instruction: string
   resultSchema: ResultSchema
@@ -353,7 +354,10 @@ export function toWrite(state: EditorState): Schemas['WorkflowWrite'] {
 
 /** True when the editor differs from what was saved. */
 export function isDirty(saved: Schemas['WorkflowWrite'], state: EditorState): boolean {
-  return JSON.stringify(saved) !== JSON.stringify(toWrite(state))
+  return (
+    state.steps.some((step) => step.agent?.invalidTokens) ||
+    JSON.stringify(saved) !== JSON.stringify(toWrite(state))
+  )
 }
 
 /** The write body of a workflow as the server stored it. */
@@ -409,6 +413,7 @@ export function clientProblems(
     else if (seen.has(item.key)) fields[at('key')] = 'errors.field.not_unique'
     seen.add(item.key)
     if (item.type === 'agent' && item.agent) {
+      if (item.agent.invalidTokens) fields[at('agent.controls')] = 'errors.field.invalid_format'
       if (item.agent.instruction.trim() === '') fields[at('agent.instruction')] = 'errors.field.required'
       else if (item.agent.instruction.length > 20000)
         fields[at('agent.instruction')] = 'errors.field.too_long'

@@ -156,7 +156,12 @@ const timeoutPath = computed(() => `${props.item.type}.timeout_seconds`)
       </div>
     </div>
 
-    <div v-if="open" :id="`step-${uid}-body`" class="flex flex-col gap-4 border-t p-4">
+    <div
+      v-if="open || item.agent?.invalidTokens"
+      v-show="open"
+      :id="`step-${uid}-body`"
+      class="flex flex-col gap-4 border-t p-4"
+    >
       <div class="grid gap-4 md:grid-cols-2">
         <TextField
           :model-value="item.name"
@@ -337,6 +342,7 @@ const timeoutPath = computed(() => `${props.item.type}.timeout_seconds`)
         v-if="item.type === 'agent' && item.agent"
         :step-key="item.key"
         :model-value="item.agent.controls ?? {}"
+        @invalid="patchAgent({ invalidTokens: $event })"
         @update:model-value="patchAgent({ controls: $event })"
       />
       <TextField

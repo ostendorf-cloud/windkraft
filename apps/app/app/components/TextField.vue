@@ -31,6 +31,12 @@ const props = withDefaults(
   },
 )
 
+// An incomplete exponent and an empty input have the same model value.
+const emit = defineEmits<{ numberInput: [input: HTMLInputElement] }>()
+function onInput(event: Event) {
+  if (props.type === 'number' && event.target instanceof HTMLInputElement) emit('numberInput', event.target)
+}
+
 const model = defineModel<string>({ required: true })
 const { t } = useI18n()
 const id = useId()
@@ -59,6 +65,7 @@ const describedBy = computed(
       :aria-required="required ? 'true' : undefined"
       :aria-invalid="!!error"
       :aria-describedby="describedBy"
+      @input="onInput"
       @update:model-value="model = String($event ?? '')"
     />
     <UiFieldDescription v-if="hint" :id="`${id}-hint`">{{ hint }}</UiFieldDescription>

@@ -9,12 +9,32 @@ const inherited = computed(() => inheritedTokenFields(props.stepKey ?? '', setti
 function hint(value: number) {
   return t('limits.defaultValue', { value: value === 0 ? t('limits.off') : format.number(value) })
 }
-function set(key: keyof TokenFields, text: string) {
-  model.value = { ...model.value, [key]: text.trim() === '' ? null : Number(text) }
+const emit = defineEmits<{ invalid: [value: boolean]; edit: [] }>()
+const invalid = reactive(new Set<keyof TokenFields>())
+let pending: { key: keyof TokenFields; text: string } | undefined
+
+function input(key: keyof TokenFields, field: HTMLInputElement) {
+  emit('edit')
+  if (field.validity.badInput) {
+    invalid.add(key)
+    pending = undefined
+  } else {
+    invalid.delete(key)
+    pending = { key, text: field.value }
+  }
+  emit('invalid', invalid.size > 0)
+}
+
+// Commit before the surrounding form handles change or Enter. Blur can occur without change.
+function commit() {
+  if (!pending) return
+  const { key, text } = pending
+  pending = undefined
+  model.value = { ...model.value, [key]: text === '' ? null : Number(text) }
 }
 </script>
 <template>
-  <div class="flex flex-col gap-3 wrap-anywhere">
+  <div class="flex flex-col gap-3 wrap-anywhere" @change="commit" @keydown.enter="commit" @focusout="commit">
     <p class="text-sm text-muted-foreground">{{ t('limits.weight') }} {{ t('limits.inherit') }}</p>
     <div class="flex flex-wrap gap-3">
       <div class="w-48 max-w-full">
@@ -25,7 +45,8 @@ function set(key: keyof TokenFields, text: string) {
           :label="t('limits.command')"
           :hint="stepKey === undefined ? t('limits.commandHint') : hint(inherited.command_output_chars)"
           :model-value="String(model.command_output_chars ?? '')"
-          @update:model-value="set('command_output_chars', $event)"
+          :error="invalid.has('command_output_chars') ? 'errors.field.invalid_format' : undefined"
+          @number-input="input('command_output_chars', $event)"
         />
       </div>
       <div class="w-48 max-w-full">
@@ -35,7 +56,8 @@ function set(key: keyof TokenFields, text: string) {
           :label="t('limits.warn')"
           :hint="stepKey === undefined ? undefined : hint(inherited.run_warning_tokens)"
           :model-value="String(model.run_warning_tokens ?? '')"
-          @update:model-value="set('run_warning_tokens', $event)"
+          :error="invalid.has('run_warning_tokens') ? 'errors.field.invalid_format' : undefined"
+          @number-input="input('run_warning_tokens', $event)"
         />
       </div>
       <div class="w-48 max-w-full">
@@ -45,7 +67,8 @@ function set(key: keyof TokenFields, text: string) {
           :label="t('limits.stop')"
           :hint="stepKey === undefined ? undefined : hint(inherited.run_stop_tokens)"
           :model-value="String(model.run_stop_tokens ?? '')"
-          @update:model-value="set('run_stop_tokens', $event)"
+          :error="invalid.has('run_stop_tokens') ? 'errors.field.invalid_format' : undefined"
+          @number-input="input('run_stop_tokens', $event)"
         />
       </div>
       <div v-if="stepKey !== undefined" class="w-48 max-w-full">
@@ -55,7 +78,8 @@ function set(key: keyof TokenFields, text: string) {
           :label="t('limits.tokens')"
           :hint="stepKey === undefined ? undefined : hint(inherited.task_limit_tokens)"
           :model-value="String(model.task_limit_tokens ?? '')"
-          @update:model-value="set('task_limit_tokens', $event)"
+          :error="invalid.has('task_limit_tokens') ? 'errors.field.invalid_format' : undefined"
+          @number-input="input('task_limit_tokens', $event)"
         />
       </div>
     </div>
