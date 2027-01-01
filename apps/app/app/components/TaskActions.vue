@@ -97,7 +97,7 @@ const cancel = () => {
 </script>
 
 <template>
-  <div class="flex flex-wrap gap-2 empty:hidden" :class="group === 'handy' ? 'contents' : ''">
+  <div :class="group === 'handy' ? 'contents' : 'flex flex-wrap gap-2 empty:hidden'">
     <UiButton v-if="has('pass_on')" variant="outline" size="sm" @click="dialog = 'pass_on'">
       {{ t('task.action.passOn') }}
     </UiButton>

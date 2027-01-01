@@ -111,6 +111,8 @@ for (const [locale, codeName, tableName] of [
     })
     expect(patched.ok()).toBe(true)
     await page.goto(`/${locale}/tasks/${taskId(3)}`)
+    // The approval holds the text, folded until the person reads all of it.
+    await page.getByTestId('respond').getByRole('button', { expanded: false }).click()
 
     for (const name of [codeName, tableName]) {
       await expectKeyboardScroll(page.getByRole('group', { name, exact: true }), 'right')

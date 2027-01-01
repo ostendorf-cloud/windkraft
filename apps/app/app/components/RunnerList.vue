@@ -191,7 +191,7 @@ function createRunner(event: MouseEvent) {
       </UiButton>
     </template>
 
-    <ul class="grid items-start gap-4.5 @4xl/page-frame:grid-cols-2">
+    <ul class="grid gap-4.5 @4xl/page-frame:grid-cols-2">
       <li v-for="runner in items" :key="runner.id" class="min-w-0">
         <RunnerCard
           :runner="runner"

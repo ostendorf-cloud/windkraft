@@ -209,7 +209,7 @@ test('an account on the overview colors the pace and says it in words', async ({
   await expect(bar('claude-main')).toHaveCSS('background-color', 'oklch(0.5 0.19 27)')
   await expect(bar('codex-main')).not.toHaveCSS('background-color', 'oklch(0.5 0.19 27)')
   await expect(row('claude-main')).toContainText('Used up on')
-  await expect(row('codex-main')).toContainText('Lasts until')
+  await expect(row('antigravity-main')).toContainText('Lasts until')
   await page.goto('/de-DE')
   await expect(row('claude-main')).toContainText(/Bei diesem Tempo am \S+ leer/)
 })

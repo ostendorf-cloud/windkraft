@@ -127,6 +127,8 @@ for (const [locale, scheme, words] of [
 }
 
 test('the pages say that the orchestrator does not react', async ({ page, request }) => {
+  // It walks through many pages in one test.
+  test.slow()
   await request.post(`${apiOrigin}/__mock/silent`)
   const notices = page.getByTestId('orchestrator-not-reacting').filter({ visible: true })
   for (const [locale, title, short] of [

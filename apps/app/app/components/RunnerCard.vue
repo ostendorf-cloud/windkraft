@@ -128,7 +128,7 @@ const open = ref(false)
 </script>
 
 <template>
-  <UiCard class="min-w-0 gap-3 py-5">
+  <UiCard class="h-full min-w-0 gap-3 py-5">
     <UiCardContent class="@container flex min-w-0 flex-col gap-3 px-5">
       <div class="flex items-center gap-3">
         <span
@@ -279,12 +279,10 @@ const open = ref(false)
         :aria-label="t('runners.metrics.label')"
         data-testid="runner-metrics"
       >
-        <div v-for="bar in bars" :key="bar.key" class="flex min-w-0 flex-col gap-y-1.5">
-          <div class="flex min-w-0 flex-col @md:flex-row @md:justify-between @md:gap-2">
-            <dt class="truncate text-muted-foreground">{{ bar.label }}</dt>
-            <dd class="tabular-nums">{{ bar.value }}</dd>
-          </div>
-          <dd v-if="bar.percent !== null">
+        <div v-for="bar in bars" :key="bar.key" class="grid min-w-0 gap-x-2 @md:grid-cols-[1fr_auto]">
+          <dt class="truncate text-muted-foreground">{{ bar.label }}</dt>
+          <dd class="tabular-nums">{{ bar.value }}</dd>
+          <dd v-if="bar.percent !== null" class="mt-1.5 @md:col-span-2">
             <UiProgress
               :model-value="bar.percent"
               :aria-label="bar.label"
