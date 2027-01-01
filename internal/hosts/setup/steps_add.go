@@ -31,6 +31,13 @@ func (st *state) addProgram(ctx context.Context) (ok bool, msg string, err error
 	if err != nil {
 		return false, "", err
 	}
+	complete, err := st.h.holds(ctx, configPath, []byte(res.Stdout))
+	if err != nil {
+		return false, "", err
+	}
+	if !complete {
+		return false, "Could not read the complete runner configuration. Check its size and try again.", nil
+	}
 	data, err := addedConfig(res.Stdout, name, binary)
 	if err != nil {
 		return false, "", err

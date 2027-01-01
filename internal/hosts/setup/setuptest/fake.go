@@ -721,7 +721,7 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		if !in {
 			return hoststest.Answer{Code: 1}
 		}
-		return hoststest.Answer{Out: string(fl.content)}
+		return hoststest.Answer{Out: string(fl.content[:min(len(fl.content), 1<<20)])}
 	case strings.HasPrefix(cmd, "systemctl show --property MainPID,"):
 		f.main = MainProcess{}
 		if f.Active && f.running != "" {

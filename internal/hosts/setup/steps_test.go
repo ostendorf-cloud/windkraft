@@ -825,3 +825,19 @@ func TestAddProgramDrainsAndVerifiesTheNewReport(t *testing.T) {
 		t.Fatalf("retry: %+v", failedStep(steps))
 	}
 }
+
+func TestAddProgramRefusesTruncatedConfiguration(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatal(failedStep(steps))
+	}
+	const path = "/etc/windkraft-runner/config.yaml"
+	full := r.fake.Content(path) + "\n#" + strings.Repeat("x", 1<<20) + "\nother: keep\n"
+	r.fake.SetContent(path, full)
+	before := len(r.reg.setEnabled)
+	steps, ok := r.run(gen.HostSetup{AddAgent: new(gen.AddCodex)})
+	if ok || !strings.Contains(failedStep(steps).Message, "complete runner configuration") || len(r.reg.setEnabled) != before || r.fake.Content(path) != full {
+		t.Fatalf("incomplete read: %+v", failedStep(steps))
+	}
+}
