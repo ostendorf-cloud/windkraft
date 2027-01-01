@@ -51,7 +51,7 @@ func (e *schedEnv) runnerWith(name string, readAccess bool, caps ...capacity) uu
 	}
 	body := map[string]any{"name": name, "enabled": true, "read_access": readAccess, "capacity": list}
 	id := decode[gen.RunnerWithToken](e.t, e.do(http.MethodPost, "/runners", body), http.StatusCreated).Runner.Id
-	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now(), id)
+	e.exec("UPDATE runners SET last_seen_at = $1, agent_types = $3 WHERE id = $2", e.clock.Now(), id, types)
 	for _, c := range caps {
 		// The account of a capacity is set on the Providers page, not by the runner write.
 		e.putAccount(id, c.agentType, c.account)

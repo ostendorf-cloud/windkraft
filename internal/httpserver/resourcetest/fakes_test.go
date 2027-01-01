@@ -312,7 +312,7 @@ func (e *schedEnv) runnerOf(name, account string, slots int, connected bool) uui
 		"capacity": []map[string]any{{"agent_type": "claude", "slots": slots}},
 	}
 	id := decode[gen.RunnerWithToken](e.t, e.do(http.MethodPost, "/runners", body), http.StatusCreated).Runner.Id
-	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now(), id)
+	e.exec("UPDATE runners SET last_seen_at = $1, agent_types = '{claude}' WHERE id = $2", e.clock.Now(), id)
 	e.putAccount(id, "claude", account)
 	// The scheduler parks an account whose billing is unknown.
 	e.exec("UPDATE provider_accounts SET billing = 'subscription' WHERE name = $1", account)
