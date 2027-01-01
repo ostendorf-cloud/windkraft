@@ -9,7 +9,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -22,8 +21,6 @@ import (
 
 // ErrConflict is returned when a branch cannot be rebased without resolving a conflict.
 var ErrConflict = errors.New("the rebase has conflicts")
-
-var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // rebaseOptions switch off the hooks and the settings of the host that change
 // what a rebase does. The hooks ran when the commits were made.
@@ -200,8 +197,7 @@ func (w *Workspace) allSigned(ctx context.Context, repoDir, base, head string) (
 		if err != nil {
 			return false, err
 		}
-		header, _, _ := strings.Cut(commit, "\n\n")
-		if !strings.Contains(header, "\ngpgsig") {
+		if !signed(commit) {
 			return false, nil
 		}
 	}
@@ -240,7 +236,7 @@ func (w *Workspace) RebaseBranch(ctx context.Context, in RebaseInput) (string, e
 	if err != nil {
 		return "", err
 	}
-	if !wire.ValidBranch(in.Branch) || !wire.ValidBranch(in.Base) || !commitSHA.MatchString(in.Head) {
+	if !wire.ValidBranch(in.Branch) || !wire.ValidBranch(in.Base) || !wire.IsObjectID(in.Head) {
 		return "", errors.New("branch, base branch or head commit is not valid")
 	}
 	repoDir, err := w.repoDir(repo)

@@ -23,6 +23,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 // Keep browser revisions other runs use even when their clones are invisible.
@@ -515,8 +516,6 @@ var errTokenCannotReadChecks = errors.New("the token of gh cannot read check run
 // restHint ends every error of the REST fallback that GitHub refused.
 const restHint = "The token of gh on the runner cannot read the checks of this private repository: give it Actions: read and Commit statuses: read, then run windkraft-runner check."
 
-var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
-
 // verdict reads every check of the head commit, required or not, and names the
 // required checks of the base branch that are not among them. gh pr checks comes
 // first. When GitHub refuses its token, the checks come through REST instead.
@@ -644,7 +643,7 @@ func (c *Checker) restChecks(ctx context.Context, pr PullRequest, headSHA string
 	if headSHA == "" {
 		return nil, errors.New("GitHub did not name the head commit")
 	}
-	if !fullSHA.MatchString(headSHA) {
+	if !wire.IsCommit(headSHA) {
 		return nil, errors.New("GitHub named a head commit that is not a SHA")
 	}
 	runs, err := workflowRuns(pr, headSHA, c.getter(ctx))
@@ -697,7 +696,7 @@ func (c *Checker) redOnBase(ctx context.Context, pr PullRequest, baseRef, source
 	var commit struct {
 		SHA string `json:"sha"`
 	}
-	if err := c.api(ctx, &commit, repo+"/commits/"+baseRef); err != nil || !fullSHA.MatchString(commit.SHA) {
+	if err := c.api(ctx, &commit, repo+"/commits/"+baseRef); err != nil || !wire.IsCommit(commit.SHA) {
 		return red
 	}
 	var list []check
@@ -1797,7 +1796,7 @@ func ghError(what string, out Output) error {
 		msg = strings.TrimSpace(out.Stdout)
 	}
 	if len(msg) > 1000 {
-		msg = msg[:1000] + "..."
+		msg = textcut.Prefix(msg, 1000) + "..."
 	}
 	return fmt.Errorf("%s failed with exit code %d: %s", what, out.ExitCode, msg)
 }
@@ -1832,6 +1831,3 @@ func sleep(ctx context.Context, d time.Duration) bool {
 		return true
 	}
 }
-
-// MergeBody builds the body of the squash commit from the description of the pull request.
-func MergeBody(prBody, signoff string) string { return mergeBody(prBody, signoff) }

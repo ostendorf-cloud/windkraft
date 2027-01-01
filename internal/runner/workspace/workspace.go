@@ -26,7 +26,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +43,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/secrets"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 // File names inside a run directory.
@@ -860,7 +860,7 @@ func (w *Workspace) Push(ctx context.Context, taskID uuid.UUID, branch, defaultB
 	// What the task last saw on the remote: the push replaces only that. The
 	// agent may have pushed itself.
 	seen, err := w.revParse(ctx, worktree, remote)
-	if err != nil || !commitSHA.MatchString(seen) {
+	if err != nil || !wire.IsObjectID(seen) {
 		seen = ""
 	}
 	if defaultBranch != "" && seen == "" && !w.refExists(ctx, mirror, remote) {
@@ -923,7 +923,7 @@ func (w *Workspace) remoteIs(ctx context.Context, dir, ref, commit string) bool 
 // only looked at newer commits of the default branch made none. The default
 // branch is read from the mirror: the agent can write its clone.
 func (w *Workspace) NewCommits(ctx context.Context, taskID uuid.UUID, branch, defaultBranch, since string) (int, error) {
-	if !commitSHA.MatchString(since) || !wire.ValidTaskBranch(branch) || (defaultBranch != "" && !wire.ValidBranch(defaultBranch)) {
+	if !wire.IsObjectID(since) || !wire.ValidTaskBranch(branch) || (defaultBranch != "" && !wire.ValidBranch(defaultBranch)) {
 		return 0, errors.New("the commit or the branch to count from is not valid")
 	}
 	mirror, worktree, release, err := w.taskClone(ctx, taskID)
@@ -1044,10 +1044,7 @@ func (w *Workspace) Cleanup(ctx context.Context, taskID uuid.UUID, branch string
 	if err != nil {
 		return err
 	}
-	var m meta
-	if data, err := os.ReadFile(filepath.Join(taskDir, "meta.json")); err == nil { //nolint:gosec // the path comes from SafeJoin
-		_ = json.Unmarshal(data, &m)
-	}
+	m, _ := w.readMeta(taskDir)
 	// One lock at a time: the read-only checkouts first, each under the lock
 	// of its repository, then the own repository.
 	for _, key := range m.Readonly {
@@ -1106,12 +1103,8 @@ func (w *Workspace) TaskRepository(taskID uuid.UUID) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "meta.json")) //nolint:gosec // the path comes from SafeJoin
-	if err != nil {
-		return "", false
-	}
-	var m meta
-	if json.Unmarshal(data, &m) != nil || m.Repository == "" {
+	m, ok := w.readMeta(dir)
+	if !ok || m.Repository == "" {
 		return "", false
 	}
 	return m.Repository, true
@@ -1144,20 +1137,24 @@ type RunRef struct {
 // Runs lists the run directories on disk.
 func (w *Workspace) Runs() []RunRef {
 	var refs []RunRef
-	for _, taskID := range w.Tasks() {
-		dir, err := SafeJoin(w.root, "tasks", taskID.String(), "runs")
+	scan := func(kind string, owner uuid.UUID, ref RunRef) {
+		dir, err := SafeJoin(w.root, kind, owner.String(), "runs")
 		if err != nil {
-			continue
+			return
 		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			continue
+			return
 		}
 		for _, e := range entries {
 			if id, err := uuid.Parse(e.Name()); err == nil && e.IsDir() {
-				refs = append(refs, RunRef{TaskID: taskID, RunID: id, Dir: filepath.Join(dir, e.Name())})
+				ref.RunID, ref.Dir = id, filepath.Join(dir, e.Name())
+				refs = append(refs, ref)
 			}
 		}
+	}
+	for _, taskID := range w.Tasks() {
+		scan("tasks", taskID, RunRef{TaskID: taskID})
 	}
 	inits, err := os.ReadDir(filepath.Join(w.root, "initiatives"))
 	if err != nil {
@@ -1168,19 +1165,7 @@ func (w *Workspace) Runs() []RunRef {
 		if err != nil || !in.IsDir() {
 			continue
 		}
-		dir, err := SafeJoin(w.root, "initiatives", initiativeID.String(), "runs")
-		if err != nil {
-			continue
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if id, err := uuid.Parse(e.Name()); err == nil && e.IsDir() {
-				refs = append(refs, RunRef{InitiativeID: initiativeID, RunID: id, Dir: filepath.Join(dir, e.Name())})
-			}
-		}
+		scan("initiatives", initiativeID, RunRef{InitiativeID: initiativeID})
 	}
 	return refs
 }
@@ -1442,11 +1427,8 @@ func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n] + "..."
+	return textcut.Prefix(s, n) + "..."
 }
-
-// IsNotExist reports whether an error says a file is missing.
-func IsNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // OriginTip reads the actual task ref from the remote configured in the runner's mirror.
 func (w *Workspace) OriginTip(ctx context.Context, taskID uuid.UUID, branch string) (string, error) {

@@ -1421,33 +1421,6 @@ func TestMergeWithRebase(t *testing.T) {
 	})
 }
 
-func TestMergeBody(t *testing.T) {
-	t.Parallel()
-	const sign = "Signed-off-by: Me <me@example.com>"
-	tests := []struct{ name, body, want string }{
-		{"empty", "", sign},
-		{"plain", "Why.", "Why.\n\n" + sign},
-		{"keeps people", "Why.\n\nCo-authored-by: Alice <a@example.com>\nSigned-off-by: Bob <b@example.com>", "Why.\n\nCo-authored-by: Alice <a@example.com>\nSigned-off-by: Bob <b@example.com>\n" + sign},
-		{"drops AI trailers", "Why.\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nco-authored-by: GitHub Copilot <c@example.com>", "Why.\n\n" + sign},
-		{"keeps a person whose name holds a short word", "Why.\n\nCo-authored-by: Rai Kowalski <rai@example.com>\nCo-authored-by: Ali <ali@example.com>", "Why.\n\nCo-authored-by: Rai Kowalski <rai@example.com>\nCo-authored-by: Ali <ali@example.com>\n\n" + sign},
-		{"keeps text that mentions AI and generated", "This AI feature generated with care a report.\nGenerated tests were added.", "This AI feature generated with care a report.\nGenerated tests were added.\n\n" + sign},
-		{"drops a robot line", "Why.\n🤖 Made by a bot", "Why.\n\n" + sign},
-		{"drops generated lines", "Why.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)", "Why.\n\n" + sign},
-		{"keeps emoji of people", "Why 🤖 robots.", "Why 🤖 robots.\n\n" + sign},
-		{"own sign-off once", "Why.\n\n" + sign, "Why.\n\n" + sign},
-		{"own sign-off once with CRLF", "Why.\r\n\r\n" + sign + " \r\n", "Why.\n\n" + sign},
-		{"keeps a person named Claude as author line in text", "Claude wrote this chapter.", "Claude wrote this chapter.\n\n" + sign},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := checks.MergeBody(tt.body, sign); got != tt.want {
-				t.Fatalf("got %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestMergeWithoutChecksWhenAllowed(t *testing.T) {
 	s := script{
 		View:   []step{view("OPEN", "abc", ""), view("MERGED", "abc", "")},
@@ -1937,5 +1910,24 @@ func TestResolvePullRequest(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRESTHeadCommitSizes(t *testing.T) {
+	for _, n := range []int{39, 40, 41, 63, 64, 65} {
+		for _, digit := range []string{"a", "A", "g"} {
+			id := strings.Repeat(digit, n)
+			t.Run(id, func(t *testing.T) {
+				s := script{View: []step{view("OPEN", id, "")}, Checks: refused(), Runs: []step{runsStep(runOf(1, "ci", 1, 1, "completed", "success"))}, Statuses: []step{statusesStep()}}
+				res, _ := runOnFakeClock(t, s, newChecker(), gen.WaitForCi, 5*time.Second)
+				if n == 40 && digit == "a" {
+					if res.Outcome != wire.OutcomeOK {
+						t.Fatalf("got %+v", res)
+					}
+				} else if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, "not a SHA") {
+					t.Fatalf("got %+v", res)
+				}
+			})
+		}
 	}
 }

@@ -4,6 +4,8 @@ package workspace_test
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -569,6 +571,42 @@ func TestRenameRefusesForeignTipBeforeMovingLocalWork(t *testing.T) {
 					strings.TrimSpace(h.git(t, p.Worktree, "branch", "--show-current")) != "windkraft/24" {
 					t.Fatal("refusal moved a branch or lost local work")
 				}
+			}
+		})
+	}
+}
+
+func TestCleanupWithoutReliableMetadata(t *testing.T) {
+	t.Parallel()
+	for name, data := range map[string]string{"missing": "", "empty repository": "{}", "partial": `{"repository":"example__shop","branch":"fix/keep","task_number":"bad"}`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h := newHost(t)
+			ws := h.workspace(t)
+			id := uuid.New()
+			if _, err := ws.Prepare(t.Context(), named(id, 31, "fix/keep", false)); err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Join(ws.Root(), "tasks", id.String())
+			path := filepath.Join(dir, "meta.json")
+			if data == "" {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if key, ok := ws.TaskRepository(id); ok || key != "" {
+				t.Fatalf("got %q, %v", key, ok)
+			}
+			if err := ws.Cleanup(t.Context(), id, "fix/keep"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("task directory: %v", err)
+			}
+			if strings.TrimSpace(h.git(t, filepath.Join(ws.Root(), "mirrors", "example__shop"), "branch", "--list", "fix/keep")) == "" {
+				t.Fatal("cleanup removed mirror branch")
 			}
 		})
 	}

@@ -750,10 +750,25 @@ type Confirmed struct {
 // MaxConfirmReason is the longest reason of a confirmed frame, in characters.
 const MaxConfirmReason = 500
 
-var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+// LowerHex reports whether s is a nonempty string of lowercase hexadecimal digits.
+func LowerHex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// IsObjectID accepts full SHA-1 and SHA-256 IDs, including the deletion marker.
+func IsObjectID(id string) bool { return (len(id) == 40 || len(id) == 64) && LowerHex(id) }
 
 // ValidCommit accepts full object IDs except the deletion marker.
-func ValidCommit(id string) bool { return fullCommit.MatchString(id) && strings.Trim(id, "0") != "" }
+func ValidCommit(id string) bool { return IsObjectID(id) && strings.Trim(id, "0") != "" }
 
 // Validate checks a confirm frame.
 func (c *Confirm) Validate() error {
@@ -912,7 +927,6 @@ var (
 	repoPattern    = regexp.MustCompile(`^(git@github\.com:|https://github\.com/)([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(\.git)?$`)
 	branchPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 	modelPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,99}$`)
-	commitPattern  = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 // Repository is a parsed repository URL.
@@ -1037,7 +1051,7 @@ func (s *Start) Validate(policy Policy) error {
 }
 
 // IsCommit reports whether a ref is a full commit: 40 lowercase hexadecimal characters.
-func IsCommit(ref string) bool { return commitPattern.MatchString(ref) }
+func IsCommit(ref string) bool { return len(ref) == 40 && LowerHex(ref) }
 
 // ValidPinnedRef reports whether a pin is a full commit or a tag name. A
 // branch is not a pin, and the name cannot tell it from a tag: whoever fetches

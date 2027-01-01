@@ -685,3 +685,61 @@ func TestPreparedPublicationChecksEveryCommitBeforePush(t *testing.T) {
 		})
 	}
 }
+
+func TestRebaseSignatureHeaders(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, extra string
+		keep        bool
+	}{
+		{"sha256", "gpgsig-sha256 signature", true},
+		{"misleading", "gpgsignature unrelated", false},
+		{"message", "\ngpgsig signature", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRebaseRig(t)
+			r.moveBase("base.txt", "base\n")
+			head := r.rebaseElsewhere("--no-gpg-sign")
+			object := r.host.git(t, r.other, "cat-file", "commit", head)
+			object = strings.Replace(object, "\n\n", "\n"+tc.extra+"\n\n", 1)
+			file := filepath.Join(t.TempDir(), "object")
+			if err := os.WriteFile(file, []byte(object), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			tip := strings.TrimSpace(r.host.git(t, r.other, "hash-object", "-w", "-t", "commit", file))
+			r.host.git(t, r.other, "push", "--quiet", "--force", "origin", tip+":refs/heads/"+branchOf(7))
+			if _, err := r.ws.Prepare(t.Context(), input(r.taskID, 7)); err != nil {
+				t.Fatal(err)
+			}
+			got := r.rev(r.worktree, "HEAD")
+			if (got == tip) != tc.keep {
+				t.Fatalf("prepared %s, remote %s", got, tip)
+			}
+			if !tc.keep && !strings.Contains(r.host.git(t, r.worktree, "cat-file", "commit", got), "\ngpgsig ") {
+				t.Fatal("missing replacement signature")
+			}
+		})
+	}
+}
+
+func TestRebaseHeadSizes(t *testing.T) {
+	t.Parallel()
+	ws := newHost(t).workspace(t)
+	for _, n := range []int{39, 40, 41, 63, 64, 65} {
+		for _, digit := range []string{"a", "A", "g"} {
+			id := strings.Repeat(digit, n)
+			t.Run(id, func(t *testing.T) {
+				t.Parallel()
+				_, err := ws.RebaseBranch(t.Context(), workspace.RebaseInput{RepositoryURL: repoURL, TaskID: uuid.New(), Branch: "main", Base: "main", Head: id})
+				want := "head commit is not valid"
+				if digit == "a" && (n == 40 || n == 64) {
+					want = "is a base branch"
+				}
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("got %v, want %q", err, want)
+				}
+			})
+		}
+	}
+}
