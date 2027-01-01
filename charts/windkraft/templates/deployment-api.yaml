@@ -121,14 +121,8 @@ spec:
               value: {{ join "," $users | quote }}
             {{- end }}
             {{- end }}
-            {{- with .Values.api.githubChecksAppId }}
-            - name: WINDKRAFT_GITHUB_CHECKS_APP_ID
-              value: {{ . | quote }}
-            - name: WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ required "set api.githubChecksAppSecretName" $.Values.api.githubChecksAppSecretName }}
-                  key: {{ $.Values.api.githubChecksAppPrivateKeyKey }}
+            {{- with include "windkraft.checksAppEnv" . }}
+            {{- . | nindent 12 }}
             {{- with $.Values.api.githubChecksAppWebhookSecretKey }}
             - name: WINDKRAFT_GITHUB_CHECKS_APP_WEBHOOK_SECRET
               valueFrom:
@@ -149,21 +143,15 @@ spec:
             - name: WINDKRAFT_CLIENT_IP_HEADER
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.api.sessionLifetime }}
-            - name: WINDKRAFT_SESSION_LIFETIME
-              value: {{ . | quote }}
-            {{- end }}
-            {{- with .Values.api.sessionIdleTimeout }}
-            - name: WINDKRAFT_SESSION_IDLE_TIMEOUT
-              value: {{ . | quote }}
+            {{- with include "windkraft.sessionEnv" . }}
+            {{- . | trim | nindent 12 }}
             {{- end }}
             - name: WINDKRAFT_SHUTDOWN_DRAIN_DELAY
               value: {{ printf "%ds" (int .Values.api.shutdownDrainSeconds) | quote }}
             - name: WINDKRAFT_LOG_LEVEL
               value: {{ .Values.api.logLevel | quote }}
-            {{- with .Values.api.instanceLabel }}
-            - name: WINDKRAFT_INSTANCE_LABEL
-              value: {{ . | quote }}
+            {{- with include "windkraft.instanceLabelEnv" . }}
+            {{- . | nindent 12 }}
             {{- end }}
             {{- with .Values.api.instanceColor }}
             - name: WINDKRAFT_INSTANCE_COLOR

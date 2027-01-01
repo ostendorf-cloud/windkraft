@@ -2,6 +2,7 @@
 suite: migration hook
 templates:
   - templates/job-migrate.yaml
+  - templates/deployment-api.yaml
   - templates/serviceaccount-migrate.yaml
 values:
   - ../ci/minimal-values.yaml
@@ -70,3 +71,150 @@ tests:
     asserts:
       - equal: { path: spec.activeDeadlineSeconds, value: 240 }
         template: templates/job-migrate.yaml
+
+  - it: keeps the default log level and omits volumes and mounts
+    template: templates/job-migrate.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content: { name: WINDKRAFT_LOG_LEVEL, value: info }
+      - notExists: { path: 'spec.template.spec.containers[0].volumeMounts' }
+      - notExists: { path: spec.template.spec.volumes }
+
+  - it: appends the API environment and mounts the database CA read-only
+    template: templates/job-migrate.yaml
+    set:
+      api.extraEnv:
+        - name: WINDKRAFT_DATABASE_WAIT
+          value: "180s"
+        - name: FROM_SECRET
+          valueFrom: { secretKeyRef: { name: example, key: setting } }
+      api.extraVolumes:
+        - name: db-ca
+          secret: { secretName: database-ca }
+      api.extraVolumeMounts:
+        - name: db-ca
+          mountPath: /etc/db-ca
+          readOnly: true
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env[2]
+          value: { name: WINDKRAFT_DATABASE_WAIT, value: "180s" }
+      - equal:
+          path: spec.template.spec.containers[0].env[3]
+          value:
+            name: FROM_SECRET
+            valueFrom: { secretKeyRef: { name: example, key: setting } }
+      - equal:
+          path: spec.template.spec.volumes
+          value:
+            - name: db-ca
+              secret: { secretName: database-ca }
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - name: db-ca
+              mountPath: /etc/db-ca
+              readOnly: true
+
+  - it: keeps recordings mounts on the API and shares the Secret mount
+    set:
+      api.extraVolumes:
+        - name: db-ca
+          secret: { secretName: database-ca }
+      api.extraVolumeMounts:
+        - { name: data, mountPath: /archive, subPath: archive }
+        - { name: db-ca, mountPath: /etc/db-ca, readOnly: true }
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - { name: db-ca, mountPath: /etc/db-ca, readOnly: true }
+        template: templates/job-migrate.yaml
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts
+          value:
+            - { name: data, mountPath: /data }
+            - { name: data, mountPath: /archive, subPath: archive }
+            - { name: db-ca, mountPath: /etc/db-ca, readOnly: true }
+        template: templates/deployment-api.yaml
+
+  - it: omits volumeMounts when only the recordings volume has an extra mount
+    template: templates/job-migrate.yaml
+    set:
+      api.extraVolumeMounts:
+        - { name: data, mountPath: /archive, subPath: archive }
+    asserts:
+      - notExists: { path: 'spec.template.spec.containers[0].volumeMounts' }
+
+  - it: sets none of the variables it shares with the API by default
+    template: templates/job-migrate.yaml
+    asserts:
+      - lengthEqual: { path: 'spec.template.spec.containers[0].env', count: 2 }
+
+  - it: gives the migration the checks App when its webhook secret is an extra variable
+    set:
+      api.githubChecksAppId: "123"
+      api.githubChecksAppSecretName: wk-app
+      api.extraEnv:
+        - name: WINDKRAFT_GITHUB_CHECKS_APP_WEBHOOK_SECRET
+          valueFrom: { secretKeyRef: { name: wk-hook, key: secret } }
+    templates: &both
+      - templates/job-migrate.yaml
+      - templates/deployment-api.yaml
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_GITHUB_CHECKS_APP_ID, value: "123" }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content:
+            name: WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY
+            valueFrom: { secretKeyRef: { name: wk-app, key: private-key } }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content:
+            name: WINDKRAFT_GITHUB_CHECKS_APP_WEBHOOK_SECRET
+            valueFrom: { secretKeyRef: { name: wk-hook, key: secret } }
+
+  - it: gives the migration the instance label when the color is an extra variable
+    set:
+      api.instanceLabel: stage
+      api.extraEnv:
+        - { name: WINDKRAFT_INSTANCE_COLOR, value: orange }
+    templates: *both
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_INSTANCE_LABEL, value: stage }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_INSTANCE_COLOR, value: orange }
+
+  - it: gives the migration the session lifetime when the idle timeout is an extra variable
+    set:
+      api.sessionLifetime: 1000h
+      api.extraEnv:
+        - { name: WINDKRAFT_SESSION_IDLE_TIMEOUT, value: 800h }
+    templates: *both
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_SESSION_LIFETIME, value: 1000h }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_SESSION_IDLE_TIMEOUT, value: 800h }
+
+  # A lifetime below the default idle timeout is valid only together with its idle timeout.
+  - it: gives the migration the idle timeout together with a short session lifetime
+    set:
+      api.sessionLifetime: 48h
+      api.sessionIdleTimeout: 24h
+    templates: *both
+    asserts:
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_SESSION_LIFETIME, value: 48h }
+      - contains:
+          path: 'spec.template.spec.containers[0].env'
+          content: { name: WINDKRAFT_SESSION_IDLE_TIMEOUT, value: 24h }

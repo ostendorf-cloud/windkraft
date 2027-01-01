@@ -50,10 +50,33 @@ spec:
             {{- include "windkraft.databaseEnv" . | nindent 12 }}
             - name: WINDKRAFT_LOG_LEVEL
               value: {{ .Values.api.logLevel | quote }}
+            {{- /* `server migrate` checks all settings, and an entry of extraEnv can depend on one of these. */}}
+            {{- range $name := list "checksAppEnv" "sessionEnv" "instanceLabelEnv" }}
+            {{- with include (printf "windkraft.%s" $name) $ }}
+            {{- . | trim | nindent 12 }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.api.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- with .Values.api.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+          {{- $mounts := list }}
+          {{- range .Values.api.extraVolumeMounts }}
+          {{- if ne .name "data" }}
+          {{- $mounts = append $mounts . }}
+          {{- end }}
+          {{- end }}
+          {{- with $mounts }}
+          volumeMounts:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with .Values.api.extraVolumes }}
+      volumes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- with .Values.api.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

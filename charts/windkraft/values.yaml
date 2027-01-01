@@ -100,11 +100,11 @@ api:
   instanceLabel: ""
   # -- Color of the label: `gray`, `blue`, `green`, `yellow`, `orange`, `red` or `purple` (`WINDKRAFT_INSTANCE_COLOR`). Empty means `gray`. It needs `instanceLabel`.
   instanceColor: ""
-  # -- More environment variables of the server, in the form of a container `env` list. An entry may use `valueFrom`. It also takes the standard variables of OpenTelemetry: `OTEL_EXPORTER_OTLP_ENDPOINT`, for example `http://otel-collector:4318`, sends the metrics over OTLP.
+  # -- More environment variables for the API and the migration Job, in the form of a container `env` list. An entry may use `valueFrom`. It also takes the standard variables of OpenTelemetry: `OTEL_EXPORTER_OTLP_ENDPOINT`, for example `http://otel-collector:4318`, sends the metrics over OTLP.
   extraEnv: []
-  # -- More volumes of the API pod, for example a Secret that holds a file for a `_FILE` setting.
+  # -- More volumes for the API and the migration Job, for example a Secret that holds a file for a `_FILE` setting.
   extraVolumes: []
-  # -- More volume mounts of the API container.
+  # -- More volume mounts for the API and the migration Job. Only the API mounts the built-in recordings volume `data`.
   extraVolumeMounts: []
   # -- Seconds the migration Job may run. Keep it below the timeout of `helm install --wait`, which is 5 minutes by default.
   migrationDeadlineSeconds: 240

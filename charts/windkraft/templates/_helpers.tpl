@@ -208,6 +208,42 @@ landing page. A value that is empty gives no variable, so the page shows no link
       key: {{ .Values.api.databaseUrlSecretKey }}
 {{- end }}
 
+{{/* The ID and the private key of the checks App, shared by the server and the migration. Empty without an ID. */}}
+{{- define "windkraft.checksAppEnv" -}}
+{{- with .Values.api.githubChecksAppId -}}
+- name: WINDKRAFT_GITHUB_CHECKS_APP_ID
+  value: {{ . | quote }}
+- name: WINDKRAFT_GITHUB_CHECKS_APP_PRIVATE_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "set api.githubChecksAppSecretName" $.Values.api.githubChecksAppSecretName }}
+      key: {{ $.Values.api.githubChecksAppPrivateKeyKey }}
+{{- end }}
+{{- end }}
+
+{{/*
+The limits of a session, shared by the server and the migration. They go together: the server refuses an idle
+timeout above the lifetime, and the default of one can contradict the value of the other. Empty without both.
+*/}}
+{{- define "windkraft.sessionEnv" -}}
+{{- with .Values.api.sessionLifetime }}
+- name: WINDKRAFT_SESSION_LIFETIME
+  value: {{ . | quote }}
+{{- end }}
+{{- with .Values.api.sessionIdleTimeout }}
+- name: WINDKRAFT_SESSION_IDLE_TIMEOUT
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+
+{{/* The label of the instance, shared by the server and the migration. Empty without one. */}}
+{{- define "windkraft.instanceLabelEnv" -}}
+{{- with .Values.api.instanceLabel -}}
+- name: WINDKRAFT_INSTANCE_LABEL
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+
 {{/*
 The security context of a pod. With `hardeningEnabled` the fixed hardened context, else the value `podSecurityContext`.
 The result is empty when that value is empty. Argument: the block of values of the component.

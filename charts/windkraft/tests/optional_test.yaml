@@ -116,6 +116,8 @@ tests:
 
   - it: creates the claim with size, class and access mode
     asserts:
+      - equal: { path: 'metadata.annotations["helm.sh/resource-policy"]', value: keep }
+        template: templates/pvc-api.yaml
       - equal: { path: spec.resources.requests.storage, value: 10Gi }
         template: templates/pvc-api.yaml
       - equal: { path: spec.storageClassName, value: fast }
