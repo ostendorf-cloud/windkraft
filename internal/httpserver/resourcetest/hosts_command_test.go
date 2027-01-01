@@ -5,6 +5,7 @@ package resourcetest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
+	"github.com/ostendorf-cloud/windkraft/internal/runnerlogin"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -309,7 +313,18 @@ func TestEnrollmentEndsAndTwoRequestsGetOneHost(t *testing.T) {
 func TestACommandHostIsSetUpUpdatedAndRemoved(t *testing.T) {
 	t.Parallel()
 	e := newCommandEnv(t)
-	id := e.connect("pc", setuptest.New())
+	machine := setuptest.New()
+	checks := make(chan runner.PluginCheck, 2)
+	machine.PluginCheck = func(data []byte) hoststest.Answer {
+		var c runner.PluginCheck
+		if err := json.Unmarshal(data, &c); err != nil {
+			return hoststest.Answer{Code: 1}
+		}
+		checks <- c
+		return hoststest.Answer{Out: "{}"}
+	}
+	e.api.Hosts().SetLoginStore(commandStore{})
+	id := e.connect("pc", machine)
 
 	run := func(body map[string]any) {
 		t.Helper()
@@ -325,11 +340,31 @@ func TestACommandHostIsSetUpUpdatedAndRemoved(t *testing.T) {
 	if h.RunnerId == nil {
 		t.Fatal("the set-up registered no runner")
 	}
-	run(map[string]any{"kind": "update"})
+	for _, name := range []string{"claude-a", "claude-b"} {
+		decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody(name, "anthropic", "subscription", 20)), http.StatusCreated)
+		decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, "/provider-accounts/"+name+"/runners/"+h.RunnerId.String(), nil), http.StatusOK)
+	}
+	for _, kind := range []string{"check", "update"} {
+		run(map[string]any{"kind": kind})
+		select {
+		case c := <-checks:
+			if c.Prepare != (kind == "update") || len(c.Required) != 1 || c.Required[0] != "one@skills" || len(c.Accounts) != 1 || c.Accounts[0].Login != "claude-b" {
+				t.Fatalf("%s inventory: %+v", kind, c)
+			}
+		default:
+			t.Fatalf("missing inventory on %s", kind)
+		}
+	}
 	run(map[string]any{"kind": "remove"})
 	for _, c := range handlerCanaries {
 		if strings.Contains(e.logs.String(), c) {
 			t.Errorf("a secret of the form is in the log: %s", c)
 		}
 	}
+}
+
+type commandStore struct{}
+
+func (commandStore) Load(context.Context) (runnerlogin.Login, error) {
+	return runnerlogin.Login{Version: 1, Plugins: []gen.HostSetupPlugin{{Marketplace: "acme/skills", Plugin: "one@skills"}}}, nil
 }

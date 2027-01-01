@@ -58,13 +58,23 @@ type HostHello struct {
 // HostOperation asks the service to run one operation. It is one of the fixed kinds: there is no
 // frame for a command.
 type HostOperation struct {
-	Type string    `json:"type"`
-	ID   uuid.UUID `json:"id"`
-	Kind string    `json:"kind"`
+	Plugins *PluginPlan `json:"plugins,omitempty"`
+	Type    string      `json:"type"`
+	ID      uuid.UUID   `json:"id"`
+	Kind    string      `json:"kind"`
 	// Setup is the form of a setup. It holds logins: never log this frame.
 	Setup *gen.HostSetup `json:"setup,omitempty"`
 	// Login is the stored login for a setup, an update and a send of the login.
 	Login *HostLogin `json:"login,omitempty"`
+}
+
+// PluginPlan is the credential-free snapshot for a managed runner.
+// Only Update needs sources and the IDs previously installed by the store.
+type PluginPlan struct {
+	Entries   []gen.HostSetupPlugin `json:"entries,omitempty"`
+	Installed []string              `json:"installed,omitempty"`
+	Required  []string              `json:"required,omitempty"`
+	Accounts  []wire.AccountRef     `json:"accounts,omitempty"`
 }
 
 // HostLogin is the stored login and what the host has of it.

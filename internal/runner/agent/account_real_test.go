@@ -14,8 +14,10 @@ import (
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/accounts"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // hostEnv is the environment of a host with an empty home and nothing else.
@@ -168,8 +170,34 @@ func TestRealCodexAccountSharesThePluginsOfTheHost(t *testing.T) {
 	path := realProgram(t, "codex")
 	home := t.TempDir()
 	env := hostEnv(home)
+	early, _, err := accounts.Prepare(home, gen.Codex, "work-2", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(early, "plugins"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	run(t, env, path, "plugin", "marketplace", "add", localPlugin(t))
 	run(t, env, path, "plugin", "add", "shared@local")
+	t.Setenv("HOME", home)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	check := runner.PluginCheck{Programs: []gen.AgentType{gen.Codex}, Required: []string{"shared@local"}, Accounts: []wire.AccountRef{{AgentType: gen.Codex, Login: "work-2"}, {AgentType: gen.Codex, Login: "new"}}}
+	before := check.Run(t.Context(), home)
+	if len(before.Warnings) != 1 || len(before.Problems) != 1 || !strings.Contains(before.Problems[0], "work-2 requires shared@local") {
+		t.Fatalf("before update: %+v", before)
+	}
+	if _, err := os.Lstat(filepath.Join(home, accounts.Dir, "codex", "new")); !os.IsNotExist(err) {
+		t.Fatal("check created an account")
+	}
+	if info, err := os.Lstat(filepath.Join(early, "plugins")); err != nil || !info.IsDir() {
+		t.Fatal("check changed the private directory")
+	}
+	check.Prepare = true
+	after := check.Run(t.Context(), home)
+	if len(after.Problems)+len(after.Warnings) != 0 {
+		t.Fatalf("after update: %+v", after)
+	}
 	dir, warnings, err := accounts.Prepare(home, gen.Codex, "work-2", t.TempDir())
 	if err != nil || len(warnings) > 0 {
 		t.Fatal(err, warnings)
@@ -177,5 +205,105 @@ func TestRealCodexAccountSharesThePluginsOfTheHost(t *testing.T) {
 	out := run(t, agent.Codex{Dir: dir}.LoginEnv(env), path, "plugin", "list", "--json", "--disable", "remote_plugin")
 	if !strings.Contains(out, "shared@local") || !strings.Contains(out, "1.0.0") {
 		t.Fatalf("inventory %s", out)
+	}
+}
+
+func TestClaudeCheckUsesAccountInstallRecord(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home)
+	program := fakeProgram(t, `[{"id":"shared@local","enabled":true}]`, 0)
+	if err := os.Symlink(program, filepath.Join(home, "claude")); err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(home, accounts.Dir, "claude", "work", "plugins")
+	var valid []byte
+	for _, dir := range []string{filepath.Join(home, ".claude", "plugins"), private} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		record := `{"plugins":{"shared@local":[{"installPath":"` + filepath.Join(dir, "payload") + `"}]}}`
+		if err := os.WriteFile(filepath.Join(dir, "installed_plugins.json"), []byte(record), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if dir == private {
+			valid = []byte(record)
+		} else {
+			if err := os.Mkdir(filepath.Join(dir, "payload"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := runner.PluginCheck{Programs: []gen.AgentType{gen.Claude}, Accounts: []wire.AccountRef{{AgentType: gen.Claude, Login: "work"}}, Required: []string{"shared@local"}}
+	recordPath := filepath.Join(private, "installed_plugins.json")
+	for _, tc := range []struct {
+		name   string
+		record []byte
+		ready  bool
+	}{
+		{"missing payload", valid, false},
+		{"malformed record", []byte("{"), false},
+		{"missing record", nil, false},
+		{"restored", valid, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.record == nil {
+				if err := os.Remove(recordPath); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(recordPath, tc.record, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.ready {
+				if err := os.Mkdir(filepath.Join(private, "payload"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, check.Prepare = range []bool{false, true} {
+				report := check.Run(t.Context(), home)
+				if tc.ready && len(report.Problems) != 0 || !tc.ready && (len(report.Problems) != 1 || !strings.Contains(report.Problems[0], "claude account work requires shared@local")) {
+					t.Errorf("prepare %v: %+v", check.Prepare, report)
+				}
+			}
+		})
+	}
+}
+
+func TestCodexUpdateKeepsAccountLinks(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", home)
+	if err := os.Symlink(fakeProgram(t, `{"installed":[]}`, 0), filepath.Join(home, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	dir, _, err := accounts.Prepare(home, gen.Codex, "work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"config.toml", ".tmp/marketplaces", "skills"}
+	for _, name := range append(names, "plugins") {
+		if err := os.MkdirAll(filepath.Join(home, ".codex", name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		local := filepath.Join(dir, name)
+		if name == "plugins" {
+			if err := os.Mkdir(local, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.Symlink("personal", local); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := runner.PluginCheck{Programs: []gen.AgentType{gen.Codex}, Accounts: []wire.AccountRef{{AgentType: gen.Codex, Login: "work"}}, Prepare: true}
+	if report := check.Run(t.Context(), home); len(report.Problems)+len(report.Warnings) != 0 {
+		t.Fatal(report)
+	}
+	for _, name := range names {
+		if got, err := os.Readlink(filepath.Join(dir, name)); err != nil || got != "personal" {
+			t.Errorf("%s link = %q, %v", name, got, err)
+		}
+	}
+	if got, err := os.Readlink(filepath.Join(dir, "plugins")); err != nil || got != filepath.Join(home, ".codex", "plugins") {
+		t.Errorf("plugins link = %q, %v", got, err)
 	}
 }

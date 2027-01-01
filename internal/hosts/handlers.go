@@ -442,18 +442,31 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		}
 	case gen.HostOperationKindCheck, gen.HostOperationKindUpdate, gen.HostOperationKindRemove:
 	}
-	if kind == gen.HostOperationKindSetup || kind == gen.HostOperationKindLogins || (kind == gen.HostOperationKindUpdate && row.LoginState == string(gen.HostLoginStateOutdated)) {
+	frame := hostwire.HostOperation{Kind: string(kind), Setup: body}
+	managed := kind == gen.HostOperationKindUpdate || (kind == gen.HostOperationKindCheck && row.RunnerID != nil)
+	if kind == gen.HostOperationKindSetup || kind == gen.HostOperationKindLogins || managed {
 		of, err := h.loginOf(ctx, row)
 		if err != nil {
 			return none, err
 		}
-		login = &of
+		if managed {
+			frame.Plugins, err = pluginPlan(ctx, q, row, of, kind)
+			if err != nil {
+				return none, err
+			}
+		}
+		if !managed || (kind == gen.HostOperationKindUpdate && row.LoginState == string(gen.HostLoginStateOutdated)) {
+			if managed {
+				of.Login.Plugins = nil
+				of.Installed = nil
+			}
+			login = &of
+		}
 	}
 	timeout := setupTimeout
 	if kind == gen.HostOperationKindCheck || kind == gen.HostOperationKindLogins {
 		timeout = operationTimeout
 	}
-	frame := hostwire.HostOperation{Kind: string(kind), Setup: body}
 	if login != nil {
 		frame.Login = &hostwire.HostLogin{Login: login.Login, Version: login.Version, Installed: login.Installed}
 	}

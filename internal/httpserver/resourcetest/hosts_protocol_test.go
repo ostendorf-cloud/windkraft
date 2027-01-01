@@ -16,6 +16,7 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
@@ -127,7 +128,7 @@ func TestAHostCallsOnlyWhatItsOperationNeeds(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	started := e.check(created.Id)
 	op := next[*hostwire.HostOperation](p)
-	if op.Kind != string(gen.HostOperationKindCheck) {
+	if op.Kind != string(gen.HostOperationKindCheck) || op.Login != nil || op.Plugins != nil {
 		t.Fatalf("operation = %+v", op)
 	}
 
@@ -300,5 +301,76 @@ func TestAConnectionLostDuringAnUpdateEndsTheOperation(t *testing.T) {
 		!strings.Contains(done.Steps[1].Message, connectionLost) {
 		logSteps(t, done)
 		t.Errorf("check = %s", done.State)
+	}
+}
+
+func TestManagedPluginFrames(t *testing.T) {
+	t.Parallel()
+	e := newCommandEnv(t)
+	ctx := t.Context()
+	entries := []gen.HostSetupPlugin{{Marketplace: "acme/skills", Plugin: "one@skills"}}
+	decode[gen.RunnerLogin](t, e.do(http.MethodPatch, "/runner-login", gen.RunnerLoginUpdate{GitName: new("Example"), GitEmail: new("example@example.org"), GhToken: new("synthetic-login"), Plugins: &entries}), http.StatusOK)
+	stored, err := e.api.RunnerLogin().Load(ctx)
+	if err != nil || stored.Version == 0 {
+		t.Fatal("missing stored login", err)
+	}
+	host, token := e.commandHost()
+	reg := e.api.Hosts().Registrar()
+	registration, err := reg.Register(ctx, host.Id, ops.RegisterParams{Name: "test", Capacity: []ops.Capacity{{AgentType: gen.Claude, Slots: 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"claude-a", "claude-b"} {
+		decode[gen.ProviderAccount](t, e.do(http.MethodPost, "/provider-accounts", providerBody(name, "anthropic", "subscription", 20)), http.StatusCreated)
+		decode[gen.ProviderAccountRunner](t, e.do(http.MethodPut, "/provider-accounts/"+name+"/runners/"+registration.RunnerID.String(), nil), http.StatusOK)
+	}
+	if err := reg.SetLoginPlugins(ctx, host.Id, []string{"old@skills"}); err != nil {
+		t.Fatal(err)
+	}
+	p := e.hello(host.Id, token, "1.2.3")
+	finish := func(id, operationID uuid.UUID) {
+		t.Helper()
+		p.send(hostwire.HostSteps{Type: hostwire.TypeHostSteps, ID: id, Steps: []gen.HostStep{{Key: "os", State: gen.HostStepStateSucceeded}}})
+		p.send(hostwire.HostFinished{Type: hostwire.TypeHostFinished, ID: id, OK: true})
+		if e.waitOperation(host.Id, operationID).State != gen.HostOperationStateSucceeded {
+			t.Fatal("operation failed")
+		}
+	}
+	startedSetup := decode[gen.HostOperation](t, e.do(http.MethodPost, "/hosts/"+host.Id.String()+"/operations", map[string]any{"kind": "setup", "setup": setupBody()}), http.StatusAccepted)
+	setupFrame := next[*hostwire.HostOperation](p)
+	finish(setupFrame.ID, startedSetup.Id)
+	for _, state := range []gen.HostLoginState{gen.HostLoginStateNone, gen.HostLoginStateOutdated, gen.HostLoginStateCurrent} {
+		switch state {
+		case gen.HostLoginStateNone:
+		case gen.HostLoginStateOutdated:
+			err = reg.LoginStarting(ctx, host.Id)
+		case gen.HostLoginStateCurrent:
+			err = reg.LoginSent(ctx, host.Id, stored.Version)
+		}
+		if err != nil || e.host(host.Id).LoginState != state {
+			t.Fatal(state, err)
+		}
+		for _, kind := range []string{"check", "update"} {
+			started := decode[gen.HostOperation](t, e.do(http.MethodPost, "/hosts/"+host.Id.String()+"/operations", map[string]any{"kind": kind}), http.StatusAccepted)
+			op := next[*hostwire.HostOperation](p)
+			plan := op.Plugins
+			if op.Setup != nil || op.Kind != kind || plan == nil || len(plan.Accounts) != 1 || plan.Accounts[0].Login != "claude-b" {
+				t.Fatal(state, kind, "unexpected assignment or setup")
+			}
+			if (op.Login != nil) != (kind == "update" && state == gen.HostLoginStateOutdated) {
+				t.Fatal(state, kind, "unexpected login delivery")
+			}
+			if op.Login != nil && (op.Login.Login.GhToken.Value != "synthetic-login" || op.Login.Login.GitName.Value != "Example" || len(op.Login.Login.Plugins)+len(op.Login.Installed) != 0) {
+				t.Fatal("wrong login fields")
+			}
+			if kind == "check" {
+				if len(plan.Entries)+len(plan.Installed) != 0 || len(plan.Required) != 1 || plan.Required[0] != "one@skills" {
+					t.Fatal("check needs only IDs")
+				}
+			} else if len(plan.Entries) != 1 || plan.Entries[0].Marketplace != "acme/skills" || len(plan.Installed) != 1 || plan.Installed[0] != "old@skills" {
+				t.Fatal("missing update inventory")
+			}
+			finish(op.ID, started.Id)
+		}
 	}
 }

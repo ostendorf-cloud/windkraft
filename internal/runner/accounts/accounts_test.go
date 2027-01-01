@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -111,6 +113,15 @@ func TestPrepareRefusesANameOrAPathThatLeavesTheRoot(t *testing.T) {
 	if _, _, err := accounts.Prepare(home, gen.Codex, "work-2", ""); err == nil {
 		t.Error("a link that leaves the root was accepted")
 	}
+	if _, err := accounts.PluginView(home, gen.Codex, "work-2", t.TempDir()); err == nil || !strings.Contains(err.Error(), "not a directory") {
+		t.Errorf("view accepted link: %v", err)
+	}
+	if files, err := os.ReadDir(outside); err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+	if _, err := accounts.PluginView(home, gen.Codex, "absent", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestAValidNameIsItsFolder(t *testing.T) {
@@ -120,5 +131,82 @@ func TestAValidNameIsItsFolder(t *testing.T) {
 		if want := filepath.Join("/home/x", accounts.Dir, "codex", name); err != nil || got != want {
 			t.Errorf("%q: %q %v, want %q", name, got, err, want)
 		}
+	}
+}
+
+func TestCodexPluginsAfterLateInstall(t *testing.T) {
+	t.Parallel()
+	for _, entry := range []string{"", "unknown", "cache/openai-curated-remote/pages/1/personal", "link"} {
+		t.Run(entry, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			dir, _, err := accounts.Prepare(home, gen.Codex, "work", "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "plugins")
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, "auth.json"), "keep")
+			write(t, filepath.Join(home, ".codex", "plugins", "shared"), "installed")
+			switch entry {
+			case "":
+			case "link":
+				if err := os.Symlink(home, filepath.Join(path, entry)); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				write(t, filepath.Join(path, entry), "keep")
+			}
+			for range 2 {
+				_, warnings, err := accounts.Prepare(home, gen.Codex, "work", "")
+				if err != nil || read(t, filepath.Join(dir, "auth.json")) != "keep" {
+					t.Fatal(err)
+				}
+				if entry == "" {
+					if len(warnings) != 0 || read(t, filepath.Join(path, "shared")) != "installed" {
+						t.Fatal(warnings)
+					}
+				} else {
+					if len(warnings) != 1 || !strings.Contains(warnings[0], path) {
+						t.Fatal(warnings)
+					}
+					if _, err := os.Lstat(filepath.Join(path, entry)); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestConcurrentCodexPreparation(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	dir, _, err := accounts.Prepare(home, gen.Codex, "work", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "plugins"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "auth.json"), "keep")
+	write(t, filepath.Join(home, ".codex", "plugins", "shared"), "installed")
+	var group sync.WaitGroup
+	start := make(chan struct{})
+	for range 8 {
+		group.Go(func() {
+			<-start
+			_, warnings, err := accounts.Prepare(home, gen.Codex, "work", "")
+			if err != nil || len(warnings) != 0 {
+				t.Error(warnings, err)
+			}
+		})
+	}
+	close(start)
+	group.Wait()
+	if read(t, filepath.Join(dir, "auth.json")) != "keep" || read(t, filepath.Join(dir, "plugins", "shared")) != "installed" {
+		t.Fatal("unexpected account contents")
 	}
 }

@@ -25,6 +25,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -55,6 +56,9 @@ func main() {
 		list := os.Getenv("FAKE_PLUGIN_LIST")
 		if list == "" {
 			list = "[]"
+			if slices.Contains(os.Args, "remote_plugin") {
+				list = `{"installed":[]}`
+			}
 		}
 		fmt.Println(list)
 		return

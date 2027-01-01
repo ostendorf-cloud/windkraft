@@ -485,25 +485,23 @@ func (a *app) checkPlugins(ctx context.Context, ad host.Agent) []string {
 	if dir == "" {
 		dir = os.TempDir()
 	}
-	loaded, err := plugins.Inventory(ctx, checks.OSExec(dir), ad.Type, ad.PluginProgram, a.repositoryDir)
-	if err != nil {
-		if a.repositoryDir != "" {
-			return []string{ad.Type + ": the plugins cannot be listed: " + err.Error()}
+	var enabled []string
+	if a.repositoryDir != "" {
+		var err error
+		enabled, err = plugins.Enabled(a.repositoryDir)
+		if err != nil {
+			return []string{err.Error()}
 		}
-		return nil
+	}
+	loaded, missing, err := plugins.Verify(ctx, checks.OSExec(dir), ad.Type, ad.PluginProgram, a.repositoryDir, enabled)
+	if err != nil {
+		return []string{ad.Type + ": the plugins cannot be listed"}
 	}
 	for _, p := range loaded {
 		_, _ = fmt.Fprintf(a.stdout, "found plugin %s %s\n", p.ID, p.Version)
 	}
-	if a.repositoryDir == "" {
-		return nil
-	}
-	enabled, err := plugins.Enabled(a.repositoryDir)
-	if err != nil {
-		return []string{err.Error()}
-	}
 	var problems []string
-	for _, id := range plugins.Missing(enabled, loaded) {
+	for _, id := range missing {
 		problem := "enabled plugin " + id + " is not loaded"
 		if ad.Type == "claude" {
 			problem += ": install it with claude plugin install " + id

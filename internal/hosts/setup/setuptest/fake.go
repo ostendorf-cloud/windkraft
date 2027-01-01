@@ -23,10 +23,11 @@ import (
 // Host is a Debian host in memory. It understands the commands of the setup
 // and keeps their effects, so a second run finds the state of the first one.
 type Host struct {
-	mu    sync.Mutex
-	Files map[string]File
-	dirs  map[string]string
-	links map[string]string
+	PluginCheck func([]byte) hoststest.Answer
+	mu          sync.Mutex
+	Files       map[string]File
+	dirs        map[string]string
+	links       map[string]string
 	// targets are the programs that exist and can be run.
 	targets map[string]bool
 	pkgs    map[string]string
@@ -385,6 +386,9 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 		return ok
 	case cmd == "agy plugin install '/tmp/windkraft-plugin.fixture'", cmd == "agy plugin uninstall 'one'":
 		mutate()
+		if f.FailPlugin != "" && strings.Contains(cmd, " install ") {
+			return hoststest.Answer{Code: 1, Out: f.FailPlugin}
+		}
 		f.AgyRevision = f.checkout
 		f.AgyPlugin = strings.Contains(cmd, " install ")
 		return ok
@@ -799,6 +803,11 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			f.remove(p)
 		}
 		return ok
+	case strings.Contains(cmd, " host-service plugin-check"):
+		if f.PluginCheck != nil {
+			return f.PluginCheck(stdin)
+		}
+		return hoststest.Answer{Out: "{}"}
 	case strings.Contains(cmd, "windkraft-runner check --run"):
 		return hoststest.Answer{Code: f.SmokeExit, Out: f.SmokeOutput, Err: f.SmokeError}
 	case strings.Contains(cmd, "windkraft-runner check --config "):

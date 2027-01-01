@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
 
@@ -54,6 +55,7 @@ func New(opt Options) (*Setup, error) {
 
 // state is what the steps of one operation share. It lives in memory and ends with the operation.
 type state struct {
+	plan   *hostwire.PluginPlan
 	s      *Setup
 	body   gen.HostSetup
 	hostID uuid.UUID

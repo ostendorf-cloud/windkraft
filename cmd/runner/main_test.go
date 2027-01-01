@@ -373,3 +373,13 @@ func writeConfig(t *testing.T, content string) string {
 	}
 	return p
 }
+
+func TestCheckRejectsUnreadableInventoryWithoutRepository(t *testing.T) {
+	dir := testutil.FakeGH(t, testutil.WithGHDefaults(testutil.GHScript{}), true)
+	testutil.InstallTool(t, testutil.BuildTool(t, "fakeagent"), filepath.Join(dir, "bin"), "claude")
+	t.Setenv("FAKE_PLUGIN_LIST", "invalid")
+	code, out, _ := run(t, nil, "check")
+	if code != 1 || !strings.Contains(out, "claude: the plugins cannot be listed") {
+		t.Fatalf("%d: %s", code, out)
+	}
+}

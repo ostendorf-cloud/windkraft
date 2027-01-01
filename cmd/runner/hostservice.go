@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,8 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner"
 
 	"github.com/spf13/cobra"
 
@@ -52,7 +55,20 @@ func (a *app) hostServiceCommand() *cobra.Command {
 		},
 	}
 	enroll.Flags().StringVar(&server, "server", "", "base URL of the server")
-	root.AddCommand(enroll, &cobra.Command{
+	root.AddCommand(&cobra.Command{
+		Use: "plugin-check", Hidden: true, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			var c runner.PluginCheck
+			if err := json.NewDecoder(cmd.InOrStdin()).Decode(&c); err != nil {
+				return errors.New("invalid plugin check")
+			}
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return fmt.Errorf("runner home: %w", err)
+			}
+			return json.NewEncoder(a.stdout).Encode(c.Run(cmd.Context(), home))
+		},
+	}, enroll, &cobra.Command{
 		Use:   "run",
 		Short: "Connect to the server and run its operations",
 		Args:  cobra.NoArgs,

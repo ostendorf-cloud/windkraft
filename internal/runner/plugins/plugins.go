@@ -5,6 +5,7 @@
 package plugins
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -172,8 +173,9 @@ func Inventory(ctx context.Context, run checks.Exec, program, binary, dir string
 // ClaudeTree maps the plugin directories visible to Claude to their filtered
 // copy. The zero value reads installations on the host.
 type ClaudeTree struct {
-	Roots []string
-	Copy  string
+	RecordDir string
+	Roots     []string
+	Copy      string
 }
 
 // InventoryIn checks installations against the files of this session.
@@ -302,7 +304,7 @@ func (tree ClaudeTree) claudePlugins(data, dir string) ([]Plugin, error) {
 		path := e.InstallPath
 		if path == "" {
 			if installed == nil {
-				installed = installPaths(session, tree.Copy)
+				installed = installPaths(session, cmp.Or(tree.Copy, tree.RecordDir))
 			}
 			path = installed[e.ID]
 		}
@@ -312,7 +314,7 @@ func (tree ClaudeTree) claudePlugins(data, dir string) ([]Plugin, error) {
 				continue
 			}
 		}
-		if path != "" && !validClaudePayload(path) {
+		if (path != "" || tree.RecordDir != "") && !validClaudePayload(path) {
 			continue
 		}
 		loaded = append(loaded, Plugin{ID: e.ID, Disabled: !e.Enabled, Version: e.Version, Skills: skills(path)})
@@ -472,4 +474,13 @@ func firstLine(s string) string {
 func (p Plugin) Matches(id string) bool {
 	name, _, _ := strings.Cut(id, "@")
 	return p.ID == id || p.ID == name
+}
+
+// Verify compares only active installations, using each program's native IDs.
+func Verify(ctx context.Context, run checks.Exec, program, binary, dir string, required []string) (loaded []Plugin, missing []string, err error) {
+	loaded, err = Inventory(ctx, run, program, binary, dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return loaded, Missing(required, loaded), nil
 }

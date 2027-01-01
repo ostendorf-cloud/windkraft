@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
@@ -68,26 +69,54 @@ var mu sync.Mutex
 // the onboarding as done and the work directory as trusted, so no dialog stops
 // a run. A warning names something of the host that was left as it is.
 func Prepare(home string, agentType gen.AgentType, login, workDir string) (dir string, warnings []string, err error) {
+	return prepare(home, agentType, login, workDir, false)
+}
+
+// PrepareCodexPlugins repairs only the shared plugin directory during Update.
+// PluginView reads the account's existing settings and marketplace links.
+func PrepareCodexPlugins(home, login string) error {
+	_, _, err := prepare(home, gen.Codex, login, "", true)
+	return err
+}
+
+func prepare(home string, agentType gen.AgentType, login, workDir string, pluginsOnly bool) (dir string, warnings []string, err error) {
 	dir, err = Path(home, agentType, login)
 	if err != nil {
 		return "", nil, err
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	root := filepath.Join(home, Dir)
-	for _, d := range []string{root, filepath.Dir(dir), dir} {
+	paths := privatePaths(home, dir, agentType)
+	if pluginsOnly {
+		paths = accountPaths(home, dir)
+	}
+	for _, d := range paths {
 		if err := privateDir(d); err != nil {
 			return "", nil, err
 		}
 	}
 	l := layouts[agentType]
 	if agentType == gen.Codex {
-		if err := privateDir(filepath.Join(dir, ".tmp")); err != nil {
-			return "", nil, err
+		unlock, err := lockAccount(dir)
+		if err != nil {
+			return "", nil, fmt.Errorf("lock Codex account: %w", err)
 		}
+		defer unlock()
 	}
 	for _, name := range l.shared {
-		warning, err := link(filepath.Join(home, l.home, name), filepath.Join(dir, name))
+		if pluginsOnly && name != "plugins" {
+			continue
+		}
+		target, local := filepath.Join(home, l.home, name), filepath.Join(dir, name)
+		if agentType == gen.Codex && name == "plugins" {
+			if handled, err := shareEmpty(target, local); err != nil || handled {
+				if err != nil {
+					return "", nil, err
+				}
+				continue
+			}
+		}
+		warning, err := link(target, local)
 		if err != nil {
 			return "", nil, err
 		}
@@ -105,6 +134,18 @@ func Prepare(home string, agentType gen.AgentType, login, workDir string) (dir s
 		}
 	}
 	return dir, warnings, nil
+}
+
+func accountPaths(home, dir string) []string {
+	return []string{filepath.Join(home, Dir), filepath.Dir(dir), dir}
+}
+
+func privatePaths(home, dir string, program gen.AgentType) []string {
+	paths := accountPaths(home, dir)
+	if program == gen.Codex {
+		paths = append(paths, filepath.Join(dir, ".tmp"))
+	}
+	return paths
 }
 
 // privateDir makes a directory of mode 0700. A link or a file in its place is
@@ -204,4 +245,126 @@ func trust(path, workDir string) (warning string, err error) {
 		return "", fmt.Errorf("write %s: %w", path, err)
 	}
 	return "", nil
+}
+
+// A marketplace name or a remote receipt alone cannot establish that Codex
+// installed the contents automatically. Rmdir also refuses a concurrent addition.
+func shareEmpty(target, local string) (bool, error) {
+	info, err := os.Lstat(local)
+	if err != nil || !info.IsDir() {
+		return false, nil
+	}
+	shared, err := os.Stat(target)
+	if err != nil || !shared.IsDir() {
+		return false, nil
+	}
+	entries, err := os.ReadDir(local)
+	if err != nil || len(entries) != 0 {
+		return false, nil
+	}
+	return replaceEmpty(target, local, os.Symlink)
+}
+
+func replaceEmpty(target, local string, symlink func(string, string) error) (bool, error) {
+	stage, err := os.MkdirTemp(filepath.Dir(local), ".plugins-")
+	if err != nil {
+		return false, fmt.Errorf("stage %s: %w", local, err)
+	}
+	defer func() { _ = os.Remove(stage) }()
+	saved := filepath.Join(stage, "original")
+	if err := os.Rename(local, saved); err != nil {
+		return false, fmt.Errorf("save %s: %w", local, err)
+	}
+	restore := func(cause error) (bool, error) {
+		if err := os.Rename(saved, local); err != nil {
+			return false, fmt.Errorf("restore %s from %s: %w", local, saved, errors.Join(cause, err))
+		}
+		return false, cause
+	}
+	if err := symlink(target, local); err != nil {
+		return restore(fmt.Errorf("link %s: %w", local, err))
+	}
+	if err := syscall.Rmdir(saved); err != nil {
+		link, inspectErr := os.Lstat(local)
+		if inspectErr != nil || link.Mode()&os.ModeSymlink == 0 {
+			return false, fmt.Errorf("link changed, original at %s: %w", saved, err)
+		}
+		if removeErr := removeSharedLink(local, stage, target, link); removeErr != nil {
+			return false, fmt.Errorf("restore from %s: %w", saved, removeErr)
+		}
+		return restore(nil)
+	}
+	return true, nil
+}
+
+// Move the entry into private staging before unlinking it. A writer can
+// replace the inspected link while the account directory is still live.
+func removeSharedLink(local, stage, target string, link fs.FileInfo) error {
+	candidate := filepath.Join(stage, "candidate")
+	if err := os.Rename(local, candidate); err != nil {
+		return fmt.Errorf("stage link: %w", err)
+	}
+	info, err := os.Lstat(candidate)
+	if err == nil && os.SameFile(info, link) {
+		if dest, err := os.Readlink(candidate); err == nil && dest == target {
+			return os.Remove(candidate)
+		}
+	}
+	// Link refuses to overwrite a newer entry at the account path.
+	if err := os.Link(candidate, local); err != nil {
+		return fmt.Errorf("replacement saved at %s: %w", candidate, err)
+	}
+	if err := os.Remove(candidate); err != nil {
+		return fmt.Errorf("remove extra link at %s: %w", candidate, err)
+	}
+	return fmt.Errorf("link changed at %s", local)
+}
+
+// PluginView projects the links Prepare would create into a disposable home.
+// Existing account files take precedence, even before the first run.
+func PluginView(home string, program gen.AgentType, login, view string) ([]string, error) {
+	dir, err := Path(home, program, login)
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range privatePaths(home, dir, program) {
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("inspect %s: %w", path, err)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("%s is not a directory", path)
+		}
+	}
+	l := layouts[program]
+	var warnings []string
+	for _, name := range l.shared {
+		local := filepath.Join(dir, name)
+		source := local
+		info, err := os.Lstat(local)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			source = filepath.Join(home, l.home, name)
+			if _, err := os.Stat(source); errors.Is(err, fs.ErrNotExist) {
+				continue
+			} else if err != nil {
+				return warnings, fmt.Errorf("inspect %s: %w", source, err)
+			}
+		case err != nil:
+			return warnings, fmt.Errorf("inspect %s: %w", local, err)
+		case name == "plugins" && info.Mode()&fs.ModeSymlink == 0:
+			warnings = append(warnings, local+" is a private plugin folder. Windkraft left it in place.")
+		}
+		dst := filepath.Join(view, name)
+		if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+			return warnings, fmt.Errorf("prepare plugin view: %w", err)
+		}
+		if err := os.Symlink(source, dst); err != nil {
+			return warnings, fmt.Errorf("show %s: %w", local, err)
+		}
+	}
+	return warnings, nil
 }

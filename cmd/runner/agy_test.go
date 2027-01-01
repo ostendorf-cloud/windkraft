@@ -23,7 +23,7 @@ func TestCheckStartsAgyWithoutSelfUpdate(t *testing.T) {
 	testutil.InstallTool(t, bin, filepath.Join(dir, "bin"), "claude")
 	tmp := t.TempDir()
 	calls, agy := filepath.Join(tmp, "calls"), filepath.Join(tmp, "agy")
-	script := "#!/bin/sh\necho \"$AGY_CLI_DISABLE_AUTO_UPDATE|$*\" >> '" + calls + "'\necho 1.6.1\n"
+	script := "#!/bin/sh\necho \"$AGY_CLI_DISABLE_AUTO_UPDATE|$*\" >> '" + calls + "'\nif [ \"$1\" = plugin ]; then echo '[]'; else echo 1.6.1; fi\n"
 	if err := os.WriteFile(agy, []byte(script), 0o700); err != nil { //nolint:gosec // the test runs the script
 		t.Fatal(err)
 	}
