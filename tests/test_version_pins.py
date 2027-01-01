@@ -39,10 +39,12 @@ def check(root: Path) -> None:
     for site in SITES:
         path = f"build/{site}/Containerfile"
         text = (root / path).read_text(encoding="utf-8")
-        installs = re.findall(r"^RUN[ \t]+npm install --global pnpm\b(.*)$", text, re.M)
+        installs = re.findall(
+            r"\bnpm[ \t]+(?:install|i|add)\b[^\n&;|]*?[ \t]pnpm(?![\w-])([^\s&;|]*)", text
+        )
         if len(installs) != 1:
             raise ValueError(f"{path}: expected one pnpm install, found {len(installs)}")
-        compare(tools, "pnpm", path, installs[0].strip(), f"@({VERSION})")
+        compare(tools, "pnpm", path, installs[0], f"@({VERSION})")
     compare(
         tools,
         "kubectl",
@@ -95,6 +97,8 @@ class VersionPins(unittest.TestCase):
             for value, error in [
                 ("", "expected one"),
                 (self.install * 2, "expected one"),
+                (self.install + "RUN npm i -g pnpm@2.3.4\n", "expected one"),
+                (self.install + "RUN true && npm add -g pnpm@2.3.4\n", "expected one"),
                 (self.install.replace("1.2.3", "latest"), "malformed"),
                 (self.install.replace("1.2.3", "2.3.4"), "2.3.4.*1.2.3"),
             ]:
