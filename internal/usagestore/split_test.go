@@ -3,73 +3,12 @@
 package usagestore_test
 
 import (
-	"fmt"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ostendorf-cloud/windkraft/internal/usage"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
-
-// splitOfRun reads "requests/input/output/read/write/saved" of a run.
-func splitOfRun(t *testing.T, pool *pgxpool.Pool, run uuid.UUID) string {
-	t.Helper()
-	var n [6]int64
-	if err := pool.QueryRow(t.Context(), `SELECT usage_split_requests, usage_input_cost_micros, usage_output_cost_micros,
-		usage_cache_read_cost_micros, usage_cache_write_cost_micros, usage_cache_saved_micros FROM runs WHERE id = $1`, run).
-		Scan(&n[0], &n[1], &n[2], &n[3], &n[4], &n[5]); err != nil {
-		t.Fatalf("read the split of the run: %v", err)
-	}
-	return fmt.Sprintf("%d/%d/%d/%d/%d/%d", n[0], n[1], n[2], n[3], n[4], n[5])
-}
-
-func TestRecordRunSplitsTheCost(t *testing.T) {
-	t.Parallel()
-	when := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
-	reported := usage.Event{
-		RequestID: "reported", Model: "claude-haiku-5-5", InputTokens: 2, CacheReadTokens: 3546, CacheCreationTokens: 4168,
-		OutputTokens: 4, CostMicros: ptr(871), OccurredAt: when,
-	}
-	estimated := usage.Event{RequestID: "estimated", Model: "gpt-6.3-astra", InputTokens: 1000, CacheReadTokens: 10000, OutputTokens: 500, OccurredAt: when}
-	unpriced := usage.Event{RequestID: "unpriced", Model: "gemini-4-argon", InputTokens: 10, CostMicros: ptr(50), OccurredAt: when}
-	report := func(events ...usage.Event) usage.Report {
-		r := usage.Report{}
-		for _, e := range events {
-			r.Add(e)
-		}
-		r.Events = events
-		return r
-	}
-	for name, tt := range map[string]struct {
-		report usage.Report
-		want   string
-	}{
-		"a reported cost":            {report(reported), "1/0/2/36/833/-97"},
-		"an estimated cost":          {report(estimated), "1/8000/20000/4000/0/76000"},
-		"one model without a price":  {report(reported, estimated, unpriced), "2/8000/20002/4036/833/75903"},
-		"only a model without price": {report(unpriced), "0/0/0/0/0/0"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			pool := newPool(t)
-			run := seedRun(t, pool)
-			store := usagestore.New(pool)
-			// The second report is the same frame again: it changes nothing.
-			for range 2 {
-				if err := store.RecordRun(t.Context(), run, tt.report); err != nil {
-					t.Fatalf("RecordRun: %v", err)
-				}
-				if got := splitOfRun(t, pool, run); got != tt.want {
-					t.Errorf("split = %s, want %s", got, tt.want)
-				}
-			}
-		})
-	}
-}
 
 func TestCacheShare(t *testing.T) {
 	t.Parallel()

@@ -37,32 +37,6 @@ type Store struct {
 // New returns a store on a pool.
 func New(pool *pgxpool.Pool) *Store { return &Store{pool: pool, q: sqlcgen.New(pool)} }
 
-// Totals are the sums of the stored requests of one run.
-type Totals struct {
-	Requests            int64
-	CostedRequests      int64
-	InputTokens         int64
-	OutputTokens        int64
-	CacheReadTokens     int64
-	CacheCreationTokens int64
-	// CostMicros sums the requests that have a cost, reported or estimated. It is complete only
-	// when CostedRequests equals Requests.
-	CostMicros int64
-	// Models are the models that answered, sorted.
-	Models []string
-}
-
-// Record stores the requests of a run and returns how many were new. A request
-// the run reported before is skipped, so an export that arrives twice counts
-// once. A request without a cost stays without one: RecordRun estimates it.
-func (s *Store) Record(ctx context.Context, runID uuid.UUID, events []usage.Event) (int64, error) {
-	rows := make([]storedEvent, len(events))
-	for i, e := range events {
-		rows[i] = storedEvent{Event: e}
-	}
-	return record(ctx, s.q, runID, rows)
-}
-
 // storedEvent is a request as the table holds it. The marker is not part of
 // usage.Event, so a runner cannot send it.
 type storedEvent struct {
@@ -272,27 +246,4 @@ func (s *Store) expireHistory(ctx context.Context, before time.Time) (int64, err
 		}
 	}
 	return total, nil
-}
-
-// Totals returns the sums of the stored requests of a run. A run without
-// requests has all zeros.
-func (s *Store) Totals(ctx context.Context, runID uuid.UUID) (Totals, error) {
-	sum, err := s.q.SumUsageByRun(ctx, runID)
-	if err != nil {
-		return Totals{}, fmt.Errorf("sum the requests of the run: %w", err)
-	}
-	models, err := s.q.ListUsageModelsByRun(ctx, runID)
-	if err != nil {
-		return Totals{}, fmt.Errorf("list the models of the run: %w", err)
-	}
-	return Totals{
-		Requests:            sum.Requests,
-		CostedRequests:      sum.CostedRequests,
-		InputTokens:         sum.InputTokens,
-		OutputTokens:        sum.OutputTokens,
-		CacheReadTokens:     sum.CacheReadTokens,
-		CacheCreationTokens: sum.CacheCreationTokens,
-		CostMicros:          sum.CostMicros,
-		Models:              models,
-	}, nil
 }

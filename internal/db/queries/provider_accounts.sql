@@ -124,9 +124,6 @@ DELETE FROM runner_capacities WHERE account = @account::text RETURNING runner_id
 -- with 0 slots counts too: it is listed under the account.
 SELECT DISTINCT account::text AS account, agent_type FROM runner_capacities WHERE account IS NOT NULL;
 
--- name: ListAccountNamesInUse :many
-SELECT DISTINCT account::text AS account FROM runner_capacities WHERE account IS NOT NULL;
-
 -- name: ListAccountNamesOfFamily :many
 -- At most two names: a new capacity takes an account only when it is the one of its family.
 SELECT name FROM provider_accounts WHERE family = @family ORDER BY name LIMIT 2;

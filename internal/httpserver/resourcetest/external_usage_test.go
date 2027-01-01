@@ -169,7 +169,12 @@ func TestExternalUsage(t *testing.T) {
 	reviewBefore := reviewed()
 
 	first := e.computer()
-	if !strings.HasPrefix(first.Token, "wku_") || first.Reporter.LastReportAt != nil {
+	sum := sha256.Sum256([]byte(first.Token))
+	var matches bool
+	if err := e.pool.QueryRow(t.Context(), "SELECT token_hash=$1 FROM usage_reporters WHERE id=$2", sum[:], first.Reporter.Id).Scan(&matches); err != nil || !matches {
+		t.Fatalf("reporter hash matches = %v, %v", matches, err)
+	}
+	if len(first.Token) != 47 || !strings.HasPrefix(first.Token, "wku_") || first.Reporter.LastReportAt != nil {
 		t.Fatalf("new computer: %+v", first.Reporter)
 	}
 	second := e.computer()
@@ -488,6 +493,7 @@ func TestExternalUsageAccess(t *testing.T) {
 	for name, other := range map[string]string{
 		"a session": "", "a personal token": "wkp_" + strings.Repeat("a", 43), "a run": "wkt_" + strings.Repeat("a", 43),
 		"the orchestrator": "wko_" + strings.Repeat("a", 43), "an unknown computer": "wku_" + strings.Repeat("a", 43), "a short value": "wku_a",
+		"invalid character": "wku_" + strings.Repeat("a", 42) + "!",
 	} {
 		rec := e.asToken(other, http.MethodPost, "/usage/external-requests", body)
 		if rec.Code != http.StatusUnauthorized {

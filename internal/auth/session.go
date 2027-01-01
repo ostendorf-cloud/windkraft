@@ -13,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
 // sessionRow is a session joined with its user.
@@ -22,22 +24,6 @@ type sessionRow struct {
 	lastSeenAt time.Time
 	expiresAt  time.Time
 	user       User
-}
-
-// validToken reports whether a value has the shape of a session token, so a
-// malformed cookie never reaches the database.
-func validToken(token string) bool {
-	if len(token) != 43 {
-		return false
-	}
-	for _, c := range token {
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_':
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 // Authenticate finds the user of a session token. It returns
@@ -67,11 +53,11 @@ func (s *Service) CheckSession(ctx context.Context, token string) error {
 }
 
 // findSession returns the valid session of a token, or ErrUnauthenticated.
-func (s *Service) findSession(ctx context.Context, token string) (sessionRow, error) {
-	if !validToken(token) {
+func (s *Service) findSession(ctx context.Context, value string) (sessionRow, error) {
+	if !token.Shape(value, "") {
 		return sessionRow{}, ErrUnauthenticated
 	}
-	hash := hashToken(token)
+	hash := token.Hash(value)
 	row, err := s.sessionByHash(ctx, hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sessionRow{}, ErrUnauthenticated
@@ -117,7 +103,7 @@ func (s *Service) SessionCookieName() string { return s.cfg.SessionCookieName() 
 // state to its browser. Every started sign-in has its own cookie, so two tabs
 // do not break each other.
 func (s *Service) LoginCookieName(state string) string {
-	sum := hashToken(state)
+	sum := token.Hash(state)
 	return s.cfg.LoginCookieName(hex.EncodeToString(sum[:4]))
 }
 

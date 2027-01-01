@@ -114,3 +114,19 @@ func TestLimiterEvictsTheOldestWindowsWhenFull(t *testing.T) {
 		t.Error("a new key was refused after a flood")
 	}
 }
+
+func TestRetryAfter(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		wait time.Duration
+		want string
+	}{
+		{-time.Second, "1"}, {0, "1"}, {999 * time.Millisecond, "1"}, {time.Second, "2"}, {1500 * time.Millisecond, "2"}, {time.Minute, "61"},
+	} {
+		t.Run(tc.wait.String(), func(t *testing.T) {
+			if got := auth.RetryAfter(tc.wait); got != tc.want {
+				t.Errorf("RetryAfter = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}

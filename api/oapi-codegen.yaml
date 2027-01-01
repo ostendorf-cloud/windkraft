@@ -16,4 +16,5 @@ output-options:
     - watchEvents
     # The webhooks of GitHub and Linear need the raw body for the signature.
     - receiveGitHubHook
+    - receiveGitHubChecksHook
     - receiveLinearHook

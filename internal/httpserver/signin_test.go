@@ -400,6 +400,10 @@ func TestSignIn(t *testing.T) {
 			t.Fatalf("the login cookie does not carry the state: %+v", login)
 		}
 		assertCookie(t, resp, login.Name, true)
+		stateHash := sha256.Sum256([]byte(login.Value))
+		if n := e.count("SELECT count(*) FROM login_attempts WHERE state_hash=$1 AND length(code_verifier)=43", stateHash[:]); n != 1 {
+			t.Errorf("matching sign-in attempts = %d, want 1", n)
+		}
 
 		cb := b.do(http.MethodGet, e.approve(b, authorize), nil)
 		if got, want := location(t, cb), webOrigin+"/en-US/inbox?filter=open"; got != want {
@@ -426,6 +430,9 @@ func TestSignIn(t *testing.T) {
 		}
 
 		// Only the hash of the token is stored.
+		if len(session.Value) != 43 {
+			t.Error("expected an unprefixed session token")
+		}
 		sum := sha256.Sum256([]byte(session.Value))
 		if n := e.count(`SELECT count(*) FROM web_sessions WHERE token_hash = $1`, sum[:]); n != 1 {
 			t.Errorf("sessions with the hash of the token = %d, want 1", n)
@@ -1174,8 +1181,8 @@ func TestSignIn(t *testing.T) {
 		if p := problemOf(t, resp); p.Code != gen.RateLimited {
 			t.Errorf("code = %s", p.Code)
 		}
-		if resp.Header.Get("Retry-After") == "" {
-			t.Error("no Retry-After header")
+		if got := resp.Header.Get("Retry-After"); got != "61" {
+			t.Errorf("Retry-After = %q, want 61", got)
 		}
 		if got := from("203.0.113.8", "/v1/auth/github/login").StatusCode; got != http.StatusFound {
 			t.Errorf("another address = %d, want 302", got)

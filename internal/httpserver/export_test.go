@@ -8,7 +8,12 @@ func RoutesWithoutSession() []string {
 		patterns = append(patterns, pattern)
 	}
 	for _, route := range hookRoutes(nil, nil, "") {
-		patterns = append(patterns, route.Pattern)
+		if isHookPattern(route.Pattern) {
+			patterns = append(patterns, route.Pattern)
+		}
 	}
-	return append(patterns, PatternGitHubChecksWebhook, patternRunnerConnect)
+	if isHookPattern(PatternGitHubChecksWebhook) {
+		patterns = append(patterns, PatternGitHubChecksWebhook)
+	}
+	return append(patterns, patternRunnerConnect)
 }

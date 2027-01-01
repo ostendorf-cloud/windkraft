@@ -3032,6 +3032,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/hooks/github-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deliver a default branch checks event
+         * @description The server mounts this route only when the GitHub App for checks and
+         *     its webhook secret are configured. It verifies the signature over the
+         *     original bytes with that App's secret. For `push` and `check_suite`
+         *     events with a repository owner and name it requests a fresh check
+         *     through the GitHub API. It ignores other events, including deliveries
+         *     without an event header. The limit is 600 deliveries per client
+         *     address per minute and 1 MiB per body. An unreadable event returns
+         *     400, an invalid or missing signature 401, an oversized body 413 and
+         *     too many deliveries 429 with `Retry-After` in seconds. Without the
+         *     route, a delivery without an Origin returns 403. An authenticated
+         *     request from an allowed origin then gets 404.
+         */
+        post: operations["receiveGitHubChecksHook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/hooks/linear": {
         parameters: {
             query?: never;
@@ -14350,6 +14380,54 @@ export interface operations {
                 };
                 content?: never;
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    receiveGitHubChecksHook: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description The event that triggered the delivery.
+                 * @example push
+                 */
+                "X-GitHub-Event"?: string;
+                /** @description The prefix `sha256=` followed by the hexadecimal HMAC-SHA256 of the raw body. */
+                "X-Hub-Signature-256": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The original bytes of the GitHub delivery. */
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "repository": {
+                 *         "owner": {
+                 *           "login": "example"
+                 *         },
+                 *         "name": "shop"
+                 *       }
+                 *     }
+                 */
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Accepted or ignored. The response has no body. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            401: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

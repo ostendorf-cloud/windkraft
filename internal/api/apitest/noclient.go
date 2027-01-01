@@ -10,6 +10,7 @@ var NoClient = map[string]string{
 	"acceptIncomingItem":          "session only: only a person in the web app starts an incoming item",
 	"ignoreIncomingItem":          "session only: only a person in the web app ignores an incoming item",
 	"closeCaughtSecret":           "session only: secrets stay with a person (decision 0009)",
+	"receiveGitHubChecksHook":     "GitHub signs deliveries for the checks App with its own secret",
 	"receiveGitHubHook":           "GitHub calls it and signs the delivery",
 	"receiveLinearHook":           "Linear calls it and signs the delivery",
 	"getHostInstallScript":        "the command of a host downloads it on the machine to add",

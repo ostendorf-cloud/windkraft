@@ -128,9 +128,15 @@ test.describe('projects', () => {
     await chooseFromMenu(page.getByRole('listitem').filter({ hasText: 'shop-api' }), 'Edit')
     const dialog = page.getByRole('dialog', { name: 'Edit project' })
     await dialog.getByLabel('Repository', { exact: true }).fill('git@github.com:example/other.git')
+    const updated = page.waitForResponse(
+      (response) => response.request().method() === 'PATCH' && response.url().includes('/projects/'),
+    )
     await dialog.getByRole('button', { name: 'Save' }).click()
-    await expect(dialog.getByText('This is in use and cannot change.')).toBeVisible()
-    await expect(dialog.getByLabel('Repository', { exact: true })).toBeFocused()
+    const response = await updated
+    expect(response.status()).toBe(409)
+    const detail = 'The repository cannot change while a task of the project is open'
+    expect(await response.json()).toMatchObject({ code: 'invalid_state', detail })
+    await expect(page.getByText(detail)).toBeVisible()
   })
 
   test('archive asks first, refuses a project with open tasks and restores', async ({ page }) => {

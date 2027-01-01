@@ -3,17 +3,12 @@
 package httpserver
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
-	"strconv"
-	"strings"
-	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/auth"
+	"github.com/ostendorf-cloud/windkraft/internal/incoming"
 )
 
 // PatternGitHubChecksWebhook is the route of the webhook of the GitHub App that
@@ -30,7 +25,7 @@ func GitHubChecksWebhook(secret []byte, ipHeader string, look func(owner, repo s
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if ok, wait := limiter.Allow(clientKey(r, ipHeader)); !ok {
 			e := *ErrRateLimited
-			e.Header = http.Header{"Retry-After": {strconv.Itoa(max(1, int(wait/time.Second)+1))}}
+			e.Header = http.Header{"Retry-After": {auth.RetryAfter(wait)}}
 			WriteProblem(w, r, &e)
 			return
 		}
@@ -39,11 +34,7 @@ func GitHubChecksWebhook(secret []byte, ipHeader string, look func(owner, repo s
 			requestError(w, r, err)
 			return
 		}
-		signature, ok := strings.CutPrefix(r.Header.Get("X-Hub-Signature-256"), "sha256=")
-		got, err := hex.DecodeString(signature)
-		mac := hmac.New(sha256.New, secret)
-		mac.Write(body)
-		if len(secret) == 0 || !ok || err != nil || !hmac.Equal(got, mac.Sum(nil)) {
+		if len(secret) == 0 || incoming.VerifyGitHubSignature(secret, r, body) != nil {
 			WriteProblem(w, r, ErrUnauthenticated)
 			return
 		}

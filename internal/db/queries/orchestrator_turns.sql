@@ -339,9 +339,6 @@ SELECT id, number, project_id, title FROM tasks WHERE id = ANY(@ids::uuid[]) ORD
 -- name: InsertTime :one
 INSERT INTO orchestrator_times (at, note, turn_id) VALUES (@at, @note, @turn_id) RETURNING id;
 
--- name: CountOpenTimes :one
-SELECT count(*) FROM orchestrator_times WHERE state = 'open';
-
 -- name: ListOpenTimes :many
 SELECT id, at, note FROM orchestrator_times WHERE state = 'open' ORDER BY at, id LIMIT 20;
 

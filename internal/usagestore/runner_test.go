@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ostendorf-cloud/windkraft/internal/usage"
 	"github.com/ostendorf-cloud/windkraft/internal/usagestore"
 )
 
@@ -118,44 +117,6 @@ func TestRecordRunnerSampleSkipsTheSameTimeAndChecksLimits(t *testing.T) {
 	}
 	if err := store.RecordRunnerSample(t.Context(), runner, at.Add(time.Minute), usagestore.Sample{CPUPercent: f64(101)}); err == nil {
 		t.Error("a CPU value of 101 was stored")
-	}
-}
-
-func TestExpireDeletesOldSamplesAndRequests(t *testing.T) {
-	t.Parallel()
-	pool := newPool(t)
-	run := seedRun(t, pool)
-	var runner uuid.UUID
-	if err := pool.QueryRow(t.Context(), `SELECT r.runner_id FROM runs u JOIN sessions r ON r.id = u.session_id WHERE u.id = $1`, run).Scan(&runner); err != nil {
-		t.Fatalf("runner of the run: %v", err)
-	}
-	store := usagestore.New(pool)
-	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
-	cut := now.Add(-365 * 24 * time.Hour)
-
-	for _, at := range []time.Time{cut.Add(-48 * time.Hour), cut.Add(-time.Minute), cut.Add(time.Hour), now} {
-		if err := store.RecordRunnerSample(t.Context(), runner, at, usagestore.Sample{CPUPercent: f64(1)}); err != nil {
-			t.Fatalf("record: %v", err)
-		}
-	}
-	old, fresh := event("old", "m", 1, 1, nil), event("fresh", "m", 1, 1, nil)
-	old.OccurredAt, fresh.OccurredAt = cut.Add(-time.Hour), cut.Add(time.Hour)
-	if _, err := store.Record(t.Context(), run, []usage.Event{old, fresh}); err != nil {
-		t.Fatalf("record events: %v", err)
-	}
-
-	n, err := store.Expire(t.Context(), cut)
-	if err != nil {
-		t.Fatalf("Expire: %v", err)
-	}
-	if n != 3 {
-		t.Errorf("Expire deleted %d rows, want 3 (2 samples, 1 request)", n)
-	}
-	if got := sampleCount(t, pool, runner); got != 2 {
-		t.Errorf("samples left = %d, want 2", got)
-	}
-	if got, _ := store.Totals(t.Context(), run); got.Requests != 1 {
-		t.Errorf("requests left = %d, want 1", got.Requests)
 	}
 }
 

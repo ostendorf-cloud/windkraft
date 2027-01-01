@@ -522,34 +522,6 @@ func (q *Queries) ListRunnerSampleBuckets(ctx context.Context, arg ListRunnerSam
 	return items, nil
 }
 
-const listUsageModelsByRun = `-- name: ListUsageModelsByRun :many
-SELECT DISTINCT model
-FROM usage_events
-WHERE run_id = $1 AND model <> ''
-ORDER BY model
-LIMIT 50
-`
-
-func (q *Queries) ListUsageModelsByRun(ctx context.Context, runID uuid.UUID) ([]string, error) {
-	rows, err := q.db.Query(ctx, listUsageModelsByRun, runID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var model string
-		if err := rows.Scan(&model); err != nil {
-			return nil, err
-		}
-		items = append(items, model)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockAccountBudgets = `-- name: LockAccountBudgets :exec
 LOCK TABLE account_budgets IN EXCLUSIVE MODE
 `
@@ -1125,46 +1097,6 @@ func (q *Queries) SkillUsage(ctx context.Context, arg SkillUsageParams) ([]Skill
 		return nil, err
 	}
 	return items, nil
-}
-
-const sumUsageByRun = `-- name: SumUsageByRun :one
-SELECT
-    count(*)::bigint AS requests,
-    count(cost_micros)::bigint AS costed_requests,
-    COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
-    COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
-    COALESCE(sum(cache_read_tokens), 0)::bigint AS cache_read_tokens,
-    COALESCE(sum(cache_creation_tokens), 0)::bigint AS cache_creation_tokens,
-    COALESCE(sum(cost_micros), 0)::bigint AS cost_micros
-FROM usage_events
-WHERE run_id = $1
-`
-
-type SumUsageByRunRow struct {
-	Requests            int64
-	CostedRequests      int64
-	InputTokens         int64
-	OutputTokens        int64
-	CacheReadTokens     int64
-	CacheCreationTokens int64
-	CostMicros          int64
-}
-
-// The sums of a run. costed_requests tells how many requests carry a cost, so
-// a reader can tell a complete sum from a partial one.
-func (q *Queries) SumUsageByRun(ctx context.Context, runID uuid.UUID) (SumUsageByRunRow, error) {
-	row := q.db.QueryRow(ctx, sumUsageByRun, runID)
-	var i SumUsageByRunRow
-	err := row.Scan(
-		&i.Requests,
-		&i.CostedRequests,
-		&i.InputTokens,
-		&i.OutputTokens,
-		&i.CacheReadTokens,
-		&i.CacheCreationTokens,
-		&i.CostMicros,
-	)
-	return i, err
 }
 
 const summaryRuns = `-- name: SummaryRuns :many

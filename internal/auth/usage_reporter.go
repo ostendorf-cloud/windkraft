@@ -131,7 +131,7 @@ func (s *Service) AuthenticateUsageReporter(ctx context.Context, value string) (
 	if !token.Shape(value, token.ReporterPrefix) {
 		return none, ErrUnauthenticated
 	}
-	hash := hashToken(value)
+	hash := token.Hash(value)
 	row, err := sqlcgen.New(s.db).GetUsageReporterByHash(ctx, hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, ErrUnauthenticated

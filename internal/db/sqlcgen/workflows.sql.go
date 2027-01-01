@@ -48,32 +48,6 @@ func (q *Queries) DeleteWorkflow(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
-const existingWorkflowIDs = `-- name: ExistingWorkflowIDs :many
-SELECT id
-FROM workflows
-WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL
-`
-
-func (q *Queries) ExistingWorkflowIDs(ctx context.Context, ids []uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, existingWorkflowIDs, ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const getNewestRevision = `-- name: GetNewestRevision :one
 SELECT w.id AS workflow_id, w.name, w.builtin, w.run_settings, r.id AS revision_id, r.number AS revision, r.document
 FROM workflows w

@@ -62,9 +62,8 @@ func isOpenOperation(id string) bool {
 
 // TestEveryRouteRequiresASession walks every operation of the contract with
 // the real session middleware and proves each one answers 401 without a
-// session, except the two login routes
-// and the label of the instance. It also proves the request never
-// touches the database.
+// session, except the public and enrollment operations. The manual routes
+// have their own tests.
 func TestEveryRouteRequiresASession(t *testing.T) {
 	t.Parallel()
 

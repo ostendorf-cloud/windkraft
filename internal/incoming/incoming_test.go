@@ -70,6 +70,7 @@ func TestGitHubVerify(t *testing.T) {
 		ok     bool
 	}{
 		{"valid", "sha256=" + sign("s3cret", body), true},
+		{"altered body", "sha256=" + sign("s3cret", []byte(`{"a":1} `)), false},
 		{"wrong secret", "sha256=" + sign("other", body), false},
 		{"missing", "", false},
 		{"no prefix", sign("s3cret", body), false},

@@ -92,6 +92,11 @@ func (*GitHub) Kind() string { return KindGitHub }
 // Verify checks X-Hub-Signature-256: "sha256=" and the HMAC-SHA256 of the raw
 // body, compared in constant time.
 func (g *GitHub) Verify(r *http.Request, body []byte) error {
+	return VerifyGitHubSignature(g.secret, r, body)
+}
+
+// VerifyGitHubSignature checks the original delivery bytes with the receiving App's secret.
+func VerifyGitHubSignature(secret []byte, r *http.Request, body []byte) error {
 	got, ok := strings.CutPrefix(r.Header.Get(githubSignatureHeader), "sha256=")
 	if !ok {
 		return ErrBadSignature
@@ -100,7 +105,7 @@ func (g *GitHub) Verify(r *http.Request, body []byte) error {
 	if err != nil {
 		return ErrBadSignature
 	}
-	mac := hmac.New(sha256.New, g.secret)
+	mac := hmac.New(sha256.New, secret)
 	mac.Write(body)
 	if !hmac.Equal(sum, mac.Sum(nil)) {
 		return ErrBadSignature

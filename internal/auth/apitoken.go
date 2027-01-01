@@ -179,7 +179,7 @@ func (s *Service) findToken(ctx context.Context, value string) (sqlcgen.GetAPITo
 	if !token.Shape(value, token.PersonalPrefix) {
 		return none, ErrUnauthenticated
 	}
-	hash := hashToken(value)
+	hash := token.Hash(value)
 	row, err := sqlcgen.New(s.db).GetAPITokenByHash(ctx, hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return none, ErrUnauthenticated

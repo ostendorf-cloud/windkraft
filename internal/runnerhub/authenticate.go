@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -40,7 +39,7 @@ var rateLimited = &problem.Error{Code: gen.RateLimited, Title: "Too many request
 // errRateLimited is returned to a client address with too many failed checks.
 func errRateLimited(wait time.Duration) *problem.Error {
 	e := *rateLimited
-	e.Header = http.Header{"Retry-After": {strconv.Itoa(max(1, int(wait/time.Second)+1))}}
+	e.Header = http.Header{"Retry-After": {auth.RetryAfter(wait)}}
 	return &e
 }
 
