@@ -186,7 +186,11 @@ func (h *Handlers) CreateTask(ctx context.Context, req gen.CreateTaskRequestObje
 	var out gen.Task
 	err := h.svc.Do(ctx, func(tx *engine.Tx) error {
 		var err error
-		out, err = CreateAndLoad(ctx, tx, actorOf(ctx), *req.Body)
+		actor := actorOf(ctx)
+		out, err = CreateAndLoad(ctx, tx, actor, *req.Body)
+		if err == nil && actor.UserID != nil && !actor.Orchestrator && req.Body.ParentTaskId == nil && req.Body.Description != nil {
+			return engine.CapturePublication(ctx, tx.Queries(), out.Id, *req.Body.Description)
+		}
 		return err
 	})
 	if err != nil {

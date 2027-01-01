@@ -4092,8 +4092,11 @@ type AgentStep struct {
 	Run              *RunChoice      `json:"run,omitempty"`
 	RunStopTokens    json.RawMessage `json:"run_stop_tokens,omitempty"`
 	RunWarningTokens json.RawMessage `json:"run_warning_tokens,omitempty"`
-	TaskLimitTokens  json.RawMessage `json:"task_limit_tokens,omitempty"`
-	TimeoutSeconds   *int            `json:"timeout_seconds,omitempty"`
+
+	// RunnerPublication Let the runner publish reviewed work on open_pr. Custom workflows default to false.
+	RunnerPublication *bool           `json:"runner_publication,omitempty"`
+	TaskLimitTokens   json.RawMessage `json:"task_limit_tokens,omitempty"`
+	TimeoutSeconds    *int            `json:"timeout_seconds,omitempty"`
 }
 
 // AgentType The agent program a runner starts.

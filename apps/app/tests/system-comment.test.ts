@@ -151,3 +151,14 @@ it('leaves the verification reason visible as result text', () => {
   const result = { kind: 'result', body: 'The setting already exists.', code: 'verified_empty' }
   expect(systemCommentView(result, () => true)).toEqual({ key: null, detail: null })
 })
+
+it.each(['publication_disabled', 'publication_unavailable', 'publication_fallback'])(
+  'shows one translated line for %s',
+  (code) => {
+    const key = `task.systemComment.${code}`
+    expect(systemCommentView({ kind: 'system', code, body: 'English' }, has(key))).toEqual({
+      key,
+      detail: null,
+    })
+  },
+)

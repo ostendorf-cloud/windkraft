@@ -795,8 +795,8 @@ func TestTheBuiltinStepsProveACheckOnADraftPullRequest(t *testing.T) {
 			"A skipped or canceled check is no proof",
 		},
 		"open_pr": {
-			"gh pr ready", "Leave it a draft only when a person asked for a draft in an answer or a comment",
-			"with `--draft` when a person asked for a draft", "When it is a draft because a person asked for it, say so",
+			"gh pr ready", "Leave it a draft when the server-supplied settings or latest personal direction call for one",
+			"with `--draft` when step 2 calls for a draft", "When it is a draft because a person asked for it, say so",
 		},
 	}
 	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
@@ -1152,7 +1152,7 @@ func TestTheBuiltinStepsKeepTheDecisionRecords(t *testing.T) {
 
 func TestBothBuiltinsKeepThePublicationFallback(t *testing.T) {
 	for _, key := range []string{workflow.BuiltinDefault, workflow.BuiltinWaitForMerge} {
-		want := map[string]string{"plan": "PR settings: ", "implement": "PR public: ", "review": "PR verified empty", "open_pr": "Publication v1."}
+		want := map[string]string{"implement": "PR public: ", "review": "PR verified empty", "open_pr": "Publication v1."}
 		for _, step := range builtin(t, key).Steps {
 			if marker, ok := want[step.Key]; ok && step.Agent != nil && strings.Contains(step.Agent.Instruction, marker) {
 				delete(want, step.Key)
@@ -1161,5 +1161,44 @@ func TestBothBuiltinsKeepThePublicationFallback(t *testing.T) {
 		if len(want) != 0 {
 			t.Errorf("%s lacks %v", key, want)
 		}
+	}
+}
+
+func TestPublicationContract(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ key, problem string }{
+		{"review", "independent"}, {"security", "approved"}, {"implement", "implemented"}, {"open_pr", "needs_work"}, {"plan", "open_pr"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			raw, err := workflow.Marshal("", builtin(t, workflow.BuiltinDefault).Steps)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, steps, err := workflow.Load(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, s := range steps {
+				if s.Key != tc.key {
+					continue
+				}
+				switch s.Key {
+				case "review":
+					s.Agent.Independent = new(false)
+				case "plan":
+					s.Agent.RunnerPublication = new(true)
+				case "implement":
+					steps[i].Outcomes[0].To = "open_pr"
+				default:
+					steps[i].Outcomes = slices.DeleteFunc(s.Outcomes, func(o gen.Outcome) bool { return o.Key == tc.problem })
+				}
+			}
+			errs := workflow.ValidateStructure(steps)
+			if !slices.ContainsFunc(errs, func(e gen.FieldError) bool {
+				return strings.HasSuffix(e.Field, ".agent.runner_publication") && e.Detail != nil && strings.Contains(*e.Detail, tc.problem)
+			}) {
+				t.Fatalf("missing publication error: %+v", errs)
+			}
+		})
 	}
 }

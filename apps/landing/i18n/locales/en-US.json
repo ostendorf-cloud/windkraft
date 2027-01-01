@@ -154,7 +154,7 @@
     },
     "workflows": {
       "title": "Your own steps",
-      "text": "A workflow is an ordered list of agent, person, check and queue steps. You change it in the web app. Your conventions stay in your repository, for example in AGENTS.md."
+      "text": "A workflow is an ordered list of agent, person, check and queue steps. You change it in the web app. Your conventions stay in your repository, for example in AGENTS.md. After Review and Security, you can let the runner open the pull request without a model."
     },
     "inbox": {
       "title": "One inbox for what needs you",

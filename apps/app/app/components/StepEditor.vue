@@ -13,6 +13,7 @@ const props = defineProps<{
   steps: EditorStep[]
   /** Message key per field path inside the step, for example `outcomes[0].to`. */
   errors: Record<string, string>
+  publicationErrors?: string[]
   open: boolean
 }>()
 const emit = defineEmits<{
@@ -219,6 +220,31 @@ const timeoutPath = computed(() => `${props.item.type}.timeout_seconds`)
           <UiFieldContent>
             <UiFieldLabel :for="`step-${uid}-push`">{{ t('workflow.agent.push') }}</UiFieldLabel>
             <UiFieldDescription>{{ t('workflow.agent.pushHint') }}</UiFieldDescription>
+          </UiFieldContent>
+        </UiField>
+        <UiField
+          v-if="item.key === 'open_pr' || error('agent.runner_publication')"
+          orientation="horizontal"
+          :data-invalid="!!error('agent.runner_publication')"
+        >
+          <UiCheckbox
+            :id="`step-${uid}-runner-publication`"
+            :model-value="item.agent.runnerPublication ?? false"
+            :aria-invalid="!!error('agent.runner_publication')"
+            @update:model-value="patchAgent({ runnerPublication: $event === true })"
+          />
+          <UiFieldContent>
+            <UiFieldLabel :for="`step-${uid}-runner-publication`">{{
+              t('workflow.agent.runnerPublication')
+            }}</UiFieldLabel>
+            <UiFieldDescription>{{ t('workflow.agent.runnerPublicationHint') }}</UiFieldDescription>
+            <UiFieldError
+              :errors="
+                error('agent.runner_publication')
+                  ? (publicationErrors ?? [t('workflow.agent.runnerPublicationError')])
+                  : []
+              "
+            />
           </UiFieldContent>
         </UiField>
         <UiField orientation="horizontal">

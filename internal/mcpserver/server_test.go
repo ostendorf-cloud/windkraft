@@ -1304,7 +1304,7 @@ func TestWorkflowChangeTools(t *testing.T) {
 	f := &fakeAPI{}
 	cs := connect(t, f)
 	base := "/v1/workflows/" + workflowID.String()
-	step := map[string]any{"key": "review", "name": "Review", "type": "agent", "agent": map[string]any{"instruction": "Mine."}, "outcomes": []any{}}
+	step := map[string]any{"key": "review", "name": "Review", "type": "agent", "agent": map[string]any{"instruction": "Mine.", "runner_publication": false}, "outcomes": []any{}}
 
 	if res := callTool(t, cs, "workflow_set_limits", map[string]any{"workflow": "Default", "step": "review", "task_limit_tokens": "off"}); res.IsError {
 		t.Fatal(text(res))
@@ -1327,7 +1327,7 @@ func TestWorkflowChangeTools(t *testing.T) {
 	if res := callTool(t, cs, "workflow_replace", map[string]any{"workflow": "Default", "name": "Mine", "version": 7, "steps": []any{step}}); res.IsError {
 		t.Fatal(text(res))
 	}
-	if in := putOf(t, f); in.Version != 7 || in.Name != "Mine" || in.Rules != nil || in.Steps[0].Agent.Instruction != "Mine." {
+	if in := putOf(t, f); in.Version != 7 || in.Name != "Mine" || in.Rules != nil || in.Steps[0].Agent.Instruction != "Mine." || in.Steps[0].Agent.RunnerPublication == nil || *in.Steps[0].Agent.RunnerPublication {
 		t.Errorf("replace = %+v", in)
 	}
 	step["agnet"] = true

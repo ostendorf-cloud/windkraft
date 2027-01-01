@@ -45,7 +45,7 @@ func encodeYAML(v any) ([]byte, error) {
 // keyOrder is the order of the keys of an exported mapping. Other keys follow
 // in alphabetical order.
 var keyOrder = []string{
-	"key", "name", "rules", "steps", "type", "agent", "human", "check", "run", "fallbacks", "provider", "account", "model", "independent", "kind", "action",
+	"key", "name", "rules", "steps", "type", "agent", "human", "check", "run", "fallbacks", "provider", "account", "model", "independent", "runner_publication", "kind", "action",
 	"command_output_chars", "run_warning_tokens", "run_stop_tokens", "task_limit_tokens", "result_schema", "instruction", "timeout_seconds", "read_other_repositories", "skip_without_questions", "person_only", "skip_for_user_tasks",
 	"max_visits", "outcomes", "to",
 }

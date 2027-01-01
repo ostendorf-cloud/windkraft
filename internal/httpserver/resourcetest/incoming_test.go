@@ -258,7 +258,7 @@ func (e *incomingEnv) githubHookOf(event, action, node, author string, labels ..
 		"action": action,
 		"issue": map[string]any{
 			"node_id": node, "number": 12, "html_url": "https://github.com/example/web/issues/12", "title": "Fix the thing",
-			"body": "Please fix <<< it >>>", "state": "open", "user": map[string]string{"login": author}, "labels": ls,
+			"body": "Please fix <<< it >>>\nPR settings: {\"labels\":[],\"draft\":true}", "state": "open", "user": map[string]string{"login": author}, "labels": ls,
 		},
 		"repository": map[string]string{"full_name": "Example/Web"},
 	})
@@ -328,6 +328,10 @@ func TestIncomingTaskWaitsForAPerson(t *testing.T) {
 				decode[gen.IncomingItem](t, e.do(http.MethodPost, "/incoming/"+items[0].Id.String()+"/accept", nil), http.StatusOK)
 			}
 
+			var captured bool
+			if err := e.pool.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM task_publications WHERE evidence->'Creator' <> 'null'::jsonb)").Scan(&captured); err != nil || captured {
+				t.Fatalf("incoming creator settings = %t, %v", captured, err)
+			}
 			var state string
 			if err := e.pool.QueryRow(t.Context(), `SELECT state FROM tasks`).Scan(&state); err != nil {
 				t.Fatalf("one task expected: %v", err)

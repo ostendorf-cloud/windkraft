@@ -264,3 +264,14 @@ func TestUpgradeWritesOneRevisionAndPinsTheStartedTasks(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicationIsRevisionContent(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	w := e.workflow("publish", "open_pr")
+	updated := e.put(w.Id, func(b *gen.WorkflowReplace) { b.Steps[0].Agent.RunnerPublication = new(false) })
+	docs := e.revisions(w.Id)
+	if updated.Revision != w.Revision+1 || len(docs) != 2 || strings.Contains(docs[0], "runner_publication") || !strings.Contains(docs[1], `"runner_publication": false`) {
+		t.Fatalf("opt-out changed the wrong revision: %v", docs)
+	}
+}

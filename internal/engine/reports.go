@@ -564,23 +564,31 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 		}
 
 		result, perr := ParseResult(*fin.Result)
-		if perr == nil && step.Key == "open_pr" && publicationStep(steps) && run.AgentType != wire.Publication && result.Outcome == "opened" && result.PullRequestUrl == nil {
+		enabled := false
+		if row.WorkflowRevisionID != nil {
 			v, err := workflow.ByRevision(ctx, q, *row.WorkflowRevisionID)
 			if err != nil {
 				return err
 			}
-			if v.Builtin != nil {
-				perr = checkPublicationURL(snap, steps, step, deref(identity))
-			}
+			enabled = publicationStep(steps, v.Builtin != nil)
 		}
-		internalOutcome := run.AgentType == wire.Publication && step.Key == "open_pr" && publicationStep(steps) && slices.Contains([]string{"verified_empty", "agent_required", "rebased"}, result.Outcome) && result.PullRequestUrl == nil
+		if perr == nil && step.Key == "open_pr" && enabled && run.AgentType != wire.Publication && result.Outcome == "opened" && result.PullRequestUrl == nil {
+			perr = checkPublicationURL(snap, steps, step, deref(identity))
+		}
+		internalOutcome := run.AgentType == wire.Publication && step.Key == "open_pr" && enabled && slices.Contains([]string{"verified_empty", "agent_required", "rebased"}, result.Outcome) && result.PullRequestUrl == nil
 		assisted := false
-		if perr == nil && result.Outcome == "prepared" && step.Key == "open_pr" && publicationStep(steps) && run.AgentType != wire.Publication {
+		if perr == nil && step.Key == "open_pr" && enabled && run.AgentType != wire.Publication {
 			p, err := evidence(ctx, q, row.ID)
 			if err != nil {
 				return err
 			}
-			assisted = p.Missing != "" && p.Fallback && !p.Assisted[p.Missing] && p.Secure && result.PullRequestUrl == nil && result.Branch == nil
+			if p.Missing != "" {
+				if !p.Fallback || p.Assisted[p.Missing] || !p.Secure || !p.Reviewed || result.PullRequestUrl != nil || result.Branch != nil || !slices.Contains([]string{"prepared", "needs_work", "blocked"}, result.Outcome) {
+					perr = &errInvalidResult{"Publication preparation may only report prepared, needs_work or blocked without a branch or pull request."}
+				} else {
+					assisted = result.Outcome == "prepared"
+				}
+			}
 		}
 		if perr == nil && !internalOutcome && !assisted {
 			perr = checkResult(result, step, row, q, ctx)
@@ -631,14 +639,24 @@ func (r *ReportsHandler) runFinished(ctx context.Context, runID uuid.UUID, repor
 		if judges(step) && seen.commit != deref(row.PushedCommit) {
 			seen.commit = ""
 		}
-		if publicationStep(steps) {
+		if step.Key == "open_pr" && (assisted || run.AgentType == wire.Publication || result.Outcome == "opened") {
+			p, current, err := currentPublication(ctx, q, row.ID)
+			if err != nil {
+				return err
+			}
+			// Without runner publication, a run from before an upgrade has no captured directions.
+			if !current && (enabled || p.AgentRun == runID) {
+				return r.move(ctx, tx, row, snap, steps, Command{Kind: CmdOutcome, RunID: &runID, Outcome: "blocked", Comment: "The personal publication directions changed."})
+			}
+		}
+		if enabled {
 			if assisted {
 				return r.resumePublication(ctx, tx, row, snap, steps, runID, fin, result, seen)
 			}
 			if run.AgentType == wire.Publication {
 				return r.finishPublication(ctx, tx, row, snap, steps, runID, fin, result, seen)
 			}
-			if err := recordPublication(ctx, q, row, step, result, fin, seen); err != nil {
+			if err := recordPublication(ctx, q, row, steps, step, result, fin, seen); err != nil {
 				return err
 			}
 		}
@@ -972,30 +990,36 @@ func confirmRefusal(ctx context.Context, q *sqlcgen.Queries, runnerID, taskID uu
 			if err != nil {
 				return "", err
 			}
-			if !current || task.PushConfirmedCommit != nil {
+			p, same, err := currentPublication(ctx, q, taskID)
+			if err != nil {
+				return "", err
+			}
+			if !same || !current || deref(task.StepKey) != "open_pr" || !task.BranchPushed || task.PushConfirmedCommit != nil {
 				return "publication is no longer current", nil
 			}
+			if p.Input.Head != deref(task.PushedCommit) || !p.Secure || !p.Reviewed || p.Input.Reason != "" || p.Input.Summary == "" || p.Input.Why == "" || p.Input.Tests == "" {
+				return "the reviewed publication evidence changed", nil
+			}
 			if effect == EffectPush {
-				p, err := evidence(ctx, q, taskID)
-				if err != nil {
-					return "", err
-				}
-				if p.Input.Head != deref(task.PushedCommit) || !p.Secure || p.Input.Reason != "" || p.Input.PreparedHead != "" && p.Input.PreparedHead != intent.Commit {
+				if p.Input.PreparedHead != "" && p.Input.PreparedHead != intent.Commit {
 					return "the prepared branch is no longer current", nil
 				}
-			} else if deref(task.StepKey) != "open_pr" || deref(task.PushedCommit) != intent.Commit {
+			} else if deref(task.PushedCommit) != intent.Commit {
 				return "the reviewed commit changed", nil
 			}
 			if effect == wire.EffectPublish {
 				return "", nil
 			}
 		} else if run.StepKey == "open_pr" {
-			p, err := evidence(ctx, q, taskID)
+			p, same, err := currentPublication(ctx, q, taskID)
 			if err != nil {
 				return "", err
 			}
 			if p.Missing != "" {
 				return "the publication helper cannot push", nil
+			}
+			if !same && p.AgentRun == *task.CurrentRunID {
+				return "the personal publication directions changed", nil
 			}
 		}
 		if err := q.MarkTaskPushConfirmed(ctx, sqlcgen.MarkTaskPushConfirmedParams{ID: taskID, RunID: task.CurrentRunID, CommitID: &intent.Commit}); err != nil {

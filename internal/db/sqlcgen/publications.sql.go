@@ -5,25 +5,71 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 const approvePublication = `-- name: ApprovePublication :exec
 
-INSERT INTO task_publications (task_id, evidence) VALUES ($1, $2)
-ON CONFLICT (task_id) DO UPDATE SET evidence = excluded.evidence, approved_at = now(), updated_at = now()
+INSERT INTO task_publications (task_id, evidence, approved_at) VALUES ($1, $2, COALESCE($3::timestamptz, now()))
+ON CONFLICT (task_id) DO UPDATE SET evidence = excluded.evidence, approved_at = excluded.approved_at, updated_at = now()
 `
 
 type ApprovePublicationParams struct {
 	TaskID   uuid.UUID
 	Evidence []byte
+	Cutoff   *time.Time
 }
 
 // SPDX-License-Identifier: Elastic-2.0
 func (q *Queries) ApprovePublication(ctx context.Context, arg ApprovePublicationParams) error {
-	_, err := q.db.Exec(ctx, approvePublication, arg.TaskID, arg.Evidence)
+	_, err := q.db.Exec(ctx, approvePublication, arg.TaskID, arg.Evidence, arg.Cutoff)
 	return err
+}
+
+const personalPublicationApproval = `-- name: PersonalPublicationApproval :one
+SELECT EXISTS (
+    SELECT 1 FROM comments c JOIN task_publications p ON p.task_id = c.task_id
+    WHERE c.task_id = $1 AND c.kind = 'response' AND c.step_key = 'plan_approval'
+      AND c.outcome = 'approve' AND c.created_at = p.approved_at
+      AND c.user_id IS NOT NULL AND NOT c.by_orchestrator
+)
+`
+
+func (q *Queries) PersonalPublicationApproval(ctx context.Context, taskID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, personalPublicationApproval, taskID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const previousPublicationApproval = `-- name: PreviousPublicationApproval :one
+SELECT c.body, c.created_at, c.step_key FROM comments c
+WHERE c.task_id = $1 AND (NOT $2::boolean OR c.step_key = 'plan_approval') AND c.kind = 'response' AND c.outcome = 'approve'
+  AND c.user_id IS NOT NULL AND NOT c.by_orchestrator
+ORDER BY (c.step_key = 'plan_approval') DESC,
+         CASE WHEN c.step_key = 'plan_approval' THEN c.write_order END DESC,
+         c.write_order
+LIMIT 1
+`
+
+type PreviousPublicationApprovalParams struct {
+	TaskID uuid.UUID
+	Named  bool
+}
+
+type PreviousPublicationApprovalRow struct {
+	Body      string
+	CreatedAt time.Time
+	StepKey   *string
+}
+
+func (q *Queries) PreviousPublicationApproval(ctx context.Context, arg PreviousPublicationApprovalParams) (PreviousPublicationApprovalRow, error) {
+	row := q.db.QueryRow(ctx, previousPublicationApproval, arg.TaskID, arg.Named)
+	var i PreviousPublicationApprovalRow
+	err := row.Scan(&i.Body, &i.CreatedAt, &i.StepKey)
+	return i, err
 }
 
 const publicationCurrent = `-- name: PublicationCurrent :one
@@ -33,10 +79,10 @@ SELECT EXISTS (
     JOIN task_publications p ON p.task_id = s.task_id
     WHERE r.id = $1 AND s.task_id = $2 AND s.agent_type = 'runner'
     AND s.step_key = 'open_pr' AND NOT s.ended
-    AND NOT EXISTS (
-        SELECT 1 FROM comments c WHERE c.task_id = s.task_id
-        AND c.user_id IS NOT NULL AND NOT c.by_orchestrator AND c.updated_at > r.created_at
-    )
+    AND p.evidence->>'Secure' = 'true' AND p.evidence->>'Reviewed' = 'true'
+    AND (SELECT count(*) FROM task_step_counters c WHERE c.task_id = s.task_id
+         AND c.step_key IN ('review', 'security') AND c.approval_outcome = 'approved'
+         AND c.approval_identity = p.evidence->'Input'->>'Diff') = 2
 )
 `
 
@@ -55,7 +101,11 @@ func (q *Queries) PublicationCurrent(ctx context.Context, arg PublicationCurrent
 const publicationDirections = `-- name: PublicationDirections :many
 SELECT c.body FROM comments c JOIN task_publications p ON p.task_id = c.task_id
 WHERE c.task_id = $1 AND c.user_id IS NOT NULL AND NOT c.by_orchestrator
-AND c.updated_at > p.approved_at ORDER BY c.updated_at, c.write_order
+  AND c.updated_at > p.approved_at
+  AND (c.kind = 'comment' OR (
+      c.kind = 'response' AND c.outcome IN ('approve', 'reject') AND c.created_at > p.approved_at
+  ))
+ORDER BY c.updated_at, c.write_order
 `
 
 func (q *Queries) PublicationDirections(ctx context.Context, taskID uuid.UUID) ([]string, error) {
@@ -102,15 +152,17 @@ func (q *Queries) Publishing(ctx context.Context, runnerID uuid.UUID) (bool, err
 }
 
 const savePublicationEvidence = `-- name: SavePublicationEvidence :exec
-UPDATE task_publications SET evidence = $2, updated_at = now() WHERE task_id = $1
+INSERT INTO task_publications (task_id, evidence, approved_at)
+SELECT t.id, $1::jsonb, t.created_at FROM tasks t WHERE t.id = $2
+ON CONFLICT (task_id) DO UPDATE SET evidence = excluded.evidence, updated_at = now()
 `
 
 type SavePublicationEvidenceParams struct {
-	TaskID   uuid.UUID
 	Evidence []byte
+	TaskID   uuid.UUID
 }
 
 func (q *Queries) SavePublicationEvidence(ctx context.Context, arg SavePublicationEvidenceParams) error {
-	_, err := q.db.Exec(ctx, savePublicationEvidence, arg.TaskID, arg.Evidence)
+	_, err := q.db.Exec(ctx, savePublicationEvidence, arg.Evidence, arg.TaskID)
 	return err
 }

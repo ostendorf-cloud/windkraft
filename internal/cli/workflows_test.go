@@ -29,7 +29,7 @@ func testWorkflow() gen.Workflow {
 		Id: id(1), Name: "Default", Version: 7,
 		Steps: []gen.Step{
 			{Key: "implement", Name: "Implement", Type: "agent", Agent: &gen.AgentStep{Run: runOf("claude", "", "sonnet", ""), Fallbacks: &fallbacks}},
-			{Key: "review", Name: "Review", Type: "agent", Agent: &gen.AgentStep{}},
+			{Key: "review", Name: "Review", Type: "agent", Agent: &gen.AgentStep{RunnerPublication: new(false)}},
 			{Key: "approve", Name: "Approve", Type: "human", Human: &gen.HumanStep{Kind: gen.Approval}},
 		},
 	}
@@ -235,6 +235,20 @@ func TestParseRunChoice(t *testing.T) {
 			t.Errorf("%s: format does not parse: %v", name, err)
 		} else if x, _ := json.Marshal(back); string(x) != string(a) {
 			t.Errorf("%s: round trip %s", name, x)
+		}
+	}
+}
+
+func TestParseWorkflowYAMLPublication(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"true", "false"} {
+		data := []byte("name: Own\nsteps:\n  - key: open_pr\n    type: agent\n    agent:\n      runner_publication: " + v + "\n")
+		w, err := ParseWorkflowYAML(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := w.Steps[0].Agent.RunnerPublication; got == nil || *got != (v == "true") {
+			t.Errorf("lost runner_publication: %s", v)
 		}
 	}
 }

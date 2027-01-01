@@ -1296,7 +1296,14 @@ func (t *tick) place(ctx context.Context, q *sqlcgen.Queries, w sqlcgen.ListWait
 		if stopped, err := t.limitReached(ctx, w, step); err != nil || stopped {
 			return err
 		}
-		publish := step.Key == "open_pr" && publicationStep(steps)
+		publish := false
+		if step.Key == "open_pr" {
+			v, err := workflow.ByRevision(ctx, q, *w.RevisionID)
+			if err != nil {
+				return err
+			}
+			publish = publicationStep(v.Steps, v.Builtin != nil)
+		}
 		if publish {
 			if placed, err := t.placePublication(ctx, q, w, step, nil); placed || err != nil {
 				return err

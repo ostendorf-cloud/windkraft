@@ -199,12 +199,32 @@ test.describe('workflows', () => {
     const step = page.getByRole('group', { name: /: Implement$/ })
     await step.getByRole('button', { expanded: false }).click()
     await step.getByLabel('Instruction').fill(instruction)
+    const opening = page.getByRole('group', { name: /: Open PR$/ })
+    await opening.getByRole('button', { expanded: false }).click()
+    const publish = opening.getByRole('checkbox', { name: 'Let the runner open the pull request' })
+    await expect(publish).toBeChecked()
+    const opened = opening.getByLabel('Outcome key').first()
+    await expect(opened).toHaveValue('opened')
+    await opened.fill('published')
+    await page.getByRole('button', { name: 'Save workflow' }).click()
+    await expect(opening.getByText('Add the opened outcome to open_pr.')).toBeVisible()
+    await opened.fill('opened')
     await page.getByRole('button', { name: 'Save workflow' }).click()
     await expect(page.getByText('Saved as revision 2')).toBeVisible()
 
     await page.reload()
     await step.getByRole('button', { expanded: false }).click()
     await expect(step.getByLabel('Instruction')).toHaveValue(instruction)
+    await opening.getByRole('button', { expanded: false }).click()
+    await expect(opened).toHaveValue('opened')
+    await expect(publish).toBeChecked()
+
+    await publish.press('Space')
+    await page.getByRole('button', { name: 'Save workflow' }).click()
+    await expect(page.getByText('Saved as revision 3')).toBeVisible()
+    await page.reload()
+    await opening.getByRole('button', { expanded: false }).click()
+    await expect(publish).not.toBeChecked()
 
     await page.getByRole('link', { name: 'Back to the workflow' }).click()
     await page.getByRole('link', { name: 'Compare with current default' }).click()
@@ -482,7 +502,7 @@ test.describe('what blocks runs', () => {
             }
             if (frame.type !== 'start') return
             send({ type: 'started', run_id, lease })
-            const settings = JSON.stringify({ labels: [], draft })
+            const settings = JSON.stringify({ labels: ['from-plan'], draft: !draft })
             const publicText = empty
               ? { reason }
               : { summary: 'Updated settings', why: 'Requested', tests: 'Passed' }
@@ -512,8 +532,11 @@ test.describe('what blocks runs', () => {
               })
             if (step_key === 'open_pr') {
               publications.push(frame.agent_type)
-              if (frame.agent_type === 'runner') publishedDraft = JSON.parse(frame.brief).Draft
-              else
+              if (frame.agent_type === 'runner') {
+                const input = JSON.parse(frame.brief)
+                publishedDraft = input.Draft
+                expect(input.Labels ?? []).toEqual([])
+              } else
                 legacyJob =
                   frame.push && frame.brief.includes('Push the task branch and open the pull request')
             }
@@ -535,7 +558,11 @@ test.describe('what blocks runs', () => {
             empty = kind === 'empty'
             draft = kind === 'draft'
             const title = unique('Verify') + 'a'.repeat(120)
-            const task = await call(page, 'POST', '/tasks', { project_id: projectId, title })
+            const task = await call(page, 'POST', '/tasks', {
+              project_id: projectId,
+              title,
+              description: `Verify.\nPR settings: ${JSON.stringify({ labels: [], draft })}`,
+            })
             expect(task.status).toBe(201)
             const path = `/tasks/${task.body.id}`
             const read = async () => (await call(page, 'GET', path)).body
@@ -558,7 +585,6 @@ test.describe('what blocks runs', () => {
                 await call(page, 'POST', path + '/respond', {
                   request_id: (await read()).pending_request.id,
                   outcome: 'approve',
-                  comment: 'looks good',
                 })
               ).status,
             ).toBe(200)
@@ -583,6 +609,22 @@ test.describe('what blocks runs', () => {
             )
             await page.setViewportSize({ width: 360, height: 740 })
             await page.goto('/en-US' + path)
+            if (previous) {
+              await page.reload()
+              await expect(
+                page.getByText('An agent opened the pull request because the runner could not publish it.', {
+                  exact: true,
+                }),
+              ).toBeVisible()
+              await page.goto('/de-DE' + path)
+              await expect(
+                page.getByText(
+                  'Ein Agent hat den Pull Request geöffnet, weil der Runner ihn nicht öffnen konnte.',
+                  { exact: true },
+                ),
+              ).toBeVisible()
+              await page.goto('/en-US' + path)
+            }
             const link = page.getByRole('link', { name: 'Open the pull request' })
             if (empty) {
               await expect(page.getByText(reason).first()).toBeVisible()
