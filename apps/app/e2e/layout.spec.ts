@@ -47,13 +47,13 @@ const markers: Record<Exclude<keyof typeof routes, 'settings.vue'>, string> = {
   'activity/index.vue': 'Slots now: 4',
   'activity/tasks.vue': 'Counted 2 times',
   'board.vue': 'Choose the pagination',
-  'chat.vue': 'The export is broken.',
+  'chat.vue': 'They disagree on the default.',
   'decisions/index.vue': 'Sign every commit',
   'decisions/[id].vue': 'Why record 1 exists.',
   'hosts.vue': 'vm-new',
   'inbox.vue': 'Choose the pagination',
   'incoming.vue': 'Crash on login',
-  'initiatives/index.vue': 'The export is broken.',
+  'initiatives/index.vue': 'They disagree on the default.',
   'initiatives/[id].vue': 'Add cursor pagination',
   'login.vue': 'GitHub',
   'orchestrator.vue': 'runs: 20',
@@ -110,7 +110,7 @@ for (const address of urls) {
     test('layout ' + address, async ({ page, context, request }, info) => {
       if (address !== routes['login.vue']) await signIn(context)
       if (address.endsWith('/chat') || address.endsWith('/initiatives')) {
-        expect((await request.post(apiOrigin + '/__mock/chat')).ok()).toBe(true)
+        expect((await request.post(apiOrigin + '/__mock/chat?discuss=done')).ok()).toBe(true)
       }
       if (address.endsWith('?tab=orchestrator')) {
         const result = await page.request.patch(apiOrigin + '/v1/orchestrator', {
@@ -207,6 +207,8 @@ for (const address of urls) {
           page.locator('main [aria-busy=true]:visible, main [data-slot=skeleton]:visible'),
         ).toHaveCount(0)
         await page.evaluate(() => document.fonts.ready.then(() => {}))
+        // Chat scrolls to the latest message. Measure from the top so the sticky header covers no earlier rows.
+        if (expected === routes['chat.vue']) await page.evaluate(() => window.scrollTo(0, 0))
       }
       try {
         await checkLayout(page, [url], (_, __, theme) => ready(theme))

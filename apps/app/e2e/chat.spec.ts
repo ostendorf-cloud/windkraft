@@ -105,6 +105,9 @@ test.describe('a refused answer', () => {
 
     const card = page.getByRole('region', { name: 'Check the disk' })
     await expect(card).toContainText('df -h /var/lib/windkraft')
+    expect((await card.getByRole('textbox', { name: 'Output' }).boundingBox())!.width).toBeLessThanOrEqual(
+      720,
+    )
     await expect(card).toContainText(pasted)
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
     await card.getByRole('button', { name: 'Copy command' }).first().click()
