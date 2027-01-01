@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -258,11 +259,17 @@ func TestReconnectSendsWarningBeforeFinish(t *testing.T) {
 	g.srv.mu.Lock()
 	g.srv.closeCode = 0
 	g.srv.mu.Unlock()
-	g.srv.waitFor("warning", func() bool { return len(g.srv.warnings) > 0 })
+	// The one export also crosses the stop limit, so the end follows the warning at once.
+	g.srv.waitFinished(start.RunID, 1)
 	g.srv.mu.Lock()
 	defer g.srv.mu.Unlock()
-	if len(g.srv.warnings) != 1 || g.srv.warnings[0].Used != 206 || len(g.srv.finished[start.RunID]) != 0 {
-		t.Fatal("missing or duplicate live warning")
+	if len(g.srv.warnings) != 1 || g.srv.warnings[0].Used != 206 {
+		t.Fatalf("warnings = %+v, want one with 206 used tokens", g.srv.warnings)
+	}
+	warned := slices.Index(g.srv.frames, "token_warning "+start.RunID.String())
+	finished := slices.Index(g.srv.frames, "finished "+start.RunID.String())
+	if warned < 0 || warned > finished {
+		t.Fatalf("warning at %d, end at %d in %v", warned, finished, g.srv.frames)
 	}
 }
 

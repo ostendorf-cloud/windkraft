@@ -94,7 +94,7 @@ type server struct {
 	rejected int
 	// notReady is what the welcome says the server holds of the runner.
 	notReady      *wire.NotReadyCheck
-	frames        []string // started and finished frames in the order they arrived
+	frames        []string // kind and ID of the frames whose order a test checks, as they arrived
 	checkFinished []wire.CheckFinished
 	checkRepeats  []wire.CheckRepeat
 	// checkLimits holds the check_limits of the last heartbeat.
@@ -269,6 +269,7 @@ func (s *server) receive(c *conn, typ websocket.MessageType, raw []byte) {
 			s.t.Errorf("bad warning: %v", err)
 		}
 		s.warnings = append(s.warnings, f)
+		s.frames = append(s.frames, "token_warning "+f.RunID.String())
 	case wire.TypeStarted:
 		var f wire.Started
 		_ = json.Unmarshal(raw, &f)
