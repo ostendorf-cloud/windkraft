@@ -220,7 +220,7 @@ func newSignInEnv(t *testing.T, pool *pgxpool.Pool, o envOptions) *signInEnv {
 		Metrics:        httpserver.NewMetrics(),
 		AllowedOrigins: []string{webOrigin},
 		AllowedHosts:   []string{"127.0.0.1"},
-		API:            httpserver.Server{Auth: svc, ServerVersion: o.version},
+		API:            &httpserver.API{Server: httpserver.Server{Auth: svc, ServerVersion: o.version}},
 		Sessions:       svc,
 		Tokens:         svc,
 		RunnerAuth:     o.runnerAPI,
@@ -1324,7 +1324,7 @@ func newSignInEnvOn(t *testing.T, e *signInEnv, o envOptions) *signInEnv {
 		Metrics:        httpserver.NewMetrics(),
 		AllowedOrigins: []string{webOrigin},
 		AllowedHosts:   []string{"127.0.0.1"},
-		API:            httpserver.Server{Auth: svc, ServerVersion: o.version},
+		API:            &httpserver.API{Server: httpserver.Server{Auth: svc, ServerVersion: o.version}},
 		Sessions:       svc,
 		Tokens:         svc,
 	})

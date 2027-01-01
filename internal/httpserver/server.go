@@ -65,8 +65,7 @@ type Options struct {
 	Database       Pinger
 	AllowedOrigins []string
 	AllowedHosts   []string
-	// API answers the operations of the contract. The default answers 501
-	// for every one.
+	// API is required and answers the generated routes.
 	API gen.StrictServerInterface
 	// NewID makes a request ID. The default is a UUIDv7.
 	NewID func() string
@@ -133,7 +132,7 @@ func New(opts Options) (http.Handler, error) {
 		opts.NewID = NewRequestID
 	}
 	if opts.API == nil {
-		opts.API = &Server{}
+		return nil, errors.New("httpserver: API is required")
 	}
 	if opts.Lifecycle == nil {
 		opts.Lifecycle = NewLifecycle()

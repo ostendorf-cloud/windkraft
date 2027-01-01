@@ -188,6 +188,7 @@ func TestConnectAndReadyz(t *testing.T) {
 		t.Fatalf("auth.New: %v", err)
 	}
 	h, err := httpserver.New(httpserver.Options{
+		API:      &httpserver.API{},
 		Logger:   logger,
 		Metrics:  httpserver.NewMetrics(),
 		Database: pool,

@@ -58,9 +58,14 @@ type (
 	usageReviewHandlers  = usagereview.Handlers
 )
 
-// API implements the operations of the contract. The handlers of the domains
-// are at the first level, so their methods win over the stubs one level down, in Server.
-// A later step adds its handlers here and the compiler keeps the set complete.
+// Server holds the dependencies shared by the authentication and instance handlers.
+type Server struct {
+	Auth          *auth.Service
+	Instance      config.Instance
+	ServerVersion string
+}
+
+// API implements the generated contract through the domain handlers and Server.
 type API struct {
 	pool *pgxpool.Pool
 	*workflowHandlers

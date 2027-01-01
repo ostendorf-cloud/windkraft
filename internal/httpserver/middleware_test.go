@@ -20,14 +20,14 @@ import (
 
 const validProject = `{"name":"x","repository_url":"https://github.com/example/repo","workflow_id":"0190a000-0000-7000-8000-000000000000"}`
 
-type panicAPI struct{ httpserver.Server }
+type panicAPI struct{ *httpserver.API }
 
 func (panicAPI) GetMe(context.Context, gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
 	panic("boom with a secret")
 }
 
 // halfWrittenAPI writes the start of an answer and then panics.
-type halfWrittenAPI struct{ httpserver.Server }
+type halfWrittenAPI struct{ *httpserver.API }
 
 func (halfWrittenAPI) GetMe(context.Context, gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
 	return halfWritten{}, nil
@@ -42,7 +42,7 @@ func (halfWritten) VisitGetMeResponse(w http.ResponseWriter) error {
 }
 
 // failingAPI returns an error with a cause.
-type failingAPI struct{ httpserver.Server }
+type failingAPI struct{ *httpserver.API }
 
 func (failingAPI) GetMe(context.Context, gen.GetMeRequestObject) (gen.GetMeResponseObject, error) {
 	return nil, errors.New("pq: connection to 10.0.0.5 refused")
@@ -86,7 +86,7 @@ func TestRequestLog(t *testing.T) {
 	t.Parallel()
 	h, logs, _ := newTestHandler(t, nil)
 
-	do(h, http.MethodGet, "/v1/projects?cursor=secret-cursor", nil, nil)
+	checkResponse(t, do(h, http.MethodGet, "/v1/projects?cursor=secret-cursor", nil, nil), http.StatusOK, `"name":"sample"`)
 
 	lines := logs.lines(t)
 	if len(lines) != 1 {
@@ -94,7 +94,7 @@ func TestRequestLog(t *testing.T) {
 	}
 	l := lines[0]
 	if l["msg"] != "request" || l["method"] != "GET" || l["path"] != "/v1/projects" ||
-		l["route"] != "GET /v1/projects" || l["status"] != float64(501) {
+		l["route"] != "GET /v1/projects" || l["status"] != float64(http.StatusOK) {
 		t.Errorf("unexpected log line: %v", l)
 	}
 	if strings.Contains(logs.String(), "secret-cursor") {
@@ -132,13 +132,13 @@ func TestHostCheck(t *testing.T) {
 		host string
 		want int
 	}{
-		{"api.example.com", http.StatusNotImplemented},
-		{"API.example.com", http.StatusNotImplemented},
-		{"api.example.com:8443", http.StatusNotImplemented},
-		{"localhost:3000", http.StatusNotImplemented},
-		{"127.0.0.1:8080", http.StatusNotImplemented},
+		{"api.example.com", http.StatusOK},
+		{"API.example.com", http.StatusOK},
+		{"api.example.com:8443", http.StatusOK},
+		{"localhost:3000", http.StatusOK},
+		{"127.0.0.1:8080", http.StatusOK},
 		{"127.0.0.1:9999", http.StatusMisdirectedRequest},
-		{"[::1]:8080", http.StatusNotImplemented},
+		{"[::1]:8080", http.StatusOK},
 		{"evil.example.com", http.StatusMisdirectedRequest},
 		{"api.example.com.evil.com", http.StatusMisdirectedRequest},
 		{"api.example.com.", http.StatusMisdirectedRequest},
@@ -148,6 +148,10 @@ func TestHostCheck(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.host, func(t *testing.T) {
 			rec := do(h, http.MethodGet, "/v1/projects", nil, map[string]string{"Host": tt.host})
+			if tt.want == http.StatusOK {
+				checkResponse(t, rec, tt.want, `"name":"sample"`)
+				return
+			}
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d", rec.Code, tt.want)
 			}
@@ -183,15 +187,15 @@ func TestOriginCheckOnWrites(t *testing.T) {
 		origin string
 		want   int
 	}{
-		{"write with allowed origin", http.MethodPost, "/v1/auth/logout", testOrigin, http.StatusNotImplemented},
-		{"delete with allowed origin", http.MethodDelete, "/v1/push/subscriptions/" + id, testOrigin, http.StatusNotImplemented},
+		{"write with allowed origin", http.MethodPost, "/v1/auth/logout", testOrigin, http.StatusNoContent},
+		{"delete with allowed origin", http.MethodDelete, "/v1/push/subscriptions/" + id, testOrigin, http.StatusNoContent},
 		{"write with foreign origin", http.MethodPost, "/v1/auth/logout", "https://evil.example.com", http.StatusForbidden},
 		{"write without origin", http.MethodPost, "/v1/auth/logout", "", http.StatusForbidden},
 		{"delete with null origin", http.MethodDelete, "/v1/push/subscriptions/" + id, "null", http.StatusForbidden},
 		{"put with foreign origin", http.MethodPut, "/v1/runners/" + id, "https://evil.example.com", http.StatusForbidden},
 		{"patch without origin", http.MethodPatch, "/v1/projects/" + id, "", http.StatusForbidden},
-		{"read without origin", http.MethodGet, "/v1/projects", "", http.StatusNotImplemented},
-		{"read with foreign origin", http.MethodGet, "/v1/projects", "https://evil.example.com", http.StatusNotImplemented},
+		{"read without origin", http.MethodGet, "/v1/projects", "", http.StatusOK},
+		{"read with foreign origin", http.MethodGet, "/v1/projects", "https://evil.example.com", http.StatusOK},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -200,6 +204,10 @@ func TestOriginCheckOnWrites(t *testing.T) {
 				header["Origin"] = tt.origin
 			}
 			rec := do(h, tt.method, tt.path, strings.NewReader("{}"), header)
+			if tt.want == http.StatusOK {
+				checkResponse(t, rec, tt.want, `"name":"sample"`)
+				return
+			}
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d", rec.Code, tt.want)
 			}
@@ -372,9 +380,7 @@ func TestBodyLimit(t *testing.T) {
 	})
 	t.Run("small body passes", func(t *testing.T) {
 		rec := do(h, http.MethodPost, "/v1/projects", strings.NewReader(validProject), header)
-		if rec.Code != http.StatusNotImplemented {
-			t.Errorf("status = %d, want 501: %s", rec.Code, rec.Body.String())
-		}
+		checkResponse(t, rec, http.StatusCreated, `"name":"x"`)
 	})
 }
 
@@ -415,7 +421,7 @@ func TestBodyReadDeadline(t *testing.T) {
 	}
 
 	// The server gives up on the body: an error answer or a closed connection,
-	// never a 501 from a handler that waited for ever.
+	// before the request reaches CreateProject.
 	r := recv(t, done, "the server to give up on the slow body")
 	if r.err == nil && r.status != http.StatusBadRequest {
 		t.Errorf("status = %d, want 400 or a closed connection", r.status)
@@ -505,7 +511,7 @@ func TestWrongMethodAnswers405WithAllow(t *testing.T) {
 // slowAPI answers after longer than the body read deadline and reports
 // whether its request context was still alive.
 type slowAPI struct {
-	httpserver.Server
+	*httpserver.API
 	wait time.Duration
 }
 
@@ -593,8 +599,8 @@ func TestOriginCheckSkipsRequestsWithABearerHeader(t *testing.T) {
 		origin        string
 		want          int
 	}{
-		{"valid token without origin", "Bearer wkp_" + strings.Repeat("a", 43), "", http.StatusNotImplemented},
-		{"valid token with foreign origin", "Bearer wkp_" + strings.Repeat("a", 43), "https://evil.example.com", http.StatusNotImplemented},
+		{"valid token without origin", "Bearer wkp_" + strings.Repeat("a", 43), "", http.StatusNoContent},
+		{"valid token with foreign origin", "Bearer wkp_" + strings.Repeat("a", 43), "https://evil.example.com", http.StatusNoContent},
 		{"bad token without origin", "Bearer wkp_" + strings.Repeat("b", 43), "", http.StatusUnauthorized},
 		{"runner token without origin", "Bearer wkr_" + strings.Repeat("a", 43), "", http.StatusUnauthorized},
 		{"no header without origin", "", "", http.StatusForbidden},

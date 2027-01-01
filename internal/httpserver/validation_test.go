@@ -162,9 +162,7 @@ func TestValidRequestPasses(t *testing.T) {
 
 	resp := do(h, http.MethodPost, "/v1/projects", strings.NewReader(validProject),
 		map[string]string{"Origin": testOrigin, "Content-Type": "application/json"})
-	if resp.Code != http.StatusNotImplemented {
-		t.Errorf("status = %d, want 501: %s", resp.Code, resp.Body.String())
-	}
+	checkResponse(t, resp, http.StatusCreated, `"name":"x"`)
 }
 
 func TestValidationAppliesToEveryServedRequest(t *testing.T) {
@@ -177,22 +175,27 @@ func TestValidationAppliesToEveryServedRequest(t *testing.T) {
 		target string
 		want   int
 	}{
-		{"person inbox", http.MethodGet, "/v1/inbox?audience=person", http.StatusNotImplemented},
-		{"orchestrator inbox", http.MethodGet, "/v1/inbox?audience=orchestrator", http.StatusNotImplemented},
+		{"person inbox", http.MethodGet, "/v1/inbox?audience=person", http.StatusOK},
+		{"orchestrator inbox", http.MethodGet, "/v1/inbox?audience=orchestrator", http.StatusOK},
 		// The old names are gone, without a transition.
 		{"old owner inbox", http.MethodGet, "/v1/inbox?audience=owner", http.StatusBadRequest},
 		{"old operator inbox", http.MethodGet, "/v1/inbox?audience=operator", http.StatusBadRequest},
-		{"whole inbox", http.MethodGet, "/v1/inbox?audience=all", http.StatusNotImplemented},
+		{"whole inbox", http.MethodGet, "/v1/inbox?audience=all", http.StatusOK},
 		{"unknown inbox", http.MethodGet, "/v1/inbox?audience=other", http.StatusBadRequest},
 		{"HEAD is checked like GET", http.MethodHead, "/v1/projects?limit=999999", http.StatusBadRequest},
-		{"HEAD with a valid query passes", http.MethodHead, "/v1/projects?limit=5", http.StatusNotImplemented},
+		{"HEAD with a valid query passes", http.MethodHead, "/v1/projects?limit=5", http.StatusOK},
 		{"GET is checked", http.MethodGet, "/v1/projects?limit=999999", http.StatusBadRequest},
 		{"trailing slash is not served", http.MethodGet, "/v1/projects/?limit=999999", http.StatusNotFound},
 		{"trailing slash of an item is not served", http.MethodGet, "/v1/projects/nope/", http.StatusNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if rec := do(h, tt.method, tt.target, nil, nil); rec.Code != tt.want {
+			rec := do(h, tt.method, tt.target, nil, nil)
+			if tt.want == http.StatusOK && tt.method == http.MethodGet {
+				checkResponse(t, rec, tt.want, `"items":[]`)
+				return
+			}
+			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d", rec.Code, tt.want)
 			}
 		})

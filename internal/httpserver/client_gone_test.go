@@ -23,7 +23,7 @@ import (
 
 // waitingAPI answers GetMe with the error of fail, which gets the context of the request.
 type waitingAPI struct {
-	httpserver.Server
+	*httpserver.API
 	fail func(context.Context) error
 }
 

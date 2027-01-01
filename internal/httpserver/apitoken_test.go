@@ -22,6 +22,8 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/config"
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
+	"github.com/ostendorf-cloud/windkraft/internal/engine"
+	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
@@ -76,10 +78,26 @@ func decodeReply[T any](t *testing.T, r *reply, status int) T {
 	return v
 }
 
+func tokenAPI(t *testing.T, pool *pgxpool.Pool, svc *auth.Service) *httpserver.API {
+	t.Helper()
+	logger := slog.New(slog.DiscardHandler)
+	api, err := httpserver.NewAPI(pool, svc, logger, engine.NewService(engine.Options{Pool: pool, Logger: logger}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api
+}
+
 // newTokenEnv signs octocat in and returns the environment with the session cookie.
 func newTokenEnv(t *testing.T, pool *pgxpool.Pool) (*signInEnv, *http.Cookie) {
 	t.Helper()
-	e := newSignInEnv(t, pool, envOptions{})
+	e := newSignInEnv(t, pool, envOptions{router: func(o *httpserver.Options) {
+		svc, ok := o.Sessions.(*auth.Service)
+		if !ok {
+			t.Fatal("expected auth service")
+		}
+		o.API = tokenAPI(t, pool, svc)
+	}})
 	b := e.newBrowser()
 	e.signIn(b, "")
 	cookie := b.sessionCookie()
@@ -190,9 +208,11 @@ func TestAPITokens(t *testing.T) {
 		e, cookie := newTokenEnv(t, pool)
 		created := decodeReply[gen.ApiTokenCreated](t, e.createToken(cookie, "claude", nil), http.StatusCreated)
 		id := uuid.NewString()
-		// The test server has no domain handlers: an operation that a token
-		// may call answers 501, which shows that the request passed the
-		// authorization. A refusal would be 401 or 403.
+		inbox := decodeReply[gen.InboxList](t, e.call(nil, created.Token, http.MethodGet, "/v1/inbox", nil), http.StatusOK)
+		if inbox.Items == nil || len(inbox.Items) != 0 {
+			t.Errorf("expected empty inbox, got %+v", inbox)
+		}
+		// Each operation must reach the lookup of the missing task.
 		for name, tt := range map[string]struct {
 			method, path string
 			body         any
@@ -206,14 +226,10 @@ func TestAPITokens(t *testing.T) {
 			"start anyway":   {http.MethodPost, "/v1/tasks/" + id + "/start-anyway", nil},
 			"cancel":         {http.MethodPost, "/v1/tasks/" + id + "/cancel", nil},
 			"get":            {http.MethodGet, "/v1/tasks/" + id, nil},
-			"inbox":          {http.MethodGet, "/v1/inbox", nil},
 		} {
 			r := e.call(nil, created.Token, tt.method, tt.path, tt.body)
-			if r.StatusCode == http.StatusUnauthorized || r.StatusCode == http.StatusForbidden {
-				t.Errorf("%s with a token = %d: %s", name, r.StatusCode, r.Body)
-			}
-			if r.StatusCode != http.StatusNotImplemented {
-				t.Errorf("%s with a token = %d, want 501 (past the authorization): %s", name, r.StatusCode, r.Body)
+			if r.StatusCode != http.StatusNotFound || problemOf(t, r).Code != gen.NotFound {
+				t.Errorf("%s: expected missing task, got %d %s", name, r.StatusCode, r.Body)
 			}
 		}
 	})
@@ -561,8 +577,8 @@ func TestLimitedPersonalTokens(t *testing.T) {
 		case "create_tasks":
 			forbidden("GET", "/v1/tasks")
 			forbidden("GET", "/v1/me")
-			if r := call("GET", "/v1/projects"); r.StatusCode != 501 {
-				t.Errorf("projects: want stub, got %d", r.StatusCode)
+			if list := decodeReply[gen.ProjectList](t, call("GET", "/v1/projects"), http.StatusOK); list.Items == nil || len(list.Items) != 0 {
+				t.Errorf("expected empty projects, got %+v", list)
 			}
 		}
 		if r := e.call(cookie, "", "DELETE", "/v1/me/tokens/"+created.ApiToken.Id.String(), nil); r.StatusCode != 204 {

@@ -72,6 +72,7 @@ func newTestHandler(t *testing.T, mutate func(*httpserver.Options)) (http.Handle
 	logs := &logBuffer{}
 	metrics := httpserver.NewMetrics()
 	opts := httpserver.Options{
+		API:            middlewareAPI{},
 		Logger:         slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Metrics:        metrics,
 		Database:       fakePinger{},
@@ -166,5 +167,38 @@ func checkRequestIDKey(t *testing.T, line string) {
 	}
 	if count > 1 {
 		t.Errorf("duplicate request_id in %s", line)
+	}
+}
+
+type middlewareAPI struct{ *httpserver.API }
+
+func (middlewareAPI) ListProjects(context.Context, gen.ListProjectsRequestObject) (gen.ListProjectsResponseObject, error) {
+	return gen.ListProjects200JSONResponse{Items: []gen.Project{{Name: "sample"}}}, nil
+}
+
+func (middlewareAPI) GetProject(_ context.Context, req gen.GetProjectRequestObject) (gen.GetProjectResponseObject, error) {
+	return gen.GetProject200JSONResponse{Id: req.ProjectId}, nil
+}
+
+func (middlewareAPI) CreateProject(_ context.Context, req gen.CreateProjectRequestObject) (gen.CreateProjectResponseObject, error) {
+	return gen.CreateProject201JSONResponse{Name: req.Body.Name}, nil
+}
+
+func (middlewareAPI) ListInbox(context.Context, gen.ListInboxRequestObject) (gen.ListInboxResponseObject, error) {
+	return gen.ListInbox200JSONResponse{Items: []gen.InboxItem{}}, nil
+}
+
+func (middlewareAPI) Logout(context.Context, gen.LogoutRequestObject) (gen.LogoutResponseObject, error) {
+	return gen.Logout204Response{}, nil
+}
+
+func (middlewareAPI) DeletePushSubscription(context.Context, gen.DeletePushSubscriptionRequestObject) (gen.DeletePushSubscriptionResponseObject, error) {
+	return gen.DeletePushSubscription204Response{}, nil
+}
+
+func checkResponse(t *testing.T, rec *httptest.ResponseRecorder, status int, content string) {
+	t.Helper()
+	if rec.Code != status || !strings.Contains(rec.Body.String(), content) {
+		t.Errorf("got %d %s, want %d containing %q", rec.Code, rec.Body.String(), status, content)
 	}
 }
