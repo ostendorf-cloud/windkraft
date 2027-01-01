@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { bucketMs, presetWindow } from './time-ranges.ts'
 import type { Schemas } from '@windkraft/api-client'
 import type { ChartPoint } from './chart'
 import type { MetricsRange } from './runner-metrics'
@@ -17,24 +18,7 @@ export function isOverviewRange(value: string | null | undefined): value is Over
   return (overviewRanges as readonly string[]).includes(value ?? '')
 }
 
-const minuteMs = 60_000
-const rangeMs: Record<OverviewRange, number> = {
-  '1h': 60 * minuteMs,
-  '24h': 24 * 60 * minuteMs,
-  '7d': 7 * 24 * 60 * minuteMs,
-  '30d': 30 * 24 * 60 * minuteMs,
-}
 const bucketOf: Record<OverviewRange, Bucket> = { '1h': '1m', '24h': '15m', '7d': '1h', '30d': '6h' }
-/** The size of a bucket in seconds, for the gaps of a line. */
-const bucketSecondsOf: Record<Bucket, number> = {
-  '1m': 60,
-  '5m': 300,
-  '15m': 900,
-  '1h': 3600,
-  '6h': 21_600,
-  '1d': 86_400,
-}
-
 /** The range of the runner metrics that shows the same time as the range of the overview. */
 export function metricsRangeOf(range: OverviewRange): MetricsRange {
   return range
@@ -48,14 +32,8 @@ export function seriesWindow(
   range: OverviewRange,
   now: number,
 ): { from: string; to: string; bucket: Bucket; bucketSeconds: number } {
-  const to = Math.ceil(now / minuteMs) * minuteMs
   const bucket = bucketOf[range]
-  return {
-    from: new Date(to - rangeMs[range]).toISOString(),
-    to: new Date(to).toISOString(),
-    bucket,
-    bucketSeconds: bucketSecondsOf[bucket],
-  }
+  return { ...presetWindow(range, now, bucket, 'minute'), bucketSeconds: bucketMs[bucket] / 1000 }
 }
 
 /** One run that is live on a host. */

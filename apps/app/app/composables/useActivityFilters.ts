@@ -5,33 +5,15 @@
  * shared link show the same page, and every view reads the same ones.
  */
 export function useActivityFilters() {
-  const now = ref(new Date())
-  const defaultDay = isoDay(now.value)
-  const rangeParam = useQueryParam('range')
-  const fromParam = useQueryParam('from')
-  const toParam = useQueryParam('to')
+  const { now, preset, presetValue, from, to } = useCustomTimeRange(
+    isActivityPreset,
+    defaultActivityPreset,
+    1,
+  )
   const projectParam = useQueryParam('project')
   const accountParam = useQueryParam('account')
   const runnerParam = useQueryParam('runner')
 
-  const preset = computed<ActivityPreset>(() =>
-    isActivityPreset(rangeParam.value) ? rangeParam.value : defaultActivityPreset,
-  )
-  const presetValue = computed({
-    get: () => preset.value as string,
-    set: (value: string) => {
-      now.value = new Date()
-      rangeParam.value = value === defaultActivityPreset ? null : value
-    },
-  })
-  const from = computed({
-    get: () => fromParam.value ?? defaultDay,
-    set: (value: string) => (fromParam.value = value === defaultDay ? null : value),
-  })
-  const to = computed({
-    get: () => toParam.value ?? defaultDay,
-    set: (value: string) => (toParam.value = value === defaultDay ? null : value),
-  })
   const projectValue = computed({
     get: () => projectParam.value ?? '',
     set: (value: string) => (projectParam.value = value || null),

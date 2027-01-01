@@ -5,22 +5,10 @@ const localePath = useLocalePath()
 useHead({ title: () => t('overview.title') })
 
 // The view lives in the URL: the range, the compact mode and the selected task.
-const rangeParam = useQueryParam('range')
 const compactParam = useQueryParam('compact')
 const { task, proposal, selected, selectNext } = useInboxSelection()
 
-const range = computed<OverviewRange>({
-  get: () => (isOverviewRange(rangeParam.value) ? rangeParam.value : defaultOverviewRange),
-  set: (value) => {
-    rangeParam.value = value === defaultOverviewRange ? null : value
-  },
-})
-const rangeValue = computed({
-  get: () => range.value as string,
-  set: (value: string) => {
-    if (isOverviewRange(value)) range.value = value
-  },
-})
+const { preset: range, presetValue: rangeValue } = useTimeRange(isOverviewRange, defaultOverviewRange)
 const rangeOptions = computed(() =>
   overviewRanges.map((value) => ({ value, label: t(`overview.range.${value}`) })),
 )
