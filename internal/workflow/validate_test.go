@@ -792,6 +792,7 @@ func TestTheBuiltinStepsSplitOverRepositories(t *testing.T) {
 		_, outcome, _ := strings.Cut(plan, "## Outcome")
 		outcome, _, _ = strings.Cut(outcome, "## Limits")
 		check("Plan item 8", item, "only one other repository", "several repositories", "`split`", "skip the rest")
+		check("Plan follow-ups", item, "whether it must merge first", "`blocked_by`")
 		check("Plan outcome", outcome, "`split`", "only one other repository", "several repositories",
 			"exactly one entry in `new_tasks`", "set `project` to its URL", "no entry for this repository",
 			"one entry per affected repository", "`blocked_by_new`", "leave `branch` out")
