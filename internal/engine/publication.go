@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -17,27 +19,43 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
-	"github.com/ostendorf-cloud/windkraft/internal/workflow"
 )
 
 type publicationEvidence struct {
 	PictureLease               *int64
 	PictureRunner              uuid.UUID
 	PictureList                string
+	stored                     bool
 	PreparationChecks          string
 	Assisted                   map[string]bool
 	Rebases                    int
 	Missing                    string
 	Directions                 string
-	ApprovalComment            string
-	SettingsMissing            bool
+	ApprovalDirections         []string
+	ApprovalComment            string `json:",omitempty"`
+	Creator, Approval          *publicationSettings
+	RunDirections              string
+	AgentRun                   uuid.UUID
+	AgentReason                string
 	Input                      wire.PublicationInput
 	Reviewed, Secure, Fallback bool
 }
 
-func publicationStep(steps []gen.Step) bool {
+var publicationReasons = map[string]string{
+	"publication_disabled":    "An agent opened the pull request because runner publication was off.",
+	"publication_unavailable": "An agent opened the pull request because the runner could not publish it.",
+	"publication_fallback":    "An agent opened the pull request because the runner handed over publication.",
+}
+
+func publicationStep(steps []gen.Step, builtin bool) bool {
 	step, ok := stepByKey(steps, "open_pr")
-	return ok && strings.HasPrefix(instructionOf(step), "Publication v1.")
+	if !ok || step.Type != gen.StepTypeAgent || step.Agent == nil {
+		return false
+	}
+	if step.Agent.RunnerPublication != nil {
+		return *step.Agent.RunnerPublication
+	}
+	return builtin && strings.HasPrefix(instructionOf(step), "Publication v1.")
 }
 
 func lastJSON(text, prefix string, target any) bool {
@@ -46,31 +64,153 @@ func lastJSON(text, prefix string, target any) bool {
 	return strings.HasPrefix(line, prefix) && json.Unmarshal([]byte(strings.TrimPrefix(line, prefix)), target) == nil
 }
 
-func approvePublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, comment string) error {
-	var settings struct {
-		Labels []string
-		Draft  bool
+type publicationSettings struct {
+	Labels []string
+	Draft  bool
+}
+
+var exampleLine = regexp.MustCompile(`(?i)^(?:example|sample|for example|beispiel|issue|github issue|issue body|ticket|zitat|quote|source issue|example settings|from (?:the )?issue|aus (?:dem )?issue)\b`)
+
+func personalLines(body string) []string {
+	lines := strings.Split(strings.TrimRight(body, " \t\r\n"), "\n")
+	fence := ""
+	quoted, pendingExample := false, false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		lines[i] = ""
+		if fence != "" {
+			marker := strings.TrimRight(line, " \t\r")
+			indent := len(marker) - len(strings.TrimLeft(marker, " "))
+			if indent <= 3 && strings.HasPrefix(marker[indent:], fence) && strings.Trim(marker[indent:], fence[:1]) == "" {
+				fence = ""
+			}
+			continue
+		}
+		if trimmed == "" {
+			quoted = pendingExample
+			continue
+		}
+		pendingExample = false
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = trimmed[:len(trimmed)-len(strings.TrimLeft(trimmed, trimmed[:1]))]
+			continue
+		}
+		pendingExample = exampleLine.MatchString(strings.TrimLeft(trimmed, "#* "))
+		quoted = quoted || pendingExample || strings.HasPrefix(trimmed, ">")
+		if quoted {
+			continue
+		}
+		if strings.TrimLeft(line, " \t") != line || strings.HasPrefix(line, "\"") || strings.HasPrefix(line, "„") || strings.HasPrefix(line, "“") || strings.HasPrefix(line, "«") || strings.HasPrefix(line, "'") || strings.Contains(line, "`") {
+			continue
+		}
+		lines[i] = trimmed
 	}
-	var p publicationEvidence
-	p.ApprovalComment = comment
-	if !lastJSON(row.Description, "PR settings: ", &settings) || settings.Labels == nil || len(settings.Labels) > 20 {
-		p.SettingsMissing = true
-		settings.Labels = nil
+	return lines
+}
+
+func parseSettings(body string) *publicationSettings {
+	lines := personalLines(body)
+	raw, ok := strings.CutPrefix(lines[len(lines)-1], "PR settings: ")
+	if !ok || !json.Valid([]byte(raw)) {
+		return nil
 	}
-	p.Input.Draft = settings.Draft
+	d := json.NewDecoder(strings.NewReader(raw))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+		return nil
+	}
+	var settings publicationSettings
+	var draft *bool
+	for d.More() {
+		key, err := d.Token()
+		if err != nil {
+			return nil
+		}
+		switch key {
+		case "labels":
+			if settings.Labels != nil || d.Decode(&settings.Labels) != nil || settings.Labels == nil || len(settings.Labels) > 20 {
+				return nil
+			}
+		case "draft":
+			if draft != nil || d.Decode(&draft) != nil || draft == nil {
+				return nil
+			}
+		default:
+			return nil
+		}
+	}
+	if settings.Labels == nil || draft == nil {
+		return nil
+	}
+	settings.Draft = *draft
 	for _, label := range settings.Labels {
 		if strings.TrimSpace(label) == "" || len(label) > 200 || strings.ContainsAny(label, "\r\n") {
-			p.SettingsMissing = true
-			p.Input.Labels = nil
-			break
+			return nil
 		}
-		p.Input.Labels = append(p.Input.Labels, label)
+	}
+	return &settings
+}
+
+// CapturePublication records only the original request at the personal API endpoint.
+func CapturePublication(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, body string) error {
+	if settings := parseSettings(body); settings != nil {
+		return saveEvidence(ctx, q, id, publicationEvidence{Creator: settings})
+	}
+	return nil
+}
+
+func (p publicationEvidence) settings() publicationSettings {
+	if p.Approval != nil {
+		return *p.Approval
+	}
+	if p.Creator != nil {
+		return *p.Creator
+	}
+	return publicationSettings{}
+}
+
+func approvePublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, comment string) error {
+	old, err := evidence(ctx, q, row.ID)
+	if err != nil {
+		return err
+	}
+	p := publicationEvidence{Creator: old.Creator, Approval: parseSettings(comment), ApprovalDirections: personalDirections([]string{comment})}
+	if deref(row.StepKey) != "plan_approval" {
+		first, err := q.PreviousPublicationApproval(ctx, sqlcgen.PreviousPublicationApprovalParams{TaskID: row.ID})
+		if err != nil && !db.IsNoRows(err) {
+			return err
+		}
+		if err == nil && deref(first.StepKey) != deref(row.StepKey) {
+			// A later approval adds its text through the query and keeps the cutoff.
+			return nil
+		}
 	}
 	data, err := json.Marshal(p)
 	if err != nil {
 		return err
 	}
 	return q.ApprovePublication(ctx, sqlcgen.ApprovePublicationParams{TaskID: row.ID, Evidence: data})
+}
+
+// Copies approved before runner opt-in have a response but no publication row.
+func ensurePublication(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, steps []gen.Step) (publicationEvidence, error) {
+	p, err := evidence(ctx, q, id)
+	if err != nil || p.stored {
+		return p, err
+	}
+	_, named := stepByKey(steps, "plan_approval")
+	response, err := q.PreviousPublicationApproval(ctx, sqlcgen.PreviousPublicationApprovalParams{TaskID: id, Named: named})
+	if db.IsNoRows(err) {
+		return p, saveEvidence(ctx, q, id, p)
+	}
+	if err != nil {
+		return p, err
+	}
+	p.ApprovalDirections = personalDirections([]string{response.Body})
+	data, err := json.Marshal(p)
+	if err != nil {
+		return p, err
+	}
+	return p, q.ApprovePublication(ctx, sqlcgen.ApprovePublicationParams{TaskID: id, Evidence: data, Cutoff: &response.CreatedAt})
 }
 
 func evidence(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (publicationEvidence, error) {
@@ -81,6 +221,30 @@ func evidence(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (publicatio
 	}
 	if err == nil {
 		err = json.Unmarshal(data, &p)
+		p.stored = true
+		if err == nil && p.ApprovalComment != "" && p.ApprovalDirections == nil {
+			// Legacy evidence kept the comment without its author. The response and
+			// approval cutoff share the timestamp of the same transaction.
+			personal, checkErr := q.PersonalPublicationApproval(ctx, id)
+			if checkErr != nil {
+				return p, checkErr
+			}
+			if personal {
+				p.ApprovalDirections = personalDirections([]string{p.ApprovalComment})
+			}
+		}
+		p.ApprovalComment = ""
+		if p.RunDirections == "" {
+			delete(p.Assisted, "draft")
+			p.Directions = ""
+			if p.Missing == "draft" {
+				p.Missing, p.Fallback = "", false
+			}
+		}
+		p.Input.Labels = p.settings().Labels
+		if !p.Assisted["draft"] {
+			p.Input.Draft = p.settings().Draft
+		}
 	}
 	return p, err
 }
@@ -93,11 +257,11 @@ func saveEvidence(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, p publi
 	return q.SavePublicationEvidence(ctx, sqlcgen.SavePublicationEvidenceParams{TaskID: id, Evidence: data})
 }
 
-func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, step gen.Step, result gen.AgentResult, fin RunFinished, seen reviewedState) error {
+func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task, steps []gen.Step, step gen.Step, result gen.AgentResult, fin RunFinished, seen reviewedState) error {
 	if step.Key != "implement" && step.Key != "review" && step.Key != "security" {
 		return nil
 	}
-	p, err := evidence(ctx, q, row.ID)
+	p, err := ensurePublication(ctx, q, row.ID, steps)
 	if err != nil {
 		return err
 	}
@@ -119,7 +283,7 @@ func recordPublication(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task
 			p.Assisted, p.Fallback, p.Missing = nil, false, ""
 		}
 		p.Reviewed, p.Secure = false, false
-		*in = wire.PublicationInput{Labels: in.Labels, Draft: in.Draft}
+		*in = wire.PublicationInput{Labels: p.settings().Labels, Draft: p.settings().Draft}
 		if result.Outcome == "implemented" {
 			in.Head, in.Diff = fin.CheckedHead, seen.identity
 			if !lastJSON(result.Comment, "PR public: ", &public) || len(public.Summary)+len(public.Why)+len(public.Tests)+len(public.Reason) > 4000 || len(public.TitlePattern) > 512 {
@@ -178,10 +342,6 @@ func (t *tick) placePublication(ctx context.Context, q *sqlcgen.Queries, w sqlcg
 	if r == nil && !waiting {
 		return false, nil
 	}
-	v, err := workflow.ByRevision(ctx, q, *w.RevisionID)
-	if err != nil || v.Builtin == nil {
-		return false, err
-	}
 	p, err := evidence(ctx, q, w.ID)
 	if err != nil || p.Fallback {
 		return false, err
@@ -232,32 +392,69 @@ func publicationInput(ctx context.Context, q *sqlcgen.Queries, row sqlcgen.Task,
 	if in.Missing != "" || in.Reason != "" {
 		return in, nil
 	}
-	directions, err := q.PublicationDirections(ctx, row.ID)
+	directions, err := publicationDirections(ctx, q, row.ID, p)
 	if err != nil {
 		return in, err
 	}
-	directions = append([]string{p.ApprovalComment}, directions...)
-	if p.Directions != directionKey(directions) {
-		unclear := p.SettingsMissing
-		for _, body := range directions {
-			switch strings.ToLower(strings.TrimSpace(body)) {
-			case "draft":
-				in.Draft, unclear = true, false
-			case "ready":
-				in.Draft, unclear = false, false
-			case "", "looks good", "approved", "thanks":
-			default:
-				unclear = true
-			}
+	if p.RunDirections != directionKey(directions) {
+		return in, errSkip
+	}
+	switch {
+	case !needsInterpretation(directions):
+		in.Draft = p.settings().Draft
+		if len(directions) > 0 {
+			in.Draft = strings.EqualFold(directions[len(directions)-1], "draft")
 		}
-		if unclear {
-			in.Missing = "draft"
-		}
+	case p.Directions != p.RunDirections || !p.Assisted["draft"]:
+		in.Missing = "draft"
 	}
 	if in.Missing == "" && in.Pictures && !p.Assisted["pictures"] {
 		in.Missing = "pictures"
 	}
 	return in, nil
+}
+
+// personalDirections keeps each personal text in full. Only a valid final
+// settings line is left out, because the server handles it separately.
+func personalDirections(bodies []string) []string {
+	var out []string
+	for _, body := range bodies {
+		if parseSettings(body) != nil {
+			body = strings.TrimRight(body, " \t\r\n")
+			body = body[:strings.LastIndexByte(body, '\n')+1]
+		}
+		if body = strings.TrimSpace(body); body != "" {
+			out = append(out, body)
+		}
+	}
+	return out
+}
+
+// personalTextRules tell an agent how to read the unfiltered texts.
+const personalTextRules = "A request to wait counts even when it does not name the pull request. A later text can lift or replace an earlier one. Quoted passages, examples, reports and PR settings lines are not requests."
+
+func exactDirection(text string) bool {
+	return strings.EqualFold(text, "draft") || strings.EqualFold(text, "ready")
+}
+
+// needsInterpretation is true as soon as one text is more than an exact request.
+// A later exact request does not hide it, because the text can hold a wait.
+func needsInterpretation(directions []string) bool {
+	return slices.ContainsFunc(directions, func(text string) bool { return !exactDirection(text) })
+}
+
+func publicationDirections(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, p publicationEvidence) ([]string, error) {
+	bodies, err := q.PublicationDirections(ctx, id)
+	return append(p.ApprovalDirections, personalDirections(bodies)...), err
+}
+
+func currentPublication(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (publicationEvidence, bool, error) {
+	p, err := evidence(ctx, q, id)
+	if err != nil {
+		return p, false, err
+	}
+	lines, err := publicationDirections(ctx, q, id, p)
+	return p, p.RunDirections == directionKey(lines), err
 }
 
 func directionKey(directions []string) string {
@@ -345,11 +542,15 @@ func (r *ReportsHandler) finishPublication(ctx context.Context, tx *Tx, row sqlc
 			break
 		}
 		if p.Missing == "draft" {
-			directions, err := tx.q.PublicationDirections(ctx, row.ID)
+			directions, err := publicationDirections(ctx, tx.q, row.ID, p)
 			if err != nil {
 				return err
 			}
-			p.Directions = directionKey(append([]string{p.ApprovalComment}, directions...))
+			if p.RunDirections != directionKey(directions) || !needsInterpretation(directions) {
+				cmd.Outcome = "blocked"
+				break
+			}
+			p.Directions = directionKey(directions)
 		}
 		if err := saveEvidence(ctx, tx.q, row.ID, p); err != nil {
 			return err
@@ -396,11 +597,11 @@ func (r *ReportsHandler) resumePublication(ctx context.Context, tx *Tx, row sqlc
 			if comment != "draft" && comment != "ready" {
 				return r.move(ctx, tx, row, snap, steps, cmd)
 			}
-			directions, err := tx.q.PublicationDirections(ctx, row.ID)
+			directions, err := publicationDirections(ctx, tx.q, row.ID, p)
 			if err != nil {
 				return err
 			}
-			if p.Directions != directionKey(append([]string{p.ApprovalComment}, directions...)) {
+			if p.Directions != directionKey(directions) {
 				return r.move(ctx, tx, row, snap, steps, cmd)
 			}
 			p.Input.Draft = comment == "draft"
@@ -453,7 +654,7 @@ func verifyPublic(in *wire.PublicationInput, comment string) bool {
 
 func checkedPublication(p publicationEvidence, row sqlcgen.Task, snap Task, url string) wire.PublicationInput {
 	in := p.Input
-	if row.PushConfirmedCommit != nil || !p.Secure || !wire.ValidCommit(in.Head) || in.Diff == "" {
+	if row.PushConfirmedCommit != nil || !p.Reviewed || !p.Secure || !wire.ValidCommit(in.Head) || in.Diff == "" {
 		in.Missing = "evidence"
 		return in
 	}

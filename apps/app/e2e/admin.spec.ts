@@ -482,6 +482,17 @@ const overflowOf = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 test.describe('the workflow editor', () => {
+  test('a new Open PR step offers runner publication', async ({ page }) => {
+    await customize(page)
+    await page.getByLabel('Type of the new step').selectOption('agent')
+    await page.getByRole('button', { name: 'Add step' }).click()
+    const step = page.getByRole('group', { name: /^Step 4:/ })
+    await step.getByLabel('Key', { exact: true }).fill('open_pr')
+    const publish = step.getByRole('checkbox', { name: 'Let the runner open the pull request' })
+    await publish.press('Space')
+    await expect(publish).toBeChecked()
+  })
+
   test('a built-in workflow is customized, edited and saved', async ({ page, request }) => {
     await customize(page)
     const step = await openStep(page, 3, 'Implement')

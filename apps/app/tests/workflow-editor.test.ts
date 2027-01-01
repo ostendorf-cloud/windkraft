@@ -15,6 +15,7 @@ import {
   moveStep,
   newStep,
   outcomeTargets,
+  publicationProblem,
   removeStep,
   splitFieldErrors,
   toWrite,
@@ -226,4 +227,24 @@ describe('the push of a step', () => {
     expect(newStep('agent', read.steps).agent?.push).toBe(true)
     expect(toWrite(read).steps.map((step) => step.agent?.push)).toEqual([false, true])
   })
+})
+
+it('preserves explicit publication choices and absence', () => {
+  for (const value of [true, false, undefined]) {
+    const state = fromWorkflow({ ...workflow, steps: [agent('open_pr', { runner_publication: value })] })
+    expect(toWrite(state).steps[0]?.agent?.runner_publication).toBe(value)
+  }
+})
+
+it('keeps publication requirements in the localized field message', () => {
+  const format = (key: string, values: Record<string, string>) => [key, ...Object.values(values)].join(' ')
+  expect(publicationProblem('Add the opened outcome to open_pr.', format)).toBe(
+    'workflow.agent.publicationOutcome opened open_pr',
+  )
+  expect(publicationProblem('Add the security agent step.', format)).toBe(
+    'workflow.agent.publicationStep security',
+  )
+  expect(publicationProblem('Route review.approved to security.', format)).toBe(
+    'workflow.agent.publicationRoute review.approved security',
+  )
 })

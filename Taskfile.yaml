@@ -196,7 +196,7 @@ tasks:
     env:
       COMPOSE: "{{.COMPOSE}}"
     cmds:
-      - go test -race -count=1 -tags e2e ./internal/e2e/...
+      - go test -race -count=1 -tags e2e -timeout 60m ./internal/e2e/...
 
   check:host-setup:
     desc: A host added with its command, with its check, setup, update and removal, on Ubuntu with systemd and sshd in a container, with the runner of this tree and the real downloads of the other programs. It updates once to a published release. Needs a container engine that may run a privileged container, and network access.

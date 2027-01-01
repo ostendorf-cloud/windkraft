@@ -154,7 +154,7 @@
     },
     "workflows": {
       "title": "Eigene Workflows",
-      "text": "In der Web-App legst du fest, in welcher Reihenfolge Agenten, Personen, Prüfungen und Warteschlangen an einer Aufgabe beteiligt sind. Deine Konventionen bleiben in deinem Repository, zum Beispiel in AGENTS.md."
+      "text": "In der Web-App legst du fest, in welcher Reihenfolge Agenten, Personen, Prüfungen und Warteschlangen an einer Aufgabe beteiligt sind. Deine Konventionen bleiben in deinem Repository, zum Beispiel in AGENTS.md. Nach Review und Security kann der Runner auf Wunsch den Pull Request ohne Modell öffnen."
     },
     "inbox": {
       "title": "Ein Posteingang für alles, was auf dich wartet",

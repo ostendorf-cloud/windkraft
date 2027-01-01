@@ -4,11 +4,13 @@ package resourcetest
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
@@ -17,17 +19,34 @@ type publishingHub struct{ *fakeHub }
 
 func (publishingHub) CanPublish(uuid.UUID) bool { return true }
 
+// useCustomPublication moves the project to a copy that only the option makes eligible.
+func (w *walker) useCustomPublication() {
+	w.t.Helper()
+	copied := w.e.copyOf(w.project.WorkflowId, map[string]any{"name": "Custom"})
+	for _, step := range copied.Steps {
+		if step.Key == "open_pr" {
+			step.Agent.Instruction = "Publish reviewed work."
+		}
+	}
+	decode[gen.Workflow](w.t, w.e.do(http.MethodPut, "/workflows/"+copied.Id.String(), map[string]any{"name": copied.Name, "steps": copied.Steps, "rules": copied.Rules, "version": copied.Version}), http.StatusOK)
+	decode[gen.Project](w.t, w.e.do(http.MethodPatch, "/projects/"+w.project.Id.String(), map[string]any{"workflow_id": copied.Id}), http.StatusOK)
+}
+
 func TestSchedulerReinspectsPictures(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name               string
-		refused, inspected bool
-		releases           int
+		name                       string
+		refused, inspected, custom bool
+		releases                   int
 	}{
-		{"release before publication", false, false, 1},
-		{"release after inspection", false, true, 1},
-		{"host refusal before publication", true, false, 0},
-		{"host refusal after inspection", true, true, 0},
+		{"release before publication", false, false, false, 1},
+		{"release after inspection", false, true, false, 1},
+		{"host refusal before publication", true, false, false, 0},
+		{"host refusal after inspection", true, true, false, 0},
+		{"custom workflow release before publication", false, false, true, 1},
+		{"custom workflow release after inspection", false, true, true, 1},
+		{"custom workflow host refusal before publication", true, false, true, 0},
+		{"custom workflow host refusal after inspection", true, true, true, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -35,6 +54,9 @@ func TestSchedulerReinspectsPictures(t *testing.T) {
 			env := newEnvOptions(t, publishingHub{hub}, clk.Now, nil, func(o *engine.Options) { o.AppURL = "https://app.example.org" })
 			e := &schedEnv{env: env, hub: hub, clock: clk}
 			w := walkerOn(t, e, false)
+			if tc.custom {
+				w.useCustomPublication()
+			}
 			w.agentStep("research", okResult("no_questions"))
 			w.agentStep("plan", `{"outcome":"planned","branch":"feat/cursor","comment":"Plan ready.","description":"Show pagination.\nPR settings: {\"labels\":[]}"}`)
 			w.respond(map[string]any{"outcome": "approve"})

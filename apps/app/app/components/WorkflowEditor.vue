@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import { ChevronsDownUp, ChevronsUpDown, CircleAlert, Plus } from '@lucide/vue'
-import { stepTypes, type Schemas } from '@windkraft/api-client'
+import { ApiError, stepTypes, type Schemas } from '@windkraft/api-client'
 
 // The editor of an own workflow: an ordered list of steps that can be added, removed and reordered with
 // buttons, and next to it the whole workflow as a read-only flow. Each step is one row until it is opened.
@@ -25,6 +25,7 @@ const baseline = ref<Schemas['WorkflowWrite']>(writeOf(props.workflow))
 const version = ref(props.workflow.version)
 const dirty = computed(() => isDirty(baseline.value, draft.value))
 
+const publicationErrors = ref<Record<string, string[]>>({})
 const errors = ref<FieldErrors>({ steps: {}, other: {} })
 const failure = ref<string | null>(null)
 /** The server has a newer version. `conflict`: a save was refused. `outdated`: it changed while the person edited. */
@@ -51,6 +52,7 @@ function adopt(workflow: Schemas['Workflow']) {
   draft.value = fromWorkflow(workflow)
   baseline.value = writeOf(workflow)
   version.value = workflow.version
+  publicationErrors.value = {}
   errors.value = { steps: {}, other: {} }
   failure.value = null
   stale.value = null
@@ -125,6 +127,7 @@ async function focusFirstInvalid() {
 async function save() {
   failure.value = null
   stale.value = null
+  publicationErrors.value = {}
   errors.value = clientProblems(draft.value, providers.data.value?.items ?? [])
   if (hasErrors(errors.value)) {
     openFailed(errors.value)
@@ -145,6 +148,14 @@ async function save() {
     else {
       failure.value = failureText(error, t)
       errors.value = splitFieldErrors(result.fields)
+      if (error instanceof ApiError) {
+        for (const field of error.problem?.errors ?? []) {
+          const index = /^steps\[(\d+)\]\.agent\.runner_publication$/.exec(field.field)?.[1]
+          if (!index || !field.detail) continue
+          const messages = (publicationErrors.value[index] ??= [])
+          messages.push(publicationProblem(field.detail, t))
+        }
+      }
       openFailed(errors.value)
       await focusFirstInvalid()
     }
@@ -249,6 +260,7 @@ async function overwrite() {
           :count="draft.steps.length"
           :steps="draft.steps"
           :errors="errors.steps[index] ?? {}"
+          :publication-errors="publicationErrors[index]"
           :open="opened.has(item.uid)"
           @update="update(index, $event)"
           @move="move(index, $event)"

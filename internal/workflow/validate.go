@@ -181,6 +181,9 @@ func ValidateStructure(steps []gen.Step) []gen.FieldError {
 
 	for i, s := range steps {
 		errs = append(errs, validateStep(i, s, keys)...)
+		if s.Agent != nil && s.Agent.RunnerPublication != nil && *s.Agent.RunnerPublication {
+			errs = append(errs, validatePublication(steps, i)...)
+		}
 	}
 	return errs
 }
@@ -380,4 +383,55 @@ func StepKeys(steps []gen.Step) []string {
 		keys = append(keys, s.Key)
 	}
 	return keys
+}
+
+func validatePublication(steps []gen.Step, index int) []gen.FieldError {
+	var errs []gen.FieldError
+	add := func(detail string) {
+		errs = append(errs, problem.FieldWithDetail(fmt.Sprintf("steps[%d].agent.runner_publication", index), gen.InvalidFormat, detail))
+	}
+	if steps[index].Key != "open_pr" || steps[index].Type != gen.StepTypeAgent {
+		add("Enable runner publication only on the open_pr agent step.")
+		return errs
+	}
+	for _, req := range []struct{ key, success, target, back string }{
+		{"implement", "implemented", "review", ""},
+		{"review", "approved", "security", "changes_requested"},
+		{"security", "approved", "open_pr", "changes_requested"},
+		{"open_pr", "opened", "", "needs_work"},
+	} {
+		i := slices.IndexFunc(steps, func(s gen.Step) bool { return s.Key == req.key })
+		if i < 0 || steps[i].Type != gen.StepTypeAgent || steps[i].Agent == nil {
+			add("Add the " + req.key + " agent step.")
+			continue
+		}
+		step := steps[i]
+		if step.SkipForUserTasks != nil && *step.SkipForUserTasks {
+			add("Run " + step.Key + " for personal tasks too.")
+		}
+		if req.back == "changes_requested" && (step.Agent.Independent == nil || !*step.Agent.Independent) {
+			add("Mark " + req.key + " as independent.")
+		}
+		check := func(key, target string) {
+			for _, o := range step.Outcomes {
+				if o.Key != key {
+					continue
+				}
+				to := o.To
+				if to == "next" && i+1 < len(steps) {
+					to = steps[i+1].Key
+				}
+				if target != "" && to != target {
+					add("Route " + step.Key + "." + key + " to " + target + ".")
+				}
+				return
+			}
+			add("Add the " + key + " outcome to " + step.Key + ".")
+		}
+		check(req.success, req.target)
+		if req.back != "" {
+			check(req.back, "implement")
+		}
+	}
+	return errs
 }

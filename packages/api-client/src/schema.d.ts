@@ -4739,6 +4739,8 @@ export interface components {
              *     ]
              */
             fallbacks?: components["schemas"]["RunChoice"][];
+            /** @description Let the runner publish reviewed work on open_pr. Custom workflows default to false. */
+            runner_publication?: boolean;
             /**
              * @description The step judges the work of others, such as a review. With the setting `independent_family` on, it
              *     never runs on an account of a model family that wrote on the task in a step that is not independent.

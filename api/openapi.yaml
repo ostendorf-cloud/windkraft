@@ -6494,6 +6494,9 @@ components:
             uses paid usage by itself and never changes the rights, the budget or the round limits of the task.
           items: { $ref: "#/components/schemas/RunChoice" }
           example: [{ provider: codex }]
+        runner_publication:
+          type: boolean
+          description: Let the runner publish reviewed work on open_pr. Custom workflows default to false.
         independent:
           type: boolean
           description: |

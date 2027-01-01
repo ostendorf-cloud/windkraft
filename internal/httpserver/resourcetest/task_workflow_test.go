@@ -232,3 +232,33 @@ func TestATokenCannotMovePastARejectedPersonOnlyStep(t *testing.T) {
 		})
 	}
 }
+
+func TestPublicationSettingsAtPersonalCreation(t *testing.T) {
+	t.Parallel()
+	e := newSchedEnv(t)
+	project := e.project("shop", e.workflow("flow", "build").Id)
+	const line = `PR settings: {"labels":["docs"],"draft":true}`
+	create := func(title, body string) gen.Task {
+		return decode[gen.Task](t, e.do(http.MethodPost, "/tasks", map[string]any{"project_id": project.Id, "title": title, "description": body}), http.StatusCreated)
+	}
+	original := create("original", "Publish.\n"+line)
+	quoted := create("quoted", "> "+line)
+	decode[gen.Task](t, e.do(http.MethodPatch, "/tasks/"+quoted.Id.String(), map[string]any{"description": line}), http.StatusOK)
+	for _, task := range []gen.Task{original, quoted} {
+		var captured bool
+		err := e.pool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM task_publications WHERE task_id=$1 AND evidence->'Creator' @> '{"Labels":["docs"],"Draft":true}')`, task.Id).Scan(&captured)
+		if err != nil || captured != (task.Id == original.Id) || e.pinned(task.Id) != 0 {
+			t.Fatalf("settings for %s before pinning: %t, %v", task.Title, captured, err)
+		}
+	}
+}
+
+func TestOrchestratorCannotSupplyPublicationSettings(t *testing.T) {
+	t.Parallel()
+	e, project, token := actingEnv(t)
+	task := decode[gen.Task](t, e.asToken(token, http.MethodPost, "/tasks", "why", map[string]any{"project_id": project.Id, "title": "Filed", "state": "backlog", "description": `PR settings: {"labels":[],"draft":true}`}), http.StatusCreated)
+	var captured bool
+	if err := e.pool.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM task_publications WHERE task_id=$1)", task.Id).Scan(&captured); err != nil || captured {
+		t.Fatalf("orchestrator supplied settings = %t, %v", captured, err)
+	}
+}

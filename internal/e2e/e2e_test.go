@@ -7,6 +7,7 @@ package e2e
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -1352,16 +1353,190 @@ func TestVerifiedEmptyTask(t *testing.T) {
 	}
 }
 
-func TestPublicationCopyUsesAgent(t *testing.T) {
-	w := newWorld(t, 2)
+func customPublication(w *world, mode string) gen.Workflow {
 	copied := post[gen.Workflow](w, "/workflows/"+w.project.WorkflowId.String()+"/copy", map[string]any{"name": "Copy"}, http.StatusCreated)
-	plan := strings.Replace(namedPlanResult, "Add the cursor.", `Add the cursor.\nPR settings: {\"labels\":[],\"draft\":false}`, 1)
-	w.script(ok(result("no_questions", "Clear.")), ok(plan), ok(result("implemented", `PR public: {"summary":"Added pagination","why":"Large lists","tests":"Passed"}`)), ok(result("approved", "PR verified")), ok(result("approved", "Safe.")), ok(openedResult))
-	task := post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "workflow_id": copied.Id, "title": "Add pagination"}, http.StatusCreated)
-	w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve"})
-	got := w.waitState(task.Id, "done")
-	if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || w.starts() != 6 || !strings.Contains(w.brief(6), "Push the task branch and open the pull request") {
-		t.Fatal("copy did not use its Open PR agent")
+	for i, step := range copied.Steps {
+		if mode == "disabled renamed" && step.Key == "plan_approval" {
+			copied.Steps[i].Key = "accept_plan"
+		}
+		if step.Key == "open_pr" {
+			if step.Agent.RunnerPublication == nil || !*step.Agent.RunnerPublication {
+				w.t.Fatal("copy lost opt-in")
+			}
+			if mode == "disabled" || mode == "disabled renamed" {
+				step.Agent.RunnerPublication = nil
+			} else {
+				step.Agent.Instruction = "Publish reviewed work."
+			}
+		}
+	}
+	if strings.HasPrefix(mode, "disabled") {
+		i := slices.IndexFunc(copied.Steps, func(s gen.Step) bool { return s.Key == "plan_approval" || s.Key == "accept_plan" })
+		second := copied.Steps[i]
+		second.Key = "confirm_work"
+		copied.Steps = slices.Insert(copied.Steps, i+1, second)
+	}
+	if mode == "no approval" {
+		copied.Steps = slices.DeleteFunc(copied.Steps, func(step gen.Step) bool { return step.Key == "plan_approval" })
+	}
+	status, data := w.do(http.MethodPut, "/workflows/"+copied.Id.String(), map[string]any{"name": copied.Name, "steps": copied.Steps, "rules": copied.Rules, "version": copied.Version})
+	if status != http.StatusOK {
+		w.t.Fatalf("save copy: %d %.500s", status, data)
+	}
+	return copied
+}
+
+func TestPublicationCopyUsesAgent(t *testing.T) {
+	for _, tc := range []struct{ name, direction string }{
+		{"draft", "draft"},
+		{"hold", "Do not create a PR yet"},
+		{"intervening", "draft"},
+		{"second approval", "Open the PR on January 15."},
+		{"second draft", "draft"},
+		{"legacy", "Do not create a PR yet"},
+		{"legacy renamed", "Do not create a PR yet"},
+		{"legacy renamed orchestrator", "Do not create a PR yet"},
+		{"orchestrator", "draft"},
+		{"second until", "Please wait until Friday."},
+		{"second hold", "Hold this until Friday."},
+		{"second German", "Bitte warte bis Freitag."},
+		{"second wait", "Please wait."},
+		{"second report", "All tests passed on the release branch. Not before Friday."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			direction := tc.direction
+			want := []string{direction}
+			w := newWorld(t, 2)
+			mode, approval := "disabled", "plan_approval"
+			renamed := strings.HasPrefix(tc.name, "legacy renamed")
+			if renamed || tc.name == "hold" || tc.name == "intervening" {
+				mode, approval = "disabled renamed", "accept_plan"
+			}
+			copied := customPublication(w, mode)
+			plan := strings.Replace(namedPlanResult, "Add the cursor.", `Add the cursor.\nPR settings: {\"labels\":[],\"draft\":false}`, 1)
+			implement := ok(result("implemented", `PR public: {"summary":"Added pagination","why":"Large lists","tests":"Passed"}`))
+			if renamed {
+				implement.Mode = "gate_ok"
+			}
+			w.script(ok(result("no_questions", "Clear.")), ok(plan), implement, ok(result("approved", "PR verified")), ok(result("approved", "Safe.")), ok(openedResult))
+			task := post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "workflow_id": copied.Id, "title": "Add pagination"}, http.StatusCreated)
+			first := w.waitAt(task.Id, approval, "waiting_for_person")
+			if tc.name == "legacy" || renamed {
+				post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "ready"}, http.StatusCreated)
+			}
+			firstComment := direction + "\nPR settings: {\"labels\":[\"docs\"],\"draft\":true}"
+			if strings.HasPrefix(tc.name, "second ") {
+				firstComment = strings.TrimPrefix(firstComment, direction+"\n")
+			}
+			if renamed {
+				firstComment = ""
+			}
+			w.respond(first, map[string]any{"outcome": "approve", "comment": firstComment})
+			second := w.waitAt(task.Id, "confirm_work", "waiting_for_person")
+			settings := `{"Labels":["docs"],"Draft":true}`
+			if tc.name == "intervening" {
+				direction = "Hold the PR"
+				want = append(want, direction)
+				post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": direction}, http.StatusCreated)
+			}
+			if tc.name == "legacy" || tc.name == "orchestrator" {
+				settings = `{"Labels":null,"Draft":false}`
+				if _, err := w.pool.Exec(t.Context(), "DELETE FROM task_publications WHERE task_id=$1", task.Id); err != nil {
+					t.Fatal(err)
+				}
+				if tc.name == "orchestrator" {
+					if _, err := w.pool.Exec(t.Context(), "UPDATE comments SET by_orchestrator=true,user_id=NULL WHERE task_id=$1 AND kind='response'", task.Id); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			secondComment := ""
+			if strings.HasPrefix(tc.name, "second ") {
+				secondComment = direction + "\nPR settings: {\"labels\":[],\"draft\":false}"
+			}
+			if renamed {
+				post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "draft"}, http.StatusCreated)
+				secondComment = direction
+			}
+			w.respond(second, map[string]any{"outcome": "approve", "comment": secondComment})
+			if renamed {
+				w.eventually("implementation", func() bool { return w.starts() == 3 })
+				settings = `{"Labels":null,"Draft":false}`
+				if _, err := w.pool.Exec(t.Context(), "DELETE FROM task_publications WHERE task_id=$1", task.Id); err != nil {
+					t.Fatal(err)
+				}
+				if tc.name == "legacy renamed orchestrator" {
+					if _, err := w.pool.Exec(t.Context(), "UPDATE comments SET by_orchestrator=true,user_id=NULL WHERE task_id=$1 AND kind='response' AND step_key='confirm_work'", task.Id); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := w.waitState(task.Id, "done")
+			switch tc.name {
+			case "legacy renamed":
+				want = []string{"draft", direction}
+			case "legacy renamed orchestrator":
+				want = []string{"draft"}
+			}
+			data, _ := json.Marshal(want)
+			if renamed {
+				var hash string
+				if err := w.pool.QueryRow(t.Context(), "SELECT evidence->>'RunDirections' FROM task_publications WHERE task_id=$1", task.Id).Scan(&hash); err != nil || hash != fmt.Sprintf("%x", sha256.Sum256(data)) {
+					t.Fatalf("recovered directions differ from %s: %v", data, err)
+				}
+			}
+			assertAgentOpening(w, task.Id, 1)
+			if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || w.starts() != 6 || !strings.Contains(w.brief(6), "Push the task branch and open the pull request") {
+				t.Fatal("copy did not use its Open PR agent")
+			}
+			if !strings.Contains(w.brief(6), settings) || strings.Contains(w.brief(6), string(data)) == (tc.name == "orchestrator") {
+				t.Fatal("agent lost personal approval")
+			}
+		})
+	}
+}
+
+// personalHolds ask to wait without naming the pull request.
+var personalHolds = []string{
+	"Please wait until Friday.",
+	"Hold this until Friday.",
+	"Bitte warte bis Freitag.",
+	"Please wait.",
+	"All tests passed on the release branch.\nNot before Friday.",
+}
+
+func TestPersonalHoldStopsPublicationAgent(t *testing.T) {
+	for _, hold := range personalHolds {
+		t.Run(hold, func(t *testing.T) {
+			w := newWorld(t, 2)
+			copied := customPublication(w, "disabled")
+			w.script(ok(result("no_questions", "Clear.")), ok(namedPlanResult), ok(result("implemented", "Built.")), ok(result("approved", "Fine.")), ok(result("approved", "Safe.")),
+				agentEntry{Mode: "gate_ok", Result: openedResult}, agentEntry{Mode: "ok_no_commit", Result: result("blocked", "Asked to wait.")})
+			task := post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "workflow_id": copied.Id, "title": "Add pagination"}, http.StatusCreated)
+			for _, step := range []string{"plan_approval", "confirm_work"} {
+				w.respond(w.waitAt(task.Id, step, "waiting_for_person"), map[string]any{"outcome": "approve"})
+			}
+			w.eventually("Open PR agent", func() bool { return w.starts() == 6 })
+			post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": hold}, http.StatusCreated)
+			if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// The refused push ends the run, and the next one reads the hold.
+			got := w.waitState(task.Id, "needs_attention")
+			if got.PullRequestUrl != nil || stepOf(got) != "open_pr" || w.starts() != 7 || !slices.ContainsFunc(w.comments(task.Id), func(c gen.Comment) bool {
+				return strings.Contains(c.Body, "the branch was not pushed")
+			}) {
+				t.Fatalf("the agent published after a personal hold, %d starts", w.starts())
+			}
+			data, _ := json.Marshal([]string{hold})
+			if strings.Contains(w.brief(6), string(data)) || !strings.Contains(w.brief(7), string(data)) {
+				t.Fatal("the next agent did not receive the hold")
+			}
+			assertAgentOpening(w, task.Id, 0)
+		})
 	}
 }
 
@@ -1370,15 +1545,57 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 		name, field, help, instruction, approval string
 	}{
 		{"automatic", "", "", "", ""},
+		{"custom", "", "", "", ""},
+		{"override", "", "", "", `PR settings: {"labels":["docs"],"draft":false}`},
+		{"changed direction", "", "", "", "draft"},
+		{"before missing approval", "", "", "", "draft"},
+		{"before mismatched approval", "", "", "", "draft"},
+		{"before pending push", "", "", "", "draft"},
+		{"before stale lease", "", "", "", "draft"},
+		{"hold 0", "", "", "", "draft"},
+		{"hold 1", "", "", "", "draft"},
+		{"hold 2", "", "", "", "draft"},
+		{"hold 3", "", "", "", "draft"},
+		{"hold 4", "", "", "", "draft"},
+		{"edited request", "", "", "", ""},
+		{"helper 0", "", "blocked", "", personalHolds[0]},
+		{"helper 1", "", "blocked", "", personalHolds[1]},
+		{"helper 2", "", "blocked", "", personalHolds[2]},
+		{"helper 3", "", "blocked", "", personalHolds[3]},
+		{"helper 4", "", "blocked", "", personalHolds[4]},
+		{"helper then draft", "", "blocked", "", "Please wait until Friday."},
+		{"missing approval", "", "", "", "draft"},
+		{"mismatched approval", "", "", "", "draft"},
+		{"pending push", "", "", "", "draft"},
+		{"stale lease", "", "", "", "draft"},
+		{"helper opened", "", "ready", "", "Please delay opening the PR"},
+		{"helper edited", "", "ready", "", ""},
+		{"neutral", "", "ready", "Interpret only these personal texts", "Thanks for the update."},
+		{"no approval", "", "", "", ""},
 		{"prepared retry", "", "rebase", "quick compile", ""},
 		{"keep draft", "", "", "", "draft"},
 		{"title", `,"needsTitle":true`, "feat: add pagination", "only a compliant public pull request title", ""},
-		{"draft", "", "ready", "latest human draft direction", "Make this a draft for now."},
+		{"draft", "", "ready", "Interpret only these personal texts", "Make this a draft for now."},
 		{"pictures", `,"pictures":true`, `{"attachments":[],"note":"Capture failed for private-view.png."}`, "For missing views try the project's existing capture procedure", ""},
 		{"missing public text", "", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var draft, waiting atomic.Bool
+			var created, draft, waiting, labeled, injected atomic.Bool
+			fault, beforeCreate := strings.CutPrefix(tc.name, "before ")
+			change := map[string]string{"changed direction": "ready", "edited request": personalHolds[0]}[tc.name]
+			if i, ok := strings.CutPrefix(tc.name, "hold "); ok {
+				change = personalHolds[i[0]-'0']
+			}
+			invalidate := map[string]string{
+				"missing approval":    "UPDATE task_step_counters SET approval_outcome=NULL WHERE step_key='security'",
+				"mismatched approval": "UPDATE task_step_counters SET approval_identity='other' WHERE step_key='review'",
+				"pending push":        "UPDATE tasks SET push_confirmed_commit=pushed_commit",
+				"stale lease":         "UPDATE tasks SET lease=lease+1",
+			}[fault]
+			editing := tc.name == "edited request"
+			deny := change != "" || invalidate != ""
+			wantDraft := tc.name == "keep draft" || tc.name == "no approval" || deny && !editing
+			custom := tc.name == "custom" || editing || tc.name == "override" || wantDraft || strings.HasPrefix(tc.name, "helper ")
 			w := newWorldWithClock(t, 2, gen.Claude, nil, func(w *world) {
 				w.boxed = tc.help != ""
 				other := w.ghExec
@@ -1387,6 +1604,13 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 				w.ghExec = func(ctx context.Context, name string, args ...string) (checks.Output, error) {
 					if name == "gh" && slices.Equal(args, []string{"api", "repos/example/shop/pulls?state=open&head=example%3Afeat%2Fsome-change"}) {
 						if pr == "" {
+							// An interrupted run can retry with a fresh lease before the test observes it.
+							if beforeCreate && (fault == "stale lease" || !injected.Load()) {
+								if _, err := w.pool.Exec(ctx, invalidate); err != nil {
+									return checks.Output{}, err
+								}
+								injected.Store(true)
+							}
 							if tc.name == "prepared retry" && (advances == 0 || advances == 1 && w.starts() == 6) {
 								dir := t.TempDir()
 								testutil.Git(t, dir, "clone", w.bare, "other")
@@ -1399,13 +1623,38 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 						}
 						return checks.Output{Stdout: pr}, nil
 					}
+					if name == "gh" && custom && slices.Equal(args, []string{"api", "repos/example/shop/labels/docs"}) {
+						// A settings line in a later comment changes nothing.
+						body := `PR settings: {"labels":["other"],"draft":true}`
+						if change != "" {
+							body = change
+						}
+						if invalidate != "" {
+							if _, err := w.pool.Exec(ctx, invalidate); err != nil {
+								return checks.Output{}, err
+							}
+						} else if tc.name == "custom" || editing {
+							if _, err := w.pool.Exec(ctx, "UPDATE comments SET body=$1,updated_at=now() WHERE kind='comment'", body); err != nil {
+								return checks.Output{}, err
+							}
+						} else if _, err := w.pool.Exec(ctx, "INSERT INTO comments (task_id,kind,user_id,body) SELECT id,'comment',created_by_user_id,$1 FROM tasks WHERE title='Add pagination'", body); err != nil {
+							return checks.Output{}, err
+						}
+						injected.Store(true)
+						return checks.Output{Stdout: `{"name":"docs"}`}, nil
+					}
+					if name == "gh" && slices.Equal(args, []string{"api", "--method", "POST", "repos/example/shop/issues/7/labels", "-f", "labels[]=docs"}) {
+						labeled.Store(true)
+						return checks.Output{Stdout: "[]"}, nil
+					}
 					if name == "gh" && draft.Load() && len(args) == 5 && args[0] == "pr" && args[1] == "view" && strings.Contains(args[4], "isDraft") {
 						waiting.Store(true)
 						return checks.Output{Stdout: `{"state":"OPEN","isDraft":true,"title":"feat: x","headRefOid":"abc123","body":"Why."}`}, nil
 					}
 					if name == "gh" && len(args) >= 12 && args[1] == "create" {
+						created.Store(true)
 						draft.Store(len(args) == 13 && args[12] == "--draft")
-						if draft.Load() != (tc.name == "keep draft") {
+						if draft.Load() != wantDraft {
 							return checks.Output{ExitCode: 1}, nil
 						}
 						head := strings.TrimSpace(testutil.Git(t, w.bare, "rev-parse", "refs/heads/feat/some-change"))
@@ -1432,19 +1681,115 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 				public = "PR pictures: private-view.png before abc, demo list\n" + public
 			}
 			entries := []agentEntry{ok(result("no_questions", "Clear.")), ok(plan), ok(result("implemented", "private\n"+public)), ok(result("approved", review)), ok(result("approved", "private"))}
-			if tc.name == "prepared retry" {
+			switch {
+			case tc.name == "no approval":
+				entries[0] = ok(strings.Replace(questionsResult, "Which kind?", "ready", 1))
+			case tc.help == "blocked":
+				entries = append(entries, agentEntry{Mode: "ok_no_commit", Result: result("blocked", "Wait to open the PR.")})
+			case tc.name == "helper opened":
+				entries = append(entries, agentEntry{Mode: "ok_no_commit", Result: openedResult})
+			case tc.name == "helper edited":
+				entries = append(entries, agentEntry{Mode: "gate_ok", NoCommit: true, Result: result("prepared", "ready")}, agentEntry{Mode: "ok_no_commit", Result: result("prepared", "ready")})
+			case tc.name == "prepared retry":
 				testutil.SignWith(t, testutil.SigningKey(t, t.TempDir()))
 				entries = append(entries, agentEntry{Mode: "prepare_publication"}, agentEntry{Mode: "prepare_publication"})
-			} else if tc.help != "" {
+			case tc.help != "":
 				entries = append(entries, agentEntry{Mode: "ok_no_commit", Result: result("prepared", tc.help)})
 			}
 			w.script(entries...)
-			task := w.newTask("Add pagination")
-			w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve", "comment": tc.approval})
+			var task gen.Task
+			if custom {
+				copied := customPublication(w, tc.name)
+				task = post[gen.Task](w, "/tasks", map[string]any{"project_id": w.project.Id, "workflow_id": copied.Id, "title": "Add pagination", "description": fmt.Sprintf("Add it.\nPR settings: {\"labels\":[\"%s\"],\"draft\":%t}", map[bool]string{true: "old", false: "docs"}[tc.name == "override"], tc.name == "no approval" || tc.name == "override")}, http.StatusCreated)
+				if !editing && tc.name != "no approval" {
+					post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "I checked the PR today"}, http.StatusCreated)
+				}
+			} else {
+				task = w.newTask("Add pagination")
+			}
+			if tc.name == "no approval" {
+				w.respond(w.waitAt(task.Id, "answers", "waiting_for_person"), map[string]any{"outcome": "answered", "answers": []map[string]any{{"question_id": "q1", "answer": "cursor"}}})
+			} else {
+				w.respond(w.waitAt(task.Id, "plan_approval", "waiting_for_person"), map[string]any{"outcome": "approve", "comment": tc.approval})
+			}
+			if editing {
+				post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "ready"}, http.StatusCreated)
+			}
 			if tc.name == "draft" {
 				post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "Actually, please mark it ready now."}, http.StatusCreated)
 			}
-			if tc.name == "keep draft" {
+			if tc.name == "helper then draft" {
+				post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "draft"}, http.StatusCreated)
+			}
+			if strings.HasPrefix(tc.name, "helper ") {
+				if tc.name == "helper edited" {
+					c := post[gen.Comment](w, "/tasks/"+task.Id.String()+"/comments", map[string]any{"body": "Bitte den PR vorerst nicht öffnen"}, http.StatusCreated)
+					w.eventually("draft helper", func() bool { return w.starts() == 6 })
+					if _, err := w.pool.Exec(t.Context(), "UPDATE comments SET body='Thanks.', updated_at=now() WHERE id=$1", c.Id); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(w.agentDir, "gate"), nil, 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				got := w.waitState(task.Id, "needs_attention")
+				texts := []string{tc.approval}
+				if tc.name == "helper then draft" {
+					texts = append(texts, "draft")
+				}
+				data, _ := json.Marshal(texts)
+				if tc.help == "blocked" && (w.starts() != 6 || !strings.Contains(w.brief(6), string(data)) || !strings.Contains(w.brief(6), "asks to wait")) {
+					t.Fatal("helper did not receive the hold request")
+				}
+				if got.PullRequestUrl != nil || stepOf(got) != "open_pr" || created.Load() || labeled.Load() {
+					t.Fatal("helper published")
+				}
+				if tc.name == "helper edited" {
+					// The next helper reads the edited text and the runner publishes.
+					post[gen.Task](w, "/tasks/"+task.Id.String()+"/retry", nil, http.StatusOK)
+					if got := w.waitState(task.Id, "done"); got.PullRequestUrl == nil || w.starts() != 7 || !strings.Contains(w.brief(7), `["Thanks."]`) {
+						t.Fatalf("the edited text was not read again, %d starts", w.starts())
+					}
+				}
+				assertAgentOpening(w, task.Id, 0)
+				return
+			}
+			if deny {
+				if fault == "stale lease" {
+					w.eventually("stale run ended", func() bool {
+						var lost bool
+						if err := w.pool.QueryRow(t.Context(), `SELECT EXISTS (
+ SELECT 1 FROM runs r JOIN sessions s ON s.id=r.session_id
+ WHERE s.task_id=$1 AND s.step_key='open_pr' AND r.state='lost'
+ )`, task.Id).Scan(&lost); err != nil {
+							t.Fatal(err)
+						}
+						return lost
+					})
+				} else {
+					got := w.waitState(task.Id, "needs_attention")
+					want := "GitHub did not confirm the reviewed pull request"
+					if change != "" {
+						want = "The personal publication directions changed."
+					}
+					if got.PullRequestUrl != nil || stepOf(got) != "open_pr" || !slices.ContainsFunc(w.comments(task.Id), func(c gen.Comment) bool {
+						return strings.Contains(c.Body, want)
+					}) {
+						t.Fatal("missing publication refusal")
+					}
+				}
+				if created.Load() == beforeCreate {
+					t.Fatalf("unexpected creation status before refusal: %v", created.Load())
+				}
+				if !injected.Load() {
+					t.Fatal("write confirmation was not exercised")
+				}
+				if labeled.Load() {
+					t.Fatal("wrote labels after confirmation became invalid")
+				}
+				return
+			}
+			if wantDraft {
 				w.eventually("checker observed draft", waiting.Load)
 				w.waitAt(task.Id, "merge", "checking")
 				draft.Store(false)
@@ -1452,6 +1797,16 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 			got := w.waitState(task.Id, "done")
 			if got.PullRequestUrl == nil || *got.PullRequestUrl != pullRequest || w.starts() != len(entries) {
 				t.Fatalf("unexpected number of starts for publication, got %d starts", w.starts())
+			}
+			assertAgentOpening(w, task.Id, 0)
+			if tc.name == "no approval" {
+				var hash string
+				if err := w.pool.QueryRow(t.Context(), "SELECT evidence->>'RunDirections' FROM task_publications WHERE task_id=$1", task.Id).Scan(&hash); err != nil || hash != fmt.Sprintf("%x", sha256.Sum256([]byte("null"))) {
+					t.Fatalf("response changed directions: %s %v", hash, err)
+				}
+			}
+			if labeled.Load() != custom {
+				t.Fatal("unexpected label writes")
 			}
 			var publications, helpers int
 			err := w.pool.QueryRow(t.Context(), `SELECT
@@ -1478,6 +1833,23 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 			if tc.help != "" && (!strings.Contains(w.brief(6), tc.instruction) || strings.Contains(w.brief(6), "Push the task branch and open the pull request")) {
 				t.Fatal("the helper got the full publication job")
 			}
+			if tc.name == "draft" && !strings.Contains(w.brief(6), `["Make this a draft for now.","Actually, please mark it ready now."]`) {
+				t.Fatal("the helper did not get every personal text")
+			}
 		})
+	}
+}
+
+func assertAgentOpening(w *world, id uuid.UUID, want int) {
+	w.t.Helper()
+	var n int
+	if err := w.pool.QueryRow(w.t.Context(), "SELECT count(*) FROM comments WHERE task_id=$1 AND kind='system' AND code LIKE 'publication_%'", id).Scan(&n); err != nil || n != want {
+		w.t.Fatalf("agent opening notes %d, want %d: %v", n, want, err)
+	}
+	if want == 1 {
+		var code string
+		if err := w.pool.QueryRow(w.t.Context(), "SELECT code FROM comments WHERE task_id=$1 AND code LIKE 'publication_%'", id).Scan(&code); err != nil || code != "publication_disabled" {
+			w.t.Fatalf("opening code %q: %v", code, err)
+		}
 	}
 }

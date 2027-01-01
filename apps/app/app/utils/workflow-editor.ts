@@ -42,6 +42,7 @@ export interface EditorAgent {
   controls?: TokenFields
   instruction: string
   resultSchema: ResultSchema
+  runnerPublication?: boolean
   independent: boolean
   readOtherRepositories: boolean
   /** The runner pushes the branch after the step. */
@@ -109,6 +110,7 @@ export function fromWorkflow(workflow: Schemas['Workflow']): EditorState {
           instruction: step.agent.instruction,
           controls: tokenFields(step.agent),
           resultSchema: step.agent.result_schema ?? 'work',
+          runnerPublication: step.agent.runner_publication,
           independent: step.agent.independent ?? false,
           readOtherRepositories: step.agent.read_other_repositories ?? false,
           push: step.agent.push ?? true,
@@ -296,6 +298,7 @@ function agentBody(agent: EditorAgent, timeout: number | undefined): Schemas['Ag
     result_schema: agent.resultSchema,
     read_other_repositories: agent.readOtherRepositories,
     push: agent.push,
+    ...(agent.runnerPublication !== undefined ? { runner_publication: agent.runnerPublication } : {}),
     ...(agent.independent ? { independent: true } : {}),
     ...(stored?.run ? { run: stored.run } : {}),
     ...(stored?.fallbacks ? { fallbacks: stored.fallbacks } : {}),
@@ -456,4 +459,22 @@ export function hasErrors(errors: FieldErrors): boolean {
     Object.keys(errors.steps).length > 0 ||
     Object.keys(errors.other).length > 0
   )
+}
+
+// The server returns one detail per unmet requirement on the same checkbox.
+export function publicationProblem(
+  detail: string,
+  t: (key: string, values: Record<string, string>) => string,
+): string {
+  const outcome = /^Add the (\w+) outcome to (\w+)\.$/.exec(detail)
+  if (outcome) return t('workflow.agent.publicationOutcome', { outcome: outcome[1]!, step: outcome[2]! })
+  const route = /^Route (\w+\.\w+) to (\w+)\.$/.exec(detail)
+  if (route) return t('workflow.agent.publicationRoute', { path: route[1]!, target: route[2]! })
+  const step = /^Add the (\w+) agent step\.$/.exec(detail)?.[1]
+  if (step) return t('workflow.agent.publicationStep', { step })
+  const independent = /^Mark (\w+) as independent\.$/.exec(detail)?.[1]
+  if (independent) return t('workflow.agent.publicationIndependent', { step: independent })
+  const personal = /^Run (\w+) for personal tasks too\.$/.exec(detail)?.[1]
+  if (personal) return t('workflow.agent.publicationPersonal', { step: personal })
+  return t('workflow.agent.runnerPublicationError', {})
 }

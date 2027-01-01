@@ -593,7 +593,7 @@ func (w *world) useLegacyPublication() {
 	w.t.Helper()
 	w.exec(`WITH previous AS (
  INSERT INTO workflow_revisions (workflow_id, number, document, release)
- SELECT workflow_id, number + 1, replace(r.document::text, 'Publication v1.', '')::jsonb, '0.17.0'
+ SELECT workflow_id, number + 1, replace(replace(r.document::text, 'Publication v1.', ''), '"runner_publication": true, ', '')::jsonb, '0.17.0'
  FROM workflow_revisions r JOIN workflows w ON w.revision_id=r.id
  WHERE w.builtin IS NOT NULL AND r.document::text LIKE '%Publication v1.%'
  RETURNING workflow_id, id
