@@ -774,6 +774,30 @@ tasks:
     cmds:
       - pnpm --filter @windkraft/app exec node e2e/repeat-start.ts playwright test
 
+  check:web-e2e-1:
+    desc: The first quarter of check:web-e2e
+    deps: [build:web, install:web-browsers]
+    cmds:
+      - pnpm --filter @windkraft/app exec node e2e/repeat-start.ts playwright test --shard=1/4
+
+  check:web-e2e-2:
+    desc: The second quarter of check:web-e2e
+    deps: [build:web, install:web-browsers]
+    cmds:
+      - pnpm --filter @windkraft/app exec node e2e/repeat-start.ts playwright test --shard=2/4
+
+  check:web-e2e-3:
+    desc: The third quarter of check:web-e2e
+    deps: [build:web, install:web-browsers]
+    cmds:
+      - pnpm --filter @windkraft/app exec node e2e/repeat-start.ts playwright test --shard=3/4
+
+  check:web-e2e-4:
+    desc: The fourth quarter of check:web-e2e
+    deps: [build:web, install:web-browsers]
+    cmds:
+      - pnpm --filter @windkraft/app exec node e2e/repeat-start.ts playwright test --shard=4/4
+
   check:web-e2e-real:
     desc: Browser tests of the static build against the real server, with PostgreSQL (Compose or private) and the GitHub stand-in
     deps:
