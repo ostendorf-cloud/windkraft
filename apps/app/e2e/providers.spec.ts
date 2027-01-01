@@ -379,7 +379,7 @@ test('the limits of the page and the overview have the color and the sentence of
   ])
   for (const [path, testId] of [
     ['/en-US/providers', 'provider-account-'],
-    ['/en-US', 'overview-usage-card'],
+    ['/en-US?details=accounts', 'overview-usage-card'],
   ] as const) {
     await page.goto(path)
     const card = (provider: string) =>
@@ -405,10 +405,11 @@ test('the limits of the page and the overview have the color and the sentence of
   }
 })
 
-test('the status line shows the limit and lists the windows on a tap', async ({ page }) => {
+test('the header of a phone shows the limit and lists the windows on a tap', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/en-US/providers')
-  const item = page.getByTestId('status-line').getByTestId('status-claude')
-  await expect(item).toContainText(/62\s?%, 2\s?h/)
+  const item = page.getByTestId('phone-limit')
+  await expect(item).toContainText(/62\s?%/)
   await item.click()
   await expect(page.getByRole('dialog')).toContainText('Model opus')
   await expect(page.getByRole('dialog')).toContainText('personal')
@@ -429,10 +430,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(account).not.toContainText('5 hours')
     await expect(account).not.toContainText('n/a')
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)
-    // The row with this limit is on a computer only.
-    await page.setViewportSize({ width: 1280, height: 800 })
-    const item = page.getByTestId('status-line').getByTestId('status-claude')
-    await expect(item).toBeVisible()
+    const item = page.getByTestId('phone-limit')
     await expect(item).toContainText(/75\s?%/)
     await expect(item).not.toContainText('n/a')
   })

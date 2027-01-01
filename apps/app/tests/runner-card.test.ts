@@ -9,6 +9,7 @@ import {
   pauseView,
   programRows,
   runnerMessages,
+  slotTotals,
 } from '../app/utils/runner-card'
 
 type Capacity = Schemas['RunnerCapacityState']
@@ -204,5 +205,20 @@ describe('pauseView', () => {
 
   it('shows a pause by a person before the hours', () => {
     expect(view(false, 0, 0, '2026-12-21T18:00:00Z')).toMatchObject({ badge: 'paused', until: null })
+  })
+})
+
+describe('slotTotals', () => {
+  it('adds up the slots and the runs of all programs', () => {
+    const rows = programRows({ capacity: [item(), item({ agent_type: 'codex', slots: 1 })] }, [run('codex')])
+    expect(slotTotals(rows)).toEqual({ used: 1, slots: 3 })
+  })
+
+  it('does not count while the live runs are not known', () => {
+    expect(slotTotals(programRows({ capacity: [item()] }, null))).toEqual({ used: null, slots: 2 })
+  })
+
+  it('has no slot for a runner without a program', () => {
+    expect(slotTotals([])).toEqual({ used: 0, slots: 0 })
   })
 })

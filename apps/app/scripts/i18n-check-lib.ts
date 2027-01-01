@@ -13,6 +13,7 @@ import { specialTargets } from '../app/utils/workflow-flow.ts'
 import { activityPresets, activityViews, endingSeries } from '../app/utils/activity.ts'
 import { otherReasons } from '../app/utils/activity-hold-ups.ts'
 import { overviewRanges } from '../app/utils/overview.ts'
+import { waitReasons } from '../app/utils/overview-tasks.ts'
 import { dayPhrases } from '../app/utils/chat.ts'
 import { parse } from 'vue/compiler-sfc'
 
@@ -351,6 +352,9 @@ export const families: Family[] = [
   { prefix: 'task.stepStatus', values: contract.stepStatuses },
   { prefix: 'task.attention', values: contract.attentionReasons },
   { prefix: 'task.priority', values: contract.priorities },
+  { prefix: 'task.priorityLong', values: contract.priorities },
+  { prefix: 'overview.waiting', values: waitReasons },
+  { prefix: 'overview.waiting.text', values: waitReasons },
   { prefix: 'task.askLevel', values: contract.askLevels },
   { prefix: 'task.suggestionTarget', values: contract.suggestionTargets },
   { prefix: 'task.comment.kind', values: contract.commentKinds },

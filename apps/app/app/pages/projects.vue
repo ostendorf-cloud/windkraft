@@ -80,8 +80,8 @@ function askArchive(project: Schemas['Project'], button: HTMLElement) {
 }
 
 const boardPath = (project: Schemas['Project']) => ({
-  path: localePath('/board'),
-  query: { project: project.id },
+  path: localePath('/tasks'),
+  query: { view: 'board', project: project.id },
 })
 const decisionsPath = (project: Schemas['Project']) => ({
   path: localePath('/decisions'),

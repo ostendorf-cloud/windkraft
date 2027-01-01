@@ -74,7 +74,7 @@ test('the same pages in German say what to do', async ({ page }) => {
 
 test('providers: every provider says it has no account and offers to add one', async ({ page }) => {
   await page.goto('/en-US/providers')
-  await expect(page.getByRole('heading', { name: 'Providers', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Accounts', level: 1 })).toBeVisible()
   await expect(page.getByText('No account yet. Add one to put it on a runner.')).toHaveCount(4)
   await expect(page.getByRole('button', { name: /Add account/ })).toHaveCount(4)
   await expect(page.getByTestId('provider-api-keys')).toContainText('Comes with task #659')

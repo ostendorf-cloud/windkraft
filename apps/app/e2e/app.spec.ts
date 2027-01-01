@@ -232,8 +232,8 @@ test.describe('with a session', () => {
 
   test('the task detail names the branch and says it is not pushed yet', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(1)}`)
-    await expect(page.getByText('windkraft/1', { exact: true })).toBeVisible()
-    await expect(page.getByText('(not pushed yet)')).toBeVisible()
+    await expect(page.getByTestId('task-facts')).toContainText('windkraft/1')
+    await expect(page.getByTestId('task-handover')).toContainText('not pushed yet')
   })
 
   test('a task is created with a branch name', async ({ page }) => {
@@ -419,7 +419,8 @@ test.describe('with a session', () => {
 
   test('the priority and the title can change, a comment can be added', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(1)}`)
-    await page.getByLabel('Priority').selectOption('urgent')
+    await page.getByRole('button', { name: 'Change priority' }).click()
+    await page.getByRole('menuitemradio', { name: 'Urgent' }).click()
     await expect(page.getByText('Priority changed')).toBeVisible()
 
     await page.getByRole('button', { name: 'Edit the task' }).click()
@@ -449,7 +450,8 @@ test.describe('with a session', () => {
 
   test('a priority change shows a toast inside the window', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(1)}`)
-    await page.getByLabel('Priority').selectOption('urgent')
+    await page.getByRole('button', { name: 'Change priority' }).click()
+    await page.getByRole('menuitemradio', { name: 'Urgent' }).click()
     const toast = page.getByText('Priority changed')
     await expect(toast).toBeVisible()
     // The toast slides in. It ends inside the window, not below it.
@@ -524,7 +526,7 @@ test.describe('with a session', () => {
     const views = [
       ['/en-US/tasks', 'Add cursor pagination'],
       ['/en-US/inbox', 'Plan the export'],
-      ['/en-US/board', 'Plan'],
+      ['/en-US/tasks?view=board', 'Plan'],
       ['/en-US/sessions', 'Fix login redirect'],
       ['/en-US/projects', 'shop-api'],
       ['/en-US/workflows', 'Default'],
@@ -541,7 +543,7 @@ test.describe('with a session', () => {
 
   test('a plan is approved and the next item is selected', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(3)}`)
-    await expect(page.getByText('Waiting for your response')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Approve the plan' })).toBeVisible()
     await page.getByRole('button', { name: 'Approve' }).click()
     await expect(page.getByText('Response sent')).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`task=${taskId(4)}`))
@@ -976,7 +978,7 @@ test.describe('with a session', () => {
   })
 
   test('the board shows the columns of the project', async ({ page }) => {
-    await page.goto('/en-US/board')
+    await page.goto('/en-US/tasks?view=board')
     await expect(page.getByRole('region', { name: 'Plan' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Needs attention' })).toBeVisible()
   })
@@ -1186,7 +1188,7 @@ test.describe('accessibility', () => {
   const views = [
     ['login', '/en-US/login', false],
     ['tasks', '/en-US/tasks', true],
-    ['board', '/en-US/board', true],
+    ['board', '/en-US/tasks?view=board', true],
     ['task detail', `/en-US/tasks/${taskId(1)}`, true],
     ['inbox with a form', `/en-US/inbox?task=${taskId(4)}`, true],
   ] as const

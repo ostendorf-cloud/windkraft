@@ -106,7 +106,10 @@ export function useInboxDoneQuery() {
   return { ...list, total }
 }
 
-export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
+export function useTaskListQuery(
+  filters: MaybeRefOrGetter<TaskFilters>,
+  options: { all?: boolean; enabled?: () => boolean } = {},
+) {
   const { $api } = useNuxtApp()
   const list = useCursorList<Schemas['TaskSummary'], Schemas['TaskList']>(
     () => ['tasks', toValue(filters)],
@@ -130,6 +133,7 @@ export function useTaskListQuery(filters: MaybeRefOrGetter<TaskFilters>) {
         }),
       )
     },
+    options,
   )
   // The matches of the search that the filters hide. The first page has the number.
   const hidden = computed(() => list.pages.value[0]?.hidden_matches ?? 0)
@@ -289,6 +293,35 @@ export function useReleaseListQuery(projectId: MaybeRefOrGetter<string | null>) 
     },
     { all: true, enabled: () => !!toValue(projectId) },
   )
+}
+
+/**
+ * How many releases the projects published on a day, from the whole release list of each: the list of all
+ * projects leaves older ones out. `failed` counts the projects whose list could not be read. Only the event of
+ * a project reads it again, as one comes with every published release.
+ */
+export function useReleasesOnDayQuery(
+  projectIds: MaybeRefOrGetter<string[] | null>,
+  day: MaybeRefOrGetter<{ date: string; timeZone: string } | null>,
+) {
+  const { $api } = useNuxtApp()
+  return useQuery({
+    key: () => {
+      const on = toValue(day)
+      return ['releases-today', on?.date ?? null, on?.timeZone ?? null, toValue(projectIds)]
+    },
+    enabled: () => toValue(projectIds) !== null && toValue(day) !== null,
+    placeholderData: (previous: PublishedOnDay | undefined) => previous,
+    query: ({ signal }) =>
+      countPublished(toValue(projectIds) ?? [], toValue(day)!, async (project_id, cursor) =>
+        body(
+          await $api.GET('/projects/{project_id}/releases', {
+            params: { path: { project_id }, query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+            signal,
+          }),
+        ),
+      ),
+  })
 }
 
 /**

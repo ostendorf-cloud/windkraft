@@ -178,6 +178,11 @@ export function worstStatus(statuses: readonly ProviderStatus[]): ProviderStatus
   return found
 }
 
+/** Whether a program can start nothing now: every account is paused, or the limit that counts is used up. */
+export function isStopped(status: ProviderStatus): boolean {
+  return status.kind === 'paused' || status.shown?.forecast.kind === 'usedUp'
+}
+
 /** Whole seconds until a time, never below zero. */
 export function secondsUntil(time: string | null | undefined, now: number = Date.now()): number {
   if (!time) return 0

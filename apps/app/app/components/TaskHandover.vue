@@ -76,19 +76,16 @@ const rules = computed(() => {
         </template>
         <span v-else class="text-muted-foreground">{{ t('task.handover.none') }}</span>
       </dd>
-      <dt class="text-muted-foreground">{{ t('task.field.branch') }}</dt>
-      <dd class="min-w-0 break-all">
-        <code class="font-mono text-sm">{{ task.branch }}</code>
-        <span v-if="!task.branch_pushed" class="text-sm text-muted-foreground">
-          ({{ t('task.field.branchNotPushed') }})
-        </span>
-        <span v-if="handover.pushed_commit" class="block text-muted-foreground">
-          {{ t('task.handover.commit') }}
-          <code class="font-mono" :title="handover.pushed_commit">{{
+      <!-- The facts of the task name the branch. Here stands what of it is on the remote. -->
+      <template v-if="handover.pushed_commit || !task.branch_pushed">
+        <dt class="text-muted-foreground">{{ t('task.handover.commit') }}</dt>
+        <dd class="min-w-0 break-all">
+          <code v-if="handover.pushed_commit" class="font-mono" :title="handover.pushed_commit">{{
             handover.pushed_commit.slice(0, 12)
           }}</code>
-        </span>
-      </dd>
+          <span v-else class="text-muted-foreground">{{ t('task.field.branchNotPushed') }}</span>
+        </dd>
+      </template>
       <dt class="text-muted-foreground">{{ t('task.usage.title') }}</dt>
       <dd class="min-w-0 tabular-nums wrap-anywhere">
         <template v-if="usage">{{ usage }}</template>

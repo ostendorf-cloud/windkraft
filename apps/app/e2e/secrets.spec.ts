@@ -46,13 +46,19 @@ test('a pattern match without a task can be closed as no real login', async ({ p
   await expect(secret).toHaveCount(0)
 })
 
-test('the overview shows a caught secret and closes it', async ({ page, request }) => {
+test('the overview shows a caught secret and leads to the inbox that closes it', async ({
+  page,
+  request,
+}) => {
   await add(request, 'runner_token')
   await page.goto('/en-US')
   const needsYou = page.getByTestId('overview-needs-you')
   await expect(needsYou).toContainText('Token of the runner workstation')
-  await needsYou.getByRole('button', { name: 'Login replaced' }).click()
-  await expect(needsYou).not.toContainText('Token of the runner workstation')
+  await needsYou.getByRole('link', { name: /Token of the runner workstation/ }).click()
+  await expect(page).toHaveURL(/\/en-US\/inbox/)
+  const secret = row(page, 'Token of the runner workstation')
+  await secret.getByRole('button', { name: 'Login replaced' }).click()
+  await expect(secret).toHaveCount(0)
 })
 
 test.describe('a secret closed in the meantime', () => {

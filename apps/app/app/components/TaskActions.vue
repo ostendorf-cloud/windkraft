@@ -8,6 +8,8 @@ import type { Schemas } from '@windkraft/api-client'
 const props = defineProps<{
   task: Schemas['Task']
   workflow: Pick<Schemas['Workflow'], 'steps'> | undefined
+  /** `handy` are the few that stand below the task, `more` are the others. */
+  group: 'handy' | 'more'
 }>()
 
 const { t } = useI18n()
@@ -15,7 +17,9 @@ const notify = useNotify()
 const mutations = useTaskMutations()
 const runners = useRunnerListQuery()
 
-const has = (action: Schemas['TaskAction']) => props.task.actions.includes(action)
+const handy: readonly Schemas['TaskAction'][] = ['retry', 'activate', 'reopen', 'defer']
+const has = (action: Schemas['TaskAction']) =>
+  props.task.actions.includes(action) && handy.includes(action) === (props.group === 'handy')
 
 type Dialog = 'move' | 'rebind' | 'cancel' | 'pass_on' | 'hold' | null
 const reason = ref('')
@@ -93,7 +97,7 @@ const cancel = () => {
 </script>
 
 <template>
-  <div class="flex flex-wrap gap-2">
+  <div class="flex flex-wrap gap-2 empty:hidden" :class="group === 'handy' ? 'contents' : ''">
     <UiButton v-if="has('pass_on')" variant="outline" size="sm" @click="dialog = 'pass_on'">
       {{ t('task.action.passOn') }}
     </UiButton>
@@ -127,7 +131,14 @@ const cancel = () => {
     <UiButton v-if="has('rebind')" variant="outline" size="sm" @click="dialog = 'rebind'">
       {{ t('task.action.rebind') }}
     </UiButton>
-    <UiButton v-if="has('defer')" variant="outline" size="sm" :disabled="busy" @click="defer">
+    <UiButton
+      v-if="has('defer')"
+      variant="ghost"
+      size="sm"
+      class="text-muted-foreground"
+      :disabled="busy"
+      @click="defer"
+    >
       {{ t('task.action.defer') }}
     </UiButton>
     <UiButton v-if="has('cancel')" variant="outline" size="sm" @click="dialog = 'cancel'">

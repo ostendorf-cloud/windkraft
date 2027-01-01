@@ -1949,7 +1949,7 @@ test.describe('hosts', () => {
   }
 
   test('a host is added with a command', async ({ page }) => {
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await page.getByRole('button', { name: 'Add host' }).first().click()
     const form = page.getByRole('dialog', { name: 'Add host' })
     // A host is only a name.
@@ -1995,7 +1995,7 @@ test.describe('hosts', () => {
     ]
     await page.route(/\/v1\/hosts(\?|$)/, (route) => route.fulfill({ json: { items } }))
     await page.setViewportSize({ width: 375, height: 800 })
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     const connected = page.getByTestId(`host-${items[0]!.name}`)
     await expect(connected.getByTestId('host-summary')).toHaveText('Connected')
     await expect(connected.getByRole('button', { name: /Move|host key/ })).toHaveCount(0)
@@ -2047,7 +2047,7 @@ test.describe('hosts', () => {
         await page.emulateMedia({ colorScheme })
         for (const width of [1440, 375]) {
           await page.setViewportSize({ width, height: 800 })
-          await page.goto(`/${locale}/hosts`)
+          await page.goto(`/${locale}/runners?tab=hosts`)
           const message = page.getByTestId('host-step-runner-check').getByText('skills@local')
           await expect(message).toBeVisible()
           expect((await message.innerText()).split('\n')).toEqual(inventory)
@@ -2067,7 +2067,7 @@ test.describe('hosts', () => {
   })
 
   test('a host is renamed and removed', async ({ page }) => {
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await chooseFromMenu(page.getByTestId('host-vm-new'), 'Rename')
     const dialog = page.getByRole('dialog', { name: 'Rename host' })
     await dialog.getByLabel('Name').fill('build-box')
@@ -2087,7 +2087,7 @@ test.describe('hosts', () => {
     test(`the command in German at phone width, ${scheme}, is accessible and wraps`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width: 375, height: 800 })
-      await page.goto('/de-DE/hosts')
+      await page.goto('/de-DE/runners?tab=hosts')
       await chooseFromMenu(page.getByTestId('host-vm-new'), 'Neuer Befehl')
       const dialog = page.getByRole('dialog', { name: 'Befehl für vm-new' })
       await expect(dialog.getByTestId('host-command')).toContainText('wke_')
@@ -2101,7 +2101,7 @@ test.describe('hosts', () => {
 
   test('Set up opens the form of a connected host', async ({ page }) => {
     const bodies = started(page)
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await page.getByTestId('host-vm-new').getByRole('button', { name: 'Set up' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Set up vm-new as a runner' })
@@ -2121,7 +2121,7 @@ test.describe('hosts', () => {
 
   test('a repeat selects the programs of the runner and asks no slots for them', async ({ page }) => {
     const bodies = started(page)
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await page.getByTestId('host-vm-managed').getByRole('button', { name: 'Set up' }).click()
     const dialog = page.getByRole('dialog', { name: 'Set up vm-managed as a runner' })
     await expect(dialog.getByRole('checkbox', { name: 'Claude Code' })).toBeChecked()
@@ -2137,7 +2137,7 @@ test.describe('hosts', () => {
   })
 
   test('the setup names the stored login, and warns when a value is missing', async ({ page }) => {
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await page.getByTestId('host-vm-managed').getByRole('button', { name: 'Set up' }).click()
     const dialog = page.getByRole('dialog', { name: 'Set up vm-managed as a runner' })
     await expect(dialog.getByTestId('setup-logins-notice')).toHaveText('No login is stored.')
@@ -2155,7 +2155,7 @@ test.describe('hosts', () => {
     }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width: 375, height: 800 })
-      await page.goto('/de-DE/hosts')
+      await page.goto('/de-DE/runners?tab=hosts')
       const card = page.getByTestId('host-vm-new')
       await card.getByRole('button', { name: 'Einrichten' }).click()
       const dialog = page.getByRole('dialog', { name: 'vm-new als Runner einrichten' })

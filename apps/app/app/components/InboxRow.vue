@@ -37,6 +37,7 @@ const about = computed(() => {
   />
   <InboxProposalRow
     v-else-if="item.kind === 'proposal' && !item.task"
+    :data-item="item.id"
     :item="item"
     :to="to"
     :selected="selected"
@@ -45,6 +46,7 @@ const about = computed(() => {
   />
   <ListRow
     v-else-if="item.kind === 'proposal'"
+    :data-item="item.id"
     :to="to"
     :selected="selected"
     :title="t('inbox.proposal.title', { operation })"

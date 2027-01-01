@@ -2,8 +2,8 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
 
-// The frame every view has: back link (detail pages), title with the primary button beside it, intro,
-// filters and the four states of `ViewState`, in a centered frame.
+// The frame every view has: back link (detail pages), title with one short line below it and the primary
+// button beside it, intro, filters and the four states of `ViewState`, in a centered frame.
 withDefaults(
   defineProps<{
     title: string
@@ -34,12 +34,15 @@ const emit = defineEmits<{ retry: [] }>()
     <header class="flex flex-col gap-3">
       <BackLink v-if="back" v-bind="back" />
       <div class="flex flex-wrap items-start gap-3">
-        <!-- As high as a button, so the title stands at the same height with and without one. -->
-        <div class="flex min-h-9 min-w-0 flex-1 basis-24 flex-wrap content-center items-center gap-2">
-          <h1 tabindex="-1" class="min-w-0 text-xl font-semibold wrap-anywhere outline-none">
-            <slot name="title">{{ title }}</slot>
-          </h1>
-          <slot name="badge" />
+        <div class="min-w-0 flex-1 basis-24">
+          <!-- As high as a button, so the title stands at the same height with and without one. -->
+          <div class="flex min-h-9 flex-wrap content-center items-center gap-2">
+            <h1 tabindex="-1" class="min-w-0 text-xl font-semibold wrap-anywhere outline-none">
+              <slot name="title">{{ title }}</slot>
+            </h1>
+            <slot name="badge" />
+          </div>
+          <div v-if="$slots.subtitle" class="text-sm text-muted-foreground"><slot name="subtitle" /></div>
         </div>
         <div v-if="$slots.action" class="flex max-w-full flex-wrap gap-2"><slot name="action" /></div>
       </div>

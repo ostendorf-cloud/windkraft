@@ -1,59 +1,93 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 import {
-  Activity,
   ArrowDownToLine,
   BookMarked,
-  ChartColumn,
-  Columns3,
+  ChartNoAxesColumn,
   Folder,
-  HardDrive,
+  House,
   Inbox,
-  LayoutDashboard,
-  ListChecks,
-  MessagesSquare,
-  Milestone,
-  Navigation,
+  List,
+  MessageSquare,
+  Package,
   Plug,
   Server,
-  Terminal,
+  SquareTerminal,
   Workflow,
 } from '@lucide/vue'
 
+// The menu: three entries without a group, then the work, the operation and the setup. What has no entry
+// is reached from one: Board from Tasks, Hosts from Runners, Orchestrator from Inbox, Activity from Overview.
 const { t } = useI18n()
 const session = useSessionStore()
 const route = useRoute()
 const localePath = useLocalePath()
 const inboxCount = useInboxCountQuery()
 const incomingCount = useIncomingCountQuery()
-const orchestrator = useOrchestratorQuery()
-const proposals = computed(() => orchestrator.data.value?.open_proposals ?? 0)
-
-const items = [
-  { to: '/', icon: LayoutDashboard, labelKey: 'nav.overview' },
-  { to: '/chat', icon: MessagesSquare, labelKey: 'nav.chat' },
-  { to: '/inbox', icon: Inbox, labelKey: 'nav.inbox' },
-  { to: '/incoming', icon: ArrowDownToLine, labelKey: 'nav.incoming' },
-  { to: '/orchestrator', icon: Navigation, labelKey: 'nav.orchestrator' },
-  { to: '/tasks', icon: ListChecks, labelKey: 'nav.tasks' },
-  { to: '/board', icon: Columns3, labelKey: 'nav.board' },
-  { to: '/releases', icon: Milestone, labelKey: 'nav.releases' },
-  { to: '/sessions', icon: Terminal, labelKey: 'nav.sessions' },
-  { to: '/projects', icon: Folder, labelKey: 'nav.projects' },
-  { to: '/decisions', icon: BookMarked, labelKey: 'nav.decisions' },
-  { to: '/workflows', icon: Workflow, labelKey: 'nav.workflows' },
-  { to: '/runners', icon: Server, labelKey: 'nav.runners' },
-  { to: '/providers', icon: Plug, labelKey: 'nav.providers' },
-  { to: '/hosts', icon: HardDrive, labelKey: 'nav.hosts' },
-  { to: '/activity', icon: Activity, labelKey: 'nav.activity' },
-  { to: '/usage', icon: ChartColumn, labelKey: 'nav.usage' },
-]
 
 // The overview is the root of the locale: it is active on that path only, every other path starts with it.
 function active(path: string): boolean {
   if (path === '/') return route.path === localePath('/') || route.path === `${localePath('/')}/`
-  return route.path.startsWith(localePath(path))
+  const target = localePath(path)
+  return route.path === target || route.path.startsWith(`${target}/`)
 }
+
+const layout = [
+  {
+    id: 'start',
+    entries: [
+      { to: '/', icon: House, labelKey: 'nav.overview' },
+      { to: '/inbox', icon: Inbox, labelKey: 'nav.inbox' },
+      { to: '/chat', icon: MessageSquare, labelKey: 'nav.chat' },
+    ],
+  },
+  {
+    id: 'work',
+    labelKey: 'nav.group.work',
+    entries: [
+      { to: '/tasks', icon: List, labelKey: 'nav.tasks' },
+      { to: '/incoming', icon: ArrowDownToLine, labelKey: 'nav.incoming' },
+      { to: '/releases', icon: Package, labelKey: 'nav.releases' },
+    ],
+  },
+  {
+    id: 'operation',
+    labelKey: 'nav.group.operation',
+    entries: [
+      { to: '/runners', icon: Server, labelKey: 'nav.runners' },
+      { to: '/providers', icon: Plug, labelKey: 'nav.providers' },
+      { to: '/sessions', icon: SquareTerminal, labelKey: 'nav.sessions' },
+      { to: '/usage', icon: ChartNoAxesColumn, labelKey: 'nav.usage' },
+    ],
+  },
+  {
+    id: 'setup',
+    labelKey: 'nav.group.setup',
+    entries: [
+      { to: '/projects', icon: Folder, labelKey: 'nav.projects' },
+      { to: '/workflows', icon: Workflow, labelKey: 'nav.workflows' },
+      { to: '/decisions', icon: BookMarked, labelKey: 'nav.decisions' },
+    ],
+  },
+]
+const groups = computed(() =>
+  layout.map(({ id, labelKey, entries }) => ({
+    id,
+    label: labelKey ? t(labelKey) : undefined,
+    entries: entries.map((entry) => ({
+      id: entry.to,
+      to: localePath(entry.to),
+      label: t(entry.labelKey),
+      icon: entry.icon,
+      active: active(entry.to),
+    })),
+  })),
+)
+
+const counts = computed<Record<string, { count: number; labelKey: string }>>(() => ({
+  '/inbox': { count: inboxCount.data.value ?? 0, labelKey: 'nav.inboxCount' },
+  '/incoming': { count: incomingCount.data.value ?? 0, labelKey: 'nav.incomingCount' },
+}))
 </script>
 
 <template>
@@ -66,48 +100,19 @@ function active(path: string): boolean {
       </div>
     </UiSidebarHeader>
     <UiSidebarContent>
-      <UiSidebarGroup>
-        <UiSidebarGroupContent>
-          <nav :aria-label="t('nav.label')">
-            <UiSidebarMenu>
-              <UiSidebarMenuItem v-for="item in items" :key="item.to">
-                <UiSidebarMenuButton class="min-h-9" as-child :is-active="active(item.to)">
-                  <NuxtLink :to="localePath(item.to)">
-                    <component :is="item.icon" />
-                    <span>{{ t(item.labelKey) }}</span>
-                  </NuxtLink>
-                </UiSidebarMenuButton>
-                <UiSidebarMenuBadge
-                  v-if="item.to === '/inbox' && (inboxCount.data.value ?? 0) > 0"
-                  :aria-label="
-                    t('nav.inboxCount', { count: inboxCount.data.value ?? 0 }, inboxCount.data.value ?? 0)
-                  "
-                >
-                  {{ inboxCount.data.value }}
-                </UiSidebarMenuBadge>
-                <UiSidebarMenuBadge
-                  v-if="item.to === '/incoming' && (incomingCount.data.value ?? 0) > 0"
-                  :aria-label="
-                    t(
-                      'nav.incomingCount',
-                      { count: incomingCount.data.value ?? 0 },
-                      incomingCount.data.value ?? 0,
-                    )
-                  "
-                >
-                  {{ incomingCount.data.value }}
-                </UiSidebarMenuBadge>
-                <UiSidebarMenuBadge
-                  v-if="item.to === '/orchestrator' && proposals > 0"
-                  :aria-label="t('nav.proposalCount', { count: proposals }, proposals)"
-                >
-                  {{ proposals }}
-                </UiSidebarMenuBadge>
-              </UiSidebarMenuItem>
-            </UiSidebarMenu>
-          </nav>
-        </UiSidebarGroupContent>
-      </UiSidebarGroup>
+      <CustomSidebarNavigation :label="t('nav.label')" :groups="groups">
+        <template #trailing="{ entry }">
+          <span
+            v-if="counts[entry.id]?.count"
+            class="ml-auto inline-flex min-w-6 justify-center rounded-full bg-primary/15 px-2 text-xs leading-5 font-semibold text-primary tabular-nums"
+          >
+            <span aria-hidden="true">{{ counts[entry.id]!.count }}</span>
+            <span class="sr-only">{{
+              t(counts[entry.id]!.labelKey, { count: counts[entry.id]!.count }, counts[entry.id]!.count)
+            }}</span>
+          </span>
+        </template>
+      </CustomSidebarNavigation>
     </UiSidebarContent>
     <UiSidebarFooter>
       <div class="px-2 pt-1 empty:hidden">

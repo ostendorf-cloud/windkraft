@@ -25,9 +25,9 @@ async function createRunner(page: Page, name: string, slots: Record<string, numb
   return id
 }
 
-/** Adds a host through the dialog of the Hosts page and closes the dialog with its command. */
+/** Adds a host through the dialog of the tab Hosts and closes the dialog with its command. */
 async function addHost(page: Page, name: string): Promise<void> {
-  await page.goto('/en-US/hosts')
+  await page.goto('/en-US/runners?tab=hosts')
   await page.getByRole('button', { name: 'Add host' }).first().click()
   const form = page.getByRole('dialog', { name: 'Add host' })
   await form.getByLabel('Name').fill(name)
@@ -41,7 +41,7 @@ async function addHost(page: Page, name: string): Promise<void> {
 test.describe('hosts', () => {
   test('a host that is added with a command waits for its machine', async ({ page }) => {
     const name = unique('pc')
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await page.getByRole('button', { name: 'Add host' }).first().click()
     const form = page.getByRole('dialog', { name: 'Add host' })
     await form.getByLabel('Name').fill(name)

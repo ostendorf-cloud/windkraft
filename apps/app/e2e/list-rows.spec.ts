@@ -184,7 +184,7 @@ test('a row has at most one button besides its menu', async ({ page }) => {
 
 const dialogs = [
   { path: '/projects', row: 'shop-api', item: 'Edit', role: 'dialog' },
-  { path: '/hosts', row: '', item: 'Rename', role: 'dialog' },
+  { path: '/runners?tab=hosts', row: '', item: 'Rename', role: 'dialog' },
   { path: '/settings?tab=connections', row: 'Shop issues', item: 'Delete', role: 'alertdialog' },
 ] as const
 
@@ -211,7 +211,7 @@ for (const { path, row, item, role } of dialogs) {
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  for (const path of ['/incoming', '/projects', '/hosts', '/settings?tab=connections']) {
+  for (const path of ['/incoming', '/projects', '/runners?tab=hosts', '/settings?tab=connections']) {
     test(`an open menu on ${path} has no finding in ${scheme} mode`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.goto(`/en-US${path}`)

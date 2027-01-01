@@ -173,3 +173,14 @@
     animation: rotor-turn 12s linear infinite;
   }
 }
+
+/* The mark of a project or an account: its letters in its color on a quiet tile of the same color. On the
+   light theme the letters are darker, so they stay readable. */
+.tinted-mark {
+  background: color-mix(in oklab, var(--mark-color) 18%, transparent);
+  color: color-mix(in oklab, var(--mark-color) 55%, black);
+}
+
+.dark .tinted-mark {
+  color: color-mix(in oklab, var(--mark-color) 85%, white);
+}

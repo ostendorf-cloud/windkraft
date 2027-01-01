@@ -54,14 +54,6 @@ const verdictVariant = computed(() => {
   return result.value === 'ready' ? 'secondary' : 'outline'
 })
 
-const badgeKey: Record<SignInBadge, string> = {
-  signedIn: 'runner.signIn.signedIn',
-  signedInKey: 'runner.signIn.signedInKey',
-  signedOut: 'runner.signIn.signedOut',
-  unknown: 'runner.signIn.unknown',
-  checking: 'runner.signIn.badgeChecking',
-}
-
 // The command is for the programs that sign in on the host, while their login does not do.
 function command(program: ProgramState): string | null {
   const { sign_in: signIn, agent_type: agentType, sign_in_command: hostCommandOfAccount } = program.capacity
@@ -238,7 +230,7 @@ async function copy(text: string) {
             v-if="!program.missing.includes('notFound') && hasSignIn(program.capacity.agent_type)"
             :variant="signInVariant(signInBadge(program.capacity.sign_in))"
             data-testid="host-program-sign-in"
-            >{{ t(badgeKey[signInBadge(program.capacity.sign_in)]) }}</UiBadge
+            >{{ t(signInKeys[signInBadge(program.capacity.sign_in)]) }}</UiBadge
           >
         </div>
         <ul v-if="program.hints.length" class="flex flex-col gap-1" data-testid="host-program-missing">

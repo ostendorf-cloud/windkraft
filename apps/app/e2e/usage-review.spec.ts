@@ -12,7 +12,7 @@ test.beforeEach(async ({ context }) => {
 })
 
 test('the overview and the page Usage lead to the reviews', async ({ page }) => {
-  await page.goto('/en-US')
+  await page.goto('/en-US?details=accounts')
   const section = page.getByTestId('overview-usage-review')
   await expect(section).toContainText('Runs end at the time limit')
   await section.getByRole('link', { name: 'All reviews' }).click()

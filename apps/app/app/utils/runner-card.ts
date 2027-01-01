@@ -108,6 +108,17 @@ export function programRows(
   })
 }
 
+/** The slots of the programs of one or more runners. `used` is `null` while the live runs are not known. */
+export function slotTotals(rows: readonly Pick<ProgramRow, 'slots' | 'used'>[]): {
+  used: number | null
+  slots: number
+} {
+  return {
+    used: rows.some((row) => row.used === null) ? null : rows.reduce((sum, row) => sum + row.used!, 0),
+    slots: rows.reduce((sum, row) => sum + row.slots, 0),
+  }
+}
+
 /** Whether there is something to do about the sign-in of a program: signed out, unknown, or ending soon. */
 export function needsSignIn(
   item: { agentType: AgentType; signIn: Capacity['sign_in'] },

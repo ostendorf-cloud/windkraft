@@ -26,6 +26,14 @@ export function useFormat() {
     }).format(new Date(value))
   }
 
+  /** The day of the week with the day and the month, such as "Wednesday, January 6". */
+  function weekdayDate(value: string | null | undefined): string {
+    if (!value) return ''
+    return new Intl.DateTimeFormat(locale.value, { weekday: 'long', day: 'numeric', month: 'long' }).format(
+      new Date(value),
+    )
+  }
+
   /** The day of the week in full. */
   function weekday(value: string | null | undefined): string {
     if (!value) return ''
@@ -86,9 +94,9 @@ export function useFormat() {
 
   /**
    * A length of time in its largest whole unit: days, hours, minutes or seconds. `long` writes the unit in
-   * full, for a sentence.
+   * full, for a sentence, `short` abbreviates it, as in "12 min".
    */
-  function duration(seconds: number, options: { long?: boolean } = {}): string {
+  function duration(seconds: number, options: { long?: boolean; short?: boolean } = {}): string {
     const units = [
       ['day', 86400],
       ['hour', 3600],
@@ -98,7 +106,7 @@ export function useFormat() {
     return new Intl.NumberFormat(locale.value, {
       style: 'unit',
       unit,
-      unitDisplay: options.long ? 'long' : 'narrow',
+      unitDisplay: options.long ? 'long' : options.short ? 'short' : 'narrow',
       maximumFractionDigits: 0,
     }).format(Math.floor(seconds / size))
   }
@@ -166,6 +174,7 @@ export function useFormat() {
     dateTime,
     time,
     weekday,
+    weekdayDate,
     dayTime,
     date,
     relative,

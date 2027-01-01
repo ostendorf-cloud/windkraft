@@ -251,27 +251,24 @@ test.describe('runners', () => {
     await page.reload()
     const row = page.getByRole('listitem').filter({ hasText: name }).first()
     await expect(row.getByTestId('runner-program-claude')).toContainText('0 of 2 slots')
+    await chooseFromMenu(row, 'Show details')
     await expect(row).toContainText('Runner priority 7')
     // The token is shown once. The server does not give it again.
     await expect(page.locator('input[value^="wkr_"]')).toHaveCount(0)
 
-    await row.getByRole('button', { name: 'Pause', exact: true }).click()
+    await chooseFromMenu(row, 'Pause')
     await expect(page.getByText('Runner paused')).toBeVisible()
     await page.reload()
     await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toContainText(
       'Paused: the machine can be switched off',
     )
 
-    await page
-      .getByRole('listitem')
-      .filter({ hasText: name })
-      .first()
-      .getByRole('button', { name: 'Resume', exact: true })
-      .click()
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: name }).first(), 'Resume')
     await expect(page.getByText('Runner resumed')).toBeVisible()
     await page.reload()
     await expect(page.getByRole('listitem').filter({ hasText: name }).first()).not.toContainText('Paused')
     // Resume wrote the whole runner and kept the priority.
+    await chooseFromMenu(page.getByRole('listitem').filter({ hasText: name }).first(), 'Show details')
     await expect(page.getByRole('listitem').filter({ hasText: name }).first()).toContainText(
       'Runner priority 7',
     )
@@ -302,7 +299,7 @@ test.describe('runners', () => {
 
     // A paused runner can be deleted. Its entry is gone, also after a reload.
     const entry = page.getByRole('listitem').filter({ hasText: name }).first()
-    await entry.getByRole('button', { name: 'Pause', exact: true }).click()
+    await chooseFromMenu(entry, 'Pause')
     await entry.getByRole('button', { name: `Actions for ${name}` }).click()
     await page.getByRole('menuitem', { name: 'Delete' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Delete runner' }).click()

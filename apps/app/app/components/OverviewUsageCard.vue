@@ -13,14 +13,6 @@ const { t, locale } = useI18n()
 const format = useFormat()
 const localePath = useLocalePath()
 
-const badgeKey: Record<SignInBadge, string> = {
-  signedIn: 'runner.signIn.signedIn',
-  signedInKey: 'runner.signIn.signedInKey',
-  signedOut: 'runner.signIn.signedOut',
-  unknown: 'runner.signIn.unknown',
-  checking: 'runner.signIn.badgeChecking',
-}
-
 const wide = computed(() => props.range === '1h' || props.range === '24h')
 function tickX(at: number): string {
   return new Intl.DateTimeFormat(
@@ -87,7 +79,7 @@ const chartLabel = computed(() =>
           >
             <span class="min-w-0 wrap-anywhere">{{ item.runner_name }}</span>
             <UiBadge :variant="signInVariant(signInBadge(item.sign_in))">{{
-              t(badgeKey[signInBadge(item.sign_in)])
+              t(signInKeys[signInBadge(item.sign_in)])
             }}</UiBadge>
           </li>
         </ul>

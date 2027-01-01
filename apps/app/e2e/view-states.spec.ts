@@ -82,9 +82,9 @@ const failures: Failure[] = [
   },
   {
     name: 'the runners on Overview',
-    address: '/en-US',
+    address: '/en-US?details=runners',
     request: /\/v1\/runners(\?.*)?$/,
-    place: (page) => page.getByRole('region', { name: 'Runners' }),
+    place: (page) => page.getByTestId('overview-details').getByRole('region', { name: 'Runners' }),
     content: (page) => page.getByTestId('overview-host').first(),
   },
   {
@@ -167,7 +167,7 @@ const failures: Failure[] = [
   },
   {
     name: 'the dialog for host setup',
-    address: '/en-US/hosts',
+    address: '/en-US/runners?tab=hosts',
     request: /\/v1\/runners\/[^/]+$/,
     open: (page) =>
       page.getByTestId('host-vm-managed').getByRole('button', { name: 'Set up', exact: true }).click(),
@@ -220,7 +220,7 @@ test.describe('a refused read', () => {
     await page.route(/\/v1\/hosts\/[^/]+\/command$/, (route) =>
       route.fulfill({ status: refused.status, json: refused.body }),
     )
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await chooseFromMenu(page.getByTestId('host-vm-managed'), 'New command')
     await expect(await expectLoadError(page.getByRole('dialog'))).toContainText(reason)
   })
@@ -289,7 +289,12 @@ test.describe('a failed refresh of an empty answer', () => {
 
 const loading = [
   { address: '/en-US/tasks', request: /\/v1\/tasks(\?.*)?$/, shape: 'rows', place: main },
-  { address: '/en-US/board', request: /\/v1\/projects\/[^/]+\/board/, shape: 'board', place: main },
+  {
+    address: '/en-US/tasks?view=board',
+    request: /\/v1\/projects\/[^/]+\/board/,
+    shape: 'board',
+    place: main,
+  },
   { address: '/en-US/usage', request: /\/v1\/usage(\/series)?\?/, shape: 'charts', place: main },
   { address: '/en-US/runners', request: /\/v1\/runners(\?.*)?$/, shape: 'cards', place: main },
   {

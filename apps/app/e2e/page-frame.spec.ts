@@ -26,15 +26,15 @@ interface Parts {
 }
 
 const pages: Record<string, Parts> = {
-  overview: { path: '', width: 'full', filter: 'Range' },
+  overview: { path: '', width: 'full', action: 'New task' },
   inbox: { path: '/inbox', width: 'full' },
   incoming: { path: '/incoming', width: 'full', filter: 'State' },
   tasks: { path: '/tasks', width: 'full', action: 'New task', filter: 'State' },
-  board: { path: '/board', width: 'full', filter: 'Project' },
+  board: { path: '/tasks?view=board', width: 'full', action: 'New task', filter: 'Project' },
   sessions: { path: '/sessions', width: 'full', filter: 'Show' },
   workflows: { path: '/workflows', width: 'full' },
   projects: { path: '/projects', width: 'full', action: 'New project', filter: 'Show' },
-  hosts: { path: '/hosts', width: 'full', action: 'Add host' },
+  hosts: { path: '/runners?tab=hosts', width: 'full', action: 'Add host' },
   runners: { path: '/runners', width: 'full', action: 'New runner' },
   providers: { path: '/providers', width: 'full', intro: 'Add the accounts' },
   usage: { path: '/usage', width: 'full', intro: 'What the runs used', filter: 'Range' },

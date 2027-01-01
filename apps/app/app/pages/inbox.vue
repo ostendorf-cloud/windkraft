@@ -7,11 +7,13 @@ useHead({ title: () => t('nav.inbox') })
 
 const { query, items, total } = useInboxQuery()
 const status = useViewState(query, () => items.value.length)
+const orchestrator = useOrchestratorQuery()
+const proposals = computed(() => orchestrator.data.value?.open_proposals ?? 0)
 const { task, proposal, selected, selectNext } = useInboxSelection()
 </script>
 
 <template>
-  <SplitView :detail="selected !== null">
+  <SplitView :detail="selected !== null" :close-label="t('task.detail.close')">
     <div class="flex flex-col gap-6">
       <ViewFrame
         :title="
@@ -23,6 +25,21 @@ const { task, proposal, selected, selectNext } = useInboxSelection()
         :empty-text="t('inbox.empty.text')"
         @retry="query.refetch()"
       >
+        <template #action>
+          <UiButton as-child variant="outline">
+            <NuxtLink :to="localePath('/orchestrator')" data-testid="inbox-orchestrator">
+              {{ t('inbox.toOrchestrator') }}
+              <template v-if="proposals > 0">
+                <span
+                  class="inline-flex min-w-6 justify-center rounded-full bg-primary/15 px-2 text-xs leading-5 font-semibold text-primary tabular-nums"
+                  aria-hidden="true"
+                  >{{ proposals }}</span
+                >
+                <span class="sr-only">{{ t('nav.proposalCount', { count: proposals }, proposals) }}</span>
+              </template>
+            </NuxtLink>
+          </UiButton>
+        </template>
         <template #switch>
           <OrchestratorNotice link />
         </template>
