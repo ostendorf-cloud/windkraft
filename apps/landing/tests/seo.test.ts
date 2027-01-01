@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { describe, expect, it } from 'vitest'
-import { rootPage } from '../shared/root-page'
 import { buildHead, robotsTxt, sitemapXml, structuredData } from '../shared/seo'
 import { readSettings } from '../shared/settings'
+import { languageStartPage } from '../shared/start'
 
 const settings = readSettings({})
 const input = { settings, locale: 'de-DE', title: 'Titel', description: 'Beschreibung' }
@@ -21,6 +21,17 @@ describe('buildHead', () => {
       { rel: 'alternate', hreflang: 'de-DE', href: 'https://windkraft.dev/de-DE' },
       { rel: 'alternate', hreflang: 'x-default', href: 'https://windkraft.dev/en-US' },
     ])
+  })
+
+  it('names the addresses of a page below the locale, which has no structured data', () => {
+    const { link, script } = buildHead({ ...input, path: '/imprint' })
+    expect(link.map((item) => item.href)).toEqual([
+      'https://windkraft.dev/de-DE/imprint',
+      'https://windkraft.dev/en-US/imprint',
+      'https://windkraft.dev/de-DE/imprint',
+      'https://windkraft.dev/en-US/imprint',
+    ])
+    expect(script).toEqual([])
   })
 
   it('sets the language, the title and the Open Graph tags', () => {
@@ -114,16 +125,14 @@ describe('robotsTxt and sitemapXml', () => {
     expect(text).toContain('Sitemap: https://docs.windkraft.dev/sitemap_index.xml\n')
   })
 
-  it('writes the base path into the links of the root page', () => {
-    const page = rootPage(readSettings({ WINDKRAFT_LANDING_BASE: '/site' }))
-    expect(page).toContain('href="/site/en-US"')
-    expect(page).toContain('src="/site/choose-language.js"')
-  })
-
   it('lists each page once with the alternates', () => {
     const xml = sitemapXml(settings)
-    expect(xml.split('<url>')).toHaveLength(3)
-    expect(xml).toContain('<loc>https://windkraft.dev/de-DE</loc>')
+    expect([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1])).toEqual(
+      ['', '/imprint', '/privacy'].flatMap((path) => [
+        `https://windkraft.dev/en-US${path}`,
+        `https://windkraft.dev/de-DE${path}`,
+      ]),
+    )
     expect(xml).toContain('hreflang="x-default" href="https://windkraft.dev/en-US"')
   })
 
@@ -133,13 +142,14 @@ describe('robotsTxt and sitemapXml', () => {
   })
 })
 
-describe('rootPage', () => {
-  it('links both languages, loads its script from a file and is not indexed', () => {
-    const page = rootPage(settings)
-    expect(page).toContain('href="/en-US"')
-    expect(page).toContain('href="/de-DE"')
-    expect(page).toContain('<script src="/choose-language.js"></script>')
-    // The browser tests parse the built page and check that it has no inline code.
-    expect(page).toContain('noindex')
+describe('languageStartPage', () => {
+  it('links both languages below the base path and is not indexed', () => {
+    const below = readSettings({ WINDKRAFT_LANDING_BASE: '/site' })
+    for (const path of ['', '/imprint']) {
+      const page = languageStartPage(below, 'Windkraft', path)
+      expect(page).toContain(`href="/site/en-US${path}"`)
+      expect(page).toContain(`href="/site/de-DE${path}"`)
+      expect(page).toContain('noindex')
+    }
   })
 })

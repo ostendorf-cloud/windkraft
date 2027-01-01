@@ -2,12 +2,13 @@
 
 // Serves the static build for the browser tests the way the file server of the image does in the
 // mode site: a path that is no file and no directory with an index.html answers 404 with the page
-// 404.html. The image and its policy are tested by `task check:image-run`.
+// 404.html. It writes a made-up operator into the pages. The image and its policy are tested by `task check:image-run`.
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { runHeader } from '../../app/e2e/own-server.ts'
+import { fillOperator } from './operator.ts'
 
 const [, , directory, portArgument] = process.argv
 if (!portArgument && !process.env.E2E_LANDING_PORT)
@@ -50,7 +51,9 @@ createServer(async (request, response) => {
   const status = file ? 200 : 404
   const path = file ?? join(root, '404.html')
   response.writeHead(status, { 'Content-Type': types[extname(path)] ?? 'application/octet-stream' })
-  response.end(await readFile(path))
+  const content = await readFile(path)
+  const text = ['.html', '.js', '.json'].includes(extname(path))
+  response.end(text ? fillOperator(content.toString()) : content)
 }).listen(port, '127.0.0.1', () => {
   console.log(`Static site on http://127.0.0.1:${port}`)
 })

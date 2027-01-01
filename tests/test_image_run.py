@@ -295,10 +295,14 @@ class CheckImageTest(unittest.TestCase):
             compose.return_value.returncode = 0
             self.assertTrue(steps.landing_browser())
             original = browser.call_args.args[1]
-            self.assertEqual(len(steps.landing_runs), 2)
+            self.assertEqual(len(steps.landing_runs), 3)
             for run, empty in zip(
                 steps.landing_runs,
-                [("LANDING_DOCS_URL", "REPOSITORY_URL"), ("IMPRINT_URL", "PRIVACY_URL")],
+                [
+                    ("LANDING_DOCS_URL", "REPOSITORY_URL"),
+                    ("IMPRINT_URL", "PRIVACY_URL"),
+                    ("OPERATOR_NAME",),
+                ],
                 strict=True,
             ):
                 self.assertEqual(run.up(), 0)
@@ -450,7 +454,9 @@ def good_landing_fetch(path: str) -> tuple[int, dict[str, str], str]:
     headers = {**GOOD_HEADERS, "Content-Security-Policy": DOCS_CSP}
     bodies = {
         "/healthz": '{"status":"ok"}',
-        "/": '<script src="/choose-language.js"></script>',
+        "/": "<script>localStorage.getItem('ui-locale')</script>",
+        "/imprint": '<a href="/en-US/imprint">English</a>',
+        "/privacy": '<a href="/en-US/privacy">English</a>',
         "/en-US": "State an idea. Approve one concept. Get merged pull requests.",
         "/de-DE": "Von der Idee zum gemergten Pull Request",
         "/robots.txt": "Sitemap: https://windkraft.dev/sitemap.xml",

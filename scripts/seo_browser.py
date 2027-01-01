@@ -83,6 +83,7 @@ LAYOUTS = {
 LEGAL = {
     "IMPRINT_URL": "https://legal.example.test/imprint",
     "PRIVACY_URL": "https://legal.example.test/privacy",
+    "OPERATOR_NAME": "Erika Beispiel",
 }
 REPOSITORY = "https://git.example.test/org/windkraft"
 SCRIPTS = {
@@ -201,6 +202,11 @@ def server_environment(site: Site, sites: dict[str, Site], api_url: str) -> dict
         env["STATIC_SERVER_VAR_DOCS_URL"] = sites["docs"].url
     if site.name == "landing":
         env["STATIC_SERVER_VAR_REPOSITORY_URL"] = REPOSITORY
+        env["STATIC_SERVER_VAR_OPERATOR_NAME"] = LEGAL["OPERATOR_NAME"]
+        env["STATIC_SERVER_VAR_OPERATOR_STREET"] = "Beispielweg 1"
+        env["STATIC_SERVER_VAR_OPERATOR_POSTAL_CODE"] = "12345"
+        env["STATIC_SERVER_VAR_OPERATOR_CITY"] = "Beispielstadt"
+        env["STATIC_SERVER_VAR_OPERATOR_EMAIL"] = "mail@example.com"
     return env
 
 

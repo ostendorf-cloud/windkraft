@@ -204,17 +204,57 @@ server and 8 to send the metrics over OTLP, and a margin.
 {{- end }}
 
 {{/*
+The address of the landing page when it has an imprint and a privacy page with text: it is deployed, has a
+host and names the operator. Else empty.
+*/}}
+{{- define "windkraft.legalPagesUrl" -}}
+{{- $landing := .Values.landing -}}
+{{- with $landing.operator -}}
+{{- if and $landing.enabled .name .street .postalCode .city .email -}}
+{{- include "windkraft.componentUrl" $landing -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 The links to the imprint and the privacy policy for static-server of the app, the documentation and the
-landing page. A value that is empty gives no variable, so the page shows no link.
+landing page. The documentation and the landing page link the pages of the landing page when it has them. The
+app always links the addresses of `legal`. An empty address gives no variable, so the page shows no link.
+Argument: a dict with the chart root and the component name.
 */}}
 {{- define "windkraft.legalEnv" -}}
-{{- with .Values.legal.imprintUrl }}
+{{- $imprint := .root.Values.legal.imprintUrl -}}
+{{- $privacy := .root.Values.legal.privacyUrl -}}
+{{- if ne .component "app" -}}
+{{- with include "windkraft.legalPagesUrl" .root -}}
+{{- $imprint = printf "%s/imprint" . -}}
+{{- $privacy = printf "%s/privacy" . -}}
+{{- end -}}
+{{- end -}}
+{{- with $imprint }}
 - name: STATIC_SERVER_VAR_IMPRINT_URL
   value: {{ . | quote }}
 {{- end }}
-{{- with .Values.legal.privacyUrl }}
+{{- with $privacy }}
 - name: STATIC_SERVER_VAR_PRIVACY_URL
   value: {{ . | quote }}
+{{- end }}
+{{- end }}
+
+{{/* The settings of the imprint and the privacy page of the landing page. Only a nonempty text turns a block on. Argument: the block of values. */}}
+{{- define "windkraft.landingLegalEnv" -}}
+{{- $values := . -}}
+{{- range $key := list "privacySelfHosting" "privacyHetznerHosting" "privacyCloudflare" }}
+{{- if index $values $key }}
+- name: STATIC_SERVER_VAR_{{ $key | snakecase | upper }}
+  value: "true"
+{{- end }}
+{{- end }}
+{{- range $field, $value := .operator }}
+{{- with $value }}
+- name: STATIC_SERVER_VAR_OPERATOR_{{ $field | snakecase | upper }}
+  value: {{ . | quote }}
+{{- end }}
 {{- end }}
 {{- end }}
 

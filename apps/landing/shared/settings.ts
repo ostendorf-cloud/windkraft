@@ -18,7 +18,7 @@ export interface Settings {
   docsUrl: string
   /** The source repository. */
   repositoryUrl: string
-  /** The imprint and the privacy policy, hosted by the operator. Empty means no link. */
+  /** The imprint and the privacy policy that the footer links: the pages of this site or others. Empty means no link. */
   imprintUrl: string
   privacyUrl: string
   /** The sitemap of the documentation when it shares the host of this site, for robots.txt. Empty means none. */
@@ -93,7 +93,7 @@ export function docsLink(settings: Settings, locale: string, path = ''): string 
   return `${settings.docsUrl}${prefix}${path}`
 }
 
-/** The address of this site in one locale. */
-export function pageUrl(settings: Settings, locale: string): string {
-  return `${settings.siteUrl}/${locale}`
+/** The address of a page of this site in one locale. The start page has no path. */
+export function pageUrl(settings: Settings, locale: string, path = ''): string {
+  return `${settings.siteUrl}/${locale}${path}`
 }
