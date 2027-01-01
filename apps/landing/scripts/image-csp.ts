@@ -5,7 +5,7 @@
 // to another origin. The page must work with no call outside its own origin.
 //
 // It opens both languages, switches the language and the theme with the controls of the page, and
-// opens the page of an unknown address. It checks optional links before and after hydration and
+// opens the imprint, the privacy page and the page of an unknown address. It checks optional links before and after hydration and
 // reports any nodes added or removed in the page content or footer.
 //
 // Usage: node scripts/image-csp.ts <site url>
@@ -162,6 +162,33 @@ try {
     const repositoryLink = page.getByRole('banner').getByRole('link', { name: english.nav.repository })
     const href = await repositoryLink.getAttribute('href')
     if (href !== repository) problems.push(`the repository link is ${href}, want ${repository}`)
+  }
+
+  // The imprint and the privacy page. With an operator they hold his name and the imprint holds the
+  // note on dispute resolution. Without a name they show one sentence, which comes after the mount.
+  const operator = process.env.OPERATOR_NAME
+  if (operator !== undefined) {
+    for (const [locale, text, dispute] of [
+      ['/en-US', english, 'dispute resolution proceedings'],
+      ['/de-DE', german, 'Streitbeilegungsverfahren'],
+    ] as const) {
+      for (const name of ['imprint', 'privacy'] as const) {
+        const path = `${locale}/${name}`
+        const response = await page.goto(at(path), { waitUntil: 'networkidle' })
+        if (response?.status() !== 200) problems.push(`${path} answered ${response?.status()}`)
+        if ((await page.content()).includes('__ss_')) problems.push(`${path}: a placeholder is left`)
+        const main = await page.locator('main').innerText()
+        const wanted = operator ? [operator, ...(name === 'imprint' ? [dispute] : [])] : [text.legal.missing]
+        for (const part of wanted) if (!main.includes(part)) problems.push(`${path}: the page lacks ${part}`)
+        if (!operator && main.includes(dispute)) problems.push(`${path}: legal text without an operator`)
+        const changes = await page.evaluate(
+          () => (window as unknown as { hydrationChanges: string[] }).hydrationChanges,
+        )
+        if (operator && changes.length > 0)
+          problems.push(`${path}: hydration changed the page: ${changes.join(', ')}`)
+      }
+    }
+    await page.goto(at('/en-US'), { waitUntil: 'networkidle' })
   }
 
   // The menus must open without a policy violation: no inline style may be injected.

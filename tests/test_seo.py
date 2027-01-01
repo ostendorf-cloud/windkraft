@@ -492,7 +492,8 @@ class BrowserSettingsTest(unittest.TestCase):
             for key in seo_browser.server_environment(site, sites, "http://localhost:9"):
                 variable = key.removeprefix("STATIC_SERVER_VAR_").lower()
                 if key.startswith("STATIC_SERVER_VAR_"):
-                    self.assertIn(f"  {variable}: {{type: url", manifest, f"{name}: {key}")
+                    declared = rf"(?m)^  {variable}: \{{type: (url|text)"
+                    self.assertRegex(manifest, declared, f"{name}: {key}")
 
     def test_the_base_image_is_pinned_by_digest(self) -> None:
         self.assertRegex(

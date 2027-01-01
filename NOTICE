@@ -1,0 +1,9 @@
+The package @ostendorf-cloud/ui
+  The landing page builds its imprint and its privacy page from this package. The legal texts in
+  them are all rights reserved, see the file NOTICE of the package. The landing page and its image
+  contain them.
+
+The font Inter
+  The landing page contains font files of Inter from the package @ostendorf-cloud/ui. Copyright The
+  Inter Project Authors (https://github.com/rsms/inter), under the SIL Open Font License 1.1, see
+  licenses/Inter-OFL-1.1.txt of the package.

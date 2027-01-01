@@ -183,8 +183,9 @@ services:
     environment:
       STATIC_SERVER_LISTEN_ADDR: ":3000"
       STATIC_SERVER_PUBLIC_URL: http://localhost:${DOCS_PORT:-3100}
-      STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL:-}
-      STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL:-}
+      # The imprint and the privacy page of the landing page. Set an empty value for no link.
+      STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL-http://localhost:${LANDING_PORT:-3200}/imprint}
+      STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL-http://localhost:${LANDING_PORT:-3200}/privacy}
       # The "try it" page of the API reference calls the API from the browser.
       STATIC_SERVER_VAR_API_URL: http://localhost:${API_PORT:-8080}
       STATIC_SERVER_LOG_LEVEL: info
@@ -213,8 +214,14 @@ services:
       STATIC_SERVER_PUBLIC_URL: http://localhost:${LANDING_PORT:-3200}
       STATIC_SERVER_VAR_DOCS_URL: ${LANDING_DOCS_URL-http://localhost:${DOCS_PORT:-3100}}
       STATIC_SERVER_VAR_REPOSITORY_URL: ${REPOSITORY_URL-https://github.com/ostendorf-cloud/windkraft}
-      STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL:-}
-      STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL:-}
+      STATIC_SERVER_VAR_IMPRINT_URL: ${IMPRINT_URL-http://localhost:${LANDING_PORT:-3200}/imprint}
+      STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL-http://localhost:${LANDING_PORT:-3200}/privacy}
+      # A made-up operator. Without a name the two pages show no text.
+      STATIC_SERVER_VAR_OPERATOR_NAME: ${OPERATOR_NAME-Erika Beispiel}
+      STATIC_SERVER_VAR_OPERATOR_STREET: "Beispielweg 1"
+      STATIC_SERVER_VAR_OPERATOR_POSTAL_CODE: "12345"
+      STATIC_SERVER_VAR_OPERATOR_CITY: "Beispielstadt"
+      STATIC_SERVER_VAR_OPERATOR_EMAIL: "mail@example.com"
       STATIC_SERVER_LOG_LEVEL: info
     read_only: true
     ports:

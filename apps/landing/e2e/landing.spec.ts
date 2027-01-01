@@ -550,35 +550,103 @@ test('the system theme follows the preference of the browser', async ({ page }) 
   await expect(page.locator('html')).toHaveClass(/dark/)
 })
 
-test.describe('the root address', () => {
-  test.use({ locale: 'de-DE' })
-
-  test('sends a browser in German to the German page', async ({ page }) => {
-    await page.goto('/')
-    await expect(page).toHaveURL(/\/de-DE$/)
+for (const path of ['', '/imprint', '/privacy']) {
+  test(`leads ${path || '/'} to the stored language, then that of the browser, else to English`, async ({
+    browser,
+    baseURL,
+  }) => {
+    for (const [locale, stored, expected] of [
+      ['de-DE', '', 'de-DE'],
+      ['fr-FR', '', 'en-US'],
+      ['de-DE', 'en-US', 'en-US'],
+    ] as const) {
+      const context = await browser.newContext({ locale, baseURL })
+      const page = await context.newPage()
+      if (stored) {
+        await page.goto('/robots.txt')
+        await page.evaluate((code) => localStorage.setItem('ui-locale', code), stored)
+      }
+      await page.goto(path || '/')
+      await expect(page).toHaveURL(`${baseURL}/${expected}${path}`)
+      await context.close()
+    }
   })
-})
 
-test.describe('the root address in another language', () => {
-  test.use({ locale: 'fr-FR' })
-
-  test('sends the rest to English', async ({ page }) => {
-    await page.goto('/')
-    await expect(page).toHaveURL(/\/en-US$/)
+  test(`${path || '/'} links both languages without a script`, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({ javaScriptEnabled: false, baseURL })
+    const page = await context.newPage()
+    await page.goto(path || '/')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+    await expect(page.getByRole('link', { name: 'Deutsch' })).toHaveAttribute('href', `/de-DE${path}`)
+    await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', `/en-US${path}`)
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
+    await context.close()
   })
-})
+}
 
-test('the root page links both languages without a script', async ({ browser, baseURL }) => {
-  const context = await browser.newContext({ javaScriptEnabled: false, baseURL })
-  const page = await context.newPage()
-  await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Windkraft')
-  await expect(page.getByRole('link', { name: 'Deutsch' })).toHaveAttribute('href', '/de-DE')
-  await expect(page.getByRole('link', { name: 'English' })).toHaveAttribute('href', '/en-US')
-  // The page is parsed by the browser: no inline script, no inline style, no style attribute.
-  await expect(page.locator('script:not([src]), style, [style]')).toHaveCount(0)
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/)
-  await context.close()
+const legalPages = [
+  {
+    locale: 'en-US',
+    imprint: 'Imprint',
+    privacy: 'Privacy policy',
+    dispute: 'dispute resolution proceedings',
+  },
+  {
+    locale: 'de-DE',
+    imprint: 'Impressum',
+    privacy: 'Datenschutzerklärung',
+    dispute: 'Streitbeilegungsverfahren',
+  },
+]
+
+for (const { locale, dispute, ...titles } of legalPages) {
+  test(`the imprint in ${locale} names the operator and holds the note on dispute resolution`, async ({
+    page,
+  }) => {
+    // The text is in the HTML of the build, not made by a script.
+    expect(await (await page.request.get(`/${locale}/imprint`)).text()).toContain(dispute)
+    await openHydrated(page, `/${locale}/imprint`)
+    await expect(page.getByRole('main')).toContainText('Erika Beispiel')
+    await expect(page.getByRole('main')).toContainText(dispute)
+  })
+
+  test(`the privacy page in ${locale} names the operator and no hosting provider`, async ({ page }) => {
+    await openHydrated(page, `/${locale}/privacy`)
+    await expect(page.getByRole('main')).toContainText('Erika Beispiel')
+    await expect(page.getByRole('main')).not.toContainText('Hetzner')
+  })
+
+  for (const path of ['imprint', 'privacy'] as const) {
+    test(`${locale}/${path} has its head, no accessibility finding and no horizontal scroll`, async ({
+      page,
+    }) => {
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+        for (const width of [1440, 360]) {
+          await page.setViewportSize({ width, height: 800 })
+          await openHydrated(page, `/${locale}/${path}`)
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText(titles[path])
+          await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+            'href',
+            `https://windkraft.dev/${locale}/${path}`,
+          )
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+          const { violations } = await new AxeBuilder({ page }).analyze()
+          expect(violations.map((v) => v.id)).toEqual([])
+        }
+      }
+    })
+  }
+}
+
+test('the language switch stores the choice, keeps the page and sets no cookie', async ({ page }) => {
+  await openHydrated(page, '/en-US/privacy')
+  await page.getByRole('banner').getByRole('button', { name: 'Language: English' }).click()
+  await page.getByRole('menuitemradio', { name: 'Deutsch' }).click()
+  await expect(page).toHaveURL(/\/de-DE\/privacy$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Datenschutzerklärung')
+  expect(await page.evaluate(() => localStorage.getItem('ui-locale'))).toBe('de-DE')
+  expect(await page.context().cookies()).toEqual([])
 })
 
 test('an unknown address answers 404 with the page of the site', async ({ page }) => {

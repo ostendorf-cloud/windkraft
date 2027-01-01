@@ -14,8 +14,8 @@ const links = useSiteLinks()
 const linkClass =
   'rounded-sm underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none'
 
-// The imprint and the privacy policy are hosted by the operator. They show when the settings of
-// the running image name them, and they are absent otherwise.
+// The settings of the running image name the imprint and the privacy page. A link without an address
+// is absent.
 const legal = computed(() =>
   [
     { href: links.value.imprint, label: t('footer.imprint') },

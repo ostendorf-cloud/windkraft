@@ -232,5 +232,16 @@
     "title": "This page does not exist",
     "text": "The address is wrong or the page has moved.",
     "home": "Go to the start page"
+  },
+  "legal": {
+    "missing": "No details about the operator are set for this website."
+  },
+  "imprint": {
+    "title": "Imprint",
+    "description": "Who operates this website."
+  },
+  "privacy": {
+    "title": "Privacy policy",
+    "description": "Which data this website and the Windkraft documentation process."
   }
 }

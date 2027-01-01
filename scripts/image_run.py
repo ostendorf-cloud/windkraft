@@ -7,11 +7,11 @@ containers, until `/readyz` answers on the host and until the app answers
 `/healthz`, `/config.json` and `/en-US/login` with its security headers and until
 Chromium loads the login page without a policy violation. It does the same for the
 documentation site and the landing page, which are static sites in the mode `site`.
-It repeats the landing check without the documentation and repository links and then
-without the legal links. Then it stops everything and removes the volumes. It runs next
-to `task dev` and `task up`. A browser load is repeated when the network of the host changed
-(`ERR_NETWORK_CHANGED`) and the only other findings are timeouts of the checks, up to three
-runs in all.
+It repeats the landing check without the documentation and repository links, then without
+the legal links and then without an operator. Then it stops everything and removes the volumes.
+It runs next to `task dev` and `task up`. A browser load is repeated when the network of the host
+changed (`ERR_NETWORK_CHANGED`) and the only other findings are timeouts of the checks, up to
+three runs in all.
 
 After each Compose start, the check waits until no IPv6 address of the host is pending.
 A new container gives its host interface an address that stays tentative for a moment, and
@@ -212,7 +212,9 @@ DOCS_HEADERS = (
 # What an answer of the landing page has to show. The file server serves it in the mode site too.
 LANDING_PAGES = (
     ("/healthz", 200, '"ok"'),
-    ("/", 200, "choose-language.js"),
+    ("/", 200, "ui-locale"),
+    ("/imprint", 200, "/en-US/imprint"),
+    ("/privacy", 200, "/en-US/privacy"),
     ("/en-US", 200, "State an idea. Approve one concept. Get merged pull requests."),
     ("/de-DE", 200, "Von der Idee zum gemergten Pull Request"),
     ("/robots.txt", 200, "Sitemap:"),
@@ -235,6 +237,7 @@ LANDING_SETTINGS = {
 LANDING_CASES = {
     "without documentation and repository": {"LANDING_DOCS_URL": "", "REPOSITORY_URL": ""},
     "without legal links": {"IMPRINT_URL": "", "PRIVACY_URL": ""},
+    "without an operator": {"OPERATOR_NAME": ""},
 }
 
 
@@ -446,6 +449,7 @@ def real_steps(compose: str) -> Steps:
         "PRIVACY_URL": LEGAL_SETTINGS["privacy_url"],
         "LANDING_DOCS_URL": LANDING_SETTINGS["docs_url"],
         "REPOSITORY_URL": LANDING_SETTINGS["repository_url"],
+        "OPERATOR_NAME": "Erika Beispiel",
     }
     ready_url = f"http://127.0.0.1:{api_port}/readyz"
     app_port = free_port()
