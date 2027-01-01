@@ -298,6 +298,10 @@ git push origin "HEAD:refs/heads/$branch"
 			if err := os.WriteFile(path, []byte("\x89PNG\r\n\x1a\ndemo"), 0o600); err != nil {
 				fmt.Println(err)
 			}
+			// As cp -a shots/. ../pictures/ does with the mode of shots.
+			if err := os.Chmod("../pictures", 0o755); err != nil { //nolint:gosec // the changed mode is the case under test
+				panic(err)
+			}
 		}
 		data, err := os.ReadFile(path)
 		writable := os.WriteFile("../pictures/test", nil, 0o600) == nil

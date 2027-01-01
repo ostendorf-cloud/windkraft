@@ -921,6 +921,14 @@ func TestBoxedTaskPictures(t *testing.T) {
 			if !strings.Contains(deref(fin.Result), "read=true write=true") {
 				t.Fatalf("capture %s %s", deref(fin.Error), deref(fin.Result))
 			}
+			task, err := g.ws.TaskDir(first.TaskID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pictures := filepath.Join(task, "pictures")
+			if info, err := os.Lstat(pictures); err != nil || info.Mode().Perm() != 0o755 {
+				t.Fatalf("the capture left %v, %v, want a folder with mode 755", info, err)
+			}
 			start := first
 			for _, tc := range []struct {
 				helper, picture bool
@@ -943,8 +951,7 @@ func TestBoxedTaskPictures(t *testing.T) {
 			if err := g.ws.Cleanup(t.Context(), first.TaskID, first.Branch); err != nil {
 				t.Fatal(err)
 			}
-			task, _ := g.ws.TaskDir(first.TaskID)
-			if _, err := os.Stat(filepath.Join(task, "pictures")); !errors.Is(err, fs.ErrNotExist) {
+			if _, err := os.Stat(pictures); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatal("pictures survived cleanup")
 			}
 		})

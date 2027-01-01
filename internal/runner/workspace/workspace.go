@@ -10,6 +10,7 @@
 //	<root>/tasks/<task id>/sessions/<id>     agent session ID of a windkraft session
 //	<root>/tasks/<task id>/sessions/<id>.usage  the token totals of that agent session
 //	<root>/tasks/<task id>/home/             home directory of the agent of the task
+//	<root>/tasks/<task id>/pictures/         captures of the task, kept across runs until its cleanup
 //	<root>/tasks/<task id>/runs/<run id>/    brief.md, spool and state of one run, out/result.json
 //	<root>/caches/<owner>__<name>/           caches of the runs of a repository, trimmed by TrimCaches
 //	<root>/tmp/<end of the run id>/          temporary folder of a run while its agent works
@@ -166,18 +167,28 @@ func (w *Workspace) PictureDir(taskID uuid.UUID) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	dir := filepath.Join(task, "pictures")
-	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
-		return "", err
-	}
-	info, err := os.Lstat(dir)
+	root, err := os.OpenRoot(task)
 	if err != nil {
 		return "", err
 	}
-	if !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-		return "", errors.New("task pictures require a private directory")
+	defer func() { _ = root.Close() }()
+	const name = "pictures"
+	if err := root.Mkdir(name, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
 	}
-	return dir, nil
+	info, err := root.Lstat(name)
+	if err != nil {
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", errors.New("task pictures require a real directory")
+	}
+	// An agent can change the mode by accident, for example with cp -a. That must
+	// not stop the next run. The root keeps the change inside the task directory.
+	if err := root.Chmod(name, 0o700); err != nil {
+		return "", err
+	}
+	return filepath.Join(task, name), nil
 }
 
 // WorktreeDir returns the worktree of a task.

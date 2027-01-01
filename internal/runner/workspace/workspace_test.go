@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -847,10 +848,46 @@ func TestPrivatePictureDirectory(t *testing.T) {
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(t.TempDir(), path); err != nil {
+	for _, mode := range []os.FileMode{0o755, 0o555, 0} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := ws.PictureDir(id); err != nil || got != path {
+			t.Fatalf("mode %o: directory %q, error %v", mode, got, err)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o700 {
+			t.Fatalf("mode %o became %o, want 700", mode, info.Mode().Perm())
+		}
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	// The link target stays inside the task, where a root would follow it.
+	target := filepath.Join(task, "worktree")
+	if err := os.Mkdir(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(target, 0o755); err != nil { //nolint:gosec // the mode shows whether the link was followed
+		t.Fatal(err)
+	}
+	if err := os.Symlink("worktree", path); err != nil {
 		t.Skip(err)
 	}
 	if _, err := ws.PictureDir(id); err == nil {
 		t.Fatal("followed a link")
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
+		t.Fatalf("the target of the link has mode %o, want 755", info.Mode().Perm())
 	}
 }
