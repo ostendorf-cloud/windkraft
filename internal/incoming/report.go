@@ -4,6 +4,7 @@ package incoming
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/githubapp"
 )
 
 // The statuses a status comment shows.
@@ -126,7 +128,7 @@ func (s *Service) work(ctx context.Context) {
 	}
 }
 
-// report writes or edits the status comment of one item, with three attempts.
+// report writes or edits the status comment of one item, with at most three attempts.
 func (s *Service) report(ctx context.Context, id uuid.UUID) {
 	q := sqlcgen.New(s.eng.Pool())
 	item, err := q.LoadIncomingItem(ctx, id)
@@ -153,6 +155,10 @@ func (s *Service) report(ctx context.Context, id uuid.UUID) {
 	var commentID string
 	for attempt := 0; ; attempt++ {
 		commentID, err = adapter.Report(ctx, src, item, text)
+		var limit *githubapp.LimitError
+		if errors.Is(err, githubapp.ErrCreateUncertain) || errors.As(err, &limit) {
+			break
+		}
 		if err == nil || ctx.Err() != nil || attempt >= len(s.backoff) {
 			break
 		}

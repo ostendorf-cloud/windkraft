@@ -14,12 +14,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/ostendorf-cloud/windkraft/internal/db/sqlcgen"
+	"github.com/ostendorf-cloud/windkraft/internal/githubapp"
 	"github.com/ostendorf-cloud/windkraft/internal/incoming"
 )
 
@@ -344,7 +346,7 @@ func TestGitHubCanRead(t *testing.T) {
 			t.Cleanup(srv.Close)
 			client := srv.Client()
 			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-			g := incoming.NewGitHub(incoming.GitHubOptions{AppID: "1", Key: key, APIURL: srv.URL, Client: client})
+			g := incoming.NewGitHub(incoming.GitHubOptions{Client: githubapp.New(githubapp.Options{AppID: "1", Key: key, APIURL: srv.URL, HTTP: client})})
 
 			got, err := g.CanRead(t.Context(), "o/r", who)
 
@@ -402,6 +404,61 @@ func TestLinearCanRead(t *testing.T) {
 
 			if got != tt.want || (err != nil) != tt.err {
 				t.Errorf("CanRead = %v, %v", got, err)
+			}
+		})
+	}
+}
+
+func TestGitHubReportOnlyReplacesDeletedComments(t *testing.T) {
+	t.Parallel()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range []string{"installation", "mint", "limit", "server error", "deleted"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			var creates atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/repos/o/r/installation":
+					if stage == "installation" {
+						w.WriteHeader(404)
+						return
+					}
+					_, _ = io.WriteString(w, `{"id":7}`)
+				case "/app/installations/7/access_tokens":
+					if stage == "mint" {
+						w.WriteHeader(404)
+						return
+					}
+					_, _ = io.WriteString(w, `{"token":"test","expires_at":"2999-01-01T00:00:00Z"}`)
+				case "/repos/o/r/issues/comments/10":
+					switch stage {
+					case "limit":
+						w.WriteHeader(429)
+					case "deleted":
+						w.WriteHeader(404)
+					default:
+						w.WriteHeader(500)
+					}
+				case "/repos/o/r/issues/2/comments":
+					creates.Add(1)
+					_, _ = io.WriteString(w, `{"id":11}`)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			g := incoming.NewGitHub(incoming.GitHubOptions{Client: githubapp.New(githubapp.Options{AppID: "1", Key: key, APIURL: srv.URL})})
+			old := "10"
+			id, err := g.Report(t.Context(), sqlcgen.Source{ExternalKey: "o/r"}, sqlcgen.IncomingItem{NumberLabel: "#2", StatusCommentID: &old}, "status")
+			if stage == "deleted" {
+				if err != nil || id != "11" || creates.Load() != 1 {
+					t.Errorf("replacement %s, %v, creates %d", id, err, creates.Load())
+				}
+			} else if err == nil || creates.Load() != 0 {
+				t.Errorf("report %s, %v, creates %d", id, err, creates.Load())
 			}
 		})
 	}

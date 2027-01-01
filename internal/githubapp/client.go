@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-// Package githubapp reads from GitHub as a GitHub App: the head of a branch and
-// its check runs, and the version tags and merge commits of a release. It asks
-// for read access only, in a token of its own for each use, and keeps its tokens
-// in memory. No error holds a token or the key.
+// Package githubapp talks to GitHub as one App per client. Each token is
+// limited to one repository and the permissions of one operation.
 package githubapp
 
 import (
@@ -45,10 +43,11 @@ var ErrNotInstalled = errors.New("the GitHub App is not installed on the reposit
 // ErrNoPermission says that the installation lacks a permission a call needs.
 var ErrNoPermission = errors.New("the GitHub App lacks a permission on the repository")
 
-// The permissions of the two tokens. They stay apart: GitHub refuses a token
+// The permissions of the tokens. They stay apart: GitHub refuses a token
 // that asks for a permission the installation does not have, and an App without
 // Pull requests: read must keep its watch of the default branch.
 var (
+	issuePermissions  = permissions{name: "issues", access: map[string]string{"issues": "write", "metadata": "read"}}
 	branchPermissions = permissions{name: "branch", access: map[string]string{"checks": "read", "contents": "read"}}
 	tagPermissions    = permissions{name: "tags", access: map[string]string{"contents": "read", "pull_requests": "read"}}
 )
@@ -120,13 +119,16 @@ type installationToken struct {
 // New returns a Client.
 func New(o Options) *Client {
 	c := &Client{
-		appID: o.AppID, key: o.Key, base: strings.TrimRight(o.APIURL, "/"), http: o.HTTP, now: o.Now,
+		appID: o.AppID, key: o.Key, base: strings.TrimRight(o.APIURL, "/"), now: o.Now,
 		tokens: map[string]installationToken{}, until: map[string]time.Time{},
 	}
-	if c.http == nil {
-		// A redirect would carry the token to another address.
-		c.http = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// A redirect could send credentials or a comment to another repository.
+	client := &http.Client{}
+	if o.HTTP != nil {
+		*client = *o.HTTP
 	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.http = client
 	if c.now == nil {
 		c.now = time.Now
 	}
@@ -146,21 +148,35 @@ func (c *Client) Look(ctx context.Context, owner, repo, branch string) (Head, er
 // limitedByOwner runs a call unless the API limit of the owner is still on, and
 // stores the limit the call met.
 func (c *Client) limitedByOwner(owner string, call func() error) error {
-	limitKey := strings.ToLower(owner)
-	c.mu.Lock()
-	until := c.until[limitKey]
-	c.mu.Unlock()
-	if c.now().Before(until) {
-		return &LimitError{Until: until}
+	if err := c.cooldown(owner); err != nil {
+		return err
 	}
 	err := call()
 	var limit *LimitError
 	if errors.As(err, &limit) {
-		c.mu.Lock()
-		c.until[limitKey] = limit.Until
-		c.mu.Unlock()
+		return c.pause(owner, limit.Until)
 	}
 	return err
+}
+
+func (c *Client) cooldown(owner string) error {
+	c.mu.Lock()
+	until := c.until[strings.ToLower(owner)]
+	c.mu.Unlock()
+	if c.now().Before(until) {
+		return &LimitError{Until: until}
+	}
+	return nil
+}
+
+func (c *Client) pause(owner string, until time.Time) error {
+	key := strings.ToLower(owner)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if until.After(c.until[key]) {
+		c.until[key] = until
+	}
+	return &LimitError{Until: c.until[key]}
 }
 
 func (c *Client) look(ctx context.Context, owner, repo, branch string) (Head, error) {
@@ -178,7 +194,7 @@ func (c *Client) look(ctx context.Context, owner, repo, branch string) (Head, er
 			SHA string `json:"sha"`
 		} `json:"object"`
 	}
-	err = c.do(ctx, http.MethodGet, base+"/git/ref/heads/"+strings.Join(segments, "/"), token, nil, &ref, "the head of the branch")
+	err = c.get(ctx, base+"/git/ref/heads/"+strings.Join(segments, "/"), token, &ref, "the head of the branch")
 	var status *statusError
 	switch {
 	case errors.As(err, &status) && status.status == http.StatusNotFound:
@@ -204,7 +220,7 @@ func (c *Client) look(ctx context.Context, owner, repo, branch string) (Head, er
 			} `json:"check_runs"`
 		}
 		path := base + "/commits/" + head.SHA + "/check-runs?filter=latest&per_page=100&page=" + strconv.Itoa(page)
-		if err := c.do(ctx, http.MethodGet, path, token, nil, &out, "the check runs"); err != nil {
+		if err := c.get(ctx, path, token, &out, "the check runs"); err != nil {
 			c.forgetRefused(owner, repo, err)
 			return Head{}, err
 		}
@@ -240,7 +256,7 @@ func (c *Client) forgetRefused(owner, repo string, err error) {
 func (c *Client) forget(owner, repo string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, p := range []permissions{branchPermissions, tagPermissions} {
+	for _, p := range []permissions{branchPermissions, tagPermissions, issuePermissions} {
 		delete(c.tokens, tokenKey(owner, repo, p))
 	}
 }
@@ -259,7 +275,7 @@ func (c *Client) token(ctx context.Context, owner, repo string, p permissions) (
 	if ok && c.now().Add(renewBefore).Before(t.expires) {
 		return t.value, nil
 	}
-	installation, signed, err := c.installation(ctx, owner, repo)
+	installation, signed, err := c.installation(ctx, owner, repo, p)
 	if err != nil {
 		return "", err
 	}
@@ -272,7 +288,7 @@ func (c *Client) token(ctx context.Context, owner, repo string, p permissions) (
 		ExpiresAt time.Time `json:"expires_at"`
 	}
 	path := "/app/installations/" + strconv.FormatInt(installation, 10) + "/access_tokens"
-	if err := c.do(ctx, http.MethodPost, path, signed, body, &out, "the request for a token"); err != nil {
+	if err := c.send(ctx, p.issueOwner(owner), http.MethodPost, path, signed, body, &out, "the request for a token"); err != nil {
 		var status *statusError
 		if errors.As(err, &status) && status.status == http.StatusUnprocessableEntity {
 			return "", ErrNoPermission
@@ -291,7 +307,7 @@ func (c *Client) token(ctx context.Context, owner, repo string, p permissions) (
 // installation returns the installation of the App on the repository and the
 // token of the App itself that asked for it. Without one it drops the tokens of
 // the repository and returns ErrNotInstalled.
-func (c *Client) installation(ctx context.Context, owner, repo string) (int64, string, error) {
+func (c *Client) installation(ctx context.Context, owner, repo string, p permissions) (int64, string, error) {
 	now := c.now()
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
 		Issuer: c.appID,
@@ -306,9 +322,9 @@ func (c *Client) installation(ctx context.Context, owner, repo string) (int64, s
 		ID int64 `json:"id"`
 	}
 	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/installation"
-	err = c.do(ctx, http.MethodGet, path, signed, nil, &out, "the installation of the App")
+	err = c.send(ctx, p.issueOwner(owner), http.MethodGet, path, signed, nil, &out, "the installation of the App")
 	var status *statusError
-	if errors.As(err, &status) && status.status == http.StatusNotFound {
+	if errors.As(err, &status) && (status.status == http.StatusNotFound || (p.name == issuePermissions.name && status.status == http.StatusMovedPermanently)) {
 		c.forget(owner, repo)
 		return 0, "", ErrNotInstalled
 	}
@@ -318,7 +334,19 @@ func (c *Client) installation(ctx context.Context, owner, repo string) (int64, s
 	return out.ID, signed, nil
 }
 
-func (c *Client) do(ctx context.Context, method, path, bearer string, body, into any, what string) error {
+func (c *Client) get(ctx context.Context, path, bearer string, into any, what string) error {
+	return c.send(ctx, "", http.MethodGet, path, bearer, nil, into, what)
+}
+
+// Checks and tags apply their capped backoff around the whole operation.
+func (p permissions) issueOwner(owner string) string {
+	if p.name == issuePermissions.name {
+		return owner
+	}
+	return ""
+}
+
+func (c *Client) send(ctx context.Context, issueOwner, method, path, bearer string, body, into any, what string) error {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	var reader io.Reader
@@ -337,12 +365,23 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body, into
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "windkraft")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if issueOwner != "" {
+		if err := c.cooldown(issueOwner); err != nil {
+			return err
+		}
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return fmt.Errorf("GitHub does not answer %s", what)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if until, limited := c.limited(resp); limited {
+	if until, limited := c.limited(resp, issueOwner != ""); limited {
+		if issueOwner != "" {
+			return c.pause(issueOwner, until)
+		}
 		return &LimitError{Until: until}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
@@ -362,7 +401,7 @@ func (c *Client) do(ctx context.Context, method, path, bearer string, body, into
 }
 
 // limited reports whether the answer is an API limit, and until when.
-func (c *Client) limited(resp *http.Response) (time.Time, bool) {
+func (c *Client) limited(resp *http.Response, issues bool) (time.Time, bool) {
 	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
 		return time.Time{}, false
 	}
@@ -370,6 +409,8 @@ func (c *Client) limited(resp *http.Response) (time.Time, bool) {
 	var until time.Time
 	if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s >= 0 {
 		until = now.Add(time.Duration(s) * time.Second)
+	} else if at, err := http.ParseTime(resp.Header.Get("Retry-After")); issues && err == nil {
+		until = at
 	} else if resp.Header.Get("X-RateLimit-Remaining") == "0" {
 		if at, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
 			until = time.Unix(at, 0)
@@ -380,7 +421,7 @@ func (c *Client) limited(resp *http.Response) (time.Time, bool) {
 	if !until.After(now) {
 		until = now.Add(defaultBackoff)
 	}
-	if until.After(now.Add(maxBackoff)) {
+	if !issues && until.After(now.Add(maxBackoff)) {
 		until = now.Add(maxBackoff)
 	}
 	return until, true

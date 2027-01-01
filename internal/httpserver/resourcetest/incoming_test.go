@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
+	"github.com/ostendorf-cloud/windkraft/internal/githubapp"
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/incoming"
@@ -136,6 +138,10 @@ type incomingEnv struct {
 
 type incomingOptions struct {
 	github, linear bool
+	onList         func(http.ResponseWriter) bool
+	// lostCreate answers every new comment with this status after it is stored.
+	lostCreate int
+	now        func() time.Time
 	// linearUsers replaces the default map of LINEAR_USERS.
 	linearUsers map[string]string
 }
@@ -156,7 +162,18 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 	eng := engine.NewService(engine.Options{Pool: pool, Bus: bus, Logger: logger, AppURL: origin})
 
 	stub := githubstub.New(githubstub.Config{User: githubstub.User{ID: 1, Login: "tester"}})
-	ghServer := httptest.NewServer(stub.Handler())
+	github := stub.Handler()
+	ghServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if o.onList != nil && strings.HasSuffix(r.URL.Path, "/issues") && o.onList(w) {
+			return
+		}
+		if o.lostCreate != 0 && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/comments") {
+			github.ServeHTTP(httptest.NewRecorder(), r)
+			w.WriteHeader(o.lostCreate)
+			return
+		}
+		github.ServeHTTP(w, r)
+	}))
 	t.Cleanup(ghServer.Close)
 	linear := &linearFake{comments: map[string]string{}}
 	linServer := httptest.NewServer(linear)
@@ -169,7 +186,7 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 			t.Fatalf("key: %v", err)
 		}
 		stub.SetApp("77", &key.PublicKey)
-		adapters = append(adapters, incoming.NewGitHub(incoming.GitHubOptions{AppID: "77", Key: key, WebhookSecret: githubSecret, APIURL: ghServer.URL, Client: ghServer.Client()}))
+		adapters = append(adapters, incoming.NewGitHub(incoming.GitHubOptions{WebhookSecret: githubSecret, Client: githubapp.New(githubapp.Options{AppID: "77", Key: key, APIURL: ghServer.URL, HTTP: ghServer.Client(), Now: o.now})}))
 	}
 	if o.linear {
 		users := o.linearUsers
@@ -183,7 +200,7 @@ func newIncomingEnv(t *testing.T, o incomingOptions) *incomingEnv {
 	}
 	refused := &sync.Map{}
 	svc := incoming.New(incoming.Options{
-		Engine: eng, Adapters: adapters, Logger: logger, Backoff: []time.Duration{time.Millisecond, time.Millisecond},
+		Engine: eng, Adapters: adapters, Now: o.now, Logger: logger, Backoff: []time.Duration{time.Millisecond, time.Millisecond},
 		Allowed: func(_ int64, login string) bool { _, no := refused.Load(login); return !no },
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -666,6 +683,34 @@ func TestIncomingStatusCommentIsEditedInPlace(t *testing.T) {
 	}
 }
 
+// A gateway can lose the answer after GitHub stored the comment. Another try
+// in the same run would leave a second comment.
+func TestIncomingLostAnswerCreatesOneComment(t *testing.T) {
+	t.Parallel()
+	for _, status := range []int{http.StatusBadGateway, http.StatusGatewayTimeout} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			t.Parallel()
+			e := newIncomingEnv(t, incomingOptions{github: true, lostCreate: status})
+			_, _ = e.githubSource("windkraft")
+			e.githubHook("issues", "opened", "windkraft")
+			// The run logs its failure after its last attempt.
+			eventually(t, "the end of the report", func() bool {
+				return strings.Contains(e.logs.String(), "write the status comment failed")
+			})
+			if c := e.stub.Comments(); len(c) != 1 {
+				t.Errorf("%d comments, want 1: %+v", len(c), c)
+			}
+			var pending int
+			if err := e.pool.QueryRow(t.Context(), `SELECT count(*) FROM incoming_items WHERE state = 'started' AND reported_status IS NULL`).Scan(&pending); err != nil {
+				t.Fatal(err)
+			}
+			if pending != 1 {
+				t.Errorf("%d pending reports, want 1", pending)
+			}
+		})
+	}
+}
+
 func TestIncomingReconcileCatchesUpAReport(t *testing.T) {
 	t.Parallel()
 	e := newIncomingEnv(t, incomingOptions{github: true})
@@ -950,8 +995,8 @@ func TestIncomingNewInstallation(t *testing.T) {
 	if n := e.count("incoming_items"); n != 2 {
 		t.Fatalf("%d items, want 2", n)
 	}
-	if n := e.stub.TokenMints(); n != 2 {
-		t.Errorf("%d installation tokens, want one for each installation", n)
+	if n := e.stub.TokenMints(); n != 4 {
+		t.Errorf("%d installation tokens, want four, one per repository and installation", n)
 	}
 }
 
@@ -1039,4 +1084,66 @@ func TestIncomingRepositoryChangeDuringADelivery(t *testing.T) {
 			t.Fatalf("round %d: change = %d with %d items", i, rec.Code, items)
 		}
 	}
+}
+
+func TestIncomingInterruptedPollAndPendingComment(t *testing.T) {
+	t.Parallel()
+	clock := newClock()
+	var slow, limited atomic.Bool
+	e := newIncomingEnv(t, incomingOptions{github: true, now: clock.Now, onList: func(w http.ResponseWriter) bool {
+		if slow.Swap(false) {
+			clock.Advance(10 * time.Minute)
+		}
+		if limited.Swap(false) {
+			w.Header().Set("Retry-After", "3601")
+			w.WriteHeader(429)
+			return true
+		}
+		return false
+	}})
+	src, _ := e.githubSource("go")
+	cursor := func() time.Time {
+		t.Helper()
+		got := decode[gen.Source](t, e.do(http.MethodGet, "/sources/"+src.Id.String(), nil), http.StatusOK)
+		if got.ReconciledAt == nil {
+			t.Fatal("missing cursor")
+		}
+		return *got.ReconciledAt
+	}
+	e.svc.Reconcile(t.Context())
+	before := cursor()
+	if rec := e.githubHook("issues", "opened", "go"); rec.Code != 204 {
+		t.Fatalf("open: %d", rec.Code)
+	}
+	eventually(t, "initial status", func() bool { return len(e.stub.Comments()) == 1 })
+	original := e.stub.Comments()[0]
+	var taskID uuid.UUID
+	if err := e.pool.QueryRow(t.Context(), "SELECT id FROM tasks").Scan(&taskID); err != nil {
+		t.Fatal(err)
+	}
+	clock.Advance(time.Minute)
+	e.stub.SetIssues("example/web", githubstub.AppIssue{NodeID: "I_missed", Number: 13, Title: "Missed", Author: "hubot", UpdatedAt: clock.Now()})
+	for _, flag := range []*atomic.Bool{&slow, &limited} {
+		flag.Store(true)
+		e.svc.Reconcile(t.Context())
+		if flag.Load() || !cursor().Equal(before) || e.count("incoming_items") != 1 {
+			t.Fatal("interrupted poll stored an issue or advanced the cursor")
+		}
+	}
+	e.exec("UPDATE tasks SET state = 'canceled'")
+	e.bus.Publish(events.Event{Kind: events.KindTask, ID: taskID, TaskID: &taskID})
+	eventually(t, "deferred edit", func() bool { return strings.Contains(e.logs.String(), "write the status comment failed") })
+	if got := e.stub.Comments(); len(got) != 1 || got[0] != original {
+		t.Fatalf("during cooldown: %+v", got)
+	}
+	clock.Advance(3601 * time.Second)
+	e.svc.Reconcile(t.Context())
+	e.svc.Reconcile(t.Context())
+	if !cursor().After(before) || e.count("incoming_items") != 2 {
+		t.Fatal("missed issue not recovered exactly once")
+	}
+	eventually(t, "one edit", func() bool {
+		got := e.stub.Comments()
+		return len(got) == 1 && got[0].ID == original.ID && got[0].Edits == 1 && strings.Contains(got[0].Body, "canceled")
+	})
 }
