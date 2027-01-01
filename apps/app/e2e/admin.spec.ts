@@ -1092,6 +1092,26 @@ test.describe('runners', () => {
     await expect(page.getByRole('button', { name: 'Actions for workstation' })).toBeFocused()
   })
 
+  test('the details of a runner keep a program and its account apart', async ({ page }) => {
+    await changeRunners(page, (runner) => {
+      const codex = runner.capacity.find((item) => item.agent_type === 'codex')!
+      const signIn = {
+        ...codex.sign_in,
+        state: 'signed_in' as const,
+        kind: 'subscription' as const,
+        ends_at: '2099-03-01T12:00:00Z',
+      }
+      runner.capacity = ['work', 'team'].map((account) => ({ ...codex, account, sign_in: signIn }))
+    })
+    await page.goto('/en-US/runners')
+    await choose(page, 'Show details')
+    const details = page.getByTestId('runner-details')
+    await expect(details.getByRole('listitem').filter({ hasText: 'work' })).toContainText('Codex work')
+    await expect(details.getByText('Sign-in ends').first()).toContainText(
+      'Codex work: Sign-in ends 03/01/2099',
+    )
+  })
+
   test('the sign-in state shows per agent program and an API key is its own state', async ({ page }) => {
     await page.goto('/en-US/runners')
     // A sign-in that works and ends much later shows only in the details.

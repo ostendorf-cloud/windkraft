@@ -317,7 +317,7 @@ const open = ref(false)
           <ul v-if="signedIn.length > 0" class="flex flex-col gap-1">
             <li v-for="row in signedIn" :key="row.key" class="flex flex-wrap items-center gap-2">
               {{ t(`signIn.agent.${row.agentType}`)
-              }}<template v-if="row.account"> {{ row.account }}</template>
+              }}<template v-if="row.account">{{ ' ' }}{{ row.account }}</template>
               <UiBadge :variant="signInVariant(signInBadge(row.signIn))" :data-testid="`sign-in-${row.id}`">{{
                 t(signInKeys[signInBadge(row.signIn)])
               }}</UiBadge>
@@ -334,7 +334,7 @@ const open = ref(false)
           <p v-if="uptime !== null">{{ t('runners.details.uptime', { time: format.duration(uptime) }) }}</p>
           <p v-for="end in laterEnds" :key="end.row.key">
             {{ t(`signIn.agent.${end.row.agentType}`)
-            }}<template v-if="end.row.several"> {{ end.row.account }}</template
+            }}<template v-if="end.row.several">{{ ' ' }}{{ end.row.account }}</template
             >:
             {{ t('runner.signIn.ends', { date: format.date(end.at) }) }}
           </p>
