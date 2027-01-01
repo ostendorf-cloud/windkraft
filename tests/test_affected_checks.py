@@ -27,6 +27,12 @@ CHECKS = {
     "site": ["**", "!docs/**", "!*.md"],
 }
 
+# The checks that CI runs in parts, each with its part jobs. The job of the check is their result.
+PARTS = {
+    "go-test": ["go-test-packages", "go-test-runner", "go-test-resources-1", "go-test-resources-2"],
+    "web-e2e": ["web-e2e-1", "web-e2e-2", "web-e2e-3", "web-e2e-4"],
+}
+
 
 class Glob(unittest.TestCase):
     def test_a_double_star_crosses_directories(self) -> None:
@@ -335,26 +341,21 @@ class Repository(unittest.TestCase):
                 lines.append(line)
         return jobs
 
-    def go_test_parts(self) -> list[str]:
-        """The jobs that the job go-test sums up. They have no entry of their own in the map."""
-        needs = next(line for line in self.jobs()["go-test"] if line.startswith("    needs: "))
+    def parts(self, check: str) -> list[str]:
+        """The jobs that the job of a check sums up. They have no entry of their own in the map."""
+        needs = next(line for line in self.jobs()[check] if line.startswith("    needs: "))
         names = needs.removeprefix("    needs: ").strip("[]").split(", ")
         self.assertIn("affected", names)
         return [name for name in names if name != "affected"]
 
     def test_every_job_has_an_entry_and_every_entry_a_job(self) -> None:
-        no_entry = {"affected", "pr-images", "native-images", *self.go_test_parts()}
+        parts = {part for names in PARTS.values() for part in names}
+        no_entry = {"affected", "pr-images", "native-images", *parts}
         self.assertEqual(sorted(name for name in self.jobs() if name not in no_entry), self.names)
+        self.assertLessEqual(parts, set(self.jobs()))
+        self.assertEqual(parts & set(self.names), set())
 
-    def test_go_test_fails_unless_every_part_passed(self) -> None:
-        self.assertEqual(
-            self.go_test_parts(),
-            ["go-test-packages", "go-test-runner", "go-test-resources-1", "go-test-resources-2"],
-        )
-        lines = self.jobs()["go-test"]
-        self.assertIn("          RESULTS: ${{ join(needs.*.result, ' ') }}", lines)
-        start = lines.index("        run: |") + 1
-        script = "\n".join(lines[start : lines.index("        env:", start)])
+    def test_a_check_in_parts_fails_unless_every_part_passed(self) -> None:
         cases = {
             "success success success success success": True,
             "success success failure success success": False,
@@ -362,22 +363,60 @@ class Repository(unittest.TestCase):
             "success skipped success success success": False,
             "failure success success success success": False,
         }
-        for results, passes in cases.items():
-            with self.subTest(results=results):
-                # The shell of a run step.
-                result = subprocess.run(
-                    ["bash", "-e", "-c", script],
-                    env={**os.environ, "NEEDS": "", "RESULTS": results},
-                    capture_output=True,
-                )
-                self.assertEqual(result.returncode == 0, passes)
+        for check, parts in PARTS.items():
+            with self.subTest(check=check):
+                self.assertEqual(self.parts(check), parts)
+                lines = self.jobs()[check]
+                self.assertIn("          RESULTS: ${{ join(needs.*.result, ' ') }}", lines)
+                start = lines.index("        run: |") + 1
+                script = "\n".join(lines[start : lines.index("        env:", start)])
+                for results, passes in cases.items():
+                    with self.subTest(results=results):
+                        # The shell of a run step.
+                        result = subprocess.run(
+                            ["bash", "-e", "-c", script],
+                            env={**os.environ, "NEEDS": "", "RESULTS": results},
+                            capture_output=True,
+                        )
+                        self.assertEqual(result.returncode == 0, passes)
+
+    def test_the_parts_of_web_e2e_run_every_browser_test_once(self) -> None:
+        taskfile = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
+        tasks = {
+            name: body.splitlines()
+            for name, body in re.findall(
+                r"^  check:(web-e2e(?:-\d+)?):\n((?:    .*\n)+)", taskfile, re.MULTILINE
+            )
+        }
+        parts = PARTS["web-e2e"]
+        self.assertEqual(list(tasks), ["web-e2e", *parts])
+        # Everything but the description: dependencies and command.
+        whole = [line for line in tasks["web-e2e"] if not line.startswith("    desc: ")]
+        command = "pnpm --filter @windkraft/app exec node e2e/repeat-start.ts playwright test"
+        self.assertEqual(
+            whole,
+            ["    deps: [build:web, install:web-browsers]", "    cmds:", f"      - {command}"],
+        )
+        jobs = self.jobs()
+        for index, part in enumerate(parts, start=1):
+            with self.subTest(part=part):
+                task = [line for line in tasks[part] if not line.startswith("    desc: ")]
+                self.assertEqual(task, [*whole[:-1], f"{whole[-1]} --shard={index}/{len(parts)}"])
+                lines = jobs[part]
+                runs = [line.strip() for line in lines if re.match(r"\s+(- )?run:", line)]
+                self.assertEqual(runs, [f"- run: task check:{part}"])
+                names = [line.strip() for line in lines if re.match(r"\s+name:", line)]
+                self.assertEqual(names, [f"name: layout-failures-{index}"])
+        # The whole suite runs once in `task check`, without the parts.
+        default = re.findall(r"^      - check:(web-e2e(?:-\d+)?)$", taskfile, re.MULTILINE)
+        self.assertEqual(default, ["web-e2e"])
 
     def test_every_check_job_runs_when_listed_or_when_the_list_is_missing(self) -> None:
         pull_request_only = {"commit-signoff", "commit-subjects", "dependency-review", "pr-images"}
         events = dict.fromkeys(pull_request_only, "github.event_name == 'pull_request' && ")
         # A push has neither a pull request nor a group of the merge queue to read.
         events["upgrade-notes"] = "github.event_name != 'push' && "
-        parts = self.go_test_parts()
+        check_of = {part: check for check, parts in PARTS.items() for part in parts}
         for name, lines in self.jobs().items():
             if name in ("affected", "native-images"):
                 continue
@@ -385,11 +424,11 @@ class Repository(unittest.TestCase):
                 needs, status, entry = "affected", "!cancelled()", name
                 if name == "pr-images":
                     entry = "image-build"
-                elif name in parts:
-                    entry = "go-test"
-                elif name == "go-test":
-                    # A skipped job counts as passed, so go-test has to run after a part failed.
-                    needs, status = f"[{', '.join(['affected', *parts])}]", "always()"
+                elif name in check_of:
+                    entry = check_of[name]
+                elif name in PARTS:
+                    # A skipped job counts as passed, so the result has to run after a part failed.
+                    needs, status = f"[{', '.join(['affected', *PARTS[name]])}]", "always()"
                 condition = (
                     f"    if: ${{{{ {status} && "
                     + events.get(name, "")
