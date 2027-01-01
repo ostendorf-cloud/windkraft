@@ -161,6 +161,8 @@ const scenes: Record<View, Scene> = {
     layout: 1.25,
     contentOnly: true,
     ready: shown('[data-testid="usage-model-row"]'),
+    // At the cards, so the tokens, the models and the chart over time all fit.
+    from: '[data-testid="usage-summary"]',
   },
   limits: {
     path: 'usage?range=7d',
