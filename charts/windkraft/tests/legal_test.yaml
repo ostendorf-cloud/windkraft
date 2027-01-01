@@ -185,8 +185,7 @@ tests:
       docs.enabled: true
       landing.enabled: true
       landing.ingressHost: example.com
-      landing.operator: { name: Erika Beispiel, street: Beispielweg 1, postalCode: "12345", city: Beispielstadt, email: mail@example.com }
-      landing.operator.email: ""
+      landing.operator: { name: Erika Beispiel, street: Beispielweg 1, postalCode: "12345", city: Beispielstadt, email: "" }
     documentIndex: 5
     asserts:
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://legal.example.com/imprint" } }
