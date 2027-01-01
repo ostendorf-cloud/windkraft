@@ -57,6 +57,7 @@ func (b *logBuffer) lines(t *testing.T) []map[string]any {
 		if line == "" {
 			continue
 		}
+		checkRequestIDKey(t, line)
 		var m map[string]any
 		if err := json.Unmarshal([]byte(line), &m); err != nil {
 			t.Fatalf("log line is not JSON: %q: %v", line, err)
@@ -140,5 +141,30 @@ func recv[T any](t *testing.T, ch <-chan T, what string) T {
 	case <-time.After(waitLimit):
 		t.Fatalf("timed out waiting for %s", what)
 		panic("unreachable")
+	}
+}
+
+func checkRequestIDKey(t *testing.T, line string) {
+	t.Helper()
+	decoder := json.NewDecoder(strings.NewReader(line))
+	if _, err := decoder.Token(); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if key == "request_id" {
+			count++
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count > 1 {
+		t.Errorf("duplicate request_id in %s", line)
 	}
 }

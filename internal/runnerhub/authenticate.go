@@ -5,8 +5,6 @@ package runnerhub
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -135,35 +133,6 @@ func (h *Hub) identityFor(r *http.Request) (runnerIdentity, error) {
 		return id, nil
 	}
 	return h.authenticate(r.Context(), r)
-}
-
-// writeProblemJSON answers with a problem document.
-func writeProblemJSON(w http.ResponseWriter, status int, code gen.ErrorCode, title string, header http.Header) {
-	body, err := json.Marshal(gen.Problem{Type: "about:blank", Title: title, Status: status, Code: code})
-	if err != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	for k, v := range header {
-		w.Header()[k] = v
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-	w.WriteHeader(status)
-	_, _ = w.Write(body)
-}
-
-// writeError answers with the problem of an error.
-func writeError(w http.ResponseWriter, err error) {
-	var pe *problem.Error
-	if !errors.As(err, &pe) {
-		pe = problem.ErrInternal
-	}
-	status := pe.Status
-	if status == 0 {
-		status = problem.StatusByCode[pe.Code]
-	}
-	writeProblemJSON(w, status, pe.Code, pe.Title, pe.Header)
 }
 
 // AuthenticateRunRead checks the read token of an agent run, the bearer token

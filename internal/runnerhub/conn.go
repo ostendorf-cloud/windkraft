@@ -116,12 +116,13 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 		var pe *problem.Error
 		switch {
 		case errors.As(err, &pe):
-			writeError(w, err)
+			problem.Write(w, r, err)
 		case errors.Is(err, auth.ErrUnauthenticated):
-			writeProblemJSON(w, http.StatusUnauthorized, gen.Unauthenticated, "A valid runner token is required", nil)
+			problem.Write(w, r, &problem.Error{Code: gen.Unauthenticated, Title: "A valid runner token is required"})
 		default:
-			h.log.ErrorContext(r.Context(), "runner authentication failed", "error", err)
-			writeProblemJSON(w, http.StatusInternalServerError, gen.Internal, "The server failed to handle the request", nil)
+			if !problem.Write(w, r, problem.ErrInternal.WithCause(err)) {
+				h.log.ErrorContext(r.Context(), "runner authentication failed", "error", err)
+			}
 		}
 		return
 	}

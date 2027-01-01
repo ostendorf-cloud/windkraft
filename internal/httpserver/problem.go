@@ -3,18 +3,16 @@
 package httpserver
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
 // ProblemContentType is the media type of every error answer.
-const ProblemContentType = "application/problem+json"
+const ProblemContentType = problem.ContentType
 
 // StatusByCode is the table of statuses per error code. It lives in package problem.
 var StatusByCode = problem.StatusByCode
@@ -37,62 +35,12 @@ var (
 	ErrTokenLimit       = problem.ErrTokenLimit
 )
 
-// ProblemFrom builds the answer for an error. An error that is not an *Error
-// becomes a generic internal error: its text never leaves the server.
-func ProblemFrom(err error) gen.Problem {
-	var e *Error
-	var tooLarge *http.MaxBytesError
-	switch {
-	case errors.As(err, &e):
-	case errors.As(err, &tooLarge):
-		e = ErrPayloadTooLarge
-	default:
-		e = ErrInternal
-	}
+// ProblemFrom maps unknown errors to a generic internal failure.
+func ProblemFrom(err error) gen.Problem { return problem.From(err) }
 
-	status := e.Status
-	if status == 0 {
-		status = StatusByCode[e.Code]
-	}
-	if status == 0 {
-		status = http.StatusInternalServerError
-	}
-	p := gen.Problem{Type: "about:blank", Title: e.Title, Status: status, Code: e.Code}
-	if e.Detail != "" {
-		p.Detail = &e.Detail
-	}
-	if len(e.Fields) > 0 {
-		p.Errors = &e.Fields
-	}
-	if len(e.Tasks) > 0 {
-		p.Tasks = &e.Tasks
-	}
-	return p
-}
-
-// WriteProblem is the one place that writes an error answer. It hands the
-// cause to the request log line, which is written once per request.
+// WriteProblem sends a problem response and reports its cause to the request log.
 func WriteProblem(w http.ResponseWriter, r *http.Request, err error) {
-	p := ProblemFrom(err)
-	if !errors.Is(err, ErrNotImplemented) {
-		problem.Record(r.Context(), err)
-	}
-
-	body, mErr := json.Marshal(p)
-	if mErr != nil {
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
-	}
-	var e *Error
-	if errors.As(err, &e) {
-		for k, v := range e.Header {
-			w.Header()[k] = v
-		}
-	}
-	w.Header().Set("Content-Type", ProblemContentType)
-	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-	w.WriteHeader(p.Status)
-	_, _ = w.Write(body)
+	problem.Write(w, r, err)
 }
 
 // requestError answers a request the generated code could not decode. The

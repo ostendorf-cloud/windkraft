@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -441,7 +442,7 @@ func TestRecovery(t *testing.T) {
 
 	var logged bool
 	for _, l := range logs.lines(t) {
-		if l["msg"] == "panic in handler" && l["level"] == "ERROR" && l["stack"] != nil && l["request_id"] != nil {
+		if l["msg"] == "panic in handler" && l["level"] == "ERROR" && l["stack"] != nil && l["request_id"] == rec.Header().Get("X-Request-ID") {
 			logged = true
 		}
 	}
@@ -628,4 +629,44 @@ func (bearerOnly) AuthenticateToken(_ context.Context, value string) (auth.User,
 		return auth.User{Login: "tester"}, auth.APIToken{Access: "full"}, nil
 	}
 	return auth.User{}, auth.APIToken{}, auth.ErrUnauthenticated
+}
+
+func TestSharedRequestLogger(t *testing.T) {
+	t.Parallel()
+	logs := &logBuffer{}
+	logger := httpserver.RequestLogger(slog.New(slog.NewJSONHandler(logs, nil)))
+	domain := logger.With("service", "api").WithGroup("project").With("name", "example").WithGroup("update")
+	h, _, _ := newTestHandler(t, func(o *httpserver.Options) {
+		o.Logger = logger
+		o.Routes = []httpserver.Route{{Pattern: "GET /v1/example", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			domain.DebugContext(r.Context(), "filtered")
+			domain.InfoContext(r.Context(), "domain", "ok", true)
+			w.WriteHeader(http.StatusNoContent)
+		})}}
+	})
+	for _, tt := range []struct{ header, want string }{{"client-id", "client-id"}, {"", "generated-id"}, {"bad id", "generated-id"}} {
+		logs.Reset()
+		rec := do(h, http.MethodGet, "/v1/example", nil, map[string]string{"Cookie": "__Host-session=x", "X-Request-ID": tt.header})
+		id := rec.Header().Get("X-Request-ID")
+		t.Logf("response ID %q, records %s", id, logs)
+		lines := logs.lines(t)
+		if rec.Code != 204 || id != tt.want || len(lines) != 2 || lines[0]["msg"] != "domain" || lines[1]["msg"] != "request" {
+			t.Fatalf("status %d, ID %q, logs %v", rec.Code, id, lines)
+		}
+		for _, line := range lines {
+			if line["request_id"] != id {
+				t.Errorf("want %q in %v", id, line)
+			}
+		}
+		project, _ := lines[0]["project"].(map[string]any)
+		update, _ := project["update"].(map[string]any)
+		if lines[0]["service"] != "api" || project["name"] != "example" || update["ok"] != true {
+			t.Errorf("lost attributes: %v", lines)
+		}
+	}
+	logs.Reset()
+	domain.InfoContext(t.Context(), "background")
+	if strings.Contains(logs.String(), "request_id") {
+		t.Errorf("background inherited ID: %s", logs)
+	}
 }

@@ -648,15 +648,23 @@ func TestSignIn(t *testing.T) {
 				req := httptest.NewRequestWithContext(tt.ctx, http.MethodGet, callback.RequestURI(), nil)
 				req.Host = "127.0.0.1"
 				req.AddCookie(b.loginCookie())
-				e.srv.Config.Handler.ServeHTTP(httptest.NewRecorder(), req)
+				rec := httptest.NewRecorder()
+				e.srv.Config.Handler.ServeHTTP(rec, req)
 
 				var levels []string
 				for line := range strings.SplitSeq(strings.TrimSpace(e.logs.String()), "\n") {
-					var l struct{ Level, Msg string }
+					var l struct {
+						Level, Msg string
+						ID         string `json:"request_id"`
+					}
 					if err := json.Unmarshal([]byte(line), &l); err != nil {
 						t.Fatalf("log line is not JSON: %q: %v", line, err)
 					}
 					if l.Msg == "sign-in failed" {
+						checkRequestIDKey(t, line)
+						if l.ID == "" || l.ID != rec.Header().Get("X-Request-ID") {
+							t.Errorf("sign-in log ID %q differs from response", l.ID)
+						}
 						levels = append(levels, l.Level)
 					}
 				}
