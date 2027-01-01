@@ -158,7 +158,7 @@ const scenes: Record<View, Scene> = {
   runners: { path: 'runners', layout: 1.15, contentOnly: true, ready: shown('text=cluster-pod') },
   usage: {
     path: 'usage?range=7d',
-    layout: 0.93,
+    layout: 1.25,
     contentOnly: true,
     ready: shown('[data-testid="usage-model-row"]'),
     // At the cards, so the tokens, the models and the chart over time all fit.
