@@ -276,14 +276,13 @@ func TestTheOldNamesAreGone(t *testing.T) {
 
 type declineFirstProposal struct {
 	e        *env
+	decline  func(uuid.UUID)
 	declined atomic.Bool
 }
 
 func (p *declineFirstProposal) Proposals(ctx context.Context, q *sqlcgen.Queries, ids []uuid.UUID) (map[uuid.UUID]gen.OrchestratorLogEntry, error) {
 	if len(ids) > 0 && p.declined.CompareAndSwap(false, true) {
-		if rec := p.e.decide(ids[0], "decline", nil); rec.Code != http.StatusOK {
-			p.e.t.Errorf("decline: %d %s", rec.Code, rec.Body.String())
-		}
+		p.decline(ids[0])
 	}
 	return p.e.api.Orchestrator().Proposals(ctx, q, ids)
 }
@@ -305,7 +304,12 @@ func TestListInboxAfterEmptyPage(t *testing.T) {
 	if len(before.Items) != 2 || before.Items[0].Kind != gen.InboxKindProposal || before.Items[1].Kind != gen.InboxKindProposal {
 		t.Fatalf("proposals = %+v", before)
 	}
-	e.api.SetProposals(&declineFirstProposal{e: e.env})
+	// The person acts in a separate session. The inbox context carries the CLI token.
+	e.api.SetProposals(&declineFirstProposal{e: e.env, decline: func(id uuid.UUID) {
+		if rec := e.decide(id, "decline", nil); rec.Code != http.StatusOK {
+			t.Errorf("decline: %d %s", rec.Code, rec.Body.String())
+		}
+	}})
 	h := e.withTokens()
 	var requests atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
