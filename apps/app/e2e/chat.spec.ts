@@ -371,6 +371,37 @@ test.describe('the settings of the turns', () => {
     expect(writes).toHaveLength(2)
   })
 
+  test('clearing an unreadable daily limit saves no limit once', async ({ page }) => {
+    await page.goto('/en-US/settings?tab=orchestrator')
+    const limit = page.getByLabel('Daily limit in USD')
+    await limit.fill('12.5')
+    await limit.press('Tab')
+    await expect(page.getByText('Orchestrator saved')).toBeVisible()
+    await page.reload()
+    await expect(limit).toHaveValue('12.5')
+    const writes: unknown[] = []
+    page.on('request', (r) => {
+      if (r.url().endsWith('/v1/orchestrator') && r.method() === 'PATCH') writes.push(r.postDataJSON())
+    })
+    await limit.focus()
+    await limit.press('Tab')
+    await limit.selectText()
+    await limit.pressSequentially('1e')
+    await limit.press('Tab')
+    await expect(limit).toHaveAttribute('aria-invalid', 'true')
+    // The typed text stays in the field, so that it can be corrected or cleared.
+    expect(await limit.evaluate((input: HTMLInputElement) => input.validity.badInput)).toBe(true)
+    expect(writes).toEqual([])
+    await limit.press('ControlOrMeta+a')
+    await limit.press('Delete')
+    await expect(limit).toHaveAttribute('aria-invalid', 'false')
+    await limit.press('Tab')
+    await expect.poll(() => writes).toEqual([{ daily_limit_usd: null }])
+    await page.reload()
+    await expect(limit).toHaveValue('')
+    expect(writes).toHaveLength(1)
+  })
+
   test('a person adds, changes, turns off and deletes rules', async ({ page, request }) => {
     await request.post(`${apiOrigin}/__mock/rules`)
     await page.setViewportSize({ width: 360, height: 740 })

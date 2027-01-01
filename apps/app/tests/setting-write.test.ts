@@ -89,3 +89,26 @@ it('retries the latest submission even when its draft has changed', async () => 
     ['second', false, true],
   ])
 })
+
+it('commits on leaving a field only what no commit has seen', async () => {
+  let draft = ''
+  const sent: string[] = []
+  const queue = settingWrite(() => {
+    const value = draft
+    return async () => {
+      sent.push(value)
+    }
+  })
+  await queue.leave()
+  expect(sent).toEqual([])
+  draft = 'changed'
+  queue.edit()
+  await queue.commit()
+  await queue.leave()
+  expect(sent).toEqual(['changed'])
+  draft = 'cleared'
+  queue.edit()
+  await queue.leave()
+  await queue.leave()
+  expect(sent).toEqual(['changed', 'cleared'])
+})

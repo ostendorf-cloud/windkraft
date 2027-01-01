@@ -33,6 +33,11 @@ watch(open, (isOpen) => {
   failure.value = null
 })
 
+function editTokens(fields: TokenFields, invalid: boolean) {
+  controls.value = fields
+  invalidTokens.value = invalid
+}
+
 /** The agent with what the form holds. A run choice the person did not touch stays as it is stored. */
 function changed(agent: Schemas['AgentStep']): Schemas['AgentStep'] {
   const untouched = JSON.stringify(values.value) === JSON.stringify(stepRunValues(agent))
@@ -90,7 +95,7 @@ async function submit() {
     :failure="failure"
     @submit="submit"
   >
-    <TokenFieldsForm v-model="controls" :step-key="stepKey" @invalid="invalidTokens = $event" />
+    <TokenFieldsForm :fields="controls" :step-key="stepKey" @edit="editTokens" />
     <StepRunFields v-model="values" :errors="errors" />
     <TextField
       v-model="timeout"

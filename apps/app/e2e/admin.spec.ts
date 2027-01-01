@@ -518,6 +518,16 @@ test.describe('the workflow editor', () => {
     })
   })
 
+  test('a token limit counts as unsaved while its field has the focus', async ({ page }) => {
+    await customize(page)
+    const step = await openStep(page, 3, 'Implement')
+    const stop = step.getByLabel('Stop at weighted tokens')
+    await expect(page.getByText('Unsaved changes')).toBeHidden()
+    await stop.pressSequentially('5000')
+    await expect(stop).toBeFocused()
+    await expect(page.getByText('Unsaved changes')).toBeVisible()
+  })
+
   test('an unreadable task override blocks the run dialog', async ({ page }) => {
     await page.goto('/en-US/workflows/' + defaultWorkflow)
     await page.getByRole('button', { name: 'Change what runs Plan' }).click()
@@ -1662,6 +1672,24 @@ test.describe('settings', () => {
     await expect.poll(() => writes).toEqual([0, null])
     await page.reload()
     await expect(limit).toHaveValue('')
+    await limit.fill('8000')
+    await limit.press('Tab')
+    await expect.poll(() => writes).toEqual([0, null, 8000])
+    await page.reload()
+    await expect(limit).toHaveValue('8000')
+    await limit.selectText()
+    await limit.pressSequentially('1e')
+    await limit.press('Tab')
+    await expect(limit).toHaveAttribute('aria-invalid', 'true')
+    // The typed text stays in the field, so that it can be corrected or cleared.
+    expect(await limit.evaluate((input: HTMLInputElement) => input.validity.badInput)).toBe(true)
+    await limit.press('ControlOrMeta+a')
+    await limit.press('Delete')
+    await limit.press('Tab')
+    await expect.poll(() => writes).toEqual([0, null, 8000, null])
+    await page.reload()
+    await expect(limit).toHaveValue('')
+    expect(writes).toHaveLength(4)
   })
 
   test('the default limits of a task are saved and kept after a reload', async ({ page }) => {

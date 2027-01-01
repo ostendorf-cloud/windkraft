@@ -118,6 +118,7 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
           class="flex flex-col items-start gap-3"
           @submit.prevent="field.commit()"
           @change="field.commitField"
+          @focusout="key === 'limit' && field.leave()"
           @keydown.enter="field.commitField"
         >
           <TextField

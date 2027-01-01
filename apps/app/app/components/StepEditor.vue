@@ -341,9 +341,8 @@ const timeoutPath = computed(() => `${props.item.type}.timeout_seconds`)
       <TokenFieldsForm
         v-if="item.type === 'agent' && item.agent"
         :step-key="item.key"
-        :model-value="item.agent.controls ?? {}"
-        @invalid="patchAgent({ invalidTokens: $event })"
-        @update:model-value="patchAgent({ controls: $event })"
+        :fields="item.agent.controls ?? {}"
+        @edit="(controls, invalidTokens) => patchAgent({ controls, invalidTokens })"
       />
       <TextField
         v-if="item.type === 'agent' || item.type === 'check'"

@@ -6,6 +6,7 @@ export type PrepareSetting = () =>
 /** Validate and capture the request at commit time, before another edit changes the draft. */
 export function settingWrite(prepare: PrepareSetting) {
   let revision = 0
+  let committed = 0
   let pending: (() => Promise<void>) | undefined
   let last: typeof pending
   let running = false
@@ -13,6 +14,7 @@ export function settingWrite(prepare: PrepareSetting) {
     revision++
   }
   async function commit() {
+    committed = revision
     const write = prepare()
     if (!write) return
     const submitted = revision
@@ -23,6 +25,10 @@ export function settingWrite(prepare: PrepareSetting) {
         () => !pending,
       )
     await submit()
+  }
+  // Clearing an unreadable number fires no change event, because the browser reports both as empty.
+  async function leave() {
+    if (committed !== revision) await commit()
   }
   async function submit() {
     pending = last
@@ -38,5 +44,5 @@ export function settingWrite(prepare: PrepareSetting) {
       running = false
     }
   }
-  return { edit, commit, retry: submit }
+  return { edit, leave, commit, retry: submit }
 }

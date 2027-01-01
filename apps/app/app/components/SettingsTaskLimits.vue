@@ -28,7 +28,7 @@ watch(
   { immediate: true },
 )
 
-const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
+const { edit, leave, commitField, commit, retry } = useSettingWrite(touched, () => {
   if (!touched.value || invalidTokens.value) return
   if (!settings.data.value) return
   const result = limitsBody(drafts.value)
@@ -55,6 +55,12 @@ const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
     }
   }
 })
+
+function editTokens(fields: TokenFields, invalid: boolean) {
+  edit()
+  controls.value = fields
+  invalidTokens.value = invalid
+}
 </script>
 
 <template>
@@ -71,7 +77,7 @@ const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
         </UiAlert>
         <p v-if="tokenError" role="alert" class="text-sm text-destructive">{{ t(tokenError) }}</p>
-        <TokenFieldsForm v-model="controls" @edit="edit()" @invalid="invalidTokens = $event" />
+        <TokenFieldsForm :fields="controls" @edit="editTokens" @focusout="leave" />
         <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="edit()" />
         <UiButton
           v-if="failure"
