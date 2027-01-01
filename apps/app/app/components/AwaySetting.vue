@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 // "Away until": a date and time, and a button that ends the absence.
-const props = defineProps<{ until: string | null; disabled: boolean }>()
+const props = defineProps<{ until: string | null; disabled: boolean; pending: boolean }>()
 const emit = defineEmits<{ save: [until: string | null] }>()
 const { t } = useI18n()
 const format = useFormat()
@@ -23,7 +23,7 @@ watch(
 
 function store() {
   error.value = null
-  if (value.value === toLocalInput(props.until)) {
+  if (!props.pending && value.value === toLocalInput(props.until)) {
     editing.value = false
     return
   }

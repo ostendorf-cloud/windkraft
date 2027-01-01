@@ -45,9 +45,18 @@ const save = useMutation({
 })
 const busy = computed(() => !current.value)
 
+const pending = reactive({ quiet_hours: 0, away_until: 0 })
 let writes = Promise.resolve()
 function store(change: Partial<Schemas['NotificationPreferences']>, message: string) {
-  writes = writes.then(() => persist(change, message))
+  const key = 'quiet_hours' in change ? 'quiet_hours' : 'away_until' in change ? 'away_until' : undefined
+  if (key) pending[key]++
+  writes = writes.then(async () => {
+    try {
+      await persist(change, message)
+    } finally {
+      if (key) pending[key]--
+    }
+  })
 }
 
 async function persist(change: Partial<Schemas['NotificationPreferences']>, message: string) {
@@ -101,11 +110,13 @@ async function persist(change: Partial<Schemas['NotificationPreferences']>, mess
         <p class="text-sm text-muted-foreground">{{ t('settings.notifications.held') }}</p>
         <QuietHoursSetting
           :hours="current.quiet_hours"
+          :pending="pending.quiet_hours > 0"
           :disabled="busy"
           @save="store({ quiet_hours: $event }, 'settings.notifications.quiet.saved')"
         />
         <AwaySetting
           :until="away"
+          :pending="pending.away_until > 0"
           :disabled="busy"
           @save="
             store(

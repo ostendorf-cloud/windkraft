@@ -67,13 +67,13 @@ function remove(index: number) {
   edit(true)
 }
 
-const { edit, commitField, commit } = useSettingWrite(touched, () => {
+const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
   if (!touched.value) return
-  failure.value = null
   const result = budgetBody(drafts.value)
   problems.value = result.errors
   if (Object.keys(result.errors).length > 0) return
-  return async (current) => {
+  return async (current, latest) => {
+    failure.value = null
     busy.value = true
     try {
       const saved = await mutations.replaceBudgets.mutateAsync(result.body)
@@ -82,7 +82,7 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
       touched.value = false
       notify.success(t('settings.budgets.done'))
     } catch (error) {
-      if (!current()) return
+      if (!latest()) return
       failure.value = failureText(error, t)
     } finally {
       busy.value = false
@@ -173,7 +173,9 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
             <Plus />
             {{ t('settings.budgets.add') }}
           </UiButton>
-          <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
+          <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+            t('states.error.retry')
+          }}</UiButton>
         </div>
       </form>
     </ViewState>

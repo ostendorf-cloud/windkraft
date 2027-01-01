@@ -46,7 +46,6 @@ function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
   )
   const write = useSettingWrite(touched, () => {
     if (!touched.value) return
-    failure.value = undefined
     fieldError.value = undefined
     const amount = Number(draft.value)
     const blank = draft.value.trim() === ''
@@ -58,7 +57,8 @@ function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
       fieldError.value = 'errors.field.out_of_range'
       return
     }
-    return async (current) => {
+    return async (current, latest) => {
+      failure.value = undefined
       busy.value = true
       try {
         await mutations.update.mutateAsync(
@@ -70,8 +70,8 @@ function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
         touched.value = false
         notify.success(t('orchestrator.settings.saved'))
       } catch (error) {
-        if (!current()) return
-        fieldError.value = describeFailure(error).fields[key]
+        if (!latest()) return
+        if (current()) fieldError.value = describeFailure(error).fields[key]
         failure.value = failureText(error, t)
       } finally {
         busy.value = false
@@ -130,7 +130,9 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
           />
           <template v-if="field.failure">
             <p role="alert" class="text-sm text-destructive">{{ field.failure }}</p>
-            <UiButton type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
+            <UiButton type="button" :disabled="busy" @mousedown.prevent @click="field.retry()">{{
+              t('states.error.retry')
+            }}</UiButton>
           </template>
         </form>
 

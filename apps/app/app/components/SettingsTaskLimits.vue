@@ -27,17 +27,17 @@ watch(
   { immediate: true },
 )
 
-const { edit, commitField, commit } = useSettingWrite(touched, () => {
+const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
   if (!touched.value) return
   if (!settings.data.value) return
-  failure.value = null
   const result = limitsBody(drafts.value)
   errors.value = result.errors
   tokenError.value = tokenDefaultProblem(controls.value)
   if (tokenError.value) return
   if (Object.keys(result.errors).length > 0) return
   const body = { ...controls.value, task_limits: result.body }
-  return async (current) => {
+  return async (current, latest) => {
+    failure.value = null
     busy.value = true
     try {
       const saved = await mutations.replaceSettings.mutateAsync(body)
@@ -47,7 +47,7 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
       touched.value = false
       notify.success(t('settings.limits.done'))
     } catch (error) {
-      if (!current()) return
+      if (!latest()) return
       failure.value = failureText(error, t)
     } finally {
       busy.value = false
@@ -72,7 +72,9 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
         <p v-if="tokenError" role="alert" class="text-sm text-destructive">{{ t(tokenError) }}</p>
         <TokenFieldsForm v-model="controls" @update:model-value="edit()" />
         <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="edit()" />
-        <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
+        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+          t('states.error.retry')
+        }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

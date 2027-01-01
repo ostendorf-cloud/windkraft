@@ -55,9 +55,8 @@ function useSuggestion() {
   choices.decide_run = choiceValues(suggestion.value.decide)
 }
 
-const { edit, commitField, commit } = useSettingWrite(touched, () => {
+const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
   if (!touched.value) return
-  failure.value = null
   const found: FormErrors = {}
   for (const stage of stages) {
     const value = choices[stage]
@@ -69,7 +68,8 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
     sort_run: choices.sort_run ? choiceBody(choices.sort_run) : null,
     decide_run: choices.decide_run ? choiceBody(choices.decide_run) : null,
   }
-  return async (current) => {
+  return async (current, latest) => {
+    failure.value = null
     busy.value = true
     try {
       await mutations.update.mutateAsync(body)
@@ -77,10 +77,10 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
       touched.value = false
       notify.success(t('orchestrator.settings.saved'))
     } catch (error) {
-      if (!current()) return
+      if (!latest()) return
       const result = describeFailure(error)
       failure.value = failureText(error, t)
-      errors.value = result.fields
+      if (current()) errors.value = result.fields
     } finally {
       busy.value = false
     }
@@ -155,6 +155,8 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
         </div>
       </div>
     </div>
-    <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
+    <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+      t('states.error.retry')
+    }}</UiButton>
   </form>
 </template>

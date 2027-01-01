@@ -50,12 +50,12 @@ const options = computed(() => [
   ...projects.items.value.map((project) => ({ value: project.id, label: project.name })),
 ])
 
-const { edit, commitField, commit } = useSettingWrite(touched, () => {
+const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
   if (!touched.value) return
-  failure.value = null
   errors.value = {}
   const body = settingsBody(choice.value)
-  return async (current) => {
+  return async (current, latest) => {
+    failure.value = null
     busy.value = true
     try {
       await mutations.replaceSettings.mutateAsync(body)
@@ -63,10 +63,10 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
       touched.value = false
       notify.success(t('settings.suggestions.done'))
     } catch (error) {
-      if (!current()) return
+      if (!latest()) return
       const result = describeFailure(error)
       failure.value = failureText(error, t)
-      errors.value = result.fields
+      if (current()) errors.value = result.fields
     } finally {
       busy.value = false
     }
@@ -98,7 +98,9 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
           :error="errors[`suggestion_projects.${target}`]"
           @update:model-value="edit(true)"
         />
-        <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
+        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+          t('states.error.retry')
+        }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

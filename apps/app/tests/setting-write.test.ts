@@ -62,3 +62,30 @@ it('sends the last valid commit while a newer invalid draft stays local', async 
   expect(sent).toEqual(['first', 'second'])
   expect(draft).toBe('')
 })
+
+it('retries the latest submission even when its draft has changed', async () => {
+  const gate = Promise.withResolvers<undefined>()
+  const results: [string, boolean, boolean][] = []
+  let draft = 'first'
+  const queue = settingWrite(() => {
+    const value = draft
+    return async (current, latest) => {
+      await gate.promise
+      results.push([value, current(), latest()])
+    }
+  })
+  const finished = queue.commit()
+  draft = 'second'
+  queue.edit()
+  await queue.commit()
+  draft = 'unfinished'
+  queue.edit()
+  gate.resolve(undefined)
+  await finished
+  await queue.retry()
+  expect(results).toEqual([
+    ['first', false, false],
+    ['second', false, true],
+    ['second', false, true],
+  ])
+})

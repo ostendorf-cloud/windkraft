@@ -14,5 +14,5 @@ export function useSettingWrite(touched: Ref<boolean>, prepare: PrepareSetting) 
     if (event.type === 'keydown') event.preventDefault()
     void queue.commit()
   }
-  return { edit, commitField, commit: queue.commit }
+  return { edit, commitField, commit: queue.commit, retry: queue.retry }
 }

@@ -3,7 +3,7 @@
 import type { Schemas } from '@windkraft/api-client'
 
 // The browser supplies the time zone when either time changes.
-const props = defineProps<{ hours: Schemas['QuietHours'] | null; disabled: boolean }>()
+const props = defineProps<{ hours: Schemas['QuietHours'] | null; disabled: boolean; pending: boolean }>()
 const emit = defineEmits<{ save: [hours: Schemas['QuietHours'] | null] }>()
 const { t } = useI18n()
 const zone = browserTimeZone()
@@ -33,7 +33,7 @@ watch(
 
 function store() {
   error.value = null
-  if (props.hours?.from === from.value && props.hours.to === to.value) {
+  if (!props.pending && props.hours?.from === from.value && props.hours.to === to.value) {
     editing.value = false
     return
   }

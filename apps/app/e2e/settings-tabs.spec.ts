@@ -332,45 +332,105 @@ test.describe('saving a draft', () => {
     await page.reload()
     await expect(runs).toHaveValue('23')
   })
+
+  for (const reject of [false, true]) {
+    test(
+      'the last two edits survive a delayed whole-object write' + (reject ? ' after retry' : ''),
+      async ({ page }) => {
+        const bodies: unknown[] = []
+        await page.goto('/en-US/settings?tab=work')
+        const runs = page.getByLabel('Runs')
+        await expect(runs).toBeVisible()
+        const gate = Promise.withResolvers<undefined>()
+        const started = Promise.withResolvers<undefined>()
+        await page.route(apiOrigin + '/v1/settings', async (route) => {
+          if (route.request().method() === 'PUT') {
+            bodies.push(route.request().postDataJSON())
+            if (reject && bodies.length === 2)
+              return route.fulfill({ status: 500, json: { code: 'internal' } })
+            started.resolve(undefined)
+            await gate.promise
+          }
+          await route.continue()
+        })
+        await runs.fill('19')
+        await runs.blur()
+        await started.promise
+        const minutes = page.getByLabel('Run time (minutes)')
+        await minutes.fill('180')
+        await minutes.blur()
+        const cost = page.getByLabel('Cost (USD)')
+        const storedCost = await cost.inputValue()
+        await cost.fill('unfinished')
+        const persisted = page.waitForResponse(
+          (response) =>
+            response.ok() &&
+            response.url().endsWith('/v1/settings') &&
+            response.request().method() === 'PUT' &&
+            response.request().postDataJSON().task_limits.runs === 19 &&
+            response.request().postDataJSON().task_limits.run_seconds === 180 * 60,
+        )
+        gate.resolve(undefined)
+        if (reject) {
+          const limits = page.locator('#task-limits')
+          await expect(limits.getByRole('alert')).toBeVisible()
+          await expect(cost).toHaveValue('unfinished')
+          await limits.getByRole('button', { name: 'Try again' }).click()
+        }
+        await persisted
+        if (reject) expect(bodies[2]).toEqual(bodies[1])
+        await expect(cost).toHaveValue('unfinished')
+        await page.reload()
+        await expect(runs).toHaveValue('19')
+        await expect(minutes).toHaveValue('180')
+        await expect(cost).toHaveValue(storedCost)
+      },
+    )
+  }
 })
 
-test('the last two edits survive a delayed whole-object write', async ({ page }) => {
-  await page.goto('/en-US/settings?tab=work')
-  const runs = page.getByLabel('Runs')
-  await expect(runs).toBeVisible()
-  const gate = Promise.withResolvers<undefined>()
-  const started = Promise.withResolvers<undefined>()
-  await page.route(apiOrigin + '/v1/settings', async (route) => {
-    if (route.request().method() === 'PUT') {
-      started.resolve(undefined)
-      await gate.promise
+for (const [id, original, temporary] of [
+  ['quiet-from', '22:00', '20:30'],
+  ['away-until', '2099-01-02T08:30', '2099-01-02T09:15'],
+] as const) {
+  test('restoring ' + id + ' before the first reply survives reload', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const field = page.locator('#' + id)
+    const endpoint = apiOrigin + '/v1/me/notifications'
+    await expect(page.locator('#away-until')).toBeVisible()
+    if (id === 'quiet-from') await page.locator('#quiet-hours').click()
+    else {
+      const read = page.waitForResponse((r) => r.url() === endpoint && r.request().method() === 'GET')
+      await field.fill(original)
+      await field.blur()
+      await read
+      await page.reload()
     }
-    await route.continue()
+    await expect(field).toHaveValue(original)
+    const gate = Promise.withResolvers<undefined>()
+    const started = Promise.withResolvers<undefined>()
+    let writes = 0
+    await page.route(endpoint, async (route) => {
+      if (route.request().method() === 'PUT' && ++writes === 1) {
+        started.resolve(undefined)
+        await gate.promise
+      }
+      await route.continue()
+    })
+    await field.fill(temporary)
+    await field.blur()
+    await started.promise
+    await field.fill(original)
+    await field.blur()
+    const restored = page.waitForResponse(
+      (r) => r.url() === endpoint && r.request().method() === 'PUT' && writes === 2,
+    )
+    gate.resolve(undefined)
+    await restored
+    await page.reload()
+    await expect(field).toHaveValue(original)
   })
-  await runs.fill('19')
-  await runs.blur()
-  await started.promise
-  const minutes = page.getByLabel('Run time (minutes)')
-  await minutes.fill('180')
-  await minutes.blur()
-  const cost = page.getByLabel('Cost (USD)')
-  const storedCost = await cost.inputValue()
-  await cost.fill('unfinished')
-  const persisted = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/v1/settings') &&
-      response.request().method() === 'PUT' &&
-      response.request().postDataJSON().task_limits.runs === 19 &&
-      response.request().postDataJSON().task_limits.run_seconds === 180 * 60,
-  )
-  gate.resolve(undefined)
-  await persisted
-  await expect(cost).toHaveValue('unfinished')
-  await page.reload()
-  await expect(runs).toHaveValue('19')
-  await expect(minutes).toHaveValue('180')
-  await expect(cost).toHaveValue(storedCost)
-})
+}
 
 test('notification replies keep unfinished times and restored values clear errors', async ({ page }) => {
   await page.goto('/en-US/settings')

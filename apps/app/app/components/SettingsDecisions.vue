@@ -43,12 +43,12 @@ const options = computed(() => {
   ]
 })
 
-const { edit, commitField, commit } = useSettingWrite(touched, () => {
+const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
   if (!touched.value) return
-  failure.value = null
   error.value = undefined
   const body = { decisions_project: choice.value || null }
-  return async (current) => {
+  return async (current, latest) => {
+    failure.value = null
     busy.value = true
     try {
       // Only this field: the server keeps the others. `null` clears it.
@@ -57,10 +57,10 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
       touched.value = false
       notify.success(t('settings.decisions.done'))
     } catch (cause) {
-      if (!current()) return
+      if (!latest()) return
       const result = describeFailure(cause)
       failure.value = failureText(cause, t)
-      error.value = result.fields.decisions_project
+      if (current()) error.value = result.fields.decisions_project
     } finally {
       busy.value = false
     }
@@ -95,7 +95,9 @@ const { edit, commitField, commit } = useSettingWrite(touched, () => {
           :error="error"
           @update:model-value="edit(true)"
         />
-        <UiButton v-if="failure" type="submit" :disabled="busy">{{ t('states.error.retry') }}</UiButton>
+        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+          t('states.error.retry')
+        }}</UiButton>
       </form>
     </ViewState>
   </CustomSettingsCard>
