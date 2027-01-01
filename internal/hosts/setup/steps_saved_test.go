@@ -80,6 +80,37 @@ func TestStrictRemoveGoesOnWithTheProofAndRunsAgain(t *testing.T) {
 	}
 }
 
+func TestStrictRemoveThatStoppedHalfwayContinues(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setUp()
+	id := uuid.New()
+	r.reg.tasks = map[uuid.UUID]int64{id: 712}
+	r.fake.FailUserdel = 1
+	steps, ok := r.removeSaved()
+	if f := failedStep(steps); ok || f.Key != "user" || r.reg.cutOffCalls != 0 {
+		t.Fatalf("ok = %v, failed = %+v, cut off = %d", ok, f, r.reg.cutOffCalls)
+	}
+
+	// The service is gone now, and the work directory still has to be proved.
+	r.fake.WorkSaved = hoststest.Answer{Out: `{"task":"` + id.String() + `","state":"unsaved"}` + "\n"}
+	steps, ok = r.removeSaved()
+	f := failedStep(steps)
+	if ok || f.Key != "unpushed-work" || !strings.Contains(f.Message, "not pushed: #712") || !strings.Contains(f.Message, "already deleted its service") {
+		t.Fatalf("ok = %v, failed = %+v", ok, f)
+	}
+	if !r.fake.UserExists || !r.fake.Exists("/var/lib/windkraft") {
+		t.Error("the work was deleted without the proof")
+	}
+
+	r.fake.WorkSaved = hoststest.Answer{Out: `{"task":"` + id.String() + `","state":"saved"}` + "\n"}
+	if steps, ok = r.removeSaved(); !ok {
+		t.Fatalf("the last remove failed: %+v", failedStep(steps))
+	}
+	if r.fake.UserExists || r.reg.cutOffCalls != 1 {
+		t.Errorf("user = %v, cut off = %d", r.fake.UserExists, r.reg.cutOffCalls)
+	}
+}
+
 func TestPlainRemoveDoesNotAskForTheProof(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	r.setUp()

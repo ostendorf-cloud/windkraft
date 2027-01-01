@@ -815,11 +815,26 @@ func (f *Host) Answer(command string, stdin []byte) hoststest.Answer {
 			return hoststest.Answer{Code: 1, Err: "the runner still runs"}
 		}
 		return f.WorkSaved
+	case cmd == "systemctl show --property LoadState --property ActiveState windkraft-runner.service":
+		load, active := "loaded", "inactive"
+		if !f.hasRunnerUnit() {
+			load = "not-found"
+		}
+		if f.Active {
+			active = "active"
+		}
+		return hoststest.Answer{Out: "LoadState=" + load + "\nActiveState=" + active + "\n"}
 	case cmd == "systemctl stop windkraft-runner.service":
+		if !f.hasRunnerUnit() && !f.Active {
+			return hoststest.Answer{Code: 5, Err: "Failed to stop windkraft-runner.service: Unit windkraft-runner.service not loaded."}
+		}
 		mutate()
 		f.Active = false
 		return ok
 	case cmd == "systemctl start windkraft-runner.service":
+		if !f.hasRunnerUnit() {
+			return hoststest.Answer{Code: 5, Err: "Failed to start windkraft-runner.service: Unit windkraft-runner.service not found."}
+		}
 		mutate()
 		f.Active = true
 		return ok
@@ -1130,6 +1145,11 @@ func (f *Host) hardening(cmd string, mutate func()) (hoststest.Answer, bool) {
 		return ok, true
 	}
 	return ok, false
+}
+
+func (f *Host) hasRunnerUnit() bool {
+	_, in := f.Files["/etc/systemd/system/windkraft-runner.service"]
+	return in
 }
 
 func (f *Host) disable(unit string) {

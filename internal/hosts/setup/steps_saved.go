@@ -35,10 +35,17 @@ func (st *state) savedCheck(ctx context.Context) (bool, string, error) {
 }
 
 // savedApply stops the runner and asks it about every task directory. Unless each one is saved,
-// the runner starts again and the removal ends here, before anything is deleted.
+// the runner starts again and the removal ends here, before anything is deleted. An earlier removal
+// can have stopped after it deleted the service: then only the question is left.
 func (st *state) savedApply(ctx context.Context) error {
-	if _, err := st.h.run(ctx, "stop the runner", "systemctl stop windkraft-runner.service"); err != nil {
-		return st.startAgain(ctx, err)
+	exists, active, err := st.runnerService(ctx)
+	if err != nil {
+		return err
+	}
+	if exists || active {
+		if _, err := st.h.run(ctx, "stop the runner", "systemctl stop windkraft-runner.service"); err != nil {
+			return st.startAgain(ctx, err)
+		}
 	}
 	if err := st.proveSaved(ctx); err != nil {
 		return st.startAgain(ctx, err)
@@ -47,10 +54,26 @@ func (st *state) savedApply(ctx context.Context) error {
 	return nil
 }
 
+// runnerService reports whether the unit of the runner exists and whether it is anything but
+// inactive. A unit without its file can still run. systemctl stop fails for a unit that is neither,
+// systemctl start for every unit without its file.
+func (st *state) runnerService(ctx context.Context) (exists, active bool, err error) {
+	res, err := st.h.run(ctx, "look for the service of the runner", "systemctl show --property LoadState --property ActiveState windkraft-runner.service")
+	if err != nil {
+		return false, false, err
+	}
+	f := strings.Fields(res.Stdout)
+	return !slices.Contains(f, "LoadState=not-found"), !slices.Contains(f, "ActiveState=inactive"), nil
+}
+
 func (st *state) startAgain(ctx context.Context, cause error) error {
 	// Also after the operation ran out of time: the host would otherwise stay without its runner.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
 	defer cancel()
+	// When nobody can tell, the start below says what is wrong.
+	if exists, _, err := st.runnerService(ctx); err == nil && !exists {
+		return fmt.Errorf("%w. The work directory was not deleted. The runner stays off, because an earlier removal already deleted its service", cause)
+	}
 	if _, err := st.h.run(ctx, "start the runner again", "systemctl start windkraft-runner.service"); err != nil {
 		return fmt.Errorf("%w. Nothing was deleted, but the runner did not start again: %w", cause, err)
 	}
