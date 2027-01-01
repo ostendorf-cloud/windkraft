@@ -308,3 +308,16 @@ func TestCheckSendsTheChangedLines(t *testing.T) {
 		t.Errorf("check_finished = %+v, lines %+v", got, got.ChangedLines)
 	}
 }
+
+func TestCheckCutsAtCharacters(t *testing.T) {
+	t.Parallel()
+	g := newRig(t)
+	g.start()
+	const start = "refused: unknown action \""
+	prefix := strings.Repeat("x", 19999-len(start))
+	check := newCheck(gen.CheckAction(prefix+"界"), "https://github.com/example/shop/pull/5")
+	g.srv.send(check)
+	if got := g.srv.waitCheck(check.CheckID); got.Outcome != wire.OutcomeError || got.Detail != start+prefix {
+		t.Fatalf("outcome %s, detail length %d", got.Outcome, len(got.Detail))
+	}
+}

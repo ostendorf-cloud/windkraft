@@ -3,6 +3,7 @@
 package boundary_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,5 +158,19 @@ func TestWhatIsHiddenStaysHiddenThroughLinks(t *testing.T) {
 		if out.String() != "" {
 			t.Errorf("read %s, hidden %s: %q", read, hidden, out.String())
 		}
+	}
+}
+
+func TestProbeCutsAtCharacters(t *testing.T) {
+	t.Parallel()
+	prefix := strings.Repeat("a", 199)
+	path := filepath.Join(t.TempDir(), "probe")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho "+prefix+"界 >&2\nexit 1\n"), 0o700); err != nil { //nolint:gosec // The probe runs this private test executable.
+		t.Fatal(err)
+	}
+	err := (boundary.Bubblewrap{Program: path}).Probe(t.Context())
+	var unavailable *boundary.Unavailable
+	if !errors.As(err, &unavailable) || unavailable.Detail != prefix {
+		t.Errorf("got %v", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 // Failed checks run again once for a head commit. GitHub holds the state: a
@@ -80,7 +81,7 @@ func (c *Checker) request(ctx context.Context, args ...string) (string, *refusal
 	}
 	text = strings.TrimPrefix(text, "gh: ")
 	if len(text) > maxReason {
-		text = strings.ToValidUTF8(text[:maxReason], "")
+		text = strings.ToValidUTF8(textcut.Prefix(text, maxReason), "")
 	}
 	return "", &refusal{text: text, transient: transient(out.Stderr + out.Stdout)}
 }
@@ -164,7 +165,7 @@ func (c *Checker) settle(ctx context.Context, pr PullRequest, st prState, v verd
 		return res, true
 	}
 	green := Result{Outcome: wire.OutcomeOK}
-	if !fullSHA.MatchString(st.HeadSHA) {
+	if !wire.IsCommit(st.HeadSHA) {
 		if len(v.red) == 0 {
 			return green, true
 		}

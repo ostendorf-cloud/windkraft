@@ -198,22 +198,13 @@ func (l *requiredList) compare(reported map[string]bool, rest bool) []string {
 func (c *Checker) jobNames(ctx context.Context, pr PullRequest, runs []workflowRun) ([]string, error) {
 	var names []string
 	for _, r := range runs {
-		for page := 1; ; page++ {
-			var body struct {
-				Jobs []struct {
-					Name string `json:"name"`
-				} `json:"jobs"`
-			}
-			path := actionsPath(pr) + "/" + strconv.FormatInt(r.ID, 10) + "/jobs?filter=all&per_page=100&page=" + strconv.Itoa(page)
-			if err := c.api(ctx, &body, path); err != nil {
-				return nil, err
-			}
-			for _, j := range body.Jobs {
-				names = append(names, j.Name)
-			}
-			if len(body.Jobs) < 100 {
-				break
-			}
+		path := actionsPath(pr) + "/" + strconv.FormatInt(r.ID, 10) + "/jobs?filter=all"
+		jobs, err := allPages(path, "jobs", "jobs", func(j workflowJob) int64 { return j.ID }, c.getter(ctx))
+		if err != nil {
+			return nil, err
+		}
+		for _, j := range jobs {
+			names = append(names, j.Name)
 		}
 	}
 	return names, nil

@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // removalClass tells why the merge queue removed a pull request, as far as the
@@ -122,7 +124,7 @@ func (c *Checker) queueJobs(ctx context.Context, pr PullRequest, sha string) ([]
 // Every doubt ends as removalUnknown.
 func (c *Checker) classifyRemoval(ctx context.Context, pr PullRequest, q queue) (removalClass, string) {
 	// The commit goes into a path, so only a SHA is accepted.
-	if !strings.EqualFold(q.Reason, "failed_checks") || !fullSHA.MatchString(q.BeforeCommit) {
+	if !strings.EqualFold(q.Reason, "failed_checks") || !wire.IsCommit(q.BeforeCommit) {
 		return removalUnknown, ""
 	}
 	for look := 1; ; look++ {

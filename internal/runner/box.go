@@ -81,10 +81,9 @@ type runBox struct {
 	runnerFrom, runnerAt string
 	// extState are the directories of the agent outside the home that the home
 	// of the task keeps.
-	extState   []string
-	logins     *loginBox
-	signer     *signing.Key
-	stopSigner func()
+	extState []string
+	logins   *loginBox
+	signer   *signing.Key
 	// statusFile is the status line file of Claude Code in the home of the task,
 	// hostStatusFile the one the runner reads.
 	statusFile, hostStatusFile string
@@ -432,9 +431,6 @@ func (r *Runner) closeBox(run *run, b *runBox) {
 		if err := os.Chtimes(b.cacheDir, time.Time{}, r.o.Now()); err != nil {
 			run.log.Warn("note the use of the caches of the project", "error", err)
 		}
-	}
-	if b.stopSigner != nil {
-		b.stopSigner()
 	}
 	if b.logins != nil {
 		r.logins.remove(b.logins)

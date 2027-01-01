@@ -736,3 +736,15 @@ func TestPictureHelperRestrictions(t *testing.T) {
 		}
 	}
 }
+
+func TestCommitSizes(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{39, 40, 41, 63, 64, 65} {
+		for _, digit := range []string{"a", "A", "g"} {
+			id := strings.Repeat(digit, n)
+			if wire.IsCommit(id) != (n == 40 && digit == "a") || wire.IsObjectID(id) != ((n == 40 || n == 64) && digit == "a") {
+				t.Errorf("unexpected validation for %q", id)
+			}
+		}
+	}
+}

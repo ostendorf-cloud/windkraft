@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -288,7 +289,7 @@ func TestCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{p.Worktree, p.RunDir} {
-		if _, err := os.Stat(path); !workspace.IsNotExist(err) {
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("%s still exists", path)
 		}
 	}
@@ -523,14 +524,14 @@ func TestPrepareChecksOutReadonlyRepositories(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "NEW.md")); err != nil {
 		t.Fatal("the second run shows the old state")
 	}
-	if _, err := os.Stat(filepath.Join(p.ReadonlyDir, "example__web")); !workspace.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(p.ReadonlyDir, "example__web")); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("a repository the second run does not list is still there")
 	}
 
 	if err := ws.Cleanup(ctx, taskID, branchOf(7)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(p.ReadonlyDir); !workspace.IsNotExist(err) {
+	if _, err := os.Stat(p.ReadonlyDir); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal("the read-only directory is still there")
 	}
 	for _, key := range []string{"example__billing", "example__web", "example__shop"} {
@@ -889,5 +890,40 @@ func TestPrivatePictureDirectory(t *testing.T) {
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
 		t.Fatalf("the target of the link has mode %o, want 755", info.Mode().Perm())
+	}
+}
+
+func TestRunsKeepsOwnersAndOrder(t *testing.T) {
+	t.Parallel()
+	ws := newHost(t).workspace(t)
+	task, initiative := uuid.New(), uuid.New()
+	var want []workspace.RunRef
+	for _, owner := range []struct {
+		kind string
+		id   uuid.UUID
+		ref  workspace.RunRef
+	}{
+		{"tasks", task, workspace.RunRef{TaskID: task}},
+		{"initiatives", initiative, workspace.RunRef{InitiativeID: initiative}},
+	} {
+		dir := filepath.Join(ws.Root(), owner.kind, owner.id.String(), "runs")
+		for _, name := range []string{"bad", uuid.UUID{1}.String(), uuid.UUID{2}.String()} {
+			path := filepath.Join(dir, name)
+			if err := os.MkdirAll(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if name != "bad" {
+				ref := owner.ref
+				ref.RunID = uuid.MustParse(name)
+				ref.Dir = path
+				want = append(want, ref)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, uuid.NewString()), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := ws.Runs(); !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }

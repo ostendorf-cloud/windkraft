@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 var (
@@ -168,10 +170,7 @@ func firstPromptLine(text string) string {
 		if strings.Trim(line, "─━═-_ ") == "" || len(line) < 3 {
 			continue
 		}
-		if len(line) > 200 {
-			line = line[:200]
-		}
-		return line
+		return textcut.Prefix(line, 200)
 	}
 	return "an unknown prompt"
 }

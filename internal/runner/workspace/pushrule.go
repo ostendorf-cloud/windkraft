@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"path"
-	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -17,7 +16,7 @@ import (
 // maxNamedViolations is how many commits or paths a violation names.
 const maxNamedViolations = 10
 
-var commitHash = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
+func gitHash(s string) bool { return len(s) >= 40 && len(s) <= 64 && wire.LowerHex(s) }
 
 // CheckPushRule checks the commits of the task branch that the default branch
 // lacks against the push rule of the project. It returns one sentence per
@@ -67,7 +66,7 @@ func (w *Workspace) checkRange(ctx context.Context, mirror, base, head string, r
 				continue
 			}
 			hash, object, ok := strings.Cut(strings.TrimLeft(rec, "\n"), "\n")
-			if !ok || !commitHash.MatchString(hash) {
+			if !ok || !gitHash(hash) {
 				return nil, fmt.Errorf("git rev-list answered with an unexpected commit")
 			}
 			if !signed(object) {
@@ -91,7 +90,7 @@ func (w *Workspace) checkRange(ctx context.Context, mirror, base, head string, r
 				continue
 			}
 			f := strings.SplitN(rec, "\x1f", 2)
-			if len(f) != 2 || !commitHash.MatchString(f[0]) {
+			if len(f) != 2 || !gitHash(f[0]) {
 				return nil, fmt.Errorf("git log answered with an unexpected line")
 			}
 			if strings.TrimSpace(f[1]) == "" {

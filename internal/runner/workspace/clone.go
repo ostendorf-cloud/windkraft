@@ -183,7 +183,7 @@ func (w *Workspace) importBranch(ctx context.Context, mirror, clone, branch stri
 	if err != nil {
 		return err
 	}
-	if !commitSHA.MatchString(tip) {
+	if !wire.IsObjectID(tip) {
 		return errors.New("the branch of the task names no commit")
 	}
 	if w.git(ctx, gitQuickTimeout, mirror, "cat-file", "-e", tip+"^{commit}") == nil {

@@ -1654,3 +1654,30 @@ func TestAnAdapterWithoutAWayToRunFailsTheRun(t *testing.T) {
 		t.Fatalf("got %+v, want the error %q", fin, want)
 	}
 }
+
+type unavailableBox struct {
+	noBox
+	reason string
+}
+
+func (b unavailableBox) Probe(context.Context) error { return errors.New(b.reason) }
+
+func TestHelloCutsAtCharacters(t *testing.T) {
+	t.Parallel()
+	version, problem := strings.Repeat("x", 39), strings.Repeat("y", 499)
+	reason := strings.Repeat("z", 999)
+	g := newRig(t, func(o *runner.Options) {
+		o.Version = version + "é"
+		o.Boundary = unavailableBox{reason: reason + "🌍"}
+		o.HostProblems = func(context.Context) []string { return []string{problem + "界"} }
+	})
+	g.start()
+	g.srv.waitConns(1)
+	h := g.srv.current().hello
+	if h.Boundary == nil || h.Boundary.Reason != reason {
+		t.Errorf("boundary %v", h.Boundary)
+	}
+	if h.Version != version || !slices.Equal(h.Problems, []string{problem}) {
+		t.Errorf("version %q, problems %q", h.Version, h.Problems)
+	}
+}

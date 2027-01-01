@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 // ServerBytes leaves room for runner notes below the usual 32000-byte file target.
@@ -158,7 +160,7 @@ func (g group) render(limit int) string {
 	}
 	s := rows.String()
 	if len(s) > space {
-		s = head(s, space-len(" [cut]\n"))
+		s = textcut.Prefix(s, space-len(" [cut]\n"))
 		if i := strings.LastIndexByte(s, '\n'); i > len(s)/2 {
 			s = s[:i]
 		}

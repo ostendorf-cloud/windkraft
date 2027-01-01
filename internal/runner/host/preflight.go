@@ -16,6 +16,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/config"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/plugins"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 // The time limits of the preflight. The server loses a run that stays starting
@@ -302,9 +303,7 @@ func tail(text string) string {
 	}
 	lines = lines[max(0, len(lines)-5):]
 	joined := strings.Join(slices.DeleteFunc(lines, func(l string) bool { return strings.TrimSpace(l) == "" }), " / ")
-	if len(joined) > 400 {
-		joined = joined[len(joined)-400:]
-	}
+	joined = textcut.Suffix(joined, 400)
 	if joined == "" {
 		return ""
 	}

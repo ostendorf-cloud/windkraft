@@ -31,6 +31,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/metrics"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
+	"github.com/ostendorf-cloud/windkraft/internal/textcut"
 )
 
 // Errors that end the runner.
@@ -375,9 +376,7 @@ func Probe(ctx context.Context, adapters []agent.Adapter, hostProblems func(cont
 		problems = append(problems, hostProblems(ctx)...)
 	}
 	for i, p := range problems {
-		if len(p) > 500 {
-			problems[i] = p[:500]
-		}
+		problems[i] = clip(p, 500)
 	}
 	if len(problems) > 20 {
 		problems = problems[:20]
@@ -1053,10 +1052,7 @@ func repeatNames(names []string) []string {
 }
 
 func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
+	return textcut.Prefix(s, n)
 }
 
 func (r *Runner) preReview(parent context.Context, f *gen.RunnerPreReview) {

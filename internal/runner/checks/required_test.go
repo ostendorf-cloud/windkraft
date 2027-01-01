@@ -286,6 +286,33 @@ func TestRequiredChecksWithAFineGrainedToken(t *testing.T) {
 			Jobs: []step{jobsStep("go-test", "success")},
 		}
 	}
+	required := pageStep("jobs", 2, []map[string]any{{"id": 11, "name": "go-test"}})
+	for _, tc := range []struct {
+		name          string
+		first, second step
+		want          string
+	}{
+		{"required job on second page", pageStep("jobs", 2, []map[string]any{{"id": 12, "name": "lint"}}), required, ""},
+		{"repeated job", required, required, "GitHub listed 1 of 2 jobs"},
+		{"empty page", required, jobsStep(), "GitHub listed 1 of 2 jobs"},
+		{"second page refused", required, step{Stderr: "HTTP 403", Exit: 1}, "HTTP 403"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := scripted(protection("everyone", []string{"go-test"}, nil))
+			s.Jobs = cycle(tc.first, tc.second)
+			res, calls := runOnFakeClock(t, s, newChecker(), gen.WaitForCi, 5*time.Second)
+			if !requested(calls, "/jobs?filter=all&per_page=100&page=2") {
+				t.Error("missing second page")
+			}
+			if tc.want == "" {
+				if res.Outcome != wire.OutcomeOK || res.Detail != "" {
+					t.Fatalf("got %+v", res)
+				}
+			} else if res.Outcome != wire.OutcomeError || !strings.Contains(res.Detail, tc.want) {
+				t.Fatalf("got %+v", res)
+			}
+		})
+	}
 	t.Run("the name of a job counts", func(t *testing.T) {
 		res, all := runOnFakeClock(t, scripted(protection("everyone", []string{"go-test"}, nil)), newChecker(), gen.WaitForCi, 5*time.Second)
 		if res.Outcome != wire.OutcomeOK || res.Detail != "" {
