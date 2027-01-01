@@ -1922,6 +1922,8 @@ test.describe('accessibility of the admin views', () => {
       await page.goto('/en-US/runners')
       await choose(page, 'Show details')
       await expect(page.getByTestId('runner-details')).toBeVisible()
+      // The menu fades out: until it is gone, it stands outside the landmarks.
+      await expect(page.locator('[data-reka-popper-content-wrapper]')).toHaveCount(0)
       expect(await accessibilityFindings(page)).toEqual([])
       await page.getByRole('button', { name: 'Actions for workstation' }).click()
       await expect(page.getByRole('menu')).toBeVisible()
