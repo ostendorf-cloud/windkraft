@@ -12465,7 +12465,7 @@ export interface operations {
                      *           "title": "Add a health check"
                      *         }
                      *       ],
-                     *       "waiting_for": "The runner still has 1 live run.",
+                     *       "waiting_for": "1 live run on the runner has to end first.",
                      *       "runners_url": "https://windkraft.example.com/runners"
                      *     }
                      */

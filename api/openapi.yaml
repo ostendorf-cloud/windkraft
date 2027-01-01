@@ -1944,7 +1944,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Rental" }
-              example: { id: 01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30, name: burst-1, state: ending, host_id: 01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31, runner_id: 01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32, server_type: cpx62, location: fsn1, hours: 4, slots: [ { agent_type: claude, slots: 4, account: claude-a }, { agent_type: codex, slots: 2 } ], priority: -10, created_at: "2027-01-05T09:00:00Z", ends_at: "2027-01-05T13:01:00Z", server_created_at: "2027-01-05T09:01:10Z", ended_at: null, price_hourly: 0.1, currency: EUR, cost: 0.4, running_tasks: [ { id: 01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33, number: 812, title: Add a health check } ], waiting_for: The runner still has 1 live run., runners_url: "https://windkraft.example.com/runners" }
+              example: { id: 01a2d5c0-7a10-7c3e-9b52-4f6a8d1e2c30, name: burst-1, state: ending, host_id: 01a2d5c0-7a11-7c3e-9b52-4f6a8d1e2c31, runner_id: 01a2d5c3-1f20-7c3e-9b52-4f6a8d1e2c32, server_type: cpx62, location: fsn1, hours: 4, slots: [ { agent_type: claude, slots: 4, account: claude-a }, { agent_type: codex, slots: 2 } ], priority: -10, created_at: "2027-01-05T09:00:00Z", ends_at: "2027-01-05T13:01:00Z", server_created_at: "2027-01-05T09:01:10Z", ended_at: null, price_hourly: 0.1, currency: EUR, cost: 0.4, running_tasks: [ { id: 01a2d5c4-2b30-7c3e-9b52-4f6a8d1e2c33, number: 812, title: Add a health check } ], waiting_for: 1 live run on the runner has to end first., runners_url: "https://windkraft.example.com/runners" }
         default: { $ref: "#/components/responses/Problem" }
 
   /runner-login:
