@@ -393,16 +393,6 @@ func TestResolveRequiredPlugins(t *testing.T) {
 	}
 }
 
-func TestRequiredPluginString(t *testing.T) {
-	t.Parallel()
-	if got := (config.PluginRequirement{ID: "a@b", Version: "1"}).String(); got != "a@b:1" {
-		t.Fatal(got)
-	}
-	if got := (config.PluginRequirement{ID: "a@b"}).String(); got != "a@b" {
-		t.Fatal(got)
-	}
-}
-
 func TestLoadFileTellsAMissingClaudeBinaryFromAnEmptyOne(t *testing.T) {
 	t.Parallel()
 	for content, want := range map[string]*string{"log_level: info\n": nil, "claude_binary: \"\"\n": new("")} {

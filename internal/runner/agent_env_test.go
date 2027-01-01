@@ -138,56 +138,27 @@ func TestAgentEnvHoldsTheMarkerOfTheRunOnce(t *testing.T) {
 	}
 }
 
-func TestAgentEnvKeepsAgyFromUpdatingItself(t *testing.T) {
+func TestAgentEnvDisablesUpdates(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		base []string
-	}{
-		{name: "not set on the host", base: []string{"PATH=/bin"}},
-		{name: "another value on the host", base: []string{"PATH=/bin", "AGY_CLI_DISABLE_AUTO_UPDATE=false"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			env := agentEnv(tt.base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
-			var got []string
-			for _, kv := range env {
-				if strings.HasPrefix(kv, agent.EnvAgyNoUpdate+"=") {
-					got = append(got, kv)
+	for _, tc := range []struct{ name, key, conflict, want string }{
+		{"Antigravity", agent.EnvAgyNoUpdate, "false", "AGY_CLI_DISABLE_AUTO_UPDATE=true"},
+		{"Claude Code", agent.EnvClaudeNoUpdate, "0", "DISABLE_AUTOUPDATER=1"},
+	} {
+		for name, base := range map[string][]string{"unset": {"PATH=/bin"}, "conflict": {"PATH=/bin", tc.key + "=" + tc.conflict}} {
+			t.Run(tc.name+"/"+name, func(t *testing.T) {
+				t.Parallel()
+				env := agentEnv(base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
+				var got []string
+				for _, kv := range env {
+					if strings.HasPrefix(kv, tc.key+"=") {
+						got = append(got, kv)
+					}
 				}
-			}
-			if want := []string{"AGY_CLI_DISABLE_AUTO_UPDATE=true"}; !slices.Equal(got, want) {
-				t.Errorf("entries = %v, want %v", got, want)
-			}
-		})
-	}
-}
-
-// A Claude Code of the installer of Anthropic updates itself without the switch.
-func TestAgentEnvKeepsClaudeCodeFromUpdatingItself(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		base []string
-	}{
-		{name: "not set on the host", base: []string{"PATH=/bin"}},
-		{name: "another value on the host", base: []string{"PATH=/bin", "DISABLE_AUTOUPDATER=0"}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			env := agentEnv(tt.base, claudeAllow, workspace.Prepared{BriefFile: "/b", ResultFile: "/r"}, "", "", uuid.Nil)
-			var got []string
-			for _, kv := range env {
-				if strings.HasPrefix(kv, agent.EnvClaudeNoUpdate+"=") {
-					got = append(got, kv)
+				if !slices.Equal(got, []string{tc.want}) {
+					t.Errorf("entries = %v, want %s", got, tc.want)
 				}
-			}
-			if want := []string{"DISABLE_AUTOUPDATER=1"}; !slices.Equal(got, want) {
-				t.Errorf("entries = %v, want %v", got, want)
-			}
-		})
+			})
+		}
 	}
 }
 

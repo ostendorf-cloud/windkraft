@@ -92,14 +92,6 @@ type PluginRequirement struct {
 	Version string
 }
 
-// String returns the entry as it is written in the settings.
-func (r PluginRequirement) String() string {
-	if r.Version == "" {
-		return r.ID
-	}
-	return r.ID + ":" + r.Version
-}
-
 var requirementPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*@[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9][A-Za-z0-9.+_-]*)?$`)
 
 // ParsePluginRequirement reads an entry of the form name@marketplace or
