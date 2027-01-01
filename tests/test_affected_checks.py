@@ -336,7 +336,7 @@ class Repository(unittest.TestCase):
         return [name for name in names if name != "affected"]
 
     def test_every_job_has_an_entry_and_every_entry_a_job(self):
-        no_entry = {"affected", *self.go_test_parts()}
+        no_entry = {"affected", "pr-images", "native-images", *self.go_test_parts()}
         self.assertEqual(sorted(name for name in self.jobs() if name not in no_entry), self.names)
 
     def test_go_test_fails_unless_every_part_passed(self):
@@ -366,17 +366,19 @@ class Repository(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, passes)
 
     def test_every_check_job_runs_when_listed_or_when_the_list_is_missing(self):
-        pull_request_only = {"commit-signoff", "commit-subjects", "dependency-review"}
+        pull_request_only = {"commit-signoff", "commit-subjects", "dependency-review", "pr-images"}
         events = dict.fromkeys(pull_request_only, "github.event_name == 'pull_request' && ")
         # A push has neither a pull request nor a group of the merge queue to read.
         events["upgrade-notes"] = "github.event_name != 'push' && "
         parts = self.go_test_parts()
         for name, lines in self.jobs().items():
-            if name == "affected":
+            if name in ("affected", "native-images"):
                 continue
             with self.subTest(job=name):
                 needs, status, entry = "affected", "!cancelled()", name
-                if name in parts:
+                if name == "pr-images":
+                    entry = "image-build"
+                elif name in parts:
                     entry = "go-test"
                 elif name == "go-test":
                     # A skipped job counts as passed, so go-test has to run after a part failed.

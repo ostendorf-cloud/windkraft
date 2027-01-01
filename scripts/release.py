@@ -5,7 +5,7 @@ The binaries are the runner and the command line tool `windkraft`. Each has its 
 archives, its own checksum file and its own signatures.
 
 The release workflow calls these steps through the tasks `release:verify`,
-`release:image`, `release:runner`, `release:runner-upload`, `release:cli`,
+`release:images`, `release:runner`, `release:runner-upload`, `release:cli`,
 `release:cli-upload`, `release:chart`, `release:publish` and `release:highest`. Without
 `--publish` a step builds what it can without pushing, signing or uploading anything. With
 `--publish` it refuses to run outside the workflow `release` of GitHub Actions.
@@ -22,18 +22,14 @@ formula and no release. The step `cleanup-main` deletes the main builds in the r
 newest few. Without `--publish` it only prints what it would delete.
 
 The image tag `latest`, the mark "Latest" of GitHub and the Homebrew formulas belong to the highest
-stable release, by version number. A repeat of an older tag leaves them where they are: `image` and
-`publish` decide for themselves, and `highest` tells the workflow whether to write the formulas.
-`image` asks the tags of the checkout, which needs all of them, the other two the public releases.
-
-A step completes what is missing and never overwrites: an image or a chart that
-is already in the registry is only signed if it has no signature, and a runner
-asset that is already on the release is not uploaded again.
+stable release, by version number. Promotion checks the tags again after publication.
+Existing images must already have a trusted signature.
 
 Usage:
+    python scripts/release.py images|pr-images|promotions
     python scripts/release.py verify
     python scripts/release.py verify-release
-    python scripts/release.py [--publish] image api|app|docs|landing|runner
+    python scripts/release.py image api|app|docs|landing|runner
     python scripts/release.py [--publish] runner
     python scripts/release.py runner-upload
     python scripts/release.py [--publish] cli
@@ -99,11 +95,9 @@ RUNNER = Binary("windkraft-runner", "./cmd/runner")
 CLI = Binary("windkraft", "./cmd/windkraft")
 
 WORKFLOW = "release"
-# The scanner of the build writes one SBOM attestation per platform into the image index. The
-# signature of the index covers them. The scanner is pinned like every other image.
-SBOM_SCANNER = (
-    "docker/buildkit-syft-scanner:1.9.0@sha256:"
-    "e930c2697be77cb7271d316ecfa78768b5eac73de3b16018ed38eb0ea0b5a7cb"
+IMAGE_SIGNER = (
+    "https://github.com/ostendorf-cloud/workflows/.github/workflows/"
+    "common-image.yaml@276a8791650b0023834d02d721ac3f2cc8f06e9b"
 )
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 TAG_PATTERN = re.compile(r"v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)")
@@ -211,14 +205,6 @@ def registry_path(owner: str, *parts: str) -> str:
     return "/".join([REGISTRY, owner.lower(), *parts]).lower()
 
 
-def image_tags(reference: str, version: str, latest: bool) -> list[str]:
-    """The version always, and latest only when the caller says so."""
-    tags = [f"{reference}:{version}"]
-    if latest:
-        tags.append(f"{reference}:latest")
-    return tags
-
-
 def is_highest_stable(version: str, tags: Sequence[str]) -> bool:
     """Whether no stable tag has a higher number than a stable version. False for any other.
 
@@ -293,11 +279,8 @@ def build_command(
     revision: str,
     owner: str,
     created: str,
-    metadata_file: str,
-    publish: bool,
-    latest: bool,
 ) -> list[str]:
-    """The multi-platform build of one image. With publish it pushes and adds the SBOM."""
+    """Build both platforms locally without publishing."""
     reference = registry_path(owner, f"windkraft-{name}")
     command = [
         "docker",
@@ -316,20 +299,7 @@ def build_command(
     ]
     if name == "landing":
         command += ["--build-arg", f"ACTIVITY_OWNER={owner}"]
-    if publish:
-        command += ["--metadata-file", metadata_file, "--sbom", f"generator={SBOM_SCANNER}"]
-        command += ["--push"]
-    for tag in image_tags(reference, version, latest):
-        command += ["--tag", tag]
-    return [*command, "."]
-
-
-def digest_from_metadata(text: str) -> str:
-    """Reads the digest of the pushed image from the metadata file of buildx."""
-    digest = json.loads(text).get("containerimage.digest", "")
-    if not DIGEST_PATTERN.fullmatch(digest):
-        raise ValueError("the build metadata has no image digest")
-    return digest
+    return [*command, "--tag", f"{reference}:{version}", "."]
 
 
 def digest_from_output(output: str) -> str:
@@ -420,39 +390,93 @@ def is_signed(run: Runner, target: str, repository: str) -> bool:
 
 
 def sign_if_missing(run: Runner, reference: str, digest: str, repository: str) -> None:
-    """Signs an image or a chart by digest, unless the workflow already did."""
+    """Signs a chart by digest, unless the workflow already did."""
     target = f"{reference}@{digest}"
     if not is_signed(run, target, repository):
         run(["cosign", "sign", "--yes", target], None, None)
 
 
-def release_image(
+def native_signature(run: Runner, target: str, repository: str) -> bool:
+    """Return False only for a verified legacy signature."""
+    command = [
+        "cosign",
+        "verify",
+        "--certificate-oidc-issuer",
+        OIDC_ISSUER,
+        "--certificate-github-workflow-repository",
+        repository,
+        "--certificate-github-workflow-ref",
+        "refs/heads/main",
+        "--certificate-identity",
+    ]
+    try:
+        run([*command, IMAGE_SIGNER, target], None, None)
+    except subprocess.CalledProcessError:
+        run([*command, signer_identity(repository), target], None, None)
+        return False
+    return True
+
+
+def image_records(
     run: Runner,
-    name: str,
-    version: str,
     owner: str,
-    repository: str,
+    version: str,
     revision: str,
-    publish: bool,
-    now: datetime,
-) -> None:
-    reference = registry_path(owner, f"windkraft-{name}")
-    created = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    if not publish:
-        command = build_command(name, version, revision, owner, created, "", False, False)
-        run(command, None, None)
-        return
-    digest = published_digest(run, owner, f"windkraft-{name}", version)
-    if digest is None:
-        latest = highest_tag(run, version)
-        with tempfile.TemporaryDirectory() as tmp:
-            metadata = Path(tmp) / "metadata.json"
-            command = build_command(
-                name, version, revision, owner, created, str(metadata), True, latest
-            )
-            run(command, None, None)
-            digest = digest_from_metadata(metadata.read_text())
-    sign_if_missing(run, reference, digest, repository)
+    *,
+    stage: bool = False,
+    backfill: bool = False,
+) -> list[dict[str, str]]:
+    if not re.fullmatch("[0-9a-f]{40}", revision):
+        raise ValueError("expected a full image commit")
+    files = run(
+        ["git", "ls-tree", "-r", "--name-only", revision, "build/"], None, None
+    ).splitlines()
+    records = []
+    for name in ("api", "app", "runner") if stage else IMAGES:
+        path = f"build/{name}/Containerfile"
+        if path not in files:
+            if backfill:
+                continue
+            raise ValueError(f"missing {path} at {revision}")
+        args = f"VERSION={version}\nREVISION={revision}"
+        if name == "landing":
+            args += f"\nACTIVITY_OWNER={owner}"
+        records.append(
+            {
+                "name": registry_path(owner, f"windkraft-{name}"),
+                "context": ".",
+                "file": path,
+                "args": args,
+            }
+        )
+    return records
+
+
+def image_outputs(run: Runner, env: Mapping[str, str], step: str) -> str:
+    owner = env["REPO_OWNER"]
+    repository = env["GITHUB_REPOSITORY"]
+    if step == "pr-images":
+        records = image_records(run, owner, "dev", env["GITHUB_SHA"])
+        return f"images={json.dumps(records)}\n"
+    version = build_version(env)
+    promoting = step == "promotions"
+    if promoting and not highest_tag(run, version):
+        return "images=[]\n"
+    stage = bool(env.get("BUILD_VERSION"))
+    revision = env["BUILD_SHA"]
+    backfill = env.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and bool(env.get("RELEASE_TAG"))
+    records = image_records(run, owner, version, revision, stage=stage, backfill=backfill)
+    selected = []
+    for record in records:
+        name = record["name"]
+        digest = published_digest(run, owner, name.rsplit("/", 1)[1], version)
+        if digest is None:
+            if promoting:
+                raise ValueError(f"missing published image {name}:{version}")
+            selected.append(record)
+        elif native_signature(run, f"{name}@{digest}", repository) and promoting:
+            selected.append({"name": name, "digest": digest})
+    return f"images={json.dumps(selected)}\ntags={json.dumps([version])}\n"
 
 
 def archive_name(binary: Binary, version: str, goos: str, goarch: str) -> str:
@@ -683,23 +707,14 @@ def verify_tag(run: Runner, tag: str, check_release: bool = False) -> None:
     except subprocess.CalledProcessError as error:
         raise ValueError(f"the tag {tag} is not an ancestor of main") from error
     if check_release:
-        listing = run(
-            [
-                "gh",
-                "release",
-                "list",
-                "--limit",
-                "1000",
-                "--json",
-                "tagName",
-                "--jq",
-                ".[].tagName",
-            ],
-            None,
-            None,
-        )
-        if tag not in listing.split():
-            raise ValueError(f"there is no GitHub release for {tag}")
+        result = run(["gh", "release", "view", tag, "--json", "tagName,isDraft"], None, None)
+        public = json.loads(result)
+        if (
+            not isinstance(public, dict)
+            or public.get("tagName") != tag
+            or public.get("isDraft") is not False
+        ):
+            raise ValueError(f"there is no public GitHub release for {tag}")
     # A tag from before a chart existed is checked without it, so its publish can be repeated.
     listing = run(["git", "ls-tree", "--name-only", f"refs/tags/{tag}", "charts/"], None, None)
     present = {line.removeprefix("charts/") for line in listing.split()}
@@ -779,9 +794,9 @@ def release_chart(
     sign_if_missing(run, reference, digest_from_output(output), repository)
 
 
-def git_revision(run: Runner) -> str:
-    """The full hash of the commit that is checked out."""
-    revision = run(["git", "rev-parse", "HEAD"], None, None).strip()
+def git_revision(run: Runner, ref: str = "HEAD") -> str:
+    """The full hash of the requested commit."""
+    revision = run(["git", "rev-parse", ref], None, None).strip()
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise ValueError("git gave no commit hash")
     return revision
@@ -956,6 +971,9 @@ def main(argv: list[str]) -> int:
     image = sub.add_parser("image")
     image.add_argument("name", choices=IMAGES)
     steps = (
+        "images",
+        "pr-images",
+        "promotions",
         "runner",
         "runner-upload",
         "cli",
@@ -990,17 +1008,18 @@ def main(argv: list[str]) -> int:
         ):
             require_workflow(env)
         if args.step == "image":
-            revision = git_revision(run)
-            release_image(
-                run,
+            if args.publish:
+                raise ValueError("only the shared workflow publishes images")
+            command = build_command(
                 args.name,
                 build_version(env),
+                git_revision(run),
                 owner,
-                repository,
-                revision,
-                args.publish,
-                datetime.now(UTC),
+                datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             )
+            run(command, None, None)
+        elif args.step in ("images", "pr-images", "promotions"):
+            write_outputs(env, image_outputs(run, env, args.step))
         elif args.step == "runner":
             release_runner(run, build_version(env), git_revision(run), args.publish)
         elif args.step == "runner-upload":
@@ -1029,6 +1048,9 @@ def main(argv: list[str]) -> int:
             cleanup_main(run, owner, args.publish)
         elif args.step in ("verify", "verify-release"):
             verify_tag(run, tag, args.step == "verify-release")
+            if args.step == "verify":
+                revision = git_revision(run, f"refs/tags/{tag}^{{commit}}")
+                write_outputs(env, f"revision={revision}\n")
         else:
             publish_release(run, tag)
     except (ValueError, subprocess.CalledProcessError) as error:
