@@ -134,16 +134,20 @@ const waitingReason = computed(() => {
 })
 // The checks that failed and run again while the step waits for them.
 const repeatingChecks = computed(() => repeatingCheckNames(task.value))
-const waitsForNothing = computed(
+// Whether the row "Waits for" has a cause to name.
+const waitsForSomething = computed(
   () =>
-    !openLinks.value.length &&
-    !waitingReason.value &&
-    !blockedAccounts.value &&
-    !repeatingChecks.value &&
-    !task.value?.check_limited_until &&
-    !task.value?.merge_held_since &&
-    !task.value?.hold,
+    !!openLinks.value.length ||
+    !!waitingReason.value ||
+    !!blockedAccounts.value ||
+    !!repeatingChecks.value ||
+    !!task.value?.check_limited_until ||
+    !!task.value?.merge_held_since ||
+    !!task.value?.hold,
 )
+// A waiting step without a cause in the row has it in another notice of the page, or the server has not recorded
+// it yet: then the row is left out, because "nothing" would be wrong.
+const showsWaits = computed(() => waitsForSomething.value || task.value?.step_status !== 'waiting')
 
 const priorityModel = computed({
   get: () => task.value?.priority ?? 'normal',
@@ -411,9 +415,9 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
                 : t('task.usage.short', { tokens: format.compact(usedTokens) }, usedTokens)
             }}
           </dd>
-          <dt class="text-muted-foreground">{{ t('task.field.waitsFor') }}</dt>
-          <dd class="flex min-w-0 flex-col gap-1 wrap-anywhere" data-testid="task-waits">
-            <span v-if="waitsForNothing">{{ t('task.waitsForNothing') }}</span>
+          <dt v-if="showsWaits" class="text-muted-foreground">{{ t('task.field.waitsFor') }}</dt>
+          <dd v-if="showsWaits" class="flex min-w-0 flex-col gap-1 wrap-anywhere" data-testid="task-waits">
+            <span v-if="!waitsForSomething">{{ t('task.waitsForNothing') }}</span>
             <NuxtLink
               v-for="link in openLinks"
               :key="link.id"

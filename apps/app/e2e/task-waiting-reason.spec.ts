@@ -26,6 +26,16 @@ async function waiting(page: Page, change: Record<string, unknown>) {
   })
 }
 
+// Accounts that take no run are a cause of their own, and the mock data has some.
+async function accountsReady(page: Page) {
+  await page.route(`${apiOrigin}/v1/provider-accounts`, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    for (const account of body.items) account.blocked_by = null
+    await route.fulfill({ response, json: body })
+  })
+}
+
 async function fits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 }
@@ -73,6 +83,7 @@ const notices = {
     ],
   },
   'a dependency': { waiting_reason: 'dependency' },
+  'a reason that is not recorded yet': { waiting_reason: null },
 }
 
 for (const { locale, texts } of locales) {
@@ -90,12 +101,23 @@ for (const { locale, texts } of locales) {
 }
 
 for (const [notice, change] of Object.entries(notices)) {
-  test(`no line about waiting beside ${notice}`, async ({ context, page }) => {
+  test(`no line about waiting, and no "nothing", beside ${notice}`, async ({ context, page }) => {
     await signIn(context)
     await waiting(page, change)
+    await accountsReady(page)
 
     await page.goto(`/en-US/tasks/${taskId(1)}`)
     await expect(page.getByRole('heading', { name: 'Add cursor pagination' })).toBeVisible()
+    await expect(page.getByTestId('task-facts')).toBeVisible()
     await expect(page.getByTestId('task-waiting-reason')).toHaveCount(0)
+    await expect(page.getByTestId('task-waits')).toHaveCount(0)
   })
 }
+
+test('a task that does not wait says so', async ({ context, page }) => {
+  await signIn(context)
+  await waiting(page, { step_status: 'running', waiting_reason: null })
+
+  await page.goto(`/en-US/tasks/${taskId(1)}`)
+  await expect(page.getByTestId('task-waits')).toHaveText('nothing')
+})
