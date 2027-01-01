@@ -101,7 +101,7 @@ func jobsStep(pairs ...string) step {
 	for i := 0; i+1 < len(pairs); i += 2 {
 		jobs = append(jobs, map[string]any{"id": i/2 + 1, "name": pairs[i], "status": "completed", "conclusion": pairs[i+1]})
 	}
-	b, _ := json.Marshal(map[string]any{"jobs": jobs})
+	b, _ := json.Marshal(map[string]any{"jobs": jobs, "total_count": len(jobs)})
 	return step{Stdout: string(b)}
 }
 
