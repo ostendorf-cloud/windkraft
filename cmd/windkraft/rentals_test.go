@@ -625,6 +625,9 @@ func TestRentalsStatusAndStop(t *testing.T) {
 	if _, err := os.Stat(r.knownHosts()); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(got.out, "ssh -t -o") || !strings.Contains(got.out, r.knownHosts()) || !strings.Contains(got.out, "StrictHostKeyChecking=yes") || !strings.Contains(got.out, "root@"+hetznertest.Address) {
+		t.Errorf("status of one shows no way in: %q", got.out)
+	}
 
 	// The end needs neither hcloud nor ssh.
 	r.env["PATH"] = t.TempDir()

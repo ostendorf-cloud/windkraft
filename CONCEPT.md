@@ -24,3 +24,4 @@ The Default workflow ends at merge. Publishing a release, deploying it and verif
 - A task tracks one piece of work and its current step.
 - A workflow defines which step follows each outcome. A task keeps the [revision it started with](decisions/0007-a-workflow-has-revisions-and-a-task-keeps-its-own.md).
 - A runner connects to the server and runs agents and checks on its host.
+- A runner can be rented: a person buys a Hetzner server for some hours with one command, and the server deletes it once its work is pushed.

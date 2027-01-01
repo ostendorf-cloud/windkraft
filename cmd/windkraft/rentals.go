@@ -645,6 +645,12 @@ func (a *app) printRental(r gen.Rental) error {
 		row(key, fmt.Sprintf("#%d %s", t.Number, oneLine(t.Title)))
 	}
 	row("waiting for", rentalWaiting(r))
+	// Only the computer that started the rental knows the host key. It is the way in to save work by hand.
+	if files, err := a.rentalFiles(); err == nil && r.State != gen.RentalEnded {
+		if address, _, found, err := files.Read(r.Id); err == nil && found {
+			row("connect", oneLine(cli.Machine{Address: address, KnownHosts: files.Path(r.Id)}.Command("")))
+		}
+	}
 	return w.Flush()
 }
 

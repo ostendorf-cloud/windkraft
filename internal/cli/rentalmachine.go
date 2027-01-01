@@ -278,11 +278,15 @@ var (
 func (m Machine) options() []string {
 	// In the value of an option ssh expands % and splits at blanks.
 	file := `"` + strings.ReplaceAll(m.KnownHosts, "%", "%%") + `"`
-	return []string{
-		"-i", m.Identity.identity, "-o", "IdentitiesOnly=yes",
+	var identity []string
+	if m.Identity.identity != "" {
+		identity = []string{"-i", m.Identity.identity, "-o", "IdentitiesOnly=yes"}
+	}
+	return append(
+		identity,
 		"-o", "UserKnownHostsFile=" + file, "-o", "GlobalKnownHostsFile=" + os.DevNull,
 		"-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
-	}
+	)
 }
 
 // Command is the line a person runs to start a program on the machine in a terminal.
