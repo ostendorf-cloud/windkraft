@@ -1580,7 +1580,7 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 		{"missing public text", "", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var created, draft, waiting, labeled, injected atomic.Bool
+			var created, draft, waiting, merged, labeled, injected atomic.Bool
 			fault, beforeCreate := strings.CutPrefix(tc.name, "before ")
 			change := map[string]string{"changed direction": "ready", "edited request": personalHolds[0]}[tc.name]
 			if i, ok := strings.CutPrefix(tc.name, "hold "); ok {
@@ -1647,9 +1647,25 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 						labeled.Store(true)
 						return checks.Output{Stdout: "[]"}, nil
 					}
-					if name == "gh" && draft.Load() && len(args) == 5 && args[0] == "pr" && args[1] == "view" && strings.Contains(args[4], "isDraft") {
-						waiting.Store(true)
-						return checks.Output{Stdout: `{"state":"OPEN","isDraft":true,"title":"feat: x","headRefOid":"abc123","body":"Why."}`}, nil
+					// How often the runner reads a draft depends on the speed of the host, so the
+					// answers follow the state and not the number of the call.
+					if name == "gh" && wantDraft && len(args) == 5 && args[0] == "pr" && args[1] == "view" && strings.Contains(args[4], "isDraft") {
+						state, isDraft := "OPEN", draft.Load()
+						if merged.Load() {
+							state = "MERGED"
+						}
+						if isDraft {
+							waiting.Store(true)
+						}
+						return checks.Output{Stdout: fmt.Sprintf(`{"state":%q,"isDraft":%t,"title":"feat: x","headRefOid":"abc123","body":"Why."}`, state, isDraft)}, nil
+					}
+					if name == "gh" && wantDraft && len(args) > 2 && args[0] == "pr" && args[1] == "merge" {
+						if draft.Load() {
+							return checks.Output{Stderr: "the pull request is still a draft", ExitCode: 1}, nil
+						}
+						out, err := other(ctx, name, args...)
+						merged.Store(err == nil && out.ExitCode == 0)
+						return out, err
 					}
 					if name == "gh" && len(args) >= 12 && args[1] == "create" {
 						created.Store(true)
@@ -1790,8 +1806,10 @@ func TestRunnerPublishesReviewedWork(t *testing.T) {
 				return
 			}
 			if wantDraft {
-				w.eventually("checker observed draft", waiting.Load)
 				w.waitAt(task.Id, "merge", "checking")
+				// The step CI read the draft too. Only a read from here on is one of the merge.
+				waiting.Store(false)
+				w.eventually("merge observed draft", waiting.Load)
 				draft.Store(false)
 			}
 			got := w.waitState(task.Id, "done")
