@@ -20,6 +20,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // setupHost adds a host whose machine, a fake Debian host, is connected.
@@ -599,5 +600,56 @@ func TestHostSetupGivesAProgramItsOnlyAccount(t *testing.T) {
 	}
 	if n := e.count("SELECT count(*) FROM provider_accounts"); n != 1 {
 		t.Errorf("provider accounts = %d, want 1", n)
+	}
+}
+
+func TestHostAddsProgramThroughService(t *testing.T) {
+	t.Parallel()
+	e := newCommandEnv(t)
+	id, machine := setupHost(t, e)
+	body := setupBody()
+	body["agents"] = map[string]any{"claude": true}
+	if op := e.startSetup(id, body); op.State != "succeeded" {
+		t.Fatalf("setup: %+v", op.Steps)
+	}
+	e.api.Hosts().SetHub(e.hub)
+	reg := e.api.Hosts().Registrar()
+	for _, retry := range []bool{false, true} {
+		if retry {
+			if _, err := reg.SetEnabled(t.Context(), id, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := len(machine.History())
+		op := decode[gen.HostOperation](t, e.do(http.MethodPost, "/hosts/"+id.String()+"/operations", map[string]any{"kind": "setup", "setup": map[string]string{"add_agent": "codex"}}), http.StatusAccepted)
+		e.until(id, "restarting", func(h gen.Host) bool {
+			if slices.Contains(machine.History()[before:], "systemctl restart windkraft-runner.service") {
+				return true
+			}
+			if h.LastOperation != nil && h.LastOperation.Id == op.Id && h.LastOperation.State != "running" {
+				t.Fatalf("before restart: %+v", h.LastOperation.Steps)
+			}
+			return false
+		})
+		if enabled, err := reg.Enabled(t.Context(), id); err != nil || enabled {
+			t.Fatalf("during restart: %v, %v", enabled, err)
+		}
+		p := e.dial(strings.TrimSpace(machine.Content("/etc/windkraft-runner/token")))
+		programs := []gen.AgentType{gen.Claude}
+		if retry {
+			programs = append(programs, gen.Codex)
+		}
+		p.send(wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol, Version: "1.2.3", AgentTypes: programs})
+		if _, err := p.read(); err != nil {
+			t.Fatal(err)
+		}
+		done := e.waitOperation(id, op.Id)
+		_ = p.ws.CloseNow()
+		if retry && done.State != "succeeded" || !retry && (done.State != "failed" || !strings.Contains(done.Steps[len(done.Steps)-1].Message, "did not report codex")) {
+			t.Fatalf("retry %v: %+v", retry, done.Steps)
+		}
+		if enabled, err := reg.Enabled(t.Context(), id); err != nil || enabled == retry {
+			t.Fatalf("after restart: %v, %v", enabled, err)
+		}
 	}
 }

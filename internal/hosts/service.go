@@ -275,8 +275,13 @@ var callsOf = map[gen.HostOperationKind][]string{
 }
 
 // call answers one call of the service. The host is the one of the connection.
-func (h *Handlers) call(ctx context.Context, hostID uuid.UUID, kind gen.HostOperationKind, f *hostwire.HostCall) (json.RawMessage, error) {
-	if !slices.Contains(callsOf[kind], f.Method) {
+func (h *Handlers) call(ctx context.Context, op serviceOperation, f *hostwire.HostCall) (json.RawMessage, error) {
+	hostID, kind := op.hostID, op.kind
+	allowed := callsOf[kind]
+	if kind == gen.HostOperationKindSetup && op.frame.Setup != nil && op.frame.Setup.AddAgent != nil {
+		allowed = []string{hostwire.CallConnection, hostwire.CallRunnerOwnsToken, hostwire.CallSetEnabled, hostwire.CallLiveRuns}
+	}
+	if !slices.Contains(allowed, f.Method) {
 		return nil, fmt.Errorf("the operation %s may not call %q", kind, f.Method)
 	}
 	var p struct {
@@ -476,7 +481,7 @@ func (h *Handlers) runOnService(ctx context.Context, op serviceOperation, save f
 					continue
 				}
 				reply := hostwire.HostReply{Type: hostwire.TypeHostReply, ID: f.ID, Call: f.Call}
-				result, err := h.call(ctx, op.hostID, op.kind, f)
+				result, err := h.call(ctx, op, f)
 				if err != nil {
 					h.logger.Warn("call of a host", slog.String("host_id", op.hostID.String()), slog.String("method", f.Method), slog.Any("error", err))
 					reply.Error = err.Error()
