@@ -30,7 +30,11 @@ function retry() {
 
 const programs = computed(() => {
   const value = runner.value
-  return value ? value.capacity.map((capacity) => programState(value, capacity, accounts.value)) : []
+  if (!value) return []
+  return value.capacity.map((capacity) => {
+    const state = programState(value, capacity, accounts.value)
+    return { ...state, hints: state.missing.filter((reason) => reason !== 'notFound') }
+  })
 })
 const missing = computed(() => (runner.value ? runnerMissing(runner.value) : []))
 const result = computed(() => (runner.value ? verdict(runner.value, programs.value) : null))
@@ -237,8 +241,8 @@ async function copy(text: string) {
             >{{ t(badgeKey[signInBadge(program.capacity.sign_in)]) }}</UiBadge
           >
         </div>
-        <ul v-if="program.missing.length" class="flex flex-col gap-1" data-testid="host-program-missing">
-          <li v-for="reason in program.missing" :key="reason" class="wrap-anywhere">
+        <ul v-if="program.hints.length" class="flex flex-col gap-1" data-testid="host-program-missing">
+          <li v-for="reason in program.hints" :key="reason" class="wrap-anywhere">
             {{
               t(`host.runner.missing.${reason}`, {
                 program: t(`signIn.agent.${program.capacity.agent_type}`),

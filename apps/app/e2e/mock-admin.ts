@@ -1550,6 +1550,18 @@ export function createAdmin(seed: Seed) {
     bump,
     empty,
     setUpHost,
+    finishInstall(success: boolean) {
+      const runner = runners[0]!
+      const operation = hosts.find((host) => host.runner_id === runner.id)?.last_operation
+      if (!operation || operation.state !== 'running') throw new Error('No running installation')
+      operation.state = success ? 'succeeded' : 'failed'
+      operation.steps = [{ key: 'agents', state: success ? 'succeeded' : 'failed', message: '' }]
+      if (success) {
+        runner.agent_types = ['codex']
+        runner.last_seen_at = now()
+        report(runner, 'codex', signInOf('signed_out'))
+      }
+    },
     runnerAnswers,
     finishSignIn,
     lastWorkflow: () => lastWorkflow,

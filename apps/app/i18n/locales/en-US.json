@@ -1584,7 +1584,6 @@
       "missing": {
         "disabled": "The runner is paused. Resume it so that it takes work.",
         "disconnected": "The runner is not connected. Check that the host is on, then choose Run check.",
-        "notFound": "The runner did not find {program} on the host. Choose Update to install it again.",
         "noSlots": "{program} has 0 slots. Give it at least 1 slot on the Runners page.",
         "noAccount": "Choose an account for {program}, or add one.",
         "signedOut": "{program} is not signed in on the host. Sign in below.",

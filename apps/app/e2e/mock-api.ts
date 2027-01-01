@@ -2271,6 +2271,11 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
     response.writeHead(204).end()
     return
   }
+  if (url.pathname === '/__mock/finish-install' && method === 'POST') {
+    admin.finishInstall(url.searchParams.get('state') === 'succeeded')
+    response.writeHead(204).end()
+    return
+  }
   if (url.pathname === '/__mock/runner-answers' && method === 'POST') {
     admin.runnerAnswers(url.searchParams.get('state') === 'signed_out' ? 'signed_out' : 'signed_in')
     response.writeHead(204).end()

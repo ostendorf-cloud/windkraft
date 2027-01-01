@@ -1584,7 +1584,6 @@
       "missing": {
         "disabled": "Der Runner ist pausiert. Setze ihn fort, damit er Arbeit annimmt.",
         "disconnected": "Der Runner ist nicht verbunden. Prüfe, ob der Host läuft, und wähle dann „Prüfung starten“.",
-        "notFound": "Der Runner hat {program} auf dem Host nicht gefunden. Wähle „Aktualisieren“, um es erneut zu installieren.",
         "noSlots": "Für {program} sind keine Slots eingerichtet. Weise dem Programm auf der Seite „Runner“ mindestens einen Slot zu.",
         "noAccount": "Wähle ein Konto für {program} oder lege eines an.",
         "signedOut": "{program} ist auf dem Host nicht angemeldet. Melde dich unten an.",
