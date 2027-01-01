@@ -76,8 +76,61 @@ func (w *Workspace) PublicationSubject(ctx context.Context, f *wire.Start, in wi
 	return strings.TrimSpace(subject), err
 }
 
+// Git supplies the raw trailer block so a sign-off in prose stays in the message.
+func withoutSignoffs(message, trailers string) (string, bool) {
+	body, ok := strings.CutSuffix(message, trailers)
+	if !ok || body == "" {
+		return "", false
+	}
+	if trailers == "" {
+		return message, true
+	}
+	var kept strings.Builder
+	signoff := false
+	for line := range strings.Lines(trailers) {
+		if line[0] != ' ' && line[0] != '\t' {
+			key, _, found := strings.Cut(line, ":")
+			signoff = found && strings.EqualFold(strings.TrimRight(key, " \t"), "Signed-off-by")
+		}
+		if !signoff {
+			kept.WriteString(line)
+		}
+	}
+	if kept.Len() == 0 {
+		return strings.TrimSuffix(body, "\n"), true
+	}
+	return body + kept.String(), true
+}
+
+const publicationMessageFormat = "--format=%s%x00%B%x00%(trailers)"
+
+type publicationMessage struct {
+	subject, text string
+}
+
+func (w *Workspace) publicationMessages(ctx context.Context, mirror, commits string) []publicationMessage {
+	raw, err := w.gitOutput(ctx, gitQuickTimeout, mirror, "log", "-z", publicationMessageFormat, commits)
+	data, terminated := strings.CutSuffix(raw, "\x00")
+	if err != nil || !terminated {
+		return nil
+	}
+	fields := strings.Split(data, "\x00")
+	if len(fields)%3 != 0 {
+		return nil
+	}
+	var messages []publicationMessage
+	for record := range slices.Chunk(fields, 3) {
+		message, ok := withoutSignoffs(record[1], record[2])
+		if !ok || record[0] == "" {
+			return nil
+		}
+		messages = append(messages, publicationMessage{record[0], message})
+	}
+	return messages
+}
+
 // checkRewrite checks the candidate in the mirror before requesting a lease.
-// The reviewed subjects must survive in order, including for multi-commit work.
+// The reviewed messages must survive in order, apart from sign-off trailers.
 func (w *Workspace) checkRewrite(ctx context.Context, mirror, base, head string, in RebaseInput) error {
 	invalid := errors.New("the rewritten commits do not satisfy the publication rules")
 	rule := in.Rule
@@ -95,16 +148,13 @@ func (w *Workspace) checkRewrite(ctx context.Context, mirror, base, head string,
 		out, err := w.gitOutput(ctx, gitQuickTimeout, mirror, args...)
 		return strings.TrimSpace(out), err
 	}
-	before, err := git("log", "--format=%s", base+".."+in.Head)
-	if err != nil || before == "" {
+	before := w.publicationMessages(ctx, mirror, base+".."+in.Head)
+	after := w.publicationMessages(ctx, mirror, base+".."+head)
+	if len(before) == 0 || !slices.Equal(before, after) {
 		return invalid
 	}
-	after, err := git("log", "--format=%s", base+".."+head)
-	if err != nil || after != before {
-		return invalid
-	}
-	for _, subject := range strings.Split(after, "\n") {
-		if !wire.PublicationTitle(subject, in.TitlePattern, in.TitleLimit) {
+	for _, message := range after {
+		if !wire.PublicationTitle(message.subject, in.TitlePattern, in.TitleLimit) {
 			return invalid
 		}
 	}

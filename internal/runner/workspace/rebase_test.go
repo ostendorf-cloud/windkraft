@@ -592,6 +592,66 @@ func TestPublicationRefusedPushKeepsReviewedTip(t *testing.T) {
 func TestPreparedPublicationChecksEveryCommitBeforePush(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
+		name, reviewed, edited string
+		earlier                bool
+	}{
+		{"body edit", "First paragraph.\n\nReviewed.", "First paragraph.\n\nChanged.", false},
+		{"earlier body edit", "Reviewed.", "Changed.", true},
+		{"paragraph break", "First.\n\nSecond.", "First.\nSecond.", false},
+		{"body spacing", "One  space.", "One space.", false},
+		{"prose", "Example:\nSigned-off-by: Alice\n\nMore text.", "Example:\nSigned-off-by: Bob\n\nMore text.", false},
+		{"other trailer", "Body.\n\nReviewed-by: Alice", "Body.\n\nReviewed-by: Bob", false},
+		{"added signoff", "Reviewed body.", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRebaseRig(t)
+			r.commit(r.worktree, "body.txt", "body\n", "-m", tc.reviewed)
+			if tc.earlier {
+				r.commit(r.worktree, "last.txt", "last\n")
+			}
+			if err := push(t.Context(), r.ws, r.taskID, 7); err != nil {
+				t.Fatal(err)
+			}
+			r.head = r.rev(r.remote, branchOf(7))
+			r.moveBase("base.txt", "base\n")
+			git := func(args ...string) string {
+				t.Helper()
+				return r.host.git(t, r.worktree, args...)
+			}
+			git("fetch", "origin", "main")
+			git("rebase", "--signoff", "--gpg-sign", "origin/main")
+			if tc.edited != "" {
+				last := r.rev(r.worktree, "HEAD")
+				if tc.earlier {
+					git("reset", "--hard", "HEAD^")
+				}
+				git("commit", "--amend", "-S", "-s", "-m", "feat: body.txt", "-m", tc.edited)
+				if tc.earlier {
+					git("cherry-pick", "-S", last)
+				}
+			} else if strings.Contains(git("log", "-1", "--format=%B", r.head), hostSignOff) ||
+				!strings.Contains(git("log", "-1", "--format=%B"), hostSignOff) {
+				t.Fatal("expected rebase to add the runner sign-off")
+			}
+			candidate := r.rev(r.worktree, "HEAD")
+			var confirmed string
+			in := workspace.RebaseInput{TaskID: r.taskID, Branch: branchOf(7), Base: "main", Head: r.head, Authorize: func(_ context.Context, tip string) error {
+				confirmed = tip
+				return nil
+			}}
+			err := r.ws.PushPrepared(t.Context(), in, candidate)
+			remote := r.rev(r.remote, branchOf(7))
+			if tc.edited == "" {
+				if err != nil || confirmed != candidate || remote != candidate {
+					t.Fatalf("checked push failed: %v", err)
+				}
+			} else if err == nil || err.Error() != "the rewritten commits do not satisfy the publication rules" || confirmed != "" || remote != r.head {
+				t.Fatalf("error %v, authorized %q, remote %q, reviewed %q", err, confirmed, remote, r.head)
+			}
+		})
+	}
+	for _, tc := range []struct {
 		name  string
 		args  []string
 		valid bool
