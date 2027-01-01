@@ -152,6 +152,12 @@ INSERT INTO hosts (id, name, runner_id, service_version, last_seen_at) VALUES
 INSERT INTO host_enrollments (host_id, token_hash, expires_at) VALUES
 (pg_temp.u(1012), pg_temp.hash('demo host command 1'), now() + interval '45 minutes');
 
+-- A rented server that is deleted again. A live one would make a server with a Hetzner token look for it.
+INSERT INTO rentals (id, name, server_type, location, hours, priority, slots, state, created_by, price_hourly, price_monthly,
+  currency, firewall_id, server_id, ends_at, server_created_at, server_deleted_at, ended_at, created_at) VALUES
+(pg_temp.u(1021), 'burst-1', 'cpx62', 'fsn1', 4, -10, '[{"agent_type":"claude","slots":4}]', 'ended', pg_temp.u(101), 0.1, 50,
+  'EUR', 1, 1, pg_temp.ago(60*20), pg_temp.ago(60*24), pg_temp.ago(60*20 - 6), pg_temp.ago(60*20 - 7), pg_temp.ago(60*24 + 2));
+
 INSERT INTO host_operations (host_id, kind, state, steps, started_by, started_at, ended_at) VALUES
 (pg_temp.u(1005), 'setup', 'succeeded', '[
  {"key":"connect","state":"succeeded","message":"The machine is connected.","started_at":null,"ended_at":null},
