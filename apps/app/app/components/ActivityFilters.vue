@@ -6,17 +6,13 @@ const props = defineProps<{ filters: ActivityFilters }>()
 const { t } = useI18n()
 const { preset, presetValue, from, to, projectValue, accountValue, runnerValue } = props.filters
 
-const projects = useProjectListQuery(false)
 const accounts = useProviderAccountsQuery()
 const runners = useRunnerListQuery()
 
 const presetOptions = computed(() =>
   activityPresets.map((value) => ({ value, label: t(`activity.range.${value}`) })),
 )
-const projectOptions = computed(() => [
-  { value: '', label: t('activity.allProjects') },
-  ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
-])
+const { projectOptions } = useProjectOptions(props.filters.projectParam, () => t('activity.allProjects'))
 const accountOptions = computed(() => [
   { value: '', label: t('activity.allAccounts') },
   ...(accounts.data.value?.items ?? []).map((a) => ({ value: a.name, label: a.name })),

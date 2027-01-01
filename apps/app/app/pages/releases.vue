@@ -10,7 +10,6 @@ const router = useRouter()
 const localePath = useLocalePath()
 useHead({ title: () => t('nav.releases') })
 
-const projects = useProjectListQuery(false)
 const chosen = useQueryParam('project')
 const release = useQueryParam('release')
 const selected = useQueryParam('task')
@@ -25,21 +24,7 @@ const projectModel = computed({
     }),
 })
 
-// An archived project is not in the list: a link to it asks for the project itself.
-const listed = computed(() => projects.items.value.find((p) => p.id === projectId.value))
-const unlisted = useProjectQuery(() =>
-  listed.value || projects.query.status.value === 'pending' ? null : projectId.value,
-)
-const projectName = computed(() => listed.value?.name ?? unlisted.data.value?.name ?? projectId.value ?? '')
-const projectOptions = computed(() => {
-  const options = [
-    { value: '', label: t('filters.all') },
-    ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
-  ]
-  // The filter of the URL keeps its entry.
-  if (projectId.value && !listed.value) options.push({ value: projectId.value, label: projectName.value })
-  return options
-})
+const { projectOptions, projects, projectName } = useProjectOptions(projectId, () => t('filters.all'))
 
 // What is typed into the URL and is no release shows the list, and so does a release without its
 // project.

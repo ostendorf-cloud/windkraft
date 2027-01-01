@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { bucketMs, customWindow, isoDay, lastDays, presetWindow, startsBetween } from './time-ranges.ts'
 import type { Schemas } from '@windkraft/api-client'
 import type { StackBucket } from './chart'
 
 type Report = Schemas['UsageReport']
 type Sums = Schemas['UsageSums']
 type Budget = Schemas['Budget']
-
-/** The longest range the server answers. */
-export const maxRangeDays = 366
-
-const dayMs = 24 * 60 * 60 * 1000
 
 /** Whose usage the page counts. `all` is what the server does without the parameter. */
 export const usageSessions = ['all', 'runs', 'external'] as const
@@ -33,33 +29,6 @@ export function daysOfRange(range: { from: string; to: string; kind: 'series' | 
 /** Nothing to show: no run ended, no request was reported and no pull request was merged. */
 export function usageIsEmpty(sums: Pick<Sums, 'runs' | 'requests'>, merged: number): boolean {
   return sums.runs === 0 && sums.requests === 0 && merged === 0
-}
-
-/** A date as `YYYY-MM-DD` in UTC, the form of the API and of the date field. */
-export function isoDay(date: Date): string {
-  return date.toISOString().slice(0, 10)
-}
-
-/** The last `days` days up to and including today, in UTC. */
-export function lastDays(now: Date, days = 30): { from: string; to: string } {
-  const from = new Date(now.getTime() - (days - 1) * dayMs)
-  return { from: isoDay(from), to: isoDay(now) }
-}
-
-/** The number of days of a range, both ends included, or `null` when a date is not valid. */
-export function rangeDays(from: string, to: string): number | null {
-  const pattern = /^\d{4}-\d{2}-\d{2}$/
-  if (!pattern.test(from) || !pattern.test(to)) return null
-  const start = Date.parse(`${from}T00:00:00Z`)
-  const end = Date.parse(`${to}T00:00:00Z`)
-  if (Number.isNaN(start) || Number.isNaN(end)) return null
-  return Math.round((end - start) / dayMs) + 1
-}
-
-/** True when the server accepts the range: at least one day, at most `maxRangeDays`. */
-export function rangeIsValid(from: string, to: string): boolean {
-  const days = rangeDays(from, to)
-  return days !== null && days >= 1 && days <= maxRangeDays
 }
 
 /** True when some requests carry no cost, so the cost is too low. */
@@ -90,12 +59,10 @@ type Bucket = Schemas['UsageSeries']['bucket']
 export type UsageRange =
   { kind: 'series'; from: string; to: string; bucket: Bucket } | { kind: 'report'; from: string; to: string }
 
-const hourMs = 60 * 60 * 1000
-
-/** The next multiple of `size` milliseconds after `ms`, so a range keeps its key until the bucket ends. */
-function nextBoundary(ms: number, size: number): number {
-  return (Math.floor(ms / size) + 1) * size
-}
+const usageBuckets = { '24h': '1h', '7d': '6h', '30d': '1d' } as const satisfies Record<
+  Exclude<UsagePreset, 'custom' | '90d'>,
+  Bucket
+>
 
 /**
  * The range of the switch: a preset counts back from the end of the current bucket, a custom range of
@@ -107,45 +74,17 @@ export function rangeFor(
   now: Date,
 ): UsageRange | null {
   if ('preset' in choice) {
-    switch (choice.preset) {
-      case '24h': {
-        const to = nextBoundary(now.getTime(), hourMs)
-        return {
-          kind: 'series',
-          from: new Date(to - 24 * hourMs).toISOString(),
-          to: new Date(to).toISOString(),
-          bucket: '1h',
-        }
-      }
-      case '7d': {
-        const to = nextBoundary(now.getTime(), 6 * hourMs)
-        return {
-          kind: 'series',
-          from: new Date(to - 7 * 24 * hourMs).toISOString(),
-          to: new Date(to).toISOString(),
-          bucket: '6h',
-        }
-      }
-      case '30d': {
-        const to = nextBoundary(now.getTime(), 24 * hourMs)
-        return {
-          kind: 'series',
-          from: new Date(to - 30 * 24 * hourMs).toISOString(),
-          to: new Date(to).toISOString(),
-          bucket: '1d',
-        }
-      }
-      case '90d':
-        return { kind: 'report', ...lastDays(now, 90) }
+    if (choice.preset === '90d') return { kind: 'report', ...lastDays(now, 90) }
+    return {
+      kind: 'series',
+      ...presetWindow(choice.preset, now.getTime(), usageBuckets[choice.preset], 'nextBucket'),
     }
   }
-  const days = rangeDays(choice.from, choice.to)
-  if (days === null || !rangeIsValid(choice.from, choice.to)) return null
+  const custom = customWindow(choice)
+  if (!custom) return null
+  const { days, window } = custom
   if (days > 31) return { kind: 'report', from: choice.from, to: choice.to }
-  const start = Date.parse(`${choice.from}T00:00:00Z`)
-  const end = start + days * 24 * hourMs
-  const bucket: Bucket = days <= 2 ? '1h' : days <= 8 ? '6h' : '1d'
-  return { kind: 'series', from: new Date(start).toISOString(), to: new Date(end).toISOString(), bucket }
+  return { kind: 'series', ...window, bucket: days <= 2 ? '1h' : days <= 8 ? '6h' : '1d' }
 }
 
 /** The family keys of the colors. A model or an account with no family, or `other`, is `unknown`. */
@@ -425,18 +364,9 @@ export function familyColor(family: FamilyKey): string {
   return `var(--family-${family})`
 }
 
-const bucketMs: Record<Bucket, number> = {
-  '1m': 60_000,
-  '5m': 300_000,
-  '15m': 900_000,
-  '1h': hourMs,
-  '6h': 6 * hourMs,
-  '1d': 24 * hourMs,
-}
-
 /** The size of a bucket of the range in milliseconds: one day for the daily report. */
 export function bucketSizeMs(range: UsageRange): number {
-  return range.kind === 'series' ? bucketMs[range.bucket] : 24 * hourMs
+  return range.kind === 'series' ? bucketMs[range.bucket] : bucketMs['1d']
 }
 
 /** The start of every bucket of the range, also the ones without a run, so the axis shows the whole range. */
@@ -444,9 +374,7 @@ export function bucketStarts(range: UsageRange): number[] {
   const size = bucketSizeMs(range)
   const start = Date.parse(range.kind === 'series' ? range.from : `${range.from}T00:00:00Z`)
   const end = range.kind === 'series' ? Date.parse(range.to) : Date.parse(`${range.to}T00:00:00Z`) + size
-  const out: number[] = []
-  for (let at = start; at < end; at += size) out.push(at)
-  return out
+  return startsBetween(start, end, size)
 }
 
 /** The bucket an entry belongs to. */

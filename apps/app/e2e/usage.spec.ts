@@ -638,3 +638,21 @@ for (const locale of ['en-US', 'de-DE']) {
     })
   }
 }
+
+test('a custom 32-day range reloads as an inclusive daily report', async ({ page }) => {
+  await page.goto('/en-US/usage?range=invalid&account=team')
+  const range = page.getByRole('combobox', { name: 'Range' })
+  await expect(range).toHaveValue('30d')
+  await page.goto('/en-US/usage?range=custom&from=2026-01-01&to=2026-02-01&account=team')
+  await expect(range).toHaveValue('custom')
+  const report = page.waitForRequest((r) => new URL(r.url()).pathname === '/v1/usage')
+  await page.reload()
+  expect(Object.fromEntries(new URL((await report).url()).searchParams)).toMatchObject({
+    from: '2026-01-01',
+    to: '2026-02-01',
+    account: 'team',
+  })
+  await range.selectOption('30d')
+  await expect(page).not.toHaveURL(/range=/)
+  await expect(page).toHaveURL(/account=team/)
+})

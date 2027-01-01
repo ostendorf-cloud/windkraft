@@ -122,23 +122,26 @@ const shop = '0192f0a0-0000-7000-8000-000000000010'
 const missing = '0192f0a0-0000-7000-8000-000000000099'
 const projects = /\/v1\/projects\?/
 
-test('a stale Board link selects the first project without its old release', async ({ page }) => {
-  const boards: string[] = []
-  page.on('request', (request) => {
-    if (new URL(request.url()).pathname.endsWith('/board') && request.resourceType() === 'fetch')
-      boards.push(request.url())
+test.describe(() => {
+  test.use({ allowStatuses: [404] })
+  test('a stale Board link selects the first project without its old release', async ({ page }) => {
+    const boards: string[] = []
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname.endsWith('/board') && request.resourceType() === 'fetch')
+        boards.push(request.url())
+    })
+    await page.goto(`/en-US/board?project=${missing}&release=1.2.3&q=login&keep=yes`)
+    await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue(shop)
+    await expect(page).toHaveURL(`/en-US/board?project=${shop}&q=login&keep=yes`)
+    await expect(row(page, 'Fix login redirect')).toBeVisible()
+    await page.reload()
+    await expect(row(page, 'Fix login redirect')).toBeVisible()
+    expect(boards.length).toBeGreaterThan(0)
+    for (const url of boards) {
+      expect(new URL(url).pathname).toBe(`/v1/projects/${shop}/board`)
+      expect(new URL(url).searchParams.has('release')).toBe(false)
+    }
   })
-  await page.goto(`/en-US/board?project=${missing}&release=1.2.3&q=login&keep=yes`)
-  await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue(shop)
-  await expect(page).toHaveURL(`/en-US/board?project=${shop}&q=login&keep=yes`)
-  await expect(row(page, 'Fix login redirect')).toBeVisible()
-  await page.reload()
-  await expect(row(page, 'Fix login redirect')).toBeVisible()
-  expect(boards.length).toBeGreaterThan(0)
-  for (const url of boards) {
-    expect(new URL(url).pathname).toBe(`/v1/projects/${shop}/board`)
-    expect(new URL(url).searchParams.has('release')).toBe(false)
-  }
 })
 
 test('a later Board project keeps its release', async ({ page, request }) => {
@@ -158,17 +161,205 @@ test('a later Board project keeps its release', async ({ page, request }) => {
   })
   const link = `/en-US/board?project=${shop}&release=1.2.3`
   await page.goto(link)
-  await expect(page.getByRole('combobox', { name: 'Project' }).locator('option')).toHaveText(['Earlier'])
+  const options = page.getByRole('combobox', { name: 'Project' }).locator('option')
+  // The selection keeps its entry, by ID until its page has arrived.
+  await expect(options).toHaveText(['Earlier', shop])
   await expect(page).toHaveURL(link)
   gate.resolve(true)
+  await expect(options).toHaveText(['Earlier', 'shop-api'])
   await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue(shop)
   await expect(page).toHaveURL(link)
 })
 
-test('a stale Board link without projects stays empty', async ({ page }) => {
-  await page.route(projects, (route) => route.fulfill({ json: { items: [], next_cursor: null } }))
-  const link = `/en-US/board?project=${missing}`
-  await page.goto(link)
-  await expect(page.getByText('No board to show')).toBeVisible()
-  await expect(page).toHaveURL(link)
+test.describe(() => {
+  test.use({ allowStatuses: [404] })
+  test('a stale Board link without projects stays empty', async ({ page }) => {
+    await page.route(projects, (route) => route.fulfill({ json: { items: [], next_cursor: null } }))
+    const link = `/en-US/board?project=${missing}`
+    await page.goto(link)
+    await expect(page.getByText('No board to show')).toBeVisible()
+    await expect(page).toHaveURL(link)
+  })
+})
+
+for (const [raw, effective] of [
+  ['abc', ''],
+  ['v1.2.0', '1.2.0'],
+  ['next', 'next'],
+] as const) {
+  test(`Tasks release link ${raw} matches the request`, async ({ page }) => {
+    const requests = page.waitForRequest((r) => new URL(r.url()).pathname === '/v1/tasks')
+    await page.goto(`/en-US/tasks?project=${shop}&release=${raw}&keep=yes`)
+    const select = page.getByRole('combobox', { name: 'Release' })
+    await expect(select).toHaveValue(effective)
+    await expect(select.locator(`option[value="${effective}"]`)).toHaveCount(1)
+    if (raw !== effective) await expect(select.locator(`option[value="${raw}"]`)).toHaveCount(0)
+    expect(new URL((await requests).url()).searchParams.get('release')).toBe(effective || null)
+    await page.getByRole('combobox', { name: 'Project' }).selectOption('')
+    await expect(page).toHaveURL('/en-US/tasks?keep=yes')
+  })
+}
+
+test('Tasks ignores a release without a project', async ({ page }) => {
+  const request = page.waitForRequest((r) => new URL(r.url()).pathname === '/v1/tasks')
+  await page.goto('/en-US/tasks?release=next')
+  expect(new URL((await request).url()).searchParams.has('release')).toBe(false)
+  await expect(page.getByRole('combobox', { name: 'Release' })).toHaveCount(0)
+})
+
+for (const [view, path, key] of [
+  ['tasks', '/tasks', 'project_id'],
+  ['board', `/projects/${shop}/board`, 'release'],
+  ['usage', '/usage/series', 'project'],
+  ['activity', '/runs/activity', 'project'],
+] as const) {
+  test(`archived link on ${view} survives reload`, async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/archive-project`)
+    const link = `/en-US/${view}?project=${shop}${view === 'board' ? '&release=1.2.3' : ''}`
+    for (const reload of [false, true]) {
+      const requests: URL[] = []
+      page.on('request', (r) => requests.push(new URL(r.url())))
+      if (reload) await page.reload()
+      else await page.goto(link)
+      const select = page.getByRole('combobox', { name: 'Project' })
+      await expect(select).toHaveValue(shop)
+      await expect(select.locator('option:checked')).toHaveText('shop-api')
+      await expect
+        .poll(() =>
+          requests.some(
+            (url) =>
+              url.pathname === '/v1' + path &&
+              url.searchParams.get(key) === (view === 'board' ? '1.2.3' : shop),
+          ),
+        )
+        .toBe(true)
+      await expect(page).toHaveURL(link)
+    }
+  })
+}
+
+test.describe(() => {
+  test.use({ allowStatuses: [503] })
+  test('Board waits for an archived project and retries a transient failure', async ({ page, request }) => {
+    await request.post(`${apiOrigin}/__mock/archive-project`)
+    const other = await (await request.post(`${apiOrigin}/__mock/project-first?name=other`)).json()
+    const boards: URL[] = []
+    page.on('request', (r) => {
+      if (r.resourceType() === 'fetch' && new URL(r.url()).pathname.endsWith('/board'))
+        boards.push(new URL(r.url()))
+    })
+    const gate = Promise.withResolvers<boolean>()
+    await page.route(
+      `**/v1/projects/${shop}`,
+      async (route) => {
+        await gate.promise
+        await route.fulfill({ status: 503, json: { code: 'unavailable' } })
+      },
+      { times: 1 },
+    )
+    const link = `/en-US/board?project=${shop}&release=next&keep=yes`
+    const lookup = page.waitForRequest(`**/v1/projects/${shop}`)
+    await page.goto(link)
+    await lookup
+    expect(boards).toEqual([])
+    gate.resolve(true)
+    await expect(page.getByRole('button', { name: /retry|try again/i })).toBeVisible()
+    await expect(page).toHaveURL(link)
+    expect(boards).toEqual([])
+    await page.getByRole('button', { name: /retry|try again/i }).click()
+    await expect.poll(() => boards[0]?.searchParams.get('release')).toBe('next')
+    await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue(shop)
+    await page.route(`**/v1/projects/${other.id}/board*`, (route) =>
+      route.fulfill({ json: { project_id: other.id, columns: [] } }),
+    )
+    await page.getByRole('combobox', { name: 'Project' }).selectOption(other.id)
+    await expect(page).toHaveURL(`/en-US/board?project=${other.id}&keep=yes`)
+    await expect
+      .poll(() =>
+        boards.find((url) => url.pathname === `/v1/projects/${other.id}/board`)?.searchParams.has('release'),
+      )
+      .toBe(false)
+  })
+})
+
+test.describe(() => {
+  test.use({ allowStatuses: [503] })
+
+  /** Holds the next read of the project list and starts it the way the event stream does. */
+  async function refreshProjects(page: Page) {
+    const open = Promise.withResolvers<boolean>()
+    const answer = Promise.withResolvers<number>()
+    await page.route(
+      '**/v1/events',
+      async (route) => {
+        await open.promise
+        await route.fulfill({ contentType: 'text/event-stream', body: ': connected\n\n' })
+      },
+      { times: 1 },
+    )
+    return {
+      async start() {
+        await page.route(/\/v1\/projects\?/, async (route) => {
+          const status = await answer.promise
+          if (status === 200) await route.continue()
+          else await route.fulfill({ status, json: { code: 'unavailable' } })
+        })
+        const asked = page.waitForRequest(/\/v1\/projects\?/)
+        open.resolve(true)
+        await asked
+      },
+      async finish(status: number) {
+        const answered = page.waitForResponse(/\/v1\/projects\?/)
+        answer.resolve(status)
+        expect((await answered).status()).toBe(status)
+      },
+    }
+  }
+
+  for (const status of [200, 503]) {
+    for (const view of ['board', 'releases']) {
+      test(`${view} keeps an archived project while the list is read again with ${status}`, async ({
+        page,
+        request,
+      }) => {
+        await request.post(`${apiOrigin}/__mock/archive-project`)
+        const refresh = await refreshProjects(page)
+        await page.goto(`/en-US/${view}?project=${shop}${view === 'board' ? '&release=1.2.3' : ''}`)
+        const project = page.getByRole('combobox', { name: 'Project' })
+        const shown = async () => {
+          await expect(project.locator('option:checked')).toHaveText('shop-api', { timeout: 1000 })
+          if (view !== 'board') return
+          await expect(page.getByRole('combobox', { name: 'Release' })).toHaveValue('1.2.3', {
+            timeout: 1000,
+          })
+          await expect(page.getByRole('region', { name: 'New' })).toBeVisible({ timeout: 1000 })
+        }
+        await expect(project.locator('option:checked')).toHaveText('shop-api')
+        if (view === 'board') await expect(page.getByRole('region', { name: 'New' })).toBeVisible()
+        await refresh.start()
+        await shown()
+        await refresh.finish(status)
+        // Let the answer reach the page before the last look.
+        await page.evaluate(() => new Promise((done) => setTimeout(done, 300)))
+        await shown()
+      })
+    }
+  }
+
+  test('a failed later page keeps the selected project in the select', async ({ page, request }) => {
+    const other = await (await request.post(`${apiOrigin}/__mock/project-first?name=other`)).json()
+    await page.route(/\/v1\/projects\?/, async (route) => {
+      if (new URL(route.request().url()).searchParams.has('cursor'))
+        return route.fulfill({ status: 503, json: { code: 'unavailable' } })
+      const list = await (await route.fetch()).json()
+      const items = list.items.filter((item: { id: string }) => item.id === other.id)
+      await route.fulfill({ json: { ...list, items, next_cursor: 'later' } })
+    })
+    const failed = page.waitForResponse((r) => r.url().includes('cursor=later') && r.status() === 503)
+    await page.goto(`/en-US/tasks?project=${shop}`)
+    await failed
+    const select = page.getByRole('combobox', { name: 'Project' })
+    await expect(select).toHaveValue(shop)
+    await expect(select.locator('option:checked')).toHaveText(shop)
+  })
 })

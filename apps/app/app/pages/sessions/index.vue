@@ -37,7 +37,6 @@ const scopeOptions = computed(() => [
 ])
 
 const runners = useRunnerListQuery()
-const projects = useProjectListQuery(false)
 const filters = computed<SessionFilters>(() => ({
   ...(scope.value === 'running' ? { running: true } : {}),
   ...(runner.value ? { runner_id: runner.value } : {}),
@@ -61,19 +60,11 @@ const runnerOptions = computed(() => {
   return options
 })
 
-const projectOptions = computed(() => {
-  const options = [
-    { value: '', label: t('filters.all') },
-    ...projects.items.value.map((item) => ({ value: item.id, label: item.name })),
-  ]
-  // An archived project is not in the list: the filter of the URL keeps its entry.
-  const chosen = project.value
-  if (chosen && !options.some((option) => option.value === chosen)) {
-    const name = items.value.flatMap((session) => session.projects).find((item) => item.id === chosen)?.name
-    options.push({ value: chosen, label: name ?? chosen })
-  }
-  return options
-})
+const { projectOptions } = useProjectOptions(
+  project,
+  () => t('filters.all'),
+  () => items.value.flatMap((session) => session.projects).find((item) => item.id === project.value)?.name,
+)
 
 type Session = (typeof items.value)[number]
 const lastRun = (session: Session) => session.runs.at(-1)

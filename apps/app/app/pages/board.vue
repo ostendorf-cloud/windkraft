@@ -7,10 +7,9 @@ const label = useEnumLabel()
 const localePath = useLocalePath()
 useHead({ title: () => t('nav.board') })
 
-const projects = useProjectListQuery(false)
 const chosen = useQueryParam('project')
 const selected = useQueryParam('task')
-const release = useQueryParam('release')
+const { projects, projectOptions, resolved, missing, lookup, unlisted } = useProjectOptions(chosen)
 const route = useRoute()
 const router = useRouter()
 
@@ -18,54 +17,34 @@ const router = useRouter()
 const projectId = computed(() => {
   const id = chosen.value
   if (!id) return projects.items.value[0]?.id ?? null
-  return projects.items.value.some((project) => project.id === id) ? id : null
+  return resolved.value?.id ?? null
 })
 const projectModel = computed({
-  get: () => projectId.value ?? '',
+  get: () => chosen.value ?? projectId.value ?? '',
   // A release belongs to a project, so both change in one step.
   set: (value: string) =>
     void router.replace({ query: { ...route.query, project: value || undefined, release: undefined } }),
 })
-// A missing project may still turn up on a later page. Keep the board disabled
-// until the replacement URL also drops the old project's release.
+// Keep board requests disabled until the URL drops the old release too.
 watchEffect(() => {
-  const { query, items } = projects
-  const first = items.value[0]
-  if (
-    chosen.value &&
-    !projectId.value &&
-    first &&
-    query.status.value === 'success' &&
-    query.asyncStatus.value === 'idle' &&
-    !query.hasNextPage.value
-  ) {
-    projectModel.value = first.id
-  }
+  const first = projects.items.value[0]
+  if (missing.value && first) projectModel.value = first.id
 })
-const projectOptions = computed(() => projects.items.value.map((p) => ({ value: p.id, label: p.name })))
-
-const current = computed(() => (release.value ? parseRelease(release.value) : null))
+const { current, releaseModel, releaseOptions } = useReleaseOptions(projectId)
 const q = useQueryParam('q')
 const words = computed(() => searchWords(q.value))
 const board = useBoardQuery(projectId, current, words)
-const releases = useReleaseListQuery(projectId)
-const releaseModel = computed({
-  get: () => current.value ?? '',
-  set: (value: string) => {
-    release.value = value || null
-  },
+const projectStatus = computed<ViewStatus>(() => {
+  if (projectId.value) return 'content'
+  if (projects.query.error.value || (lookup.value && unlisted.error.value && !missing.value)) return 'error'
+  if (
+    projects.query.status.value === 'success' &&
+    !projects.items.value.length &&
+    (!chosen.value || missing.value)
+  )
+    return 'empty'
+  return 'loading'
 })
-const releaseOptions = computed(() => {
-  const versions = versionsOf(releases.items.value)
-  const own = current.value
-  if (own && own !== nextRelease && !versions.includes(own)) versions.push(own)
-  return [
-    { value: '', label: t('filters.all') },
-    { value: nextRelease, label: t('releases.next') },
-    ...versions.map((v) => ({ value: v, label: v })),
-  ]
-})
-const projectStatus = useViewState(projects.query, () => projects.items.value.length)
 // A board always has columns. With a search it is empty when no column has a match.
 const boardStatus = useViewState(board, () => {
   const columns = board.data.value?.columns ?? []
@@ -82,10 +61,14 @@ const emptyText = computed(() =>
 
 const status = computed<ViewStatus>(() => {
   if (projectStatus.value !== 'content') return projectStatus.value
-  if (!projectId.value) return projects.query.error.value ? 'error' : 'loading'
   return boardStatus.value === 'empty' ? 'empty' : boardStatus.value
 })
-const error = computed(() => projects.query.error.value ?? board.error.value)
+const error = computed(
+  () =>
+    projects.query.error.value ??
+    (lookup.value && !missing.value ? unlisted.error.value : null) ??
+    board.error.value,
+)
 
 function columnTitle(column: Schemas['BoardColumn']): string {
   if (column.kind === 'step') return column.name ?? column.key
@@ -93,7 +76,8 @@ function columnTitle(column: Schemas['BoardColumn']): string {
 }
 
 function retry() {
-  void projects.query.refetch()
+  if (lookup.value && unlisted.error.value) void unlisted.refetch()
+  else void projects.query.refetch()
   if (projectId.value) void board.refetch()
 }
 </script>

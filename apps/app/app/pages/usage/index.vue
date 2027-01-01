@@ -6,11 +6,7 @@ const localePath = useLocalePath()
 useHead({ title: () => t('nav.usage') })
 
 // The range and the filters live in the URL, so that a reload and a shared link show the same page.
-const now = ref(new Date())
-const defaults = lastDays(now.value, 7)
-const rangeParam = useQueryParam('range')
-const fromParam = useQueryParam('from')
-const toParam = useQueryParam('to')
+const { now, preset, presetValue, from, to } = useCustomTimeRange(isUsagePreset, defaultUsagePreset, 7)
 const projectParam = useQueryParam('project')
 const accountParam = useQueryParam('account')
 const sessionsParam = useQueryParam('sessions')
@@ -19,31 +15,6 @@ const sessions = computed({
   set: (value: string) => (sessionsParam.value = isUsageSessions(value) && value !== 'all' ? value : null),
 })
 
-const preset = computed<UsagePreset>({
-  get: () => (isUsagePreset(rangeParam.value) ? rangeParam.value : defaultUsagePreset),
-  set: (value) => {
-    now.value = new Date()
-    rangeParam.value = value === defaultUsagePreset ? null : value
-  },
-})
-const presetValue = computed({
-  get: () => preset.value as string,
-  set: (value: string) => {
-    if (isUsagePreset(value)) preset.value = value
-  },
-})
-const from = computed({
-  get: () => fromParam.value ?? defaults.from,
-  set: (value: string) => {
-    fromParam.value = value === defaults.from ? null : value
-  },
-})
-const to = computed({
-  get: () => toParam.value ?? defaults.to,
-  set: (value: string) => {
-    toParam.value = value === defaults.to ? null : value
-  },
-})
 const projectValue = computed({
   get: () => projectParam.value ?? '',
   set: (value: string) => (projectParam.value = value || null),
@@ -124,16 +95,12 @@ const weekLimits = limitQuery('week', (r) => weekRange(r, preset.value !== 'cust
 const fiveHourLimits = limitQuery('five_hour', fiveHourRange)
 const limits = [weekLimits, fiveHourLimits]
 
-const projects = useProjectListQuery(false)
 const accounts = useProviderAccountsQuery()
 
 const presetOptions = computed(() =>
   usagePresets.map((value) => ({ value, label: t(`usage.range.${value}`) })),
 )
-const projectOptions = computed(() => [
-  { value: '', label: t('usage.allProjects') },
-  ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
-])
+const { projectOptions } = useProjectOptions(projectParam, () => t('usage.allProjects'))
 const accountOptions = computed(() => [
   { value: '', label: t('usage.allAccounts') },
   ...(accounts.data.value?.items ?? []).map((a) => ({ value: a.name, label: a.name })),

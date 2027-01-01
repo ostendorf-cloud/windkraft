@@ -767,3 +767,14 @@ test('no row says how urgent it is while the orchestrator is off', async ({ page
   await expect(page.getByRole('link', { name: /Unbroken/ })).toBeVisible()
   await expect(page.getByTestId('item-level')).toHaveCount(0)
 })
+
+test('Overview ignores unsupported ranges and preserves compact mode', async ({ page }) => {
+  const series = page.waitForRequest((r) => new URL(r.url()).pathname === '/v1/usage/series')
+  await page.goto('/en-US?range=90d&compact=1')
+  await expect(page.getByLabel('Range')).toHaveValue('24h')
+  expect(new URL((await series).url()).searchParams.get('bucket')).toBe('15m')
+  await page.getByLabel('Range').selectOption('7d')
+  await expect(page).toHaveURL(/range=7d/)
+  await page.getByLabel('Range').selectOption('24h')
+  await expect(page).toHaveURL(/\?compact=1$/)
+})

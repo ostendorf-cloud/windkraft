@@ -676,3 +676,22 @@ test('automatic return evidence fits a phone in both languages', async ({ page }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
   }
 })
+
+test('a custom week reloads with hourly buckets and an exclusive end', async ({ page }) => {
+  const range = page.getByRole('combobox', { name: 'Range' })
+  await page.goto('/en-US/activity?range=invalid')
+  await expect(range).toHaveValue('24h')
+  await page.goto('/en-US/activity?range=custom&from=2026-01-01&to=2026-01-07&by=step')
+  await expect(range).toHaveValue('custom')
+  const report = page.waitForRequest((r) => new URL(r.url()).pathname === '/v1/runs/activity')
+  await page.reload()
+  expect(Object.fromEntries(new URL((await report).url()).searchParams)).toMatchObject({
+    from: '2026-01-01T00:00:00.000Z',
+    to: '2026-01-08T00:00:00.000Z',
+    bucket: '1h',
+    group_by: 'step',
+  })
+  await range.selectOption('24h')
+  await expect(page).not.toHaveURL(/range=/)
+  await expect(page).toHaveURL(/by=step/)
+})

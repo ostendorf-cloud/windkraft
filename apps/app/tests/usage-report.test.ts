@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { isoDay, rangeDays, rangeIsValid, lastDays } from '../app/utils/time-ranges'
 import type { Schemas } from '@windkraft/api-client'
 import { describe, expect, it } from 'vitest'
 import {
@@ -27,10 +28,6 @@ import {
   yieldPerLine,
   budgetBody,
   budgetDrafts,
-  isoDay,
-  lastDays,
-  rangeDays,
-  rangeIsValid,
 } from '../app/utils/usage-report'
 
 const sums = {

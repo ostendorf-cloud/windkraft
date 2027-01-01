@@ -2,7 +2,7 @@
 
 import type { Schemas } from '@windkraft/api-client'
 import type { StackBucket } from './chart'
-import { rangeDays, rangeIsValid } from './usage-report.ts'
+import { bucketMs, customWindow, presetWindow, startsBetween } from './time-ranges.ts'
 
 type Activity = Schemas['RunActivity']
 type Endings = Schemas['RunEndings']
@@ -33,23 +33,11 @@ export interface ActivityRange {
 /** The range an answer covers. It trails the chosen one while the next answer loads. */
 export type AnsweredRange = Pick<Activity, 'from' | 'to' | 'bucket'>
 
-const hourMs = 60 * 60 * 1000
-const dayMs = 24 * hourMs
-
-export const activityBucketMs: Record<Activity['bucket'], number> = {
-  '5m': hourMs / 12,
-  '15m': hourMs / 4,
-  '1h': hourMs,
-  '6h': 6 * hourMs,
-  '1d': dayMs,
-}
-
-/** The presets with their length and bucket. The command line tool reads the same. */
-const presets: Record<Exclude<ActivityPreset, 'custom'>, { length: number; bucket: ActivityBucket }> = {
-  '24h': { length: dayMs, bucket: '15m' },
-  '7d': { length: 7 * dayMs, bucket: '1h' },
-  '30d': { length: 30 * dayMs, bucket: '6h' },
-  '90d': { length: 90 * dayMs, bucket: '1d' },
+const activityBuckets: Record<Exclude<ActivityPreset, 'custom'>, ActivityBucket> = {
+  '24h': '15m',
+  '7d': '1h',
+  '30d': '6h',
+  '90d': '1d',
 }
 
 /**
@@ -60,21 +48,12 @@ export function activityRange(
   choice: { preset: Exclude<ActivityPreset, 'custom'> } | { from: string; to: string },
   now: Date,
 ): ActivityRange | null {
-  if ('preset' in choice) {
-    const { length, bucket } = presets[choice.preset]
-    const size = activityBucketMs[bucket]
-    const to = (Math.floor(now.getTime() / size) + 1) * size
-    return { from: new Date(to - length).toISOString(), to: new Date(to).toISOString(), bucket }
-  }
-  const days = rangeDays(choice.from, choice.to)
-  if (days === null || !rangeIsValid(choice.from, choice.to)) return null
-  const bucket: ActivityBucket = days <= 1 ? '15m' : days <= 7 ? '1h' : days <= 30 ? '6h' : '1d'
-  const start = Date.parse(`${choice.from}T00:00:00Z`)
-  return {
-    from: new Date(start).toISOString(),
-    to: new Date(start + days * dayMs).toISOString(),
-    bucket,
-  }
+  if ('preset' in choice)
+    return presetWindow(choice.preset, now.getTime(), activityBuckets[choice.preset], 'nextBucket')
+  const custom = customWindow(choice)
+  if (!custom) return null
+  const { days, window } = custom
+  return { ...window, bucket: days <= 1 ? '15m' : days <= 7 ? '1h' : days <= 30 ? '6h' : '1d' }
 }
 
 /** A moment in UTC, as every time of the page, so an alert and a bar can be matched. */
@@ -95,10 +74,7 @@ export function utcTickLines(locale: string, at: number | string, dayOnly = fals
 
 /** The start of every bucket of the range, also the ones without a run. */
 export function activityStarts(range: AnsweredRange): number[] {
-  const out: number[] = []
-  const end = Date.parse(range.to)
-  for (let at = Date.parse(range.from); at < end; at += activityBucketMs[range.bucket]) out.push(at)
-  return out
+  return startsBetween(Date.parse(range.from), Date.parse(range.to), bucketMs[range.bucket])
 }
 
 /** At most this many groups have a color of their own. The rest is "Other". */
