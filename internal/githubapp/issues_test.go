@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -210,7 +211,7 @@ func TestIssueLimitStopsInFlightOperations(t *testing.T) {
 
 func TestIssueReinstallAndMissingComment(t *testing.T) {
 	t.Parallel()
-	for _, stage := range []string{"installation", "redirect", "mint", "mint race", "permission", "edit", "unauthorized", "uncertain", "too many pages"} {
+	for _, stage := range []string{"installation", "redirect", "mint", "mint race", "permission", "permission after reinstall", "edit", "unauthorized", "uncertain", "too many pages"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
 			now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -242,6 +243,10 @@ func TestIssueReinstallAndMissingComment(t *testing.T) {
 					_, _ = io.WriteString(w, "["+strings.Repeat("{},", 99)+"{}]")
 				case stage == "uncertain":
 					_, _ = io.WriteString(w, "broken")
+				case stage == "permission after reinstall" && n == 1:
+					w.WriteHeader(401)
+				case stage == "permission after reinstall" && n == 2:
+					w.WriteHeader(404)
 				case stage == "edit" || stage == "permission" && n == 1:
 					w.WriteHeader(404)
 				case stage == "unauthorized" && n == 1:
@@ -256,9 +261,13 @@ func TestIssueReinstallAndMissingComment(t *testing.T) {
 				if issues, err := c.ListIssues(t.Context(), "o/r", now); err == nil || issues != nil || calls.Load() != 30 {
 					t.Errorf("partial list: %d, %v", len(issues), err)
 				}
-			case "permission":
+			case "permission", "permission after reinstall":
+				wantMints := int32(2)
+				if stage == "permission after reinstall" {
+					wantMints = 3
+				}
 				p, id, err := c.Collaborator(t.Context(), "o/r", "login")
-				if err != nil || p != "read" || id != 8 || mints.Load() != 2 {
+				if err != nil || p != "read" || id != 8 || mints.Load() != wantMints {
 					t.Errorf("permission %s %d %v", p, id, err)
 				}
 			case "uncertain":
@@ -287,5 +296,29 @@ func TestIssueReinstallAndMissingComment(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestIssueTokenCacheSeparatesPermissionsAndApps(t *testing.T) {
+	t.Parallel()
+	s, c := newReleaseStub(t)
+	other := New(Options{AppID: "43", Key: c.key, APIURL: c.base})
+	for range 2 {
+		for _, p := range []permissions{issuePermissions, branchPermissions, tagPermissions} {
+			if _, err := c.token(t.Context(), "o", "r", p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := other.token(t.Context(), "o", "r", issuePermissions); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.forget("O", "R")
+	if _, err := c.token(t.Context(), "o", "r", issuePermissions); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"map[issues:write metadata:read]", "map[checks:read contents:read]", "map[contents:read pull_requests:read]", "map[issues:write metadata:read]", "map[issues:write metadata:read]"}
+	if !slices.Equal(s.permissions, want) {
+		t.Errorf("minted %v, want %v", s.permissions, want)
 	}
 }

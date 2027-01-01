@@ -41,7 +41,7 @@ func (c *Client) VersionTags(ctx context.Context, owner, repo string) ([]Tag, in
 				} `json:"commit"`
 			}
 			pages = page
-			if err := c.do(ctx, http.MethodGet, base+"/tags?per_page=100&page="+strconv.Itoa(page), token, nil, &out, "the tags"); err != nil {
+			if err := c.get(ctx, base+"/tags?per_page=100&page="+strconv.Itoa(page), token, &out, "the tags"); err != nil {
 				return err
 			}
 			for _, t := range out {
@@ -72,7 +72,7 @@ func (c *Client) MergeCommit(ctx context.Context, owner, repo string, number int
 		MergeCommitSHA string `json:"merge_commit_sha"`
 	}
 	err := c.read(ctx, owner, repo, func(token, base string) error {
-		return c.do(ctx, http.MethodGet, base+"/pulls/"+strconv.Itoa(number), token, nil, &out, "the pull request")
+		return c.get(ctx, base+"/pulls/"+strconv.Itoa(number), token, &out, "the pull request")
 	})
 	switch {
 	case err != nil:
@@ -97,7 +97,7 @@ func (c *Client) Contains(ctx context.Context, owner, repo, commit, tagCommit st
 	err := c.read(ctx, owner, repo, func(token, base string) error {
 		// Page 1 carries the changed files, megabytes between two releases.
 		path := base + "/compare/" + url.PathEscape(commit) + "..." + url.PathEscape(tagCommit) + "?per_page=1&page=2"
-		return c.do(ctx, http.MethodGet, path, token, nil, &out, "the comparison")
+		return c.get(ctx, path, token, &out, "the comparison")
 	})
 	if err != nil {
 		return false, err

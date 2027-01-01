@@ -194,7 +194,7 @@ func (c *Client) look(ctx context.Context, owner, repo, branch string) (Head, er
 			SHA string `json:"sha"`
 		} `json:"object"`
 	}
-	err = c.do(ctx, http.MethodGet, base+"/git/ref/heads/"+strings.Join(segments, "/"), token, nil, &ref, "the head of the branch")
+	err = c.get(ctx, base+"/git/ref/heads/"+strings.Join(segments, "/"), token, &ref, "the head of the branch")
 	var status *statusError
 	switch {
 	case errors.As(err, &status) && status.status == http.StatusNotFound:
@@ -220,7 +220,7 @@ func (c *Client) look(ctx context.Context, owner, repo, branch string) (Head, er
 			} `json:"check_runs"`
 		}
 		path := base + "/commits/" + head.SHA + "/check-runs?filter=latest&per_page=100&page=" + strconv.Itoa(page)
-		if err := c.do(ctx, http.MethodGet, path, token, nil, &out, "the check runs"); err != nil {
+		if err := c.get(ctx, path, token, &out, "the check runs"); err != nil {
 			c.forgetRefused(owner, repo, err)
 			return Head{}, err
 		}
@@ -334,8 +334,8 @@ func (c *Client) installation(ctx context.Context, owner, repo string, p permiss
 	return out.ID, signed, nil
 }
 
-func (c *Client) do(ctx context.Context, method, path, bearer string, body, into any, what string) error {
-	return c.send(ctx, "", method, path, bearer, body, into, what)
+func (c *Client) get(ctx context.Context, path, bearer string, into any, what string) error {
+	return c.send(ctx, "", http.MethodGet, path, bearer, nil, into, what)
 }
 
 // Checks and tags apply their capped backoff around the whole operation.

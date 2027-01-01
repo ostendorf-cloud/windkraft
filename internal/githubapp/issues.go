@@ -49,19 +49,28 @@ func (c *Client) issueCall(ctx context.Context, repository, method, path string,
 		return false, errors.New("the source is not owner/repo")
 	}
 	base := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo)
-	for attempt := 0; ; attempt++ {
+	refreshedPermission := false
+	retriedInstallation := false
+	for {
 		token, err := c.token(ctx, owner, repo, issuePermissions)
 		if err != nil {
-			if attempt == 0 && hasStatus(err, http.StatusNotFound) {
+			if !retriedInstallation && hasStatus(err, http.StatusNotFound) {
+				retriedInstallation = true
 				continue
 			}
 			return false, err
 		}
 		err = c.send(ctx, owner, method, base+path, token, body, out, "the issue request")
 		missing := hasStatus(err, http.StatusNotFound)
-		if hasStatus(err, http.StatusUnauthorized) || (missing && strings.HasPrefix(path, "/collaborators/")) {
+		if missing && strings.HasPrefix(path, "/collaborators/") && !refreshedPermission {
 			c.forget(owner, repo)
-			if attempt == 0 {
+			refreshedPermission = true
+			continue
+		}
+		if hasStatus(err, http.StatusUnauthorized) {
+			c.forget(owner, repo)
+			if !retriedInstallation {
+				retriedInstallation = true
 				continue
 			}
 		}
@@ -85,6 +94,9 @@ func (c *Client) ListIssues(ctx context.Context, repository string, since time.T
 		var batch []Issue
 		if _, err := c.issueCall(ctx, repository, http.MethodGet, "/issues?"+q.Encode(), nil, &batch); err != nil {
 			return nil, err
+		}
+		if batch == nil {
+			return nil, errors.New("GitHub sent no issue list")
 		}
 		for _, issue := range batch {
 			if issue.PullRequest == nil {
