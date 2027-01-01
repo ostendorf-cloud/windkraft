@@ -7,7 +7,7 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
-  {{- with include "windkraft.ingressAnnotations" (dict "root" . "values" .Values.api) }}
+  {{- with include "windkraft.annotations" (dict "root" . "common" .Values.ingressAnnotations "extra" .Values.api.ingressAnnotations) }}
   {{- . | nindent 2 }}
   {{- end }}
 spec:

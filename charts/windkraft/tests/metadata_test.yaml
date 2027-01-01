@@ -1,0 +1,127 @@
+# SPDX-License-Identifier: Elastic-2.0
+suite: shared metadata
+templates:
+  - templates/job-migrate.yaml
+  - templates/serviceaccount-migrate.yaml
+  - templates/tests/test-health.yaml
+  - templates/service-api.yaml
+  - templates/service-app.yaml
+  - templates/service-app-metrics.yaml
+  - templates/servicemonitor-api.yaml
+  - templates/servicemonitor-app.yaml
+  - templates/sites.yaml
+  - templates/ingress-app.yaml
+  - templates/ingress-api.yaml
+  - templates/serviceaccount-app.yaml
+  - templates/deployment-app.yaml
+values:
+  - ../ci/minimal-values.yaml
+release:
+  name: wk
+tests:
+  - it: omits empty annotations
+    template: templates/deployment-app.yaml
+    asserts:
+      - notExists: { path: metadata.annotations }
+      - notExists: { path: spec.template.metadata.annotations }
+  - it: applies shared values before pod values and protects the selector
+    template: templates/deployment-app.yaml
+    set:
+      additionalLabels: { team: "ops", zone: "west", app.kubernetes.io/name: "other" }
+      additionalAnnotations: { owner: "ops", note: "shared" }
+      app.podLabels: { zone: "", local: "pod", app.kubernetes.io/name: "other" }
+      app.podAnnotations: { note: "" }
+    asserts:
+      - equal: { path: metadata.labels.team, value: ops }
+      - equal: { path: metadata.labels.zone, value: west }
+      - notExists: { path: metadata.labels.local }
+      - equal: { path: metadata.annotations.note, value: shared }
+      - equal: { path: spec.template.metadata.labels.team, value: ops }
+      - equal: { path: spec.template.metadata.labels.zone, value: "" }
+      - equal: { path: spec.template.metadata.labels.local, value: pod }
+      - equal: { path: spec.template.metadata.annotations.note, value: "" }
+      - equal: { path: spec.template.metadata.annotations.owner, value: ops }
+      - equal: { path: 'spec.template.metadata.labels["app.kubernetes.io/name"]', value: windkraft }
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: windkraft
+            app.kubernetes.io/instance: wk
+            app.kubernetes.io/component: app
+  - it: rejects numbers in additionalLabels
+    template: templates/deployment-app.yaml
+    set:
+      additionalLabels: { team: 123 }
+    asserts:
+      - failedTemplate: { errorPattern: "additionalLabels.*team" }
+  - it: rejects numbers in additionalAnnotations
+    template: templates/deployment-app.yaml
+    set:
+      additionalAnnotations: { team: 123 }
+    asserts:
+      - failedTemplate: { errorPattern: "additionalAnnotations.*team" }
+  - it: keeps the hook settings and gives the migration pod the API pod labels
+    set:
+      additionalAnnotations: { helm.sh/hook: "other", helm.sh/hook-weight: "5", note: "shared" }
+      api.podLabels: { team: "ops" }
+    asserts:
+      - equal: { path: 'metadata.annotations["helm.sh/hook"]', value: "pre-install,pre-upgrade" }
+        template: templates/job-migrate.yaml
+      - equal: { path: spec.template.metadata.labels.team, value: ops }
+        template: templates/job-migrate.yaml
+      - equal: { path: 'metadata.annotations["helm.sh/hook-weight"]', value: "-10" }
+        template: templates/serviceaccount-migrate.yaml
+      - equal: { path: 'metadata.annotations["helm.sh/hook"]', value: test }
+        template: templates/tests/test-health.yaml
+      - equal: { path: metadata.annotations.note, value: shared }
+        template: templates/tests/test-health.yaml
+  - it: applies common ingress settings before component overrides
+    values: [../ci/all-values.yaml]
+    set:
+      additionalAnnotations: { note: "shared" }
+      ingressAnnotations: { note: "common" }
+      app.ingressAnnotations: { note: "" }
+      app.serviceAccountAnnotations: { note: "account" }
+    asserts:
+      - equal: { path: metadata.annotations.note, value: common }
+        template: templates/ingress-api.yaml
+      - equal: { path: metadata.annotations.note, value: "" }
+        template: templates/ingress-app.yaml
+      - equal: { path: metadata.annotations.note, value: account }
+        template: templates/serviceaccount-app.yaml
+      - equal: { path: metadata.annotations.note, value: shared }
+        template: templates/service-app.yaml
+  - it: reserves the metrics role on Services and limits monitor labels to monitors
+    values: [../ci/all-values.yaml]
+    set:
+      additionalLabels: { windkraft.dev/role: "metrics", team: "ops" }
+      serviceMonitorLabels: { team: "", app.kubernetes.io/name: "other" }
+    asserts:
+      - notExists: &noRole { path: 'metadata.labels["windkraft.dev/role"]' }
+        template: templates/service-api.yaml
+      - notExists: *noRole
+        template: templates/service-app.yaml
+      - equal: { path: 'metadata.labels["windkraft.dev/role"]', value: metrics }
+        template: templates/service-app-metrics.yaml
+      - equal: { path: metadata.labels.team, value: ops }
+        template: templates/service-app.yaml
+      - equal: &monitor { path: metadata.labels.team, value: "" }
+        template: templates/servicemonitor-api.yaml
+      - equal: *monitor
+        template: templates/servicemonitor-app.yaml
+      - equal: *monitor
+        template: templates/sites.yaml
+        documentIndex: 8
+      - equal: *monitor
+        template: templates/sites.yaml
+        documentIndex: 17
+      - equal: { path: 'metadata.labels["app.kubernetes.io/name"]', value: windkraft }
+        template: templates/servicemonitor-app.yaml
+      - equal:
+          path: spec.selector.matchLabels
+          value:
+            app.kubernetes.io/name: windkraft
+            app.kubernetes.io/instance: wk
+            app.kubernetes.io/component: app
+            windkraft.dev/role: metrics
+        template: templates/servicemonitor-app.yaml

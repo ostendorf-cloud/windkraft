@@ -1,9 +1,7 @@
 {{/* SPDX-License-Identifier: Elastic-2.0 */}}
 
 {{/*
-A static site component: an image on the base image static-server, with its own manifest and host.
-The documentation and the landing page are two. Another site component is a block of values with the same keys as `docs`, and one more
-name in the list of `sites.yaml`.
+The app, docs and landing page each run static-server with their own image and host.
 Argument: dict "root" . "component" "docs" "values" .Values.docs
 */}}
 {{- define "windkraft.site.deployment" -}}
@@ -15,6 +13,9 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .root) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   replicas: {{ $values.replicaCount }}
   selector:
@@ -22,15 +23,11 @@ spec:
       {{- include "windkraft.selectorLabels" $ctx | nindent 6 }}
   template:
     metadata:
-      {{- with $values.podAnnotations }}
-      annotations:
-        {{- toYaml . | nindent 8 }}
+      {{- with include "windkraft.annotations" (dict "root" .root "extra" $values.podAnnotations) }}
+      {{- . | nindent 6 }}
       {{- end }}
       labels:
-        {{- include "windkraft.labels" $ctx | nindent 8 }}
-        {{- with $values.podLabels }}
-        {{- toYaml . | nindent 8 }}
-        {{- end }}
+        {{- include "windkraft.labels" (dict "root" .root "component" .component "extra" $values.podLabels) | nindent 8 }}
     spec:
       {{- with .root.Values.imagePullSecrets }}
       imagePullSecrets:
@@ -62,6 +59,14 @@ spec:
             {{- include "windkraft.staticListenEnv" .root | nindent 12 }}
             {{- with include "windkraft.publicUrlEnv" $values }}
             {{- . | nindent 12 }}
+            {{- end }}
+            {{- if eq .component "app" }}
+            - name: STATIC_SERVER_VAR_API_URL
+              value: {{ default (include "windkraft.publicApiUrl" .root) $values.apiUrl | quote }}
+            {{- with include "windkraft.docsUrl" .root }}
+            - name: STATIC_SERVER_VAR_DOCS_URL
+              value: {{ . | quote }}
+            {{- end }}
             {{- end }}
             {{- with include "windkraft.legalEnv" .root }}
             {{- . | nindent 12 }}
@@ -145,23 +150,25 @@ metadata:
   name: {{ include "windkraft.serviceAccountName" . }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
-  {{- with .values.serviceAccountAnnotations }}
-  annotations:
-    {{- toYaml . | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .root "extra" .values.serviceAccountAnnotations) }}
+  {{- . | nindent 2 }}
   {{- end }}
 automountServiceAccountToken: false
 {{- end }}
 {{- end }}
 
-{{/* The Service of the HTTP port and the Service of the metrics port. Argument as for the Deployment. */}}
-{{- define "windkraft.site.services" -}}
+{{/* The HTTP Service. Argument as for the Deployment. */}}
+{{- define "windkraft.site.service" -}}
 {{- $ctx := dict "root" .root "component" .component }}
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
-    {{- include "windkraft.labels" $ctx | nindent 4 }}
+    {{- include "windkraft.labels" (dict "root" .root "component" .component "service" "http") | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .root) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   type: {{ .root.Values.serviceType }}
   selector:
@@ -171,15 +178,20 @@ spec:
       port: 3000
       targetPort: http
       protocol: TCP
----
+{{- end }}
+
 {{- /* The metrics port has its own Service, so an operator who publishes the HTTP Service never publishes it. */}}
+{{- define "windkraft.site.metricsService" -}}
+{{- $ctx := dict "root" .root "component" .component }}
 apiVersion: v1
 kind: Service
 metadata:
   name: {{ include "windkraft.componentName" (dict "root" .root "component" (printf "%s-metrics" .component)) }}
   labels:
-    {{- include "windkraft.labels" $ctx | nindent 4 }}
-    windkraft.dev/role: metrics
+    {{- include "windkraft.labels" (dict "root" .root "component" .component "service" "metrics") | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .root) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   type: ClusterIP
   selector:
@@ -201,7 +213,7 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
-  {{- with include "windkraft.ingressAnnotations" (dict "root" .root "values" .values) }}
+  {{- with include "windkraft.annotations" (dict "root" .root "common" .root.Values.ingressAnnotations "extra" .values.ingressAnnotations) }}
   {{- . | nindent 2 }}
   {{- end }}
 spec:
@@ -238,6 +250,9 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .root) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   {{- with .root.Values.httpRouteParentRefs }}
   parentRefs:
@@ -266,6 +281,9 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .root) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   podSelector:
     matchLabels:
@@ -280,8 +298,8 @@ spec:
       from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: {{ include "windkraft.name" .root }}
-              app.kubernetes.io/instance: {{ .root.Release.Name }}
+              app.kubernetes.io/name: {{ include "windkraft.name" .root | quote }}
+              app.kubernetes.io/instance: {{ .root.Release.Name | quote }}
               app.kubernetes.io/component: test
     - ports:
         - port: http
@@ -310,6 +328,9 @@ metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
     {{- include "windkraft.labels" $ctx | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .root) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   maxUnavailable: {{ .root.Values.podDisruptionBudgetMaxUnavailable }}
   selector:
@@ -327,10 +348,10 @@ kind: ServiceMonitor
 metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
-    {{- include "windkraft.labels" $ctx | nindent 4 }}
-    {{- with .root.Values.serviceMonitorLabels }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
+    {{- include "windkraft.labels" (dict "root" .root "component" .component "extra" .root.Values.serviceMonitorLabels) | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .root) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   selector:
     matchLabels:

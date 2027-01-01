@@ -36,6 +36,8 @@ Kubernetes: `>=1.30.0-0`
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| additionalAnnotations | object | `{}` | String annotations for every resource and pod template. Resource and chart annotations take precedence. |
+| additionalLabels | object | `{}` | String labels for every resource and pod template. Scoped labels override these, and chart labels take precedence. |
 | api.affinity | object | `{}` | Affinity of the API pods. |
 | api.allowedGithubIds | list | `[]` | Numeric GitHub IDs that may sign in (`WINDKRAFT_ALLOWED_GITHUB_IDS`), as strings. |
 | api.allowedHosts | list | `[]` | Host names the API answers to (`WINDKRAFT_ALLOWED_HOSTS`). Empty means `ingressHost`. |

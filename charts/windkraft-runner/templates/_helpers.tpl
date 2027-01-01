@@ -18,16 +18,40 @@
 {{- end }}
 
 {{- define "windkraft-runner.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "windkraft-runner.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/name: {{ include "windkraft-runner.name" . | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
 app.kubernetes.io/component: runner
 {{- end }}
 
+{{/* Copy in order so an empty string overrides an earlier value without changing the inputs. */}}
+{{- define "windkraft-runner.mergeMaps" -}}
+{{- $merged := dict }}
+{{- range . }}
+  {{- range $key, $value := . }}
+    {{- $_ := set $merged $key $value }}
+  {{- end }}
+{{- end }}
+{{- with $merged }}{{ toYaml . }}{{ end }}
+{{- end }}
+
 {{- define "windkraft-runner.labels" -}}
-helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
+{{- $shared := .root.Values.additionalLabels }}
+{{- $chart := include "windkraft-runner.chartLabels" .root | fromYaml }}
+{{- include "windkraft-runner.mergeMaps" (list $shared .extra $chart) }}
+{{- end }}
+
+{{- define "windkraft-runner.annotations" -}}
+{{- with include "windkraft-runner.mergeMaps" (list .root.Values.additionalAnnotations .extra .owned) }}
+annotations:
+  {{- . | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{- define "windkraft-runner.chartLabels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" | quote }}
 {{ include "windkraft-runner.selectorLabels" . }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
-app.kubernetes.io/managed-by: {{ .Release.Service }}
+app.kubernetes.io/managed-by: {{ .Release.Service | quote }}
 {{- end }}
 
 {{- define "windkraft-runner.image" -}}

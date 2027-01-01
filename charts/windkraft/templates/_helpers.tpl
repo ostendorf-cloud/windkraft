@@ -29,17 +29,45 @@
 
 {{/* Selector labels. Argument: dict "root" . "component" "api" */}}
 {{- define "windkraft.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "windkraft.name" .root }}
-app.kubernetes.io/instance: {{ .root.Release.Name }}
-app.kubernetes.io/component: {{ .component }}
+app.kubernetes.io/name: {{ include "windkraft.name" .root | quote }}
+app.kubernetes.io/instance: {{ .root.Release.Name | quote }}
+app.kubernetes.io/component: {{ .component | quote }}
 {{- end }}
 
-{{/* All labels. Argument: dict "root" . "component" "api" */}}
+{{/* Copy in order so an empty string overrides an earlier value without changing the inputs. */}}
+{{- define "windkraft.mergeMaps" -}}
+{{- $merged := dict }}
+{{- range . }}
+  {{- range $key, $value := . }}
+    {{- $_ := set $merged $key $value }}
+  {{- end }}
+{{- end }}
+{{- with $merged }}{{ toYaml . }}{{ end }}
+{{- end }}
+
 {{- define "windkraft.labels" -}}
-helm.sh/chart: {{ include "windkraft.chart" .root }}
+{{- $shared := .root.Values.additionalLabels }}
+{{- $chart := include "windkraft.chartLabels" . | fromYaml }}
+{{- if .service }}
+  {{- $shared = omit $shared "windkraft.dev/role" }}
+  {{- if eq .service "metrics" }}{{ $_ := set $chart "windkraft.dev/role" "metrics" }}{{ end }}
+{{- end }}
+{{- include "windkraft.mergeMaps" (list $shared .extra $chart) }}
+{{- end }}
+
+{{- define "windkraft.annotations" -}}
+{{- with include "windkraft.mergeMaps" (list .root.Values.additionalAnnotations .common .extra .owned) }}
+annotations:
+  {{- . | nindent 2 }}
+{{- end }}
+{{- end }}
+
+{{/* Chart labels. Argument: dict "root" . "component" "api" */}}
+{{- define "windkraft.chartLabels" -}}
+helm.sh/chart: {{ include "windkraft.chart" .root | quote }}
 {{ include "windkraft.selectorLabels" . }}
 app.kubernetes.io/version: {{ .root.Chart.AppVersion | quote }}
-app.kubernetes.io/managed-by: {{ .root.Release.Service }}
+app.kubernetes.io/managed-by: {{ .root.Release.Service | quote }}
 {{- end }}
 
 {{/* The image reference. Argument: dict "root" . "repository" "" "tag" "" "digest" "" */}}
@@ -75,15 +103,6 @@ app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{- if .ingressHost -}}
 {{- printf "https://%s%s" .ingressHost (include "windkraft.path" .ingressPath) -}}
 {{- end -}}
-{{- end }}
-
-{{/* The annotations of the Ingress of a component: the shared ones and then the ones of the component. Argument: dict "root" . "values" the block of the component. */}}
-{{- define "windkraft.ingressAnnotations" -}}
-{{- $all := merge (deepCopy (default (dict) .values.ingressAnnotations)) (deepCopy (default (dict) .root.Values.ingressAnnotations)) -}}
-{{- with $all }}
-annotations:
-  {{- toYaml . | nindent 2 }}
-{{- end }}
 {{- end }}
 
 {{/* The public URL of the API, with its path prefix when it has one. */}}

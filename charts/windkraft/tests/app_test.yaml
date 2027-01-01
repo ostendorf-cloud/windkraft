@@ -80,3 +80,19 @@ tests:
     asserts:
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_API_URL, value: "https://other.example.com" } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_BEHIND_TLS_PROXY, value: "false" } }
+  - it: keeps the environment in order with both sites and legal links
+    values: [../ci/all-values.yaml]
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].env
+          value:
+            - { name: STATIC_SERVER_LISTEN_ADDR, value: ":3000" }
+            - { name: STATIC_SERVER_METRICS_LISTEN_ADDR, value: "0.0.0.0:9091" }
+            - { name: STATIC_SERVER_PUBLIC_URL, value: "https://app.example.com" }
+            - { name: STATIC_SERVER_VAR_API_URL, value: "https://api.example.com" }
+            - { name: STATIC_SERVER_VAR_DOCS_URL, value: "https://docs.example.com" }
+            - { name: STATIC_SERVER_VAR_IMPRINT_URL, value: "https://legal.example.com/imprint" }
+            - { name: STATIC_SERVER_VAR_PRIVACY_URL, value: "https://legal.example.com/privacy" }
+            - { name: STATIC_SERVER_BEHIND_TLS_PROXY, value: "true" }
+            - { name: STATIC_SERVER_LOG_LEVEL, value: "debug" }
+            - { name: EXAMPLE, value: value }

@@ -6,10 +6,10 @@ kind: ServiceMonitor
 metadata:
   name: {{ include "windkraft.componentName" $ctx }}
   labels:
-    {{- include "windkraft.labels" $ctx | nindent 4 }}
-    {{- with .Values.serviceMonitorLabels }}
-    {{- toYaml . | nindent 4 }}
-    {{- end }}
+    {{- include "windkraft.labels" (dict "root" . "component" $ctx.component "extra" .Values.serviceMonitorLabels) | nindent 4 }}
+  {{- with include "windkraft.annotations" (dict "root" .) }}
+  {{- . | nindent 2 }}
+  {{- end }}
 spec:
   selector:
     matchLabels:

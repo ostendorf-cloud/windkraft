@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Elastic-2.0
+api:
+  podLabels:
+    app.kubernetes.io/name: "custom"
+app:
+  podLabels:
+    app.kubernetes.io/name: "custom"
+docs:
+  podLabels:
+    app.kubernetes.io/name: "custom"
+landing:
+  podLabels:
+    app.kubernetes.io/name: "custom"
