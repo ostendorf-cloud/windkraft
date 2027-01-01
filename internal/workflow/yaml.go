@@ -23,7 +23,13 @@ import (
 // ExportYAML writes a workflow in the shape of WorkflowWrite, with the keys in
 // reading order and an instruction as a block of text.
 func ExportYAML(name, rules string, steps []gen.Step) ([]byte, error) {
-	raw, err := json.Marshal(gen.WorkflowWrite{Name: name, Rules: &rules, Steps: steps})
+	return encodeYAML(gen.WorkflowWrite{Name: name, Rules: &rules, Steps: steps})
+}
+
+// encodeYAML writes a value of the API as YAML. A long line stays one line:
+// with wrapping, a comparison would show unchanged text as changed.
+func encodeYAML(v any) ([]byte, error) {
+	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
@@ -33,16 +39,7 @@ func ExportYAML(name, rules string, steps []gen.Step) ([]byte, error) {
 	if err := dec.Decode(&value); err != nil {
 		return nil, err
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(2)
-	if err := enc.Encode(node(value)); err != nil {
-		return nil, err
-	}
-	if err := enc.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return yaml.Dump(node(value), yaml.WithV3Defaults(), yaml.WithIndent(2), yaml.WithLineWidth(-1))
 }
 
 // keyOrder is the order of the keys of an exported mapping. Other keys follow

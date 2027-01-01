@@ -3,13 +3,9 @@
 package workflow
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
-
-	"go.yaml.in/yaml/v4"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 )
@@ -63,26 +59,11 @@ func stepTexts(steps []gen.Step) (map[string][]string, error) {
 	text, _ := splitSteps(steps, nil)
 	out := make(map[string][]string, len(text))
 	for _, s := range text {
-		raw, err := json.Marshal(s)
+		data, err := encodeYAML(s)
 		if err != nil {
-			return nil, fmt.Errorf("encode step %s: %w", s.Key, err)
-		}
-		var value any
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		dec.UseNumber()
-		if err := dec.Decode(&value); err != nil {
-			return nil, fmt.Errorf("decode step %s: %w", s.Key, err)
-		}
-		var buf bytes.Buffer
-		enc := yaml.NewEncoder(&buf)
-		enc.SetIndent(2)
-		if err := enc.Encode(node(value)); err != nil {
 			return nil, fmt.Errorf("write step %s: %w", s.Key, err)
 		}
-		if err := enc.Close(); err != nil {
-			return nil, fmt.Errorf("write step %s: %w", s.Key, err)
-		}
-		out[s.Key] = lines(buf.String())
+		out[s.Key] = lines(string(data))
 	}
 	return out, nil
 }
