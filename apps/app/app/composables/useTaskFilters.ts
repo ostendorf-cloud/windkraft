@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { priorities, taskStates, type Schemas } from '@windkraft/api-client'
-import { parseRelease } from '../utils/releases'
 import { maxSearchLength } from './useTaskSearch'
 
 type TaskState = Schemas['TaskState']
@@ -44,7 +43,7 @@ export function useTaskFilters() {
   const state = useQueryParam('state')
   const priority = useQueryParam('priority')
   const project = useQueryParam('project')
-  const release = useQueryParam('release')
+  const { current, versions, releaseModel, releaseOptions } = useReleaseOptions(project)
   const q = useQueryParam('q')
 
   const filters = computed<TaskFilters>(() => {
@@ -56,13 +55,11 @@ export function useTaskFilters() {
     if (steps) result.step_statuses = steps
     if (p) result.priority = p
     if (project.value) result.project_id = project.value
-    // A release belongs to a project: without one it filters nothing.
-    const r = release.value ? parseRelease(release.value) : null
-    if (project.value && r) result.release = r
+    if (current.value) result.release = current.value
     const words = searchWords(q.value)
     if (words) result.q = words
     return result
   })
 
-  return { state, priority, project, release, filters }
+  return { state, priority, project, versions, releaseModel, releaseOptions, filters }
 }

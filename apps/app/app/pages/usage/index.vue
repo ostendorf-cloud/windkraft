@@ -95,16 +95,12 @@ const weekLimits = limitQuery('week', (r) => weekRange(r, preset.value !== 'cust
 const fiveHourLimits = limitQuery('five_hour', fiveHourRange)
 const limits = [weekLimits, fiveHourLimits]
 
-const projects = useProjectListQuery(false)
 const accounts = useProviderAccountsQuery()
 
 const presetOptions = computed(() =>
   usagePresets.map((value) => ({ value, label: t(`usage.range.${value}`) })),
 )
-const projectOptions = computed(() => [
-  { value: '', label: t('usage.allProjects') },
-  ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
-])
+const { projectOptions } = useProjectOptions(projectParam, () => t('usage.allProjects'))
 const accountOptions = computed(() => [
   { value: '', label: t('usage.allAccounts') },
   ...(accounts.data.value?.items ?? []).map((a) => ({ value: a.name, label: a.name })),

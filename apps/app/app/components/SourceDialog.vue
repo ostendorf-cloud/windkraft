@@ -35,10 +35,12 @@ const kindOptions = computed(() =>
     .map((kind) => ({ value: kind, label: t(`source.kind.${kind}`) })),
 )
 // A GitHub source finds its project by the repository, so the choice starts empty and says so.
-const projectOptions = computed(() => [
-  ...(values.value.kind === 'github' ? [{ value: '', label: t('source.field.projectByRepository') }] : []),
-  ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
-])
+const projectOptions = computed(() =>
+  projectChoices(
+    projects.items.value,
+    values.value.kind === 'github' ? t('source.field.projectByRepository') : undefined,
+  ),
+)
 
 // The server compares repositories without their case.
 function repositoryChanged(): boolean {

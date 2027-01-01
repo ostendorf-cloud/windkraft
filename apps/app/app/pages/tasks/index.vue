@@ -5,11 +5,11 @@ import { priorities, taskStates } from '@windkraft/api-client'
 const { t } = useI18n()
 useHead({ title: () => t('nav.tasks') })
 
-const { state, priority, project, release, filters } = useTaskFilters()
+const { state, priority, project, versions, releaseModel, releaseOptions, filters } = useTaskFilters()
 const route = useRoute()
 const router = useRouter()
 const { query, items, hidden } = useTaskListQuery(filters)
-const projects = useProjectListQuery(false)
+const { projectOptions } = useProjectOptions(project, () => t('filters.all'))
 const status = useViewState(query, () => items.value.length)
 const selected = useQueryParam('task')
 const localePath = useLocalePath()
@@ -21,7 +21,7 @@ const waitingForSlot = computed(() =>
   state.value === runningTaskFilter ? (scheduler.data.value?.waiting ?? 0) : 0,
 )
 
-const projectNames = computed(() => new Map(projects.items.value.map((p) => [p.id, p.name])))
+const projectNames = computed(() => new Map(projectOptions.value.map((p) => [p.value, p.label])))
 
 // A filter in the URL as a select. An empty value means no filter.
 const all = computed(() => ({ value: '', label: t('filters.all') }))
@@ -36,11 +36,6 @@ const priorityOptions = computed(() => [
   all.value,
   ...priorities.map((p) => ({ value: p, label: t(`task.priority.${p}`) })),
 ])
-const projectOptions = computed(() => [
-  all.value,
-  ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
-])
-
 function bind(param: Ref<string | null>) {
   return computed({
     get: () => param.value ?? '',
@@ -57,18 +52,6 @@ const projectModel = computed({
   set: (value: string) =>
     void router.replace({ query: { ...route.query, project: value || undefined, release: undefined } }),
 })
-const releaseModel = bind(release)
-const releases = useReleaseListQuery(project)
-const versions = computed(() => versionsOf(releases.items.value))
-const releaseOptions = computed(() => {
-  const shown = release.value && !versions.value.includes(release.value) ? [release.value] : []
-  return [
-    all.value,
-    { value: nextRelease, label: t('releases.next') },
-    ...[...versions.value, ...shown.filter((v) => v !== nextRelease)].map((v) => ({ value: v, label: v })),
-  ]
-})
-
 // The search of the list, and the way out of the filters that hide matches.
 const words = computed(() => filters.value.q)
 const emptyTitle = computed(() => t(words.value ? 'search.empty.title' : 'tasks.empty.title'))

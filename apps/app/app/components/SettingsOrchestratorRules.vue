@@ -62,17 +62,14 @@ function askDelete(rule: Rule, button: HTMLElement) {
   deleting.value = rule
 }
 
-const projectOptions = computed(() => {
-  const list = [
-    { value: '', label: t('orchestrator.settings.rules.allProjects') },
-    ...projects.items.value.map((item) => ({ value: item.id, label: item.name })),
-  ]
-  // An archived project of the rule stays chosen.
-  const rule = edited.value
-  if (rule?.project_id && !list.some((option) => option.value === rule.project_id))
-    list.push({ value: rule.project_id, label: rule.project_name ?? rule.project_id })
-  return list
-})
+const projectOptions = computed(() =>
+  projectChoices(
+    projects.items.value,
+    t('orchestrator.settings.rules.allProjects'),
+    edited.value?.project_id,
+    edited.value?.project_name,
+  ),
+)
 
 function edit(rule: Rule | null, button: HTMLElement) {
   remember(button)

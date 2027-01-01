@@ -29,10 +29,7 @@ const busy = computed(
   () => chat.post.asyncStatus.value === 'loading' || tasks.create.asyncStatus.value === 'loading',
 )
 const sendable = computed(() => ready.value && canSend(text.value, busy.value))
-const projectOptions = computed(() => [
-  { value: '', label: t('chat.field.pick') },
-  ...projects.items.value.map((item) => ({ value: item.id, label: item.name })),
-])
+const projectOptions = computed(() => projectChoices(projects.items.value, t('chat.field.pick')))
 const noProjects = computed(
   () => projects.query.status.value === 'success' && projects.items.value.length === 0,
 )

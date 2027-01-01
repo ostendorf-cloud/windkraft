@@ -40,10 +40,9 @@ watch(
   { immediate: true },
 )
 
-const projectOptions = computed(() => [
-  { value: '', label: t('usageReview.create.chooseProject') },
-  ...projects.items.value.map((item) => ({ value: item.id, label: item.name })),
-])
+const projectOptions = computed(() =>
+  projectChoices(projects.items.value, t('usageReview.create.chooseProject')),
+)
 const priorityOptions = computed(() =>
   priorities.map((value) => ({ value, label: label('task.priority', value) })),
 )

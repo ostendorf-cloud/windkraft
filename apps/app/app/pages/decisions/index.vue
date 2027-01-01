@@ -38,23 +38,7 @@ const state = computed<ViewStatus>(() =>
     : view.value,
 )
 
-const projects = useProjectListQuery(false)
-// An archived project is not in the list: a link to it asks for the project itself.
-const listed = computed(() => projects.items.value.find((p) => p.id === project.value))
-const unlisted = useProjectQuery(() =>
-  listed.value || projects.query.status.value === 'pending' ? null : project.value,
-)
-const projectOptions = computed(() => {
-  const options = [
-    { value: '', label: t('filters.all') },
-    ...projects.items.value.map((p) => ({ value: p.id, label: p.name })),
-  ]
-  // The filter of the URL keeps its entry.
-  if (project.value && !listed.value) {
-    options.push({ value: project.value, label: unlisted.data.value?.name ?? project.value })
-  }
-  return options
-})
+const { projectOptions } = useProjectOptions(project, () => t('filters.all'))
 const projectModel = computed({
   get: () => project.value ?? '',
   set: (value: string) => (project.value = value),
