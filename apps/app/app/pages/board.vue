@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { ApiError, type Schemas } from '@windkraft/api-client'
+import type { Schemas } from '@windkraft/api-client'
 
 const { t } = useI18n()
 const label = useEnumLabel()
@@ -9,7 +9,7 @@ useHead({ title: () => t('nav.board') })
 
 const chosen = useQueryParam('project')
 const selected = useQueryParam('task')
-const { projects, projectOptions, resolved, lookup, unlisted } = useProjectOptions(chosen)
+const { projects, projectOptions, resolved, missing, lookup, unlisted } = useProjectOptions(chosen)
 const route = useRoute()
 const router = useRouter()
 
@@ -24,12 +24,6 @@ const projectModel = computed({
   // A release belongs to a project, so both change in one step.
   set: (value: string) =>
     void router.replace({ query: { ...route.query, project: value || undefined, release: undefined } }),
-})
-const missing = computed(() => {
-  const error = unlisted.error.value
-  return (
-    lookup.value && unlisted.asyncStatus.value === 'idle' && error instanceof ApiError && error.status === 404
-  )
 })
 // Keep board requests disabled until the URL drops the old release too.
 watchEffect(() => {

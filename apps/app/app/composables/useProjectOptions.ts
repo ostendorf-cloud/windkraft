@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
+import { ApiError, type Schemas } from '@windkraft/api-client'
+
 export function projectChoices(
   items: readonly { id: string; name: string }[],
   empty?: string,
@@ -32,19 +34,33 @@ export function useProjectOptions(
       : null,
   )
   const unlisted = useProjectQuery(lookup)
-  const resolved = computed(
-    () => listed.value ?? (unlisted.data.value?.id === selected.value ? unlisted.data.value : undefined),
+  const absent = computed(() => {
+    const error = unlisted.error.value
+    return error instanceof ApiError && error.status === 404
+  })
+  const found = computed(() => {
+    if (listed.value) return listed.value
+    const project = unlisted.data.value
+    return !absent.value && project?.id === selected.value ? project : undefined
+  })
+  // The last answer for the selection outlives a refresh of the list, also a failed one.
+  const answer = shallowRef<{ id: string; project: Schemas['Project'] | null }>()
+  watch(
+    [selected, found, () => lookup.value && absent.value && unlisted.asyncStatus.value === 'idle'],
+    ([id, project, gone]) => {
+      if (id && project) answer.value = { id, project }
+      else if (id && gone) answer.value = { id, project: null }
+    },
+    { immediate: true },
   )
+  const kept = computed(() => (answer.value?.id === selected.value ? answer.value : undefined))
+  const resolved = computed(() => found.value ?? kept.value?.project ?? undefined)
+  const missing = computed(() => !found.value && kept.value?.project === null)
   const projectName = computed(
     () => listed.value?.name ?? knownName?.() ?? resolved.value?.name ?? selected.value ?? '',
   )
   const projectOptions = computed(() =>
-    projectChoices(
-      items.value,
-      empty?.(),
-      query.hasNextPage.value ? null : selected.value,
-      projectName.value,
-    ),
+    projectChoices(items.value, empty?.(), selected.value, projectName.value),
   )
-  return { projects, projectOptions, projectName, resolved, lookup, unlisted }
+  return { projects, projectOptions, projectName, resolved, missing, lookup, unlisted }
 }
