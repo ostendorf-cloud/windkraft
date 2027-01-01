@@ -12,11 +12,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -267,20 +269,28 @@ func rent(t *testing.T) *rented {
 	return out
 }
 
-// work registers the runner of the host and gives it a task whose last run ended in a state.
-func (r *rented) work(runState string) *rented {
-	r.t.Helper()
-	err := db.InTx(r.t.Context(), r.pool, func(q *sqlcgen.Queries) error {
-		id, _, err := runners.Register(r.t.Context(), q, runners.RegisterParams{Name: "burst", Enabled: true, ReadAccess: true})
+// register gives a host its runner.
+func (e *env) register(host uuid.UUID, name string) uuid.UUID {
+	e.t.Helper()
+	var runner uuid.UUID
+	err := db.InTx(e.t.Context(), e.pool, func(q *sqlcgen.Queries) error {
+		id, _, err := runners.Register(e.t.Context(), q, runners.RegisterParams{Name: name, Enabled: true, ReadAccess: true})
 		if err != nil {
 			return err
 		}
-		r.runner = id
-		return q.SetHostRunner(r.t.Context(), sqlcgen.SetHostRunnerParams{ID: r.host, RunnerID: &id})
+		runner = id
+		return q.SetHostRunner(e.t.Context(), sqlcgen.SetHostRunnerParams{ID: host, RunnerID: &id})
 	})
 	if err != nil {
-		r.t.Fatal(err)
+		e.t.Fatal(err)
 	}
+	return runner
+}
+
+// work registers the runner of the host and gives it a task whose last run ended in a state.
+func (r *rented) work(runState string) *rented {
+	r.t.Helper()
+	r.runner = r.register(r.host, "burst")
 	r.exec(`INSERT INTO workflows (name) VALUES ('flow')`)
 	r.exec(`INSERT INTO workflow_revisions (workflow_id, number, document) SELECT id, 1,
 		'{"shape":3,"rules":"","steps":[{"key":"build","name":"Build","type":"queue","outcomes":[{"key":"go","to":"next"}]}]}' FROM workflows WHERE name = 'flow'`)
@@ -705,5 +715,68 @@ func TestConfirmNeedsTheFirewallOfTheRental(t *testing.T) {
 	e.stop(r.Id, false)
 	if p, ok := errors.AsType[*problem.Error](confirm(e.cloud.Add(hetznertest.Firewalls, r.Id.String()))); !ok || p.Code != gen.Conflict {
 		t.Errorf("confirm after stop = %v", p)
+	}
+}
+
+// queries counts what a pool sends to the database.
+type queries struct{ n atomic.Int64 }
+
+func (c *queries) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	c.n.Add(1)
+	return ctx
+}
+
+func (c *queries) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestTheListReadsAllRentalsWithTwoQueries(t *testing.T) {
+	t.Parallel()
+	first := rent(t).work("running")
+	// The second rental has a task of its own that runs, the third one has no runner yet.
+	hosts := map[string]uuid.UUID{}
+	for _, name := range []string{"second", "third"} {
+		res, err := first.CreateRental(t.Context(), gen.CreateRentalRequestObject{Body: &gen.RentalCreate{
+			Name: name, ServerType: "cpx62", Location: "fsn1", Hours: 4, Priority: -10, Slots: []gen.RunnerCapacity{{AgentType: gen.Claude, Slots: 4}},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hosts[name] = *res.(gen.CreateRental201JSONResponse).HostId
+	}
+	second := first.register(hosts["second"], "second")
+	first.exec(`INSERT INTO tasks (project_id, title, state, step_key, step_status, created_by, runner_id)
+		SELECT id, 'Write a guide', 'active', 'build', 'running', 'agent', $1 FROM projects`, second)
+	first.exec(`INSERT INTO sessions (task_id, step_key, step_name, runner_id, agent_type, model)
+		SELECT id, 'build', 'Build', runner_id, 'claude', 'opus' FROM tasks WHERE title = 'Write a guide'`)
+	first.exec(`INSERT INTO runs (session_id, attempt, state, started_at) SELECT s.id, 1, 'running', now() FROM sessions s JOIN tasks t ON t.id = s.task_id WHERE t.title = 'Write a guide'`)
+
+	counter := &queries{}
+	config := first.pool.Config()
+	config.ConnConfig.Tracer = counter
+	traced, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(traced.Close)
+	service := rentals.New(rentals.Options{Pool: traced, Engine: first.engine, Hosts: first.hosts, Token: hetznertest.Token, Endpoint: first.cloud.URL})
+	res, err := service.ListRentals(t.Context(), gen.ListRentalsRequestObject{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := res.(gen.ListRentals200JSONResponse).Items
+	got := map[string][]string{}
+	for _, r := range all {
+		got[r.Name] = []string{}
+		for _, task := range r.RunningTasks {
+			got[r.Name] = append(got[r.Name], task.Title)
+		}
+		if diff := cmp.Diff(first.get(r.Id), r); diff != "" {
+			t.Errorf("%s in the list differs from the rental alone (-alone +list):\n%s", r.Name, diff)
+		}
+	}
+	if diff := cmp.Diff(map[string][]string{"burst": {"Add a check"}, "second": {"Write a guide"}, "third": {}}, got); diff != "" {
+		t.Errorf("running tasks (-want +got):\n%s", diff)
+	}
+	if n := counter.n.Load(); n != 2 {
+		t.Errorf("the list of %d rentals took %d queries, want 2", len(all), n)
 	}
 }

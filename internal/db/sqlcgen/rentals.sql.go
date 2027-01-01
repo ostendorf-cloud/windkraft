@@ -239,10 +239,15 @@ func (q *Queries) ListLiveRentals(ctx context.Context) ([]uuid.UUID, error) {
 }
 
 const listRentals = `-- name: ListRentals :many
-SELECT id FROM rentals
-WHERE (CASE WHEN $1::text IS NULL THEN state <> 'ended' ELSE state = $1::text END)
-  AND ($2::uuid IS NULL OR id < $2::uuid)
-ORDER BY id DESC
+SELECT r.id, r.name, r.server_type, r.location, r.hours, r.priority, r.slots, r.state, r.stop_runs, r.host_id,
+       h.runner_id, r.price_hourly::float8 AS price_hourly, r.price_monthly::float8 AS price_monthly, r.currency,
+       r.firewall_id, r.server_id, r.resource_ids, r.ends_at, r.server_created_at, r.server_deleted_at,
+       r.firewall_delete_started_at, r.message_reason, r.message_sent_at, r.ended_at, r.waiting_for, r.created_at
+FROM rentals r
+LEFT JOIN hosts h ON h.id = r.host_id
+WHERE (CASE WHEN $1::text IS NULL THEN r.state <> 'ended' ELSE r.state = $1::text END)
+  AND ($2::uuid IS NULL OR r.id < $2::uuid)
+ORDER BY r.id DESC
 LIMIT $3::int
 `
 
@@ -252,20 +257,76 @@ type ListRentalsParams struct {
 	PageSize int32
 }
 
-// The newest first. Without a state the ones that did not end.
-func (q *Queries) ListRentals(ctx context.Context, arg ListRentalsParams) ([]uuid.UUID, error) {
+type ListRentalsRow struct {
+	ID                      uuid.UUID
+	Name                    string
+	ServerType              string
+	Location                string
+	Hours                   int32
+	Priority                int32
+	Slots                   []byte
+	State                   string
+	StopRuns                bool
+	HostID                  *uuid.UUID
+	RunnerID                *uuid.UUID
+	PriceHourly             float64
+	PriceMonthly            float64
+	Currency                string
+	FirewallID              *int64
+	ServerID                *int64
+	ResourceIds             []byte
+	EndsAt                  *time.Time
+	ServerCreatedAt         *time.Time
+	ServerDeletedAt         *time.Time
+	FirewallDeleteStartedAt *time.Time
+	MessageReason           *string
+	MessageSentAt           *time.Time
+	EndedAt                 *time.Time
+	WaitingFor              *string
+	CreatedAt               time.Time
+}
+
+// The newest first. Without a state the ones that did not end. The columns are those of GetRental.
+func (q *Queries) ListRentals(ctx context.Context, arg ListRentalsParams) ([]ListRentalsRow, error) {
 	rows, err := q.db.Query(ctx, listRentals, arg.State, arg.BeforeID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []ListRentalsRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i ListRentalsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ServerType,
+			&i.Location,
+			&i.Hours,
+			&i.Priority,
+			&i.Slots,
+			&i.State,
+			&i.StopRuns,
+			&i.HostID,
+			&i.RunnerID,
+			&i.PriceHourly,
+			&i.PriceMonthly,
+			&i.Currency,
+			&i.FirewallID,
+			&i.ServerID,
+			&i.ResourceIds,
+			&i.EndsAt,
+			&i.ServerCreatedAt,
+			&i.ServerDeletedAt,
+			&i.FirewallDeleteStartedAt,
+			&i.MessageReason,
+			&i.MessageSentAt,
+			&i.EndedAt,
+			&i.WaitingFor,
+			&i.CreatedAt,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -273,32 +334,44 @@ func (q *Queries) ListRentals(ctx context.Context, arg ListRentalsParams) ([]uui
 	return items, nil
 }
 
-const listRunningTasksOfRunner = `-- name: ListRunningTasksOfRunner :many
-SELECT DISTINCT t.id, t.number, t.title
-FROM runs r
-JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-WHERE s.runner_id = $1 AND r.state IN ('starting', 'running')
-ORDER BY t.number
-LIMIT 200
+const listRunningTasksOfRunners = `-- name: ListRunningTasksOfRunners :many
+SELECT w.runner_id::uuid AS runner_id, l.id, l.number, l.title
+FROM unnest($1::uuid[]) AS w(runner_id)
+CROSS JOIN LATERAL (
+    SELECT DISTINCT t.id, t.number, t.title
+    FROM runs r
+    JOIN sessions s ON s.id = r.session_id
+    JOIN tasks t ON t.id = s.task_id
+    WHERE s.runner_id = w.runner_id AND r.state IN ('starting', 'running')
+    ORDER BY t.number
+    LIMIT 200
+) l
+ORDER BY w.runner_id, l.number
 `
 
-type ListRunningTasksOfRunnerRow struct {
-	ID     uuid.UUID
-	Number int64
-	Title  string
+type ListRunningTasksOfRunnersRow struct {
+	RunnerID uuid.UUID
+	ID       uuid.UUID
+	Number   int64
+	Title    string
 }
 
-func (q *Queries) ListRunningTasksOfRunner(ctx context.Context, runnerID uuid.UUID) ([]ListRunningTasksOfRunnerRow, error) {
-	rows, err := q.db.Query(ctx, listRunningTasksOfRunner, runnerID)
+// At most 200 tasks for each runner.
+func (q *Queries) ListRunningTasksOfRunners(ctx context.Context, runnerIds []uuid.UUID) ([]ListRunningTasksOfRunnersRow, error) {
+	rows, err := q.db.Query(ctx, listRunningTasksOfRunners, runnerIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListRunningTasksOfRunnerRow{}
+	items := []ListRunningTasksOfRunnersRow{}
 	for rows.Next() {
-		var i ListRunningTasksOfRunnerRow
-		if err := rows.Scan(&i.ID, &i.Number, &i.Title); err != nil {
+		var i ListRunningTasksOfRunnersRow
+		if err := rows.Scan(
+			&i.RunnerID,
+			&i.ID,
+			&i.Number,
+			&i.Title,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

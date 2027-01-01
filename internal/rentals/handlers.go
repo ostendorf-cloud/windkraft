@@ -94,18 +94,18 @@ func (s *Service) ListRentals(ctx context.Context, req gen.ListRentalsRequestObj
 		p.BeforeID = &id
 	}
 	q := sqlcgen.New(s.pool)
-	ids, err := q.ListRentals(ctx, p)
+	list, err := q.ListRentals(ctx, p)
 	if err != nil {
 		return nil, fmt.Errorf("list rentals: %w", err)
 	}
-	ids, next := page.Cut(ids, size, func(id uuid.UUID) page.Cursor { return page.Cursor{ID: id} })
-	items := make([]gen.Rental, 0, len(ids))
-	for _, id := range ids {
-		r, err := s.read(ctx, q, id)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, r)
+	list, next := page.Cut(list, size, func(r sqlcgen.ListRentalsRow) page.Cursor { return page.Cursor{ID: r.ID} })
+	rows := make([]sqlcgen.GetRentalRow, len(list))
+	for i, r := range list {
+		rows[i] = sqlcgen.GetRentalRow(r)
+	}
+	items, err := s.rentals(ctx, q, rows)
+	if err != nil {
+		return nil, err
 	}
 	return gen.ListRentals200JSONResponse{Items: items, NextCursor: next}, nil
 }
@@ -135,6 +135,47 @@ func (s *Service) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (g
 	if err != nil {
 		return gen.Rental{}, err
 	}
+	out, err := s.rentals(ctx, q, []sqlcgen.GetRentalRow{row})
+	if err != nil {
+		return gen.Rental{}, err
+	}
+	return out[0], nil
+}
+
+// rentals adds the running tasks to the rows. One query reads them for all rows.
+func (s *Service) rentals(ctx context.Context, q *sqlcgen.Queries, rows []sqlcgen.GetRentalRow) ([]gen.Rental, error) {
+	var runnerIDs []uuid.UUID
+	for _, r := range rows {
+		if r.RunnerID != nil {
+			runnerIDs = append(runnerIDs, *r.RunnerID)
+		}
+	}
+	running := map[uuid.UUID][]gen.RentalTask{}
+	if len(runnerIDs) > 0 {
+		tasks, err := q.ListRunningTasksOfRunners(ctx, runnerIDs)
+		if err != nil {
+			return nil, fmt.Errorf("list the running tasks of rentals: %w", err)
+		}
+		for _, t := range tasks {
+			running[t.RunnerID] = append(running[t.RunnerID], gen.RentalTask{Id: t.ID, Number: int(t.Number), Title: t.Title})
+		}
+	}
+	out := make([]gen.Rental, 0, len(rows))
+	for _, row := range rows {
+		r, err := s.rental(row)
+		if err != nil {
+			return nil, err
+		}
+		if row.RunnerID != nil && running[*row.RunnerID] != nil {
+			r.RunningTasks = running[*row.RunnerID]
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// rental turns a row into a rental without running tasks.
+func (s *Service) rental(row sqlcgen.GetRentalRow) (gen.Rental, error) {
 	out := gen.Rental{
 		Id: row.ID, Name: row.Name, State: gen.RentalState(row.State), HostId: row.HostID, RunnerId: row.RunnerID,
 		ServerType: row.ServerType, Location: row.Location, Hours: int(row.Hours), Priority: int(row.Priority),
@@ -147,15 +188,6 @@ func (s *Service) read(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID) (g
 	}
 	if address := s.engine.RunnersURL(); address != "" {
 		out.RunnersUrl = &address
-	}
-	if row.RunnerID != nil {
-		tasks, err := q.ListRunningTasksOfRunner(ctx, *row.RunnerID)
-		if err != nil {
-			return gen.Rental{}, fmt.Errorf("list the running tasks of a rental: %w", err)
-		}
-		for _, t := range tasks {
-			out.RunningTasks = append(out.RunningTasks, gen.RentalTask{Id: t.ID, Number: int(t.Number), Title: t.Title})
-		}
 	}
 	return out, nil
 }

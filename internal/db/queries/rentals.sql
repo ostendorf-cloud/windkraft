@@ -18,11 +18,16 @@ WHERE r.id = @id;
 SELECT state FROM rentals WHERE id = @id FOR UPDATE;
 
 -- name: ListRentals :many
--- The newest first. Without a state the ones that did not end.
-SELECT id FROM rentals
-WHERE (CASE WHEN sqlc.narg('state')::text IS NULL THEN state <> 'ended' ELSE state = sqlc.narg('state')::text END)
-  AND (sqlc.narg('before_id')::uuid IS NULL OR id < sqlc.narg('before_id')::uuid)
-ORDER BY id DESC
+-- The newest first. Without a state the ones that did not end. The columns are those of GetRental.
+SELECT r.id, r.name, r.server_type, r.location, r.hours, r.priority, r.slots, r.state, r.stop_runs, r.host_id,
+       h.runner_id, r.price_hourly::float8 AS price_hourly, r.price_monthly::float8 AS price_monthly, r.currency,
+       r.firewall_id, r.server_id, r.resource_ids, r.ends_at, r.server_created_at, r.server_deleted_at,
+       r.firewall_delete_started_at, r.message_reason, r.message_sent_at, r.ended_at, r.waiting_for, r.created_at
+FROM rentals r
+LEFT JOIN hosts h ON h.id = r.host_id
+WHERE (CASE WHEN sqlc.narg('state')::text IS NULL THEN r.state <> 'ended' ELSE r.state = sqlc.narg('state')::text END)
+  AND (sqlc.narg('before_id')::uuid IS NULL OR r.id < sqlc.narg('before_id')::uuid)
+ORDER BY r.id DESC
 LIMIT @page_size::int;
 
 -- name: ListLiveRentals :many
@@ -62,14 +67,20 @@ UPDATE rentals SET message_reason = sqlc.narg('reason'), message_sent_at = sqlc.
 -- name: FinishRental :exec
 UPDATE rentals SET state = 'ended', ended_at = @ended_at::timestamptz, waiting_for = NULL, updated_at = now() WHERE id = @id;
 
--- name: ListRunningTasksOfRunner :many
-SELECT DISTINCT t.id, t.number, t.title
-FROM runs r
-JOIN sessions s ON s.id = r.session_id
-JOIN tasks t ON t.id = s.task_id
-WHERE s.runner_id = @runner_id AND r.state IN ('starting', 'running')
-ORDER BY t.number
-LIMIT 200;
+-- name: ListRunningTasksOfRunners :many
+-- At most 200 tasks for each runner.
+SELECT w.runner_id::uuid AS runner_id, l.id, l.number, l.title
+FROM unnest(@runner_ids::uuid[]) AS w(runner_id)
+CROSS JOIN LATERAL (
+    SELECT DISTINCT t.id, t.number, t.title
+    FROM runs r
+    JOIN sessions s ON s.id = r.session_id
+    JOIN tasks t ON t.id = s.task_id
+    WHERE s.runner_id = w.runner_id AND r.state IN ('starting', 'running')
+    ORDER BY t.number
+    LIMIT 200
+) l
+ORDER BY w.runner_id, l.number;
 
 -- name: CountCheckingTasksOfRunner :one
 SELECT count(*) FROM tasks WHERE runner_id = @runner_id::uuid AND state = 'active' AND step_status = 'checking';
