@@ -25,7 +25,7 @@ import (
 // and deletes it: the server, its database and the service of the host are real, its machine is one in memory.
 func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 	w := newWorld(t, 1)
-	w.serveHosts("0.7.1")
+	w.serveHosts()
 	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
@@ -138,7 +138,7 @@ func TestTheStoredLoginReachesTheHosts(t *testing.T) {
 // the hosts windkraft wrote a login to, and that are free, get the operation.
 func TestAChangeOfTheLoginStartsOnTheHostsThatHoldOne(t *testing.T) {
 	w := newWorld(t, 1)
-	w.serveHosts("0.7.1")
+	w.serveHosts()
 	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)

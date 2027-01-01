@@ -80,8 +80,8 @@ func TestTheCommandAnswersWithNoneOfTheOptions(t *testing.T) {
 }
 
 // command builds windkraft and returns a function that runs it against the
-// server of the world with a token of its person.
-func (w *world) command() func(args ...string) (string, error) {
+// server of the world with a token of its person. An entry of env wins over the environment of the test.
+func (w *world) command(env ...string) func(args ...string) (string, error) {
 	w.t.Helper()
 	t := w.t
 	secret, _, err := w.tokens.CreateAPIToken(t.Context(), w.user, "cli", nil, "full")
@@ -97,6 +97,7 @@ func (w *world) command() func(args ...string) (string, error) {
 		cmd := exec.CommandContext(t.Context(), bin, args...) //nolint:gosec // The binary built above.
 		cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+home,
 			"WINDKRAFT_SERVER=http://"+w.addr, "WINDKRAFT_TOKEN="+secret)
+		cmd.Env = append(cmd.Env, env...)
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}

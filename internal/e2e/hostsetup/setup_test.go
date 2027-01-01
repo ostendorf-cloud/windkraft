@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -28,6 +29,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/db"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/rentals/hetznertest"
 )
 
 const (
@@ -49,7 +51,7 @@ var unchanging = []string{"connect", "privileges", "os", "arch", "systemd", "dis
 
 // startServer starts the server stack in this process and returns a client with an API token and the
 // address it listens on. publicURL is what a runner connects to.
-func startServer(t *testing.T, publicURL string) (*windkraftcli.Client, string) {
+func startServer(t *testing.T, publicURL string, project *hetznertest.Cloud) (*windkraftcli.Client, string, *pgxpool.Pool) {
 	t.Helper()
 	pool, err := db.Connect(t.Context(), dbtest.NewMigrated(t))
 	if err != nil {
@@ -74,6 +76,7 @@ func startServer(t *testing.T, publicURL string) (*windkraftcli.Client, string) 
 		Recordings: config.Recordings{DataDir: t.TempDir(), Retention: config.DefaultRecordingRetention},
 		Usage:      config.Usage{Retention: config.DefaultUsageRetention},
 		Hosts:      config.Hosts{Secret: config.Secret(base64.StdEncoding.EncodeToString(secret))},
+		Hetzner:    config.Hetzner{Token: hetznertest.Token},
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	tokens, err := auth.New(auth.Options{Config: cfg.Auth, Origin: origin, DB: pool, Logger: logger})
@@ -81,7 +84,7 @@ func startServer(t *testing.T, publicURL string) (*windkraftcli.Client, string) 
 		t.Fatalf("auth.New: %v", err)
 	}
 	lifecycle := httpserver.NewLifecycle()
-	a, err := app.New(app.Options{Config: cfg, Pool: pool, Logger: logger, Auth: tokens, Lifecycle: lifecycle, Version: version})
+	a, err := app.New(app.Options{Config: cfg, Pool: pool, Logger: logger, Auth: tokens, Lifecycle: lifecycle, Version: version, HetznerEndpoint: project.URL})
 	if err != nil {
 		t.Fatalf("app.New: %v", err)
 	}
@@ -110,7 +113,7 @@ func startServer(t *testing.T, publicURL string) (*windkraftcli.Client, string) 
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
 	addr := api.Listener.Addr().String()
-	return windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + addr, Token: windkraftcli.Secret(apiToken)}, "hostsetup"), addr
+	return windkraftcli.NewClient(windkraftcli.Config{Server: "http://" + addr, Token: windkraftcli.Secret(apiToken)}, "hostsetup"), addr, pool
 }
 
 // newKey makes an ed25519 key, as a signer and in the OpenSSH form.

@@ -284,7 +284,7 @@ func (m Machine) options() []string {
 	}
 	return append(
 		identity,
-		"-o", "UserKnownHostsFile=" + file, "-o", "GlobalKnownHostsFile=" + os.DevNull,
+		"-o", "UserKnownHostsFile="+file, "-o", "GlobalKnownHostsFile="+os.DevNull,
 		"-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no",
 	)
 }

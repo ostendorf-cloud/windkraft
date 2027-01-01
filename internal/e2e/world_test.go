@@ -33,6 +33,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
 	"github.com/ostendorf-cloud/windkraft/internal/provider"
+	"github.com/ostendorf-cloud/windkraft/internal/rentals/hetznertest"
 	"github.com/ostendorf-cloud/windkraft/internal/runner"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/agent"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
@@ -154,6 +155,8 @@ type world struct {
 	githubChecksApp config.GitHubChecksApp
 	// publicURL is the public address of the server. A test with hosts sets one and restarts.
 	publicURL string
+	// hetzner is the project of the rentals. Without one rentals are off.
+	hetzner *hetznertest.Cloud
 
 	agentDir   string
 	ghDir      string
@@ -296,6 +299,9 @@ func (w *world) startServer(addr string) {
 		// The tests of a retry and of a repeated step expect the session to resume. Off is the default.
 		ResumeSessions: true,
 	}
+	if w.hetzner != nil {
+		cfg.Hetzner.Token = hetznertest.Token
+	}
 	lifecycle := httpserver.NewLifecycle()
 	// The sessions are a stub; the service of the sign-in only checks API tokens.
 	tokens, err := auth.New(auth.Options{
@@ -312,6 +318,9 @@ func (w *world) startServer(addr string) {
 	opts := app.Options{
 		Config: cfg, Pool: w.pool, Logger: w.logger, Auth: tokens, Sessions: allowAll{user: w.user}, Lifecycle: lifecycle,
 		Now: w.clock.Now, Tick: 50 * time.Millisecond, Version: w.version, WebhookClient: w.webhook.srv.Client(),
+	}
+	if w.hetzner != nil {
+		opts.HetznerEndpoint = w.hetzner.URL
 	}
 	if w.hubClock != nil {
 		opts.HubClock = w.hubClock
