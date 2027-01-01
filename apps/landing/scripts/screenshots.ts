@@ -147,10 +147,10 @@ interface Scene {
 const shown = (selector: string) => (page: Page) => page.locator(selector).first().waitFor()
 
 const scenes: Record<View, Scene> = {
-  // The larger layout keeps the approval form and the concept below it both in the picture.
+  // Just high enough for the whole panel.
   task: {
     path: `inbox?task=${shownTask}`,
-    layout: 1.5,
+    layout: 1.05,
     contentOnly: false,
     ready: (page, locale) => page.getByText(concepts[locale]!.title).first().waitFor(),
   },
