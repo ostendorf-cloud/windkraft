@@ -118,7 +118,7 @@ func (h *Handlers) checkAccess(ctx context.Context, kind, key string, owner uuid
 	if err != nil {
 		return fmt.Errorf("load the person: %w", err)
 	}
-	ok, err := h.svc.CanRead(ctx, kind, key, Reader{GitHubID: who.GithubID, Login: who.GithubLogin})
+	ok, err := h.svc.checkRead(ctx, owner, kind, key, Reader{GitHubID: who.GithubID, Login: who.GithubLogin})
 	if err != nil && !errors.Is(err, ErrNotInstalled) {
 		h.svc.logger.WarnContext(ctx, "incoming: check the read access failed", "kind", kind, "error", err)
 		return problem.InvalidState("The read access could not be checked. Try again later")

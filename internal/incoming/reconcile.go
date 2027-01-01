@@ -38,6 +38,14 @@ func (s *Service) reconcileLoop(ctx context.Context) {
 // them for that owner and reports again every started item whose comment is
 // behind. A failure is logged with its source and never stops the others.
 func (s *Service) Reconcile(ctx context.Context) {
+	now := s.now()
+	s.accessMu.Lock()
+	for key, entry := range s.access {
+		if !now.Before(entry.started.Add(ReconcileInterval)) {
+			delete(s.access, key)
+		}
+	}
+	s.accessMu.Unlock()
 	q := sqlcgen.New(s.eng.Pool())
 	for _, kind := range s.Kinds() {
 		sources, err := q.ListEnabledSourcesOfKind(ctx, kind)
@@ -58,7 +66,7 @@ func (s *Service) Reconcile(ctx context.Context) {
 
 func (s *Service) reconcileSource(ctx context.Context, q *sqlcgen.Queries, src sqlcgen.Source) error {
 	adapter := s.adapters[src.Kind]
-	if ok, err := s.checkOwner(ctx, q, adapter, src); !ok || err != nil {
+	if ok, err := s.checkOwner(ctx, q, src); !ok || err != nil {
 		return err
 	}
 	started := s.now()
@@ -72,8 +80,11 @@ func (s *Service) reconcileSource(ctx context.Context, q *sqlcgen.Queries, src s
 		return fmt.Errorf("list issues: %w", err)
 	}
 	owner := func(Issue) ([]uuid.UUID, error) { return []uuid.UUID{src.OwnerUserID}, nil }
-	if err := s.ingest(ctx, src.Kind, issues, owner); err != nil {
+	if err := s.ingest(ctx, src.Kind, issues, true, owner); err != nil {
 		return fmt.Errorf("ingest: %w", err)
+	}
+	if err := s.confirmed(ctx, q, src); err != nil {
+		return err
 	}
 	if err := q.SetSourceReconciled(ctx, sqlcgen.SetSourceReconciledParams{ID: src.ID, ReconciledAt: &started}); err != nil {
 		return fmt.Errorf("remember the time: %w", err)
@@ -100,14 +111,14 @@ func (s *Service) reconcileSource(ctx context.Context, q *sqlcgen.Queries, src s
 // checkOwner reports whether the source may be listed: its owner may sign in
 // and may read its place. A definite no switches the source off. A check that
 // could not run leaves it on for the next run.
-func (s *Service) checkOwner(ctx context.Context, q *sqlcgen.Queries, adapter Adapter, src sqlcgen.Source) (bool, error) {
+func (s *Service) checkOwner(ctx context.Context, q *sqlcgen.Queries, src sqlcgen.Source) (bool, error) {
 	who, err := q.GetSourceReader(ctx, src.OwnerUserID)
 	if err != nil {
 		return false, fmt.Errorf("load the owner: %w", err)
 	}
 	reason := "the owner may no longer sign in"
 	if s.allowed(who.GithubID, who.GithubLogin) {
-		ok, err := adapter.CanRead(ctx, src.ExternalKey, Reader{GitHubID: who.GithubID, Login: who.GithubLogin})
+		ok, err := s.checkRead(ctx, src.OwnerUserID, src.Kind, src.ExternalKey, Reader{GitHubID: who.GithubID, Login: who.GithubLogin})
 		if err != nil {
 			return false, fmt.Errorf("check the read access of the owner: %w", err)
 		}
@@ -115,6 +126,9 @@ func (s *Service) checkOwner(ctx context.Context, q *sqlcgen.Queries, adapter Ad
 			return true, nil
 		}
 		reason = "the owner has no read access"
+	}
+	if src.Kind == KindGitHub {
+		s.remember(src.OwnerUserID, src.ExternalKey, Reader{}, s.now())
 	}
 	n, err := q.SwitchSourceOff(ctx, sqlcgen.SwitchSourceOffParams{ID: src.ID, ExternalKey: src.ExternalKey})
 	if err != nil {

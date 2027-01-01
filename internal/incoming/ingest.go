@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -43,13 +44,15 @@ type Service struct {
 	backoff  []time.Duration
 	allowed  func(int64, string) bool
 
-	reports reporter
+	reports  reporter
+	accessMu sync.Mutex
+	access   map[accessKey]confirmation
 }
 
 // New returns a Service. Start the reporter and the reconcile loop with Run.
 func New(o Options) *Service {
 	s := &Service{
-		eng: o.Engine, adapters: map[string]Adapter{}, logger: o.Logger, obs: o.Observer,
+		access: make(map[accessKey]confirmation), eng: o.Engine, adapters: map[string]Adapter{}, logger: o.Logger, obs: o.Observer,
 		now: o.Now, backoff: o.Backoff, allowed: o.Allowed,
 	}
 	if s.allowed == nil {
@@ -91,14 +94,61 @@ func (s *Service) Kinds() []string {
 	return out
 }
 
-// CanRead asks the system of a kind whether the person may read the place. A
-// kind without credentials cannot be checked.
-func (s *Service) CanRead(ctx context.Context, kind, externalKey string, who Reader) (bool, error) {
+type accessKey struct {
+	owner      uuid.UUID
+	repository string
+}
+
+type confirmation struct {
+	reader  Reader
+	started time.Time
+}
+
+// A denial also records its start so an older check that finishes later
+// cannot restore access. A failed request never refreshes the deadline.
+func (s *Service) remember(owner uuid.UUID, repo string, reader Reader, started time.Time) {
+	key := accessKey{owner, strings.ToLower(repo)}
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
+	if !s.access[key].started.After(started) {
+		s.access[key] = confirmation{reader, started}
+	}
+}
+
+func (s *Service) checkRead(ctx context.Context, owner uuid.UUID, kind, key string, who Reader) (bool, error) {
 	a, ok := s.adapters[kind]
 	if !ok {
 		return false, fmt.Errorf("the server has no credentials for %s", kind)
 	}
-	return a.CanRead(ctx, externalKey, who)
+	started := s.now()
+	ok, err := a.CanRead(ctx, key, who)
+	if kind == KindGitHub && err == nil {
+		if !ok {
+			who = Reader{}
+		}
+		s.remember(owner, key, who, started)
+	}
+	return ok, err
+}
+
+var errPaused = errors.New("the GitHub source needs a new access check")
+
+func (s *Service) confirmed(ctx context.Context, q *sqlcgen.Queries, src sqlcgen.Source) error {
+	if src.Kind != KindGitHub {
+		return nil
+	}
+	who, err := q.GetSourceReader(ctx, src.OwnerUserID)
+	if err != nil {
+		return fmt.Errorf("load the source owner: %w", err)
+	}
+	key := accessKey{src.OwnerUserID, strings.ToLower(src.ExternalKey)}
+	s.accessMu.Lock()
+	entry := s.access[key]
+	s.accessMu.Unlock()
+	if entry.reader.GitHubID == 0 || entry.reader.GitHubID != who.GithubID || entry.reader.Login != who.GithubLogin || !s.now().Before(entry.started.Add(ReconcileInterval)) {
+		return errPaused
+	}
+	return nil
 }
 
 // Observe counts a delivery of a kind.
@@ -108,7 +158,7 @@ func (s *Service) Observe(kind, result string) { s.obs.Delivery(kind, result) }
 // concern. Every issue and person is a transaction of its own, so one that fails
 // does not hold back the rest. The errors are returned after all were tried.
 func (s *Service) Ingest(ctx context.Context, kind string, issues []Issue) error {
-	return s.ingest(ctx, kind, issues, func(is Issue) ([]uuid.UUID, error) {
+	return s.ingest(ctx, kind, issues, false, func(is Issue) ([]uuid.UUID, error) {
 		owners, err := sqlcgen.New(s.eng.Pool()).ListOwnersOfIssue(ctx, sqlcgen.ListOwnersOfIssueParams{
 			Kind: kind, Keys: candidateKeys(is), ExternalID: is.ExternalID,
 		})
@@ -121,7 +171,7 @@ func (s *Service) Ingest(ctx context.Context, kind string, issues []Issue) error
 
 // ingest feeds each issue to the owners it is given, and counts one delivery
 // for each issue: error when an owner failed, else ok when one stored it.
-func (s *Service) ingest(ctx context.Context, kind string, issues []Issue, ownersOf func(Issue) ([]uuid.UUID, error)) error {
+func (s *Service) ingest(ctx context.Context, kind string, issues []Issue, polling bool, ownersOf func(Issue) ([]uuid.UUID, error)) error {
 	var errs []error
 	for _, is := range issues {
 		result := "ignored"
@@ -136,6 +186,9 @@ func (s *Service) ingest(ctx context.Context, kind string, issues []Issue, owner
 		}
 		for _, owner := range owners {
 			r, err := s.ingestOne(ctx, kind, owner, is)
+			if errors.Is(err, errPaused) && !polling {
+				continue
+			}
 			switch {
 			case err != nil:
 				failed = true
@@ -190,6 +243,9 @@ func (s *Service) ingestOne(ctx context.Context, kind string, owner uuid.UUID, i
 		if !found || !src.Enabled || (!exists && !is.Open) {
 			return nil
 		}
+		if err := s.confirmed(ctx, q, src); err != nil {
+			return err
+		}
 		item := known
 		if covered || sameRepositoryOrTeam(src, is) {
 			item, err = q.UpsertIncomingItem(ctx, upsertParams(src, is))
@@ -205,6 +261,10 @@ func (s *Service) ingestOne(ctx context.Context, kind string, owner uuid.UUID, i
 		} else if is.Open || item.State != StateWaiting {
 			// Only a closure can still change the item, and only its state.
 			return nil
+		}
+		// An upsert can wait on another delivery or resolve a different source.
+		if err := s.confirmed(ctx, q, src); err != nil {
+			return err
 		}
 		result = "ok"
 		switch {

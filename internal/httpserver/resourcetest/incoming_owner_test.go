@@ -17,6 +17,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/events"
 	"github.com/ostendorf-cloud/windkraft/internal/githubstub"
+	"github.com/ostendorf-cloud/windkraft/internal/incoming"
 )
 
 // byToken sends a request with the personal token of the person of the env.
@@ -433,4 +434,79 @@ func TestIncomingIssueChangesRepository(t *testing.T) {
 			t.Fatal("missing incoming event")
 		}
 	}
+}
+
+func TestIncomingGitHubConfirmationExpiresPerPerson(t *testing.T) {
+	t.Parallel()
+	clock := newClock()
+	now := clock.Now
+	a := newIncomingEnv(t, incomingOptions{github: true, now: now})
+	src, _ := a.githubSource("go")
+	clock.Advance(time.Minute)
+	b := a.second()
+	body := map[string]any{"kind": "github", "name": "Web", "repository": "example/web"}
+	decode[gen.Source](t, b.do(http.MethodPost, "/sources", body), http.StatusCreated)
+	clock.Advance(9*time.Minute - time.Nanosecond)
+	a.stub.SetPermission("example/web", "tester", githubstub.AppPermission{Status: 429})
+	expectProblem(t, a.do(http.MethodPost, "/sources", body), http.StatusConflict, gen.InvalidState)
+	if rec := a.githubHook("issues", "opened"); rec.Code != 204 {
+		t.Fatalf("open: %d", rec.Code)
+	}
+	before := a.items("").Items
+	if len(before) != 1 || before[0].State != "waiting" {
+		t.Fatalf("before cutoff: %+v", before)
+	}
+	clock.Advance(time.Nanosecond)
+	a.svc.Reconcile(t.Context())
+	if !a.enabled(src.Id) {
+		t.Fatal("temporary failure disabled the source")
+	}
+	for _, id := range []string{"I_node1", "I_new"} {
+		if rec := a.githubHookOf("issues", "labeled", id, "hubot", "go"); rec.Code != 204 {
+			t.Fatalf("label: %d", rec.Code)
+		}
+	}
+	if diff := cmp.Diff(before, a.items("").Items); diff != "" {
+		t.Errorf("expired owner (-before +after): %s", diff)
+	}
+	if n := a.count("tasks"); n != 0 {
+		t.Errorf("started %d tasks after expiry", n)
+	}
+	if got := b.items("").Items; len(got) != 2 || got[0].Author != "hubot" || got[1].Author != "hubot" {
+		t.Errorf("confirmed owner: %+v", got)
+	}
+	clock.Advance(time.Minute)
+	a.stub.SetPermission("example/web", "tester", githubstub.AppPermission{Permission: "read", UserID: 1})
+	a.stub.SetIssues("example/web", githubstub.AppIssue{NodeID: "I_new", Number: 13, Title: "recovered", Author: "hubot", Labels: []string{"go"}, UpdatedAt: now()})
+	a.svc.Reconcile(t.Context())
+	if len(a.items("").Items) != 2 || a.count("tasks") != 1 {
+		t.Error("did not recover the open issue and start it once")
+	}
+}
+
+func TestIncomingGitHubConfirmationAfterRestart(t *testing.T) {
+	t.Parallel()
+	a := newIncomingEnv(t, incomingOptions{github: true})
+	_, _ = a.githubSource()
+	adapter, ok := a.svc.Adapter(incoming.KindGitHub)
+	if !ok {
+		t.Fatal("missing adapter")
+	}
+	restarted := incoming.New(incoming.Options{Engine: a.env.svc, Adapters: []incoming.Adapter{adapter}})
+	issues := []incoming.Issue{{SourceKey: "example/web", ExternalID: "I_after", Open: true, Title: "After restart", NumberLabel: "#1", URL: "https://github.com/example/web/issues/1"}}
+	deliver := func(want int) {
+		t.Helper()
+		if err := restarted.Ingest(t.Context(), incoming.KindGitHub, issues); err != nil {
+			t.Fatal(err)
+		}
+		if n := a.count("incoming_items"); n != want {
+			t.Fatalf("items %d, want %d", n, want)
+		}
+	}
+	deliver(0)
+	restarted.Reconcile(t.Context())
+	deliver(1)
+	a.exec("UPDATE users SET github_id = 999 WHERE id = $1", a.user.ID)
+	issues[0].ExternalID = "I_other"
+	deliver(1)
 }
