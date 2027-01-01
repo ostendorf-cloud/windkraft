@@ -10,11 +10,8 @@ package auth
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -33,8 +30,6 @@ const (
 	loginAttemptTTL = 10 * time.Minute
 	// touchInterval is the shortest time between two updates of last_seen_at.
 	touchInterval = time.Minute
-	// tokenBytes is the size of a session token, a state and a code verifier.
-	tokenBytes = 32
 	// httpTimeout bounds every call to GitHub.
 	httpTimeout = 10 * time.Second
 )
@@ -135,22 +130,6 @@ func New(o Options) (*Service, error) {
 
 // Config returns the settings the service runs with.
 func (s *Service) Config() config.Auth { return s.cfg }
-
-// randomToken returns 32 random bytes as unpadded base64url.
-func (s *Service) randomToken() (string, error) {
-	b := make([]byte, tokenBytes)
-	if _, err := io.ReadFull(s.random, b); err != nil {
-		return "", fmt.Errorf("read randomness: %w", err)
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
-// hashToken returns the SHA-256 of a token. A token holds 256 bits of
-// randomness, so a fast hash is enough.
-func hashToken(token string) []byte {
-	sum := sha256.Sum256([]byte(token))
-	return sum[:]
-}
 
 // equal compares two secrets in constant time.
 func equal(a, b []byte) bool { return subtle.ConstantTimeCompare(a, b) == 1 }

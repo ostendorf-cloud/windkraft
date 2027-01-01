@@ -230,11 +230,12 @@ func TestAPITokens(t *testing.T) {
 			t.Fatalf("GeneratePersonal: %v", err)
 		}
 		for name, bearer := range map[string]string{
-			"unknown":      unknown,
-			"runner token": runnerToken,
-			"session":      cookie.Value,
-			"malformed":    "wkp_short",
-			"altered":      created.Token[:len(created.Token)-1] + "x",
+			"unknown":           unknown,
+			"runner token":      runnerToken,
+			"session":           cookie.Value,
+			"malformed":         "wkp_short",
+			"invalid character": "wkp_" + strings.Repeat("a", 42) + "!",
+			"altered":           created.Token[:len(created.Token)-1] + "x",
 		} {
 			// A valid session cookie does not rescue a bad header.
 			r := e.call(cookie, bearer, http.MethodGet, "/v1/me", nil)

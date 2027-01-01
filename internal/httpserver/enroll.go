@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,7 +27,7 @@ func (a *API) EnrollHost(ctx context.Context, _ gen.EnrollHostRequestObject) (ge
 	key := auth.ClientKey(r, a.clientIPHeader)
 	limited := func(wait time.Duration) error {
 		e := *ErrRateLimited
-		e.Header = http.Header{"Retry-After": {strconv.Itoa(max(1, int(wait/time.Second)+1))}}
+		e.Header = http.Header{"Retry-After": {auth.RetryAfter(wait)}}
 		return &e
 	}
 	if a.enrollLimit != nil {

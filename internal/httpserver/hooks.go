@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
@@ -51,7 +50,7 @@ func hookHandler(svc *incoming.Service, kind string, l *auth.Limiter, ipHeader s
 		}
 		if ok, wait := l.Allow(kind + "|" + clientKey(r, ipHeader)); !ok {
 			e := *ErrRateLimited
-			e.Header = http.Header{"Retry-After": {strconv.Itoa(max(1, int(wait/time.Second)+1))}}
+			e.Header = http.Header{"Retry-After": {auth.RetryAfter(wait)}}
 			WriteProblem(w, r, &e)
 			return
 		}

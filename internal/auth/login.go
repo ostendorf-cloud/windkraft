@@ -4,7 +4,6 @@ package auth
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -13,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/ostendorf-cloud/windkraft/internal/token"
 )
 
 // ErrReturnTo says the return_to of a sign-in is not a path of the web app.
@@ -76,19 +77,18 @@ func (s *Service) StartLogin(ctx context.Context, returnTo string) (StartResult,
 	if err != nil {
 		return StartResult{}, err
 	}
-	state, err := s.randomToken()
+	state, stateHash, err := token.NewWithPrefix(s.random, "")
 	if err != nil {
 		return StartResult{}, err
 	}
-	verifier, err := s.randomToken()
+	verifier, challenge, err := token.NewWithPrefix(s.random, "")
 	if err != nil {
 		return StartResult{}, err
 	}
-	if err := s.insertLoginAttempt(ctx, hashToken(state), verifier, returnTo, s.now()); err != nil {
+	if err := s.insertLoginAttempt(ctx, stateHash, verifier, returnTo, s.now()); err != nil {
 		return StartResult{}, fmt.Errorf("store the sign-in: %w", err)
 	}
 
-	challenge := sha256.Sum256([]byte(verifier))
 	u, err := url.Parse(s.cfg.GitHubAuthorizeURL)
 	if err != nil {
 		return StartResult{}, errors.New("the authorize URL is not valid")
@@ -97,7 +97,7 @@ func (s *Service) StartLogin(ctx context.Context, returnTo string) (StartResult,
 	q.Set("client_id", s.cfg.GitHubClientID)
 	q.Set("redirect_uri", s.cfg.CallbackURL())
 	q.Set("state", state)
-	q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(challenge[:]))
+	q.Set("code_challenge", base64.RawURLEncoding.EncodeToString(challenge))
 	q.Set("code_challenge_method", "S256")
 	u.RawQuery = q.Encode()
 
@@ -152,7 +152,7 @@ func (s *Service) FinishLogin(ctx context.Context, in FinishInput) FinishResult 
 	if in.State == "" || in.LoginCookie == "" || !equal([]byte(in.State), []byte(in.LoginCookie)) {
 		return fail(CodeUnauthenticated, "state does not match the browser", nil)
 	}
-	verifier, returnTo, expiresAt, err := s.consumeLoginAttempt(ctx, hashToken(in.State))
+	verifier, returnTo, expiresAt, err := s.consumeLoginAttempt(ctx, token.Hash(in.State))
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		return fail(CodeUnauthenticated, "state is unknown or used", nil)
@@ -168,14 +168,14 @@ func (s *Service) FinishLogin(ctx context.Context, in FinishInput) FinishResult 
 		return fail(CodeUnauthenticated, "no code", nil)
 	}
 
-	token, err := s.exchangeCode(ctx, in.Code, verifier)
+	accessToken, err := s.exchangeCode(ctx, in.Code, verifier)
 	switch {
 	case errors.Is(err, errRejected):
 		return fail(CodeUnauthenticated, "github rejected the code", nil)
 	case err != nil:
 		return fail(CodeInternal, "exchange the code", err)
 	}
-	gh, err := s.fetchUser(ctx, token)
+	gh, err := s.fetchUser(ctx, accessToken)
 	if err != nil {
 		return fail(CodeInternal, "read the github user", err)
 	}
@@ -183,15 +183,15 @@ func (s *Service) FinishLogin(ctx context.Context, in FinishInput) FinishResult 
 		return fail(CodeLoginNotAllowed, "person is not on the list", nil)
 	}
 
-	sessionToken, err := s.randomToken()
+	sessionToken, sessionHash, err := token.NewWithPrefix(s.random, "")
 	if err != nil {
 		return fail(CodeInternal, "make a session token", err)
 	}
 	var oldHash []byte
-	if validToken(in.SessionToken) {
-		oldHash = hashToken(in.SessionToken)
+	if token.Shape(in.SessionToken, "") {
+		oldHash = token.Hash(in.SessionToken)
 	}
-	if _, err := s.startSession(ctx, gh, hashToken(sessionToken), oldHash); err != nil {
+	if _, err := s.startSession(ctx, gh, sessionHash, oldHash); err != nil {
 		if errors.Is(err, errLoginTaken) {
 			return fail(CodeLoginNotAllowed, "login belongs to another account", nil)
 		}

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -376,8 +375,7 @@ func rateLimitMiddleware(l *auth.Limiter, ipHeader string, route func(*http.Requ
 			if pattern := route(r); pattern == pathLogin || pattern == pathCallback {
 				if ok, wait := l.Allow(clientKey(r, ipHeader)); !ok {
 					e := *ErrRateLimited
-					secs := max(1, int(wait/time.Second)+1)
-					e.Header = http.Header{"Retry-After": {strconv.Itoa(secs)}}
+					e.Header = http.Header{"Retry-After": {auth.RetryAfter(wait)}}
 					WriteProblem(w, r, &e)
 					return
 				}

@@ -10,8 +10,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/httpserver"
+	"github.com/ostendorf-cloud/windkraft/internal/incoming"
 )
 
 func TestGitHubWebhook(t *testing.T) {
@@ -32,6 +37,10 @@ func TestGitHubWebhook(t *testing.T) {
 		{name: "check suite", event: "check_suite", signature: sign("s", body), body: body, mounted: true, status: http.StatusAccepted, woken: "o/r"},
 		{name: "another event", event: "ping", signature: sign("s", body), body: body, mounted: true, status: http.StatusAccepted},
 		{name: "wrong signature", event: "push", signature: sign("x", body), body: body, mounted: true, status: http.StatusUnauthorized},
+		{name: "malformed", event: "push", signature: "sha256=zz", body: body, mounted: true, status: http.StatusUnauthorized},
+		{name: "altered", event: "push", signature: sign("s", body), body: body + " ", mounted: true, status: http.StatusUnauthorized},
+		{name: "invalid JSON", event: "push", signature: sign("s", "{"), body: "{", mounted: true, status: http.StatusBadRequest},
+		{name: "missing owner", event: "push", signature: sign("s", "{}"), body: "{}", mounted: true, status: http.StatusAccepted},
 		{name: "no signature", event: "push", body: body, mounted: true, status: http.StatusUnauthorized},
 		{name: "too large", event: "push", signature: "sha256=00", body: strings.Repeat("x", httpserver.MaxBodyBytes+1), mounted: true, status: http.StatusRequestEntityTooLarge},
 		// Without a secret there is no route: the request is refused like any other without an Origin.
@@ -63,4 +72,41 @@ func TestGitHubWebhook(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestHookRateLimits(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		github := incoming.NewGitHub(incoming.GitHubOptions{WebhookSecret: "issues"})
+		h, _, _ := newTestHandler(t, func(opts *httpserver.Options) {
+			opts.Sessions = refuseAll{}
+			opts.Incoming = incoming.New(incoming.Options{Adapters: []incoming.Adapter{github}})
+			opts.HookLimiter = auth.NewLimiter(1, 1500*time.Millisecond, nil)
+			opts.Routes = []httpserver.Route{{
+				Pattern: httpserver.PatternGitHubChecksWebhook,
+				Handler: httpserver.GitHubChecksWebhook([]byte("checks"), "", func(string, string) { t.Error("unsigned request woke checks") }),
+			}}
+		})
+		if rec := do(h, http.MethodPost, "/v1/hooks/linear", nil, nil); rec.Code != http.StatusNotFound || decodeProblem(t, rec).Code != gen.NotFound {
+			t.Errorf("disabled Linear hook = %d", rec.Code)
+		}
+		for _, tc := range []struct {
+			path  string
+			limit int
+			retry string
+		}{
+			{"/v1/hooks/github", 1, "2"}, {"/v1/hooks/github-checks", 600, "61"},
+		} {
+			for range tc.limit {
+				rec := do(h, http.MethodPost, tc.path, nil, nil)
+				if rec.Code != http.StatusUnauthorized || decodeProblem(t, rec).Code != gen.Unauthenticated {
+					t.Fatalf("%s without signature = %d", tc.path, rec.Code)
+				}
+			}
+			rec := do(h, http.MethodPost, tc.path, nil, nil)
+			if rec.Code != http.StatusTooManyRequests || decodeProblem(t, rec).Code != gen.RateLimited || rec.Header().Get("Retry-After") != tc.retry {
+				t.Errorf("%s = %d, retry after %q", tc.path, rec.Code, rec.Header().Get("Retry-After"))
+			}
+		}
+	})
 }

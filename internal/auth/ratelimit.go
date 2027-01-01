@@ -4,9 +4,15 @@ package auth
 
 import (
 	"container/list"
+	"strconv"
 	"sync"
 	"time"
 )
+
+// RetryAfter returns the first whole second beyond the wait, at least one.
+func RetryAfter(wait time.Duration) string {
+	return strconv.Itoa(max(1, int(wait/time.Second)+1))
+}
 
 // maxLimiterKeys bounds the memory of a Limiter. When it is reached, the
 // windows that ended go first and then the oldest ones.

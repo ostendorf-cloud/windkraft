@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/auth"
 	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
@@ -367,4 +368,21 @@ type commandStore struct{}
 
 func (commandStore) Load(context.Context) (runnerlogin.Login, error) {
 	return runnerlogin.Login{Version: 1, Plugins: []gen.HostSetupPlugin{{Marketplace: "acme/skills", Plugin: "one@skills"}}}, nil
+}
+
+func TestEnrollmentRateLimit(t *testing.T) {
+	t.Parallel()
+	clock := newClock()
+	limit := auth.NewLimiter(1, time.Second, clock.Now)
+	e := newEnvOptions(t, nil, clock.Now, nil, nil,
+		httpserver.WithHostsKey(bytes.Repeat([]byte{9}, 32)), httpserver.WithEnrollLimit(limit, ""))
+	const path = "/host-enrollments"
+	expectProblem(t, e.do(http.MethodPost, path, nil), http.StatusUnauthorized, gen.Unauthenticated)
+	rec := e.do(http.MethodPost, path, nil)
+	expectProblem(t, rec, http.StatusTooManyRequests, gen.RateLimited)
+	if got := rec.Header().Get("Retry-After"); got != "2" {
+		t.Errorf("Retry-After = %q, want 2", got)
+	}
+	clock.Advance(time.Second)
+	expectProblem(t, e.do(http.MethodPost, path, nil), http.StatusUnauthorized, gen.Unauthenticated)
 }
