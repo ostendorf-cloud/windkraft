@@ -3,11 +3,9 @@
 package engine
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -15,7 +13,6 @@ import (
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/brief"
-	"github.com/ostendorf-cloud/windkraft/internal/problem"
 )
 
 // opinionAnswer is the checked result of one run of a round. Which fields are
@@ -93,65 +90,40 @@ func parseOpinionResult(kind, raw string) (opinionAnswer, error) {
 	if !ok {
 		return none, fmt.Errorf("unknown kind of an opinion run: %s", kind)
 	}
-	if len(raw) > MaxResultBytes {
-		return none, &errInvalidResult{"The result file is larger than 1 MiB."}
-	}
-	var generic any
-	if err := json.Unmarshal([]byte(raw), &generic); err != nil {
-		return none, &errInvalidResult{"The result file is not valid JSON."}
-	}
-	if hasNUL(generic) {
-		return none, &errInvalidResult{"The result holds a NUL character, which no text may hold."}
-	}
-	obj, ok := generic.(map[string]any)
-	if !ok {
-		return none, &errInvalidResult{"The result does not match the contract."}
-	}
-	outcome, _ := obj["outcome"].(string)
-	if outcome == outcomeBlocked {
-		comment, _ := obj["comment"].(string)
-		if utf8.RuneCountInString(comment) > 20000 {
-			return none, &errInvalidResult{"The result does not match the contract: comment (too_long)."}
-		}
-		if SaysNothing(comment) {
-			return none, errPlaceholder()
-		}
-		return opinionAnswer{Outcome: outcomeBlocked, Comment: comment}, nil
-	}
-	if outcome != rule.outcome {
-		return none, &errInvalidResult{fmt.Sprintf("The outcome of this run is %s or blocked.", rule.outcome)}
-	}
-	for _, f := range rule.required {
-		if _, ok := obj[f]; !ok {
-			return none, &errInvalidResult{"The outcome " + outcome + " needs the field " + f + "."}
-		}
-	}
-	schema, err := opinionSchema(rule.schema)
-	if err != nil {
-		return none, err
-	}
-	if err := schema.Value.VisitJSON(generic, openapi3.MultiErrors(), openapi3.DisableSchemaErrorDetails()); err != nil {
-		var names []string
-		for _, f := range problem.Dedupe(problem.SchemaFields(err)) {
-			names = append(names, f.Field+" ("+string(f.Code)+")")
-		}
-		if len(names) == 0 {
-			return none, &errInvalidResult{"The result does not match the contract."}
-		}
-		return none, &errInvalidResult{"The result does not match the contract: " + strings.Join(names, ", ") + "."}
-	}
-	var out opinionAnswer
-	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return none, &errInvalidResult{"The result file cannot be read."}
-	}
-	// The opinion is the comment: it has to say something.
-	if kind == brief.OpinionKindOpinion && SaysNothing(out.Comment) {
-		return none, &errInvalidResult{"The comment holds no opinion."}
-	}
-	if SaysNothing(out.Comment) {
-		return none, errPlaceholder()
-	}
-	return out, nil
+
+	return readResult(raw, resultRules[opinionAnswer]{
+		schema:  func() (*openapi3.SchemaRef, error) { return opinionSchema(rule.schema) },
+		invalid: invalidFile, comment: func(a opinionAnswer) string { return a.Comment },
+		placeholder: func(a opinionAnswer) error {
+			if kind == brief.OpinionKindOpinion && a.Outcome != outcomeBlocked {
+				return invalidFile("The comment holds no opinion.")
+			}
+			return errPlaceholder()
+		},
+		precheck: func(generic any) (*opinionAnswer, error) {
+			obj, ok := generic.(map[string]any)
+			if !ok {
+				return nil, &errInvalidResult{"The result does not match the contract."}
+			}
+			outcome, _ := obj["outcome"].(string)
+			if outcome == outcomeBlocked {
+				comment, _ := obj["comment"].(string)
+				if utf8.RuneCountInString(comment) > 20000 {
+					return nil, &errInvalidResult{"The result does not match the contract: comment (too_long)."}
+				}
+				return &opinionAnswer{Outcome: outcomeBlocked, Comment: comment}, nil
+			}
+			if outcome != rule.outcome {
+				return nil, &errInvalidResult{fmt.Sprintf("The outcome of this run is %s or blocked.", rule.outcome)}
+			}
+			for _, f := range rule.required {
+				if _, ok := obj[f]; !ok {
+					return nil, &errInvalidResult{"The outcome " + outcome + " needs the field " + f + "."}
+				}
+			}
+			return nil, nil
+		},
+	})
 }
 
 func errPlaceholder() error {

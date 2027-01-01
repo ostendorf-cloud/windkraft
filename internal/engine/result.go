@@ -3,7 +3,6 @@
 package engine
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -72,66 +71,137 @@ func SaysNothing(comment string) bool {
 	return false
 }
 
-// ParseResult reads the content of a result file. It checks the size, the
-// schema of the contract and that the comment says something. An error of type
-// *errInvalidResult says what is wrong without quoting the content.
-func ParseResult(raw string) (gen.AgentResult, error) {
+type resultRules[T any] struct {
+	schema    func() (*openapi3.SchemaRef, error)
+	beforeNUL func(any) (any, bool)
+	normalize func(any) bool
+	// A blocked opinion has no schema and only carries its comment.
+	precheck    func(any) (*T, error)
+	strict      bool
+	comment     func(T) string
+	placeholder func(T) error
+	invalid     func(string) error
+}
+
+func invalidFile(detail string) error { return &errInvalidResult{detail} }
+
+func readResult[T any](raw string, rules resultRules[T]) (T, error) {
+	var zero, out T
 	if len(raw) > MaxResultBytes {
-		return gen.AgentResult{}, &errInvalidResult{"The result file is larger than 1 MiB."}
+		return zero, rules.invalid("The result file is larger than 1 MiB.")
 	}
-	var generic any
-	if err := json.Unmarshal([]byte(raw), &generic); err != nil {
-		return gen.AgentResult{}, &errInvalidResult{"The result file is not valid JSON."}
+	var value any
+	if err := json.Unmarshal([]byte(raw), &value); err != nil {
+		return zero, rules.invalid("The result file is not valid JSON.")
 	}
-	if m, ok := generic.(map[string]any); ok && m["outcome"] == workflow.BlockedOutcome {
-		// A blocked result carries its comment only: every other field is
-		// ignored, so it need not be valid.
+	changed := false
+	if rules.beforeNUL != nil {
+		value, changed = rules.beforeNUL(value)
+	}
+	if hasNUL(value) {
+		return zero, rules.invalid("The result holds a NUL character, which no text may hold.")
+	}
+	if rules.normalize != nil && rules.normalize(value) {
+		changed = true
+	}
+	if changed {
+		b, err := json.Marshal(value)
+		if err != nil {
+			return zero, rules.invalid("The result file cannot be read.")
+		}
+		raw = string(b)
+	}
+	var checked *T
+	if rules.precheck != nil {
+		var err error
+		checked, err = rules.precheck(value)
+		if err != nil {
+			return zero, err
+		}
+	}
+	if checked != nil {
+		out = *checked
+	} else {
+		schema, err := rules.schema()
+		if err != nil {
+			return zero, err
+		}
+		if detail := SchemaMismatch(schema, value, "The result"); detail != "" {
+			return zero, rules.invalid(detail)
+		}
+		// Tasks and opinions tolerate notes added by the agent.
+		d := json.NewDecoder(strings.NewReader(raw))
+		if rules.strict {
+			d.DisallowUnknownFields()
+		}
+		if err := d.Decode(&out); err != nil {
+			if rules.strict {
+				return out, rules.invalid("The result file holds a field the contract does not have.")
+			}
+			return zero, rules.invalid("The result file cannot be read.")
+		}
+	}
+	if SaysNothing(rules.comment(out)) {
+		if rules.placeholder != nil {
+			return zero, rules.placeholder(out)
+		}
+		if rules.strict {
+			return out, rules.invalid(PlaceholderDetail)
+		}
+		return zero, rules.invalid(PlaceholderDetail)
+	}
+	return out, nil
+}
+
+// SchemaMismatch reports field names and codes without quoting submitted values.
+func SchemaMismatch(schema *openapi3.SchemaRef, value any, what string) string {
+	err := schema.Value.VisitJSON(value, openapi3.MultiErrors(), openapi3.DisableSchemaErrorDetails())
+	if err == nil {
+		return ""
+	}
+	var names []string
+	for _, f := range problem.Dedupe(problem.SchemaFields(err)) {
+		names = append(names, f.Field+" ("+string(f.Code)+")")
+	}
+	if len(names) == 0 {
+		return what + " does not match the contract."
+	}
+	return what + " does not match the contract: " + strings.Join(names, ", ") + "."
+}
+
+// ParseTurnResult leaves stage and action checks to the orchestrator gate.
+func ParseTurnResult(raw string, schema func() (*openapi3.SchemaRef, error)) (gen.OrchestratorTurnResult, error) {
+	return readResult(raw, resultRules[gen.OrchestratorTurnResult]{
+		schema: schema, strict: true, invalid: func(detail string) error { return &InvalidResult{Detail: detail} },
+		comment: func(out gen.OrchestratorTurnResult) string { return out.Comment },
+	})
+}
+
+func taskFields(value any) (any, bool) {
+	if m, ok := value.(map[string]any); ok && m["outcome"] == workflow.BlockedOutcome {
+		// A blocked result carries its comment only. Even NUL in other fields is ignored.
 		reduced := map[string]any{"outcome": m["outcome"]}
 		if c, ok := m["comment"]; ok {
 			reduced["comment"] = c
 		}
-		generic = reduced
-		b, err := json.Marshal(reduced)
-		if err != nil {
-			return gen.AgentResult{}, &errInvalidResult{"The result file cannot be read."}
-		}
-		raw = string(b)
+		return reduced, true
 	}
 	// Dropped before every check: an unknown value counts as a missing one.
-	dropped := dropUnknownReturnReason(generic)
-	if hasNUL(generic) {
-		return gen.AgentResult{}, &errInvalidResult{"The result holds a NUL character, which no text may hold."}
-	}
-	if normalizeOptions(generic) || dropped {
-		b, err := json.Marshal(generic)
-		if err != nil {
-			return gen.AgentResult{}, &errInvalidResult{"The result file cannot be read."}
-		}
-		raw = string(b)
-	}
-	schema, err := agentResultSchema()
+	return value, dropUnknownReturnReason(value)
+}
+
+// ParseResult reads the content of a result file. It checks the size, the
+// schema of the contract and that the comment says something. An error of type
+// *errInvalidResult says what is wrong without quoting the content.
+func ParseResult(raw string) (gen.AgentResult, error) {
+	out, err := readResult(raw, resultRules[gen.AgentResult]{
+		schema: agentResultSchema, beforeNUL: taskFields, normalize: normalizeOptions,
+		comment: func(out gen.AgentResult) string { return out.Comment }, invalid: invalidFile,
+	})
 	if err != nil {
 		return gen.AgentResult{}, err
 	}
-	if err := schema.Value.VisitJSON(generic, openapi3.MultiErrors(), openapi3.DisableSchemaErrorDetails()); err != nil {
-		fields := problem.Dedupe(problem.SchemaFields(err))
-		names := make([]string, 0, len(fields))
-		for _, f := range fields {
-			names = append(names, f.Field+" ("+string(f.Code)+")")
-		}
-		if len(names) == 0 {
-			return gen.AgentResult{}, &errInvalidResult{"The result does not match the contract."}
-		}
-		return gen.AgentResult{}, &errInvalidResult{"The result does not match the contract: " + strings.Join(names, ", ") + "."}
-	}
-	// Unknown fields are ignored: an agent may add notes of its own.
-	var out gen.AgentResult
-	if err := json.NewDecoder(bytes.NewReader([]byte(raw))).Decode(&out); err != nil {
-		return gen.AgentResult{}, &errInvalidResult{"The result file cannot be read."}
-	}
-	if SaysNothing(out.Comment) {
-		return gen.AgentResult{}, &errInvalidResult{PlaceholderDetail}
-	}
+
 	if out.Questions != nil {
 		seen := map[string]bool{}
 		for _, q := range *out.Questions {
