@@ -483,7 +483,6 @@ export const families: Family[] = [
       ...contract.providerBlocks,
       'disabled',
       'disconnected',
-      'notFound',
       'noSlots',
       'noAccount',
       'signedOut',
