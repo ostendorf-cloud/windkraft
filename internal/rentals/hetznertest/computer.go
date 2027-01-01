@@ -38,6 +38,9 @@ type Call struct {
 	Args    []string
 	Env     []string
 	Stdin   string
+	// File is the content of the file the arguments name, a public key or the known hosts. It is
+	// empty when the program could not read it.
+	File string
 }
 
 // Line is the call on one line, without its standard input.
@@ -68,7 +71,12 @@ func RunProgram() {
 	if err != nil {
 		fail(err)
 	}
-	body, err := json.Marshal(Call{Program: name, Args: os.Args[1:], Env: os.Environ(), Stdin: string(stdin)})
+	// The program opens its files itself, as the real one does. The test opens no path that a call names.
+	var file []byte
+	if path := fileOf(os.Args[1:]); path != "" {
+		file, _ = os.ReadFile(path) //nolint:gosec // The file of the command under test.
+	}
+	body, err := json.Marshal(Call{Program: name, Args: os.Args[1:], Env: os.Environ(), Stdin: string(stdin), File: string(file)})
 	if err != nil {
 		fail(err)
 	}
@@ -216,6 +224,16 @@ func option(args []string, name string) string {
 	return ""
 }
 
+// fileOf returns the path of the file that the arguments of hcloud or ssh name.
+func fileOf(args []string) string {
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, "UserKnownHostsFile="); ok {
+			return strings.ReplaceAll(strings.Trim(v, `"`), "%%", "%")
+		}
+	}
+	return option(args, "--public-key-from-file")
+}
+
 func number(s string) int64 {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
@@ -259,11 +277,7 @@ func (c *Computer) hcloud(call Call) Answer {
 		c.Project.mu.Unlock()
 		return jsonAnswer(list)
 	case "ssh-key create":
-		data, err := os.ReadFile(option(args, "--public-key-from-file"))
-		if err != nil {
-			return Answer{Stderr: err.Error(), Code: 1}
-		}
-		key, _, _, _, err := ssh.ParseAuthorizedKey(data) //nolint:dogsled // Only the key counts.
+		key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(call.File)) //nolint:dogsled // Only the key counts.
 		if err != nil {
 			return Answer{Stderr: err.Error(), Code: 1}
 		}
@@ -342,14 +356,7 @@ func (c *Computer) ssh(call Call) Answer {
 		c.closed--
 		return Answer{Stderr: "ssh: connect to host " + Address + " port 22: Connection refused", Code: 255}
 	}
-	file := ""
-	for _, a := range call.Args {
-		if v, ok := strings.CutPrefix(a, "UserKnownHostsFile="); ok {
-			file = strings.ReplaceAll(strings.Trim(v, `"`), "%%", "%")
-		}
-	}
-	known, err := os.ReadFile(file)
-	if err != nil || !slices.Contains(strings.Split(string(known), "\n"), Address+" "+c.shown) {
+	if !slices.Contains(strings.Split(call.File, "\n"), Address+" "+c.shown) {
 		return Answer{Stderr: "No ED25519 host key is known for " + Address + " and you have requested strict checking.\nHost key verification failed.", Code: 255}
 	}
 	switch {
