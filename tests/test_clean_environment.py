@@ -53,7 +53,7 @@ def problems_of(name: str) -> list[str]:
 
 
 class SurroundingRepository(unittest.TestCase):
-    def test_tests_that_use_git_leave_it_alone(self):
+    def test_tests_that_use_git_leave_it_alone(self) -> None:
         names = sorted(
             path.name
             for path in (ROOT / "tests").glob("test_*.py")

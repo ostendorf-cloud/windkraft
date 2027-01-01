@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 import unittest.mock
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,41 +29,41 @@ CHECKS = {
 
 
 class Glob(unittest.TestCase):
-    def test_a_double_star_crosses_directories(self):
+    def test_a_double_star_crosses_directories(self) -> None:
         self.assertTrue(affected_checks.matches("a/b/c.py", ["**/*.py"]))
         self.assertTrue(affected_checks.matches("c.py", ["**/*.py"]))
 
-    def test_a_single_star_stays_in_one_directory(self):
+    def test_a_single_star_stays_in_one_directory(self) -> None:
         self.assertTrue(affected_checks.matches("docs/a.md", ["docs/*.md"]))
         self.assertFalse(affected_checks.matches("docs/x/a.md", ["docs/*.md"]))
 
-    def test_a_negative_glob_takes_a_file_out(self):
+    def test_a_negative_glob_takes_a_file_out(self) -> None:
         self.assertFalse(affected_checks.matches("docs/a.md", ["**", "!docs/**"]))
         self.assertTrue(affected_checks.matches("src/a.go", ["**", "!docs/**"]))
 
-    def test_a_dot_is_not_a_wildcard(self):
+    def test_a_dot_is_not_a_wildcard(self) -> None:
         self.assertFalse(affected_checks.matches("aXpy", ["a.py"]))
 
 
 class Affected(unittest.TestCase):
-    def test_no_changed_list_means_every_check(self):
+    def test_no_changed_list_means_every_check(self) -> None:
         self.assertEqual(affected_checks.affected(CHECKS, None), ["docs", "lint", "site"])
 
-    def test_only_the_matching_checks(self):
+    def test_only_the_matching_checks(self) -> None:
         self.assertEqual(affected_checks.affected(CHECKS, ["scripts/a.py"]), ["lint", "site"])
         self.assertEqual(affected_checks.affected(CHECKS, ["docs/a.md"]), ["docs"])
 
-    def test_an_always_path_means_every_check(self):
+    def test_an_always_path_means_every_check(self) -> None:
         self.assertEqual(
             affected_checks.affected(CHECKS, ["Taskfile.yaml"]), ["docs", "lint", "site"]
         )
 
-    def test_no_changed_file_means_no_check(self):
+    def test_no_changed_file_means_no_check(self) -> None:
         self.assertEqual(affected_checks.affected(CHECKS, []), [])
 
 
 class Main(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         # The step of the CI job that runs the tests has an output file of its own.
         patcher = unittest.mock.patch.dict(os.environ)
         patcher.start()
@@ -74,7 +75,7 @@ class Main(unittest.TestCase):
         directory.mkdir(exist_ok=True)
         (directory / name).write_text(json.dumps(data), encoding="utf-8")
 
-    def test_map_files_are_merged(self):
+    def test_map_files_are_merged(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.write_map(root, "affected-checks.json", {"a": ["x"]})
@@ -83,14 +84,14 @@ class Main(unittest.TestCase):
             self.assertEqual(sorted(merged["a"]), ["x", "y"])
             self.assertEqual(merged["b"], ["z"])
 
-    def test_a_broken_map_is_an_error(self):
+    def test_a_broken_map_is_an_error(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.write_map(root, "affected-checks.json", ["x"])
             with self.assertRaises(affected_checks.MapError):
                 affected_checks.load_map(root)
 
-    def test_a_push_runs_every_check_and_writes_the_output(self):
+    def test_a_push_runs_every_check_and_writes_the_output(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.write_map(root, "affected-checks.json", {"b": ["x"], "a": ["y"]})
@@ -105,7 +106,7 @@ class Main(unittest.TestCase):
             self.assertEqual(json.loads(out.getvalue()), ["a", "b"])
             self.assertEqual(output.read_text(encoding="utf-8"), 'checks=["a", "b"]\n')
 
-    def test_a_pull_request_reads_the_changed_files_from_git(self):
+    def test_a_pull_request_reads_the_changed_files_from_git(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.write_map(root, "affected-checks.json", {"py": ["**/*.py"], "md": ["**/*.md"]})
@@ -128,7 +129,7 @@ class Main(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out.getvalue()), ["py"])
 
-    def test_a_moved_file_affects_the_checks_of_both_places(self):
+    def test_a_moved_file_affects_the_checks_of_both_places(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.write_map(root, "affected-checks.json", {"a": ["a/**"], "b": ["b/**"]})
@@ -154,7 +155,7 @@ class Main(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out.getvalue()), ["a", "b"])
 
-    def test_only_the_release_pull_request_of_this_repository_runs_every_check(self):
+    def test_only_the_release_pull_request_of_this_repository_runs_every_check(self) -> None:
         cases = (
             # head branch, head repository, repository, event, every check
             ("release-me/main", "o/r", "o/r", "pull_request", True),
@@ -193,9 +194,12 @@ class Main(unittest.TestCase):
                     self.assertEqual(code, 0)
                     self.assertEqual(json.loads(out.getvalue()), ["a", "b"] if every else ["a"])
 
-    def test_wrong_usage_is_two(self):
+    def test_wrong_usage_is_two(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(affected_checks.main(["--nope"]), 2)
+
+
+Api = Callable[[Sequence[str]], str]
 
 
 class Queue(unittest.TestCase):
@@ -203,7 +207,7 @@ class Queue(unittest.TestCase):
 
     EVERY = ["go-test", "go-test-macos", "runner-smoke-macos"]
 
-    def setUp(self):
+    def setUp(self) -> None:
         patcher = unittest.mock.patch.dict(os.environ)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -217,23 +221,23 @@ class Queue(unittest.TestCase):
         )
         self.calls: list[list[str]] = []
 
-    def github(self, *runs: dict[str, str | None]):
+    def github(self, *runs: dict[str, str | None]) -> Api:
         """A gh that knows one merge queue run for each mapping of job name to conclusion."""
 
-        def api(arguments):
+        def api(arguments: Sequence[str]) -> str:
             self.calls.append(list(arguments))
             path = arguments[-1]
             if "/workflows/check.yaml/runs?" in path:
                 self.assertIn("head_sha=abc&event=merge_group", path)
                 return json.dumps({"workflow_runs": [{"id": i} for i in range(len(runs))]})
-            run = int(re.search(r"/runs/(\d+)/jobs", path)[1])
+            run = int(re.findall(r"/runs/(\d+)/jobs", path)[0])
             jobs = [{"name": n, "conclusion": c} for n, c in runs[run].items()]
             # Two pages, as --slurp gives them.
             return json.dumps([{"jobs": jobs[:1]}, {"jobs": jobs[1:]}])
 
         return api
 
-    def listed(self, api, event: str = "push") -> tuple[list[str], str]:
+    def listed(self, api: Api, event: str = "push") -> tuple[list[str], str]:
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = affected_checks.main(
@@ -242,33 +246,33 @@ class Queue(unittest.TestCase):
         self.assertEqual(code, 0)
         return json.loads(out.getvalue()), err.getvalue()
 
-    def test_the_jobs_that_passed_in_the_queue_are_left_out(self):
+    def test_the_jobs_that_passed_in_the_queue_are_left_out(self) -> None:
         api = self.github({"go-test-macos": "success", "runner-smoke-macos": "success"})
         names, err = self.listed(api)
         self.assertEqual(names, ["go-test"])
         self.assertIn("run 0", err)
 
-    def test_each_check_is_judged_alone(self):
+    def test_each_check_is_judged_alone(self) -> None:
         for conclusion in ("failure", "cancelled", "skipped", None):  # spelling-ok: GitHub value
             with self.subTest(conclusion=conclusion):
                 api = self.github({"go-test-macos": "success", "runner-smoke-macos": conclusion})
                 self.assertEqual(self.listed(api)[0], ["go-test", "runner-smoke-macos"])
 
-    def test_a_missing_job_runs(self):
+    def test_a_missing_job_runs(self) -> None:
         api = self.github({"go-test-macos": "success"})
         self.assertEqual(self.listed(api)[0], ["go-test", "runner-smoke-macos"])
 
-    def test_only_the_macos_checks_are_left_out(self):
+    def test_only_the_macos_checks_are_left_out(self) -> None:
         api = self.github({"go-test": "success", "go-test-macos (copy)": "success"})
         self.assertEqual(self.listed(api)[0], self.EVERY)
 
-    def test_a_job_of_any_queue_run_of_the_commit_counts(self):
+    def test_a_job_of_any_queue_run_of_the_commit_counts(self) -> None:
         api = self.github({"go-test-macos": "success"}, {"runner-smoke-macos": "success"})
         self.assertEqual(self.listed(api)[0], ["go-test"])
 
-    def test_on_any_doubt_every_check_runs(self):
-        def fails(error):
-            def api(arguments):
+    def test_on_any_doubt_every_check_runs(self) -> None:
+        def fails(error: Exception) -> Api:
+            def api(arguments: Sequence[str]) -> str:
                 raise error
 
             return api
@@ -290,7 +294,7 @@ class Queue(unittest.TestCase):
                 self.assertEqual(names, self.EVERY)
                 self.assertEqual(len(err.splitlines()), 1, err)
 
-    def test_the_queue_and_a_pull_request_never_ask_github(self):
+    def test_the_queue_and_a_pull_request_never_ask_github(self) -> None:
         api = self.github({"go-test-macos": "success", "runner-smoke-macos": "success"})
         for event in ("merge_group", "pull_request"):
             with self.subTest(event=event):
@@ -301,8 +305,11 @@ class Queue(unittest.TestCase):
 class Repository(unittest.TestCase):
     """The map and the workflow of this repository."""
 
+    checks: dict[str, list[str]]
+    names: list[str]
+
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.checks = affected_checks.load_map(ROOT)
         cls.names = sorted(name for name in cls.checks if name != affected_checks.ALWAYS)
 
@@ -335,11 +342,11 @@ class Repository(unittest.TestCase):
         self.assertIn("affected", names)
         return [name for name in names if name != "affected"]
 
-    def test_every_job_has_an_entry_and_every_entry_a_job(self):
+    def test_every_job_has_an_entry_and_every_entry_a_job(self) -> None:
         no_entry = {"affected", "pr-images", "native-images", *self.go_test_parts()}
         self.assertEqual(sorted(name for name in self.jobs() if name not in no_entry), self.names)
 
-    def test_go_test_fails_unless_every_part_passed(self):
+    def test_go_test_fails_unless_every_part_passed(self) -> None:
         self.assertEqual(
             self.go_test_parts(),
             ["go-test-packages", "go-test-runner", "go-test-resources-1", "go-test-resources-2"],
@@ -365,7 +372,7 @@ class Repository(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode == 0, passes)
 
-    def test_every_check_job_runs_when_listed_or_when_the_list_is_missing(self):
+    def test_every_check_job_runs_when_listed_or_when_the_list_is_missing(self) -> None:
         pull_request_only = {"commit-signoff", "commit-subjects", "dependency-review", "pr-images"}
         events = dict.fromkeys(pull_request_only, "github.event_name == 'pull_request' && ")
         # A push has neither a pull request nor a group of the merge queue to read.
@@ -392,7 +399,7 @@ class Repository(unittest.TestCase):
                 keys = [line for line in lines if re.match(r"    (needs|if):", line)]
                 self.assertEqual(keys, [f"    needs: {needs}", condition])
 
-    def test_the_job_affected_passes_the_branch_of_the_pull_request(self):
+    def test_the_job_affected_passes_the_branch_of_the_pull_request(self) -> None:
         # Without it the release pull request would skip checks again, seen only at a release.
         lines = [line.strip() for line in self.jobs()["affected"]]
         run = " ".join(lines)
@@ -405,7 +412,7 @@ class Repository(unittest.TestCase):
                 expression = f"${{{{ github.event.pull_request.head.{value} }}}}"
                 self.assertIn(f"{variable}: {expression}", lines)
 
-    def test_every_glob_matches_a_file(self):
+    def test_every_glob_matches_a_file(self) -> None:
         files = self.tracked()
         for name, patterns in self.checks.items():
             for pattern in patterns:
@@ -413,11 +420,13 @@ class Repository(unittest.TestCase):
                     regex = affected_checks.glob_regex(pattern.removeprefix("!"))
                     self.assertTrue(any(regex.match(path) for path in files))
 
-    def test_what_an_image_copies_affects_the_image_checks(self):
+    def test_what_an_image_copies_affects_the_image_checks(self) -> None:
         files = self.tracked()
         # The checks that build an image. `task image` of image-build builds all of them.
         served = ("image-build", "image-run", "chart-install")
-        images = dict.fromkeys(("api", "app", "docs", "landing"), served)
+        images: dict[str, tuple[str, ...]] = dict.fromkeys(
+            ("api", "app", "docs", "landing"), served
+        )
         images["runner"] = ("image-build", "runner-chart-install")
         for image, checks in images.items():
             containerfile = ROOT / "build" / image / "Containerfile"
@@ -440,7 +449,7 @@ class Repository(unittest.TestCase):
                         ]
                         self.assertEqual(missed, [], check)
 
-    def test_a_readme_runs_only_the_checks_of_every_file(self):
+    def test_a_readme_runs_only_the_checks_of_every_file(self) -> None:
         self.assertEqual(
             self.affected("README.md"),
             [
@@ -459,7 +468,8 @@ class Repository(unittest.TestCase):
 
     def discover_test_inputs(self) -> set[tuple[str, str, str]]:
         tracked = set(self.tracked())
-        inputs = set()
+        inputs: set[tuple[str, str, str]] = set()
+        owned: tuple[str, ...]
         for source in tracked:
             if source.startswith("apps/app/tests/") and source.endswith((".ts", ".js")):
                 job = "web-test"
@@ -510,7 +520,7 @@ class Repository(unittest.TestCase):
             with self.subTest(source=source, path=path, job=job):
                 self.assertIn(job, self.affected(path))
 
-    def test_files_that_checks_read_across_components(self):
+    def test_files_that_checks_read_across_components(self) -> None:
         samples = {
             "docs/04.reference/6.errors.md": [
                 "go-test",
@@ -590,7 +600,7 @@ class Repository(unittest.TestCase):
             packages.append(package)
             text = text[end:].lstrip()
         tracked = self.tracked()
-        files = set()
+        files: set[str] = set()
         for package in packages:
             directory = Path(package.get("Dir") or os.devnull)
             if not directory.is_relative_to(ROOT):
@@ -601,7 +611,7 @@ class Repository(unittest.TestCase):
                 files.update(f"{folder}/{name}" for name in package.get(key) or [])
         return sorted(files)
 
-    def test_what_the_macos_checks_build_affects_them(self):
+    def test_what_the_macos_checks_build_affects_them(self) -> None:
         builds = {
             "go-test-macos": ["-deps", "-test", "./cmd/runner/...", "./internal/runner/..."],
             "runner-smoke-macos": ["-deps", "./cmd/runner", "./cmd/windkraft"],
@@ -614,7 +624,7 @@ class Repository(unittest.TestCase):
                 missed = [f for f in files if not affected_checks.matches(f, self.checks[check])]
                 self.assertEqual(missed, [])
 
-    def test_a_go_file_runs_the_macos_checks_that_build_it(self):
+    def test_a_go_file_runs_the_macos_checks_that_build_it(self) -> None:
         samples = {
             "internal/httpserver/server.go": [],
             "internal/runner/run.go": ["go-test-macos", "runner-smoke-macos"],
@@ -625,8 +635,37 @@ class Repository(unittest.TestCase):
                 macos = set(affected_checks.QUEUE_PROVEN) & set(self.affected(path))
                 self.assertEqual(sorted(macos), expected)
 
-    def test_the_taskfile_runs_every_check(self):
+    def test_the_taskfile_runs_every_check(self) -> None:
         self.assertEqual(self.affected("Taskfile.yaml"), self.names)
+
+
+class ScriptChecks(unittest.TestCase):
+    def test_script_inputs(self) -> None:
+        checks = affected_checks.load_map(ROOT)
+        for path in (
+            ".github/workflows/codeql.yaml",
+            ".github/workflows/scorecard.yaml",
+            ".github/workflows/release.yaml",
+            "scripts/release.py",
+            "tests/test_taskfile.py",
+            "ruff.toml",
+            "mypy.ini",
+        ):
+            with self.subTest(path=path):
+                selected = affected_checks.affected(checks, [path])
+                self.assertIn("scripts-lint", selected)
+                self.assertIn("scripts-test", selected)
+
+    def test_local_and_ci_steps(self) -> None:
+        workflow = (ROOT / ".github/workflows/check.yaml").read_text(encoding="utf-8")
+        tasks = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
+        job = re.split(r"^  \S", workflow.split("\n  scripts-lint:\n")[1], maxsplit=1, flags=re.M)[
+            0
+        ]
+        deps = re.split(r"^  \S", tasks.split("\n  check:\n")[1], maxsplit=1, flags=re.M)[0]
+        for name in ("actions-lint", "scripts-typecheck", "scripts-lint"):
+            self.assertIn(f"- run: task check:{name}\n", job)
+            self.assertIn(f"- check:{name}\n", deps)
 
 
 if __name__ == "__main__":

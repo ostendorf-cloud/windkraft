@@ -25,6 +25,8 @@ tasks:
       - check:commit-signoff
       - check:commit-subjects
       - check:scripts-lint
+      - check:actions-lint
+      - check:scripts-typecheck
       - check:runner-chart-install
       - check:runner-cross
       - check:runner-smoke
@@ -293,6 +295,17 @@ tasks:
     cmds:
       - python scripts/image_run.py "{{.COMPOSE}}"
 
+  check:actions-lint:
+    desc: Check GitHub Actions workflows and their shell commands
+    cmds:
+      - command -v shellcheck
+      - actionlint
+
+  check:scripts-typecheck:
+    desc: Check Python types in scripts and tests
+    cmds:
+      - mypy scripts tests
+
   check:scripts-lint:
     desc: Lint and format check of the Python scripts
     cmds:
@@ -408,26 +421,31 @@ tasks:
       - image:runner
 
   image:runner:
+    run: once
     desc: Build the image of the runner for Kubernetes
     cmds:
       - "{{.COMPOSE}} --profile runner build runner"
 
   image:api:
+    run: once
     desc: Build the image of the server
     cmds:
       - "{{.COMPOSE}} --profile app build server"
 
   image:app:
+    run: once
     desc: Build the image of the web app on static-server
     cmds:
       - "{{.COMPOSE}} --profile app build app"
 
   image:docs:
+    run: once
     desc: Build the image of the documentation site on static-server
     cmds:
       - "{{.COMPOSE}} --profile app build docs"
 
   image:landing:
+    run: once
     desc: Build the image of the landing page on static-server
     cmds:
       - "{{.COMPOSE}} --profile app build landing"

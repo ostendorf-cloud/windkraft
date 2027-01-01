@@ -575,8 +575,13 @@ def capture_turn(timeline: CodexTimeline, home: Path) -> None:
         def handle_error(self, request: object, client_address: object) -> None:
             failed.set()
 
-        def finish_request(self, request: socket.socket, client_address: tuple[str, int]) -> None:
-            request.settimeout(5)
+        def finish_request(
+            self,
+            request: socket.socket | tuple[bytes, socket.socket],
+            client_address: tuple[str, int],
+        ) -> None:
+            if isinstance(request, socket.socket):
+                request.settimeout(5)
             super().finish_request(request, client_address)
 
     with Listener(("127.0.0.1", 0), Receiver) as server:

@@ -74,7 +74,7 @@ def is_breaking(message: str) -> bool:
     if any(line.strip().startswith(BREAKING_FOOTERS) for line in body.split("\n")):
         return True
     block = OVERRIDE_BLOCK.search(body)
-    return bool(block) and any(
+    return block is not None and any(
         BREAKING_SUBJECT.match(line.strip()) for line in block.group(1).split("\n")
     )
 

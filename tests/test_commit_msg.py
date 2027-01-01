@@ -26,10 +26,10 @@ class Accepted(unittest.TestCase):
     def assert_fine(self, text: str) -> None:
         self.assertEqual(commit_msg.check(text), [])
 
-    def test_plain_feat(self):
+    def test_plain_feat(self) -> None:
         self.assert_fine(message("feat: add the health endpoint"))
 
-    def test_scope_and_body(self):
+    def test_scope_and_body(self) -> None:
         self.assert_fine(
             message(
                 "fix(queue): release the lock after a hard error",
@@ -37,7 +37,7 @@ class Accepted(unittest.TestCase):
             )
         )
 
-    def test_breaking_change(self):
+    def test_breaking_change(self) -> None:
         self.assert_fine(
             message(
                 "feat(api)!: drop the v1 routes",
@@ -45,15 +45,15 @@ class Accepted(unittest.TestCase):
             )
         )
 
-    def test_comment_lines_are_ignored(self):
+    def test_comment_lines_are_ignored(self) -> None:
         text = "# Please enter the commit message\n" + message("docs: describe the loop")
         self.assert_fine(text + "# On branch docs/loop\n")
 
-    def test_scissors_section_is_ignored(self):
+    def test_scissors_section_is_ignored(self) -> None:
         text = message("docs: describe the loop") + commit_msg.SCISSORS + "\nfeature: a diff line\n"
         self.assert_fine(text)
 
-    def test_subjects_git_writes_keep_their_form(self):
+    def test_subjects_git_writes_keep_their_form(self) -> None:
         for subject in (
             "Merge branch 'main' into feat/x",
             "fixup! feat: add the health endpoint",
@@ -62,7 +62,7 @@ class Accepted(unittest.TestCase):
             with self.subTest(subject=subject):
                 self.assert_fine(message(subject))
 
-    def test_subject_of_exactly_the_limit(self):
+    def test_subject_of_exactly_the_limit(self) -> None:
         subject = "feat: " + "a" * (commit_msg.SUBJECT_LIMIT - len("feat: "))
         self.assert_fine(message(subject))
 
@@ -75,46 +75,46 @@ class Refused(unittest.TestCase):
             f"expected a problem containing {part!r}, got {problems}",
         )
 
-    def test_no_type(self):
+    def test_no_type(self) -> None:
         self.assert_problem(message("add the health endpoint"), "Conventional Commit")
 
-    def test_unknown_type(self):
+    def test_unknown_type(self) -> None:
         self.assert_problem(message("feature: add the health endpoint"), "Conventional Commit")
 
-    def test_upper_case_scope(self):
+    def test_upper_case_scope(self) -> None:
         self.assert_problem(message("feat(API): add the health endpoint"), "Conventional Commit")
 
-    def test_no_space_after_the_colon(self):
+    def test_no_space_after_the_colon(self) -> None:
         self.assert_problem(message("feat:add the health endpoint"), "Conventional Commit")
 
-    def test_full_stop_at_the_end(self):
+    def test_full_stop_at_the_end(self) -> None:
         self.assert_problem(message("feat: add the health endpoint."), "full stop")
 
-    def test_subject_one_over_the_limit(self):
+    def test_subject_one_over_the_limit(self) -> None:
         subject = "feat: " + "a" * (commit_msg.SUBJECT_LIMIT - len("feat: ") + 1)
         self.assert_problem(message(subject), "at most")
 
-    def test_no_sign_off(self):
+    def test_no_sign_off(self) -> None:
         self.assert_problem(
             message("feat: add the health endpoint", sign_off=False), "Signed-off-by"
         )
 
-    def test_sign_off_without_an_address(self):
+    def test_sign_off_without_an_address(self) -> None:
         text = "feat: add the health endpoint\n\nSigned-off-by: Jane Doe\n"
         self.assert_problem(text, "Signed-off-by")
 
-    def test_attribution_trailer(self):
+    def test_attribution_trailer(self) -> None:
         text = message("feat: add the health endpoint")
         text += "Co-Authored-By: Claude <noreply@anthropic.com>\n"
         self.assert_problem(text, "attribution")
 
-    def test_generated_by_line(self):
+    def test_generated_by_line(self) -> None:
         self.assert_problem(
             message("feat: add the health endpoint", "Generated with Claude Code"),
             "generated-by",
         )
 
-    def test_a_tool_that_generates_code_is_no_marker(self):
+    def test_a_tool_that_generates_code_is_no_marker(self) -> None:
         for text in (
             message(
                 "feat: add the client",
@@ -125,17 +125,17 @@ class Refused(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(commit_msg.check(text), [])
 
-    def test_the_subject_git_writes_for_a_revert(self):
+    def test_the_subject_git_writes_for_a_revert(self) -> None:
         self.assert_problem(message('Revert "feat: add the health endpoint"'), "Conventional")
 
-    def test_a_body_directly_under_the_subject(self):
+    def test_a_body_directly_under_the_subject(self) -> None:
         text = "feat: add the health endpoint\nIt answers 200.\n\n" + SIGN_OFF + "\n"
         self.assert_problem(text, "after the subject")
 
-    def test_empty_message(self):
+    def test_empty_message(self) -> None:
         self.assertEqual(commit_msg.check("# only a comment\n"), ["the message is empty"])
 
-    def test_a_human_co_author_is_no_attribution(self):
+    def test_a_human_co_author_is_no_attribution(self) -> None:
         text = message("feat: add the health endpoint")
         text += "Co-Authored-By: John Roe <john@example.com>\n"
         self.assertEqual(commit_msg.check(text), [])
@@ -144,7 +144,7 @@ class Refused(unittest.TestCase):
 class Hook(unittest.TestCase):
     """Runs the script the way git runs a commit-msg hook."""
 
-    def run_hook(self, text: str) -> subprocess.CompletedProcess:
+    def run_hook(self, text: str) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / "COMMIT_EDITMSG"
             file.write_text(text, encoding="utf-8")
@@ -155,16 +155,16 @@ class Hook(unittest.TestCase):
                 check=False,
             )
 
-    def test_exit_zero_for_a_good_message(self):
+    def test_exit_zero_for_a_good_message(self) -> None:
         result = self.run_hook(message("feat: add the health endpoint"))
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_exit_one_and_a_reason_for_a_bad_message(self):
+    def test_exit_one_and_a_reason_for_a_bad_message(self) -> None:
         result = self.run_hook("add things\n")
         self.assertEqual(result.returncode, 1)
         self.assertIn("Conventional Commit", result.stderr)
 
-    def test_exit_two_without_a_file(self):
+    def test_exit_two_without_a_file(self) -> None:
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "commit_msg.py")],
             capture_output=True,
@@ -175,12 +175,12 @@ class Hook(unittest.TestCase):
 
 
 class TaskNumber(unittest.TestCase):
-    def test_numbers_in_the_subject_are_reported(self):
+    def test_numbers_in_the_subject_are_reported(self) -> None:
         for subject in ("feat: add x (#584)", "feat: add x (584)", "fix: closes #12"):
             problems = commit_msg.check(message(subject))
             self.assertTrue(any("number" in p for p in problems), subject)
 
-    def test_generated_subjects_are_not_checked(self):
+    def test_generated_subjects_are_not_checked(self) -> None:
         for subject in ("Merge pull request #12 from a/b", "fixup! feat: add x (#12)"):
             self.assertEqual(commit_msg.check(message(subject)), [])
 

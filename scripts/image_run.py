@@ -336,8 +336,8 @@ class Steps:
     up: Callable[[], int]
     healthy: Callable[[], bool]
     ready: Callable[[], bool]
-    logs: Callable[[], None]
-    down: Callable[[], None]
+    logs: Callable[[], object]
+    down: Callable[[], object]
     # Loads the app in a browser. True when it saw no policy violation.
     browser: Callable[[], bool] = field(default=lambda: True)
     # The documentation site answers as it should.

@@ -49,7 +49,7 @@ class OperatorDocsTest(unittest.TestCase):
         compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
         landing = re.split(r"\n  \w+:", compose.split("\n  landing:\n")[1], maxsplit=1)[0]
         mapping = re.search(r'"(127\.0\.0\.1):\$\{(\w+):-(\d+)\}:(\d+)"', landing)
-        self.assertIsNotNone(mapping)
+        assert mapping is not None, "missing landing port mapping"
         host, variable, port, container = mapping.groups()
         with self.subTest(source="header"):
             header = compose.split("services:")[0]

@@ -89,33 +89,19 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(installer.installed(self.plugins))
 
 
-class FakeResponse:
-    def __init__(self, data: bytes) -> None:
-        self.data = data
-
-    def __enter__(self) -> FakeResponse:
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        return None
-
-    def read(self) -> bytes:
-        return self.data
-
-
 class DownloadTest(unittest.TestCase):
     def run_download(self, queue: list[object]) -> tuple[bytes, int, list[float]]:
         calls = 0
         pauses: list[float] = []
 
-        def open_url(url: str, timeout: float) -> FakeResponse:
+        def open_url(url: str, timeout: float) -> io.BytesIO:
             nonlocal calls
             calls += 1
             item = queue.pop(0)
             if isinstance(item, BaseException):
                 raise item
             assert isinstance(item, bytes)
-            return FakeResponse(item)
+            return io.BytesIO(item)
 
         try:
             data = installer.download("https://example.invalid/a", open_url, pauses.append)
