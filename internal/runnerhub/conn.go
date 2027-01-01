@@ -52,13 +52,14 @@ type owned struct {
 // conn is the connection of one runner. The handler goroutine reads. One
 // writer goroutine writes. Everything else only queues frames.
 type conn struct {
-	h         *Hub
-	runnerID  uuid.UUID
-	name      string
-	tokenHash []byte
-	ws        *websocket.Conn
-	ctx       context.Context
-	cancel    context.CancelFunc
+	connectionID uuid.UUID
+	h            *Hub
+	runnerID     uuid.UUID
+	name         string
+	tokenHash    []byte
+	ws           *websocket.Conn
+	ctx          context.Context
+	cancel       context.CancelFunc
 	// hctx is the context of the frame being handled. It ends after the frame
 	// timeout, so a stuck engine call ends the connection and the runner sends
 	// the frame again.
@@ -136,7 +137,8 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 		h.serveHost(r.Context(), id.ID, id.TokenHash, ws)
 		return
 	}
-	if !id.Enabled && !h.hasLiveWork(r.Context(), id.ID) {
+	// A paused runner may reconnect during setup to confirm its programs. Scheduling still requires enabled.
+	if !id.Enabled && !id.SettingUp && !h.hasLiveWork(r.Context(), id.ID) {
 		// A disabled runner takes no new work. One that still has runs or checks
 		// may stay to report them.
 		_ = ws.Close(websocket.StatusCode(wire.CloseDisabled), "the runner is disabled")
@@ -148,7 +150,7 @@ func (h *Hub) serveConnect(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	c := &conn{
-		h: h, runnerID: id.ID, name: id.Name, tokenHash: id.TokenHash, ws: ws, ctx: ctx, hctx: ctx, cancel: cancel, out: make(chan outFrame, sendQueue),
+		connectionID: uuid.New(), h: h, runnerID: id.ID, name: id.Name, tokenHash: id.TokenHash, ws: ws, ctx: ctx, hctx: ctx, cancel: cancel, out: make(chan outFrame, sendQueue),
 		runs: map[uuid.UUID]owned{}, flushedAt: map[uuid.UUID]time.Time{}, dirty: map[uuid.UUID]bool{}, lastLimits: map[string]string{}, checkLimited: true,
 	}
 	c.serve(ctx)

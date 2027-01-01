@@ -1085,7 +1085,7 @@ test.describe('runners', () => {
 
   test.describe('a Codex sign-in that goes wrong', () => {
     // The requests fail on purpose, and the browser logs them. The events make the app read again.
-    test.use({ allowStatuses: [404, 409, 500], liveEvents: true })
+    test.use({ allowStatuses: [404, 409, 422, 500], liveEvents: true })
 
     const signInStart = `${apiOrigin}/v1/runners/*/sign-ins`
     const signInOne = `${apiOrigin}/v1/runners/*/sign-ins/*`
@@ -1117,6 +1117,12 @@ test.describe('runners', () => {
 
     const isDelete = (request: Request) =>
       request.method() === 'DELETE' && /\/sign-ins\/[^/]+$/.test(request.url())
+
+    test('a stale sign-in dialog explains a missing program', async ({ page }) => {
+      await page.route(signInStart, (route) => fail(route, 422, 'program_missing'))
+      const dialog = await openDialog(page)
+      await expect(dialog.getByRole('alert')).toContainText('Install Codex and reconnect the runner')
+    })
 
     test('a refused start says why', async ({ page }) => {
       await page.route(signInStart, (route) =>

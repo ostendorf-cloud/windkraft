@@ -70,16 +70,6 @@ func gainedAccount(before []sqlcgen.RunnerCapacity, after []gen.RunnerCapacitySt
 // noStoreValue is the Cache-Control of every sign-in answer: a link and a code are never cached.
 var noStoreValue = "no-store"
 
-// signInToAPI maps the stored sign-in state of a capacity.
-func signInToAPI(c sqlcgen.RunnerCapacity, checking bool) gen.RunnerSignIn {
-	out := gen.RunnerSignIn{State: gen.RunnerSignInState(c.SignInState), EndsAt: c.SignInEndsAt, Reason: c.SignInReason, CheckedAt: c.SignInCheckedAt, Checking: checking}
-	if c.SignInKind != nil {
-		k := gen.RunnerSignInKind(*c.SignInKind)
-		out.Kind = &k
-	}
-	return out
-}
-
 func signInToResponse(s runnerhub.SignIn) gen.SignIn {
 	out := gen.SignIn{Id: s.ID, AgentType: s.AgentType, Account: s.Account, State: gen.SignInProgress(s.State), ExpiresAt: s.ExpiresAt}
 	if s.URL != "" {
@@ -123,6 +113,8 @@ func mapSignInError(err error) error {
 	switch {
 	case errors.Is(err, engine.ErrRunnerGone):
 		return problem.Conflict("The runner is not connected")
+	case errors.Is(err, runnerhub.ErrProgramMissing):
+		return &problem.Error{Code: gen.ProgramMissing, Title: "The runner lacks the agent program", Detail: "Install the program and reconnect the runner before signing in."}
 	case errors.Is(err, runnerhub.ErrSignInBusy):
 		return problem.Conflict("A sign-in of this account runs already")
 	case errors.Is(err, runnerhub.ErrSignInUnsupported):

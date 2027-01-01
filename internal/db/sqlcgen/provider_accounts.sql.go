@@ -348,7 +348,7 @@ func (q *Queries) ListAccountNamesOfFamily(ctx context.Context, family string) (
 }
 
 const listAccountRunners = `-- name: ListAccountRunners :many
-SELECT c.account::text AS account, c.login, c.runner_id, r.name AS runner_name, c.agent_type, c.slots,
+SELECT c.account::text AS account, c.login, c.runner_id, r.name AS runner_name, r.last_seen_at, r.agent_types, c.agent_type, c.slots,
        c.sign_in_state, c.sign_in_kind, c.sign_in_ends_at, c.sign_in_reason, c.sign_in_checked_at
 FROM runner_capacities c
 JOIN runners r ON r.id = c.runner_id
@@ -361,6 +361,8 @@ type ListAccountRunnersRow struct {
 	Login           string
 	RunnerID        uuid.UUID
 	RunnerName      string
+	LastSeenAt      *time.Time
+	AgentTypes      []string
 	AgentType       string
 	Slots           int32
 	SignInState     string
@@ -385,6 +387,8 @@ func (q *Queries) ListAccountRunners(ctx context.Context) ([]ListAccountRunnersR
 			&i.Login,
 			&i.RunnerID,
 			&i.RunnerName,
+			&i.LastSeenAt,
+			&i.AgentTypes,
 			&i.AgentType,
 			&i.Slots,
 			&i.SignInState,

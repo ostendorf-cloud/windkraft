@@ -141,7 +141,7 @@ func setupForm(t *testing.T, token string) gen.HostSetup {
 	_, signingKey := newKey(t)
 	runner, name, email, yes := runnerName, "Host Setup Test", "host-setup@example.com", true
 	form := gen.HostSetup{
-		RunnerName: &runner, Agents: gen.HostSetupAgents{Codex: &yes, Antigravity: &yes},
+		RunnerName: &runner, Agents: &gen.HostSetupAgents{Codex: &yes, Antigravity: &yes},
 		AllowedRepositories: &[]string{repository}, GitName: &name, GitEmail: &email, SigningKey: &signingKey,
 		Plugins: &[]gen.HostSetupPlugin{},
 	}

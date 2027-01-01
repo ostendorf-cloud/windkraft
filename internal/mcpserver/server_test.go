@@ -57,6 +57,8 @@ var wantTools = []string{
 type call struct{ method, path, query, body string }
 
 type fakeAPI struct {
+	// programMissing makes the last report of the runner lack every program.
+	programMissing bool
 	// inbox replaces the one item of the inbox.
 	inbox *gen.InboxList
 	// noBlockers is a server older than the list of what blocks runs.
@@ -247,15 +249,15 @@ func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 			Steps: []gen.HostStep{{Key: "connect", State: gen.HostStepStateSucceeded, Message: "connected"}},
 		})
 	case p == "/v1/runners":
-		reply(200, gen.RunnerList{Items: []gen.Runner{testRunner()}})
+		reply(200, gen.RunnerList{Items: []gen.Runner{f.runner()}})
 	case strings.HasPrefix(p, "/v1/runners/"+runnerID.String()+"/metrics"):
 		reply(200, gen.RunnerMetricsSeries{Range: "24h", Points: []gen.RunnerMetricsPoint{}})
 	case p == "/v1/runners/"+runnerID.String()+"/sign-in-check":
 		w.WriteHeader(http.StatusAccepted)
 	case p == "/v1/runners/"+runnerID.String():
-		reply(200, testRunner())
+		reply(200, f.runner())
 	case p == "/v1/provider-accounts" && r.Method == http.MethodGet:
-		reply(200, gen.ProviderAccountList{Items: []gen.ProviderAccount{providerAccount()}})
+		reply(200, gen.ProviderAccountList{Items: []gen.ProviderAccount{f.account()}})
 	case p == "/v1/provider-accounts":
 		reply(201, providerAccount())
 	case strings.Contains(p, "/runners/") && r.Method == http.MethodPut:
@@ -1229,7 +1231,7 @@ var (
 
 func testHost() gen.Host {
 	version := "1.2.3"
-	return gen.Host{Id: hostID, Name: "build-01", Connected: true, ServiceVersion: &version, CreatedAt: at, UpdatedAt: at}
+	return gen.Host{Id: hostID, RunnerId: &runnerID, Name: "build-01", Connected: true, ServiceVersion: &version, CreatedAt: at, UpdatedAt: at}
 }
 
 func TestHostToolsReadAndHaveNoWriteCounterpart(t *testing.T) {
@@ -1241,7 +1243,7 @@ func TestHostToolsReadAndHaveNoWriteCounterpart(t *testing.T) {
 	}
 	for _, ref := range []string{"build-01", hostID.String()} {
 		res = callTool(t, cs, "host_show", map[string]any{"ref": ref})
-		if res.IsError || !strings.Contains(text(res), hostID.String()) {
+		if res.IsError || !strings.Contains(text(res), hostID.String()) || !strings.Contains(text(res), "workstation") {
 			t.Errorf("host_show %s: %v %s", ref, res.IsError, text(res))
 		}
 	}
@@ -1703,5 +1705,47 @@ func TestAccountNameErrorDetail(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func missingProgram() gen.RunnerSignIn {
+	return gen.RunnerSignIn{State: gen.RunnerSignInStateUnknown, Reason: ptr(string(gen.ProgramMissing))}
+}
+
+func (f *fakeAPI) runner() gen.Runner {
+	r := testRunner()
+	if f.programMissing {
+		for i := range r.Capacity {
+			r.Capacity[i].SignIn = missingProgram()
+		}
+	}
+	return r
+}
+
+func (f *fakeAPI) account() gen.ProviderAccount {
+	a := providerAccount()
+	if f.programMissing {
+		a.Runners[0].SignIn = missingProgram()
+	}
+	return a
+}
+
+func TestReadsNameAMissingProgram(t *testing.T) {
+	cs := connect(t, &fakeAPI{programMissing: true})
+	for tool, args := range map[string]map[string]any{
+		"list_provider_accounts": {},
+		"runners_list":           {},
+		"runner_show":            {"ref": "workstation"},
+		"runner_check_sign_in":   {"ref": "workstation"},
+		"host_show":              {"ref": "build-01"},
+	} {
+		res := callTool(t, cs, tool, args)
+		if res.IsError || !strings.Contains(text(res), `"reason":"program_missing"`) || strings.Contains(text(res), `"signed_out"`) {
+			t.Errorf("%s: %v %s", tool, res.IsError, text(res))
+		}
+	}
+	row := (&fakeAPI{programMissing: true}).account().Runners
+	if got := signInHints(row); len(got) != 0 {
+		t.Errorf("a sign-in hint for a missing program: %q", got)
 	}
 }

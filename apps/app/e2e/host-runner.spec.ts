@@ -336,3 +336,47 @@ test('the only account of a program, with a login of its own, is replaced by the
   await expect(onRunner('next')).toBeVisible()
   await expect(onRunner('left')).toHaveCount(0)
 })
+
+test.describe('managed installation', () => {
+  test.use({ liveEvents: true })
+  test('one click adds only the missing program on a managed host', async ({ page, request }) => {
+    await setUpHost(request, {
+      missing: true,
+      accounts: [{ name: 'primary', provider: 'codex' }],
+      capacity: [{ agent_type: 'codex', account: 'primary' }],
+    })
+    await page.setViewportSize({ width: 360, height: 800 })
+    for (const path of ['runners', 'hosts', 'providers']) {
+      await page.goto('/en-US/' + path)
+      const install = page.getByRole('button', { name: 'Install Codex' })
+      await expect(install).toBeVisible()
+      await expect(page.getByText(/Choose Update to install/)).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+    }
+    const calls: unknown[] = []
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && req.url().endsWith('/operations')) calls.push(req.postDataJSON())
+    })
+    await page.getByRole('button', { name: 'Install Codex' }).press('Enter')
+    await expect(page.getByRole('status').filter({ hasText: 'Host operation in progress' })).toBeVisible()
+    expect(calls).toEqual([{ kind: 'setup', setup: { add_agent: 'codex' } }])
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await request.post(`${apiOrigin}/__mock/finish-install?state=failed`)
+    await request.post(`${apiOrigin}/__mock/emit/host`)
+    await expect(page.getByText('Check the failed step under Hosts, then try again.')).toBeVisible()
+    await page.getByRole('button', { name: 'Install Codex' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Host operation in progress' })).toBeVisible()
+    expect(calls).toEqual(Array(2).fill({ kind: 'setup', setup: { add_agent: 'codex' } }))
+    await atTheRunner(request, 'finish-install?state=succeeded')
+    await request.post(`${apiOrigin}/__mock/emit/host`)
+    await expect(page.getByRole('button', { name: 'Install Codex' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await expect(page.getByTestId('sign-in-code')).toBeVisible()
+    await atTheRunner(request, 'finish-sign-in')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.goto('/en-US/hosts')
+    await expect(section(page).getByTestId('host-runner-verdict')).toHaveText('Ready')
+    await section(page).getByRole('button', { name: 'Show details' }).click()
+    await expect(section(page)).toContainText('Account: primary')
+  })
+})

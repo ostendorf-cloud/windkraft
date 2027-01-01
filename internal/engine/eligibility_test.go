@@ -156,3 +156,31 @@ func TestReasonMovesTask(t *testing.T) {
 		}
 	}
 }
+
+func TestCodexSessionWaitsForItsLoginWhenNoAlternativeIsAllowed(t *testing.T) {
+	t.Parallel()
+	for _, login := range []string{"", "second"} {
+		blocked := &capacityState{agentType: "codex", account: "work", login: login, slots: 1, signIn: signInReport{state: SignedOut}}
+		other := &capacityState{agentType: "codex", account: "other", login: "backup", slots: 1, signIn: signInReport{state: "signed_in"}}
+		runner := &runnerState{connected: true, takesWork: true, further: true, types: map[string]bool{"codex": true}, capacities: []*capacityState{blocked, other}}
+		pass := tick{accounts: map[string]AccountInfo{"work": {Name: "work", Family: "openai", Billing: BillingSubscription}, "other": {Name: "other", Family: "openai", Billing: BillingSubscription}}}
+		p := placement{private: true, refs: []choiceRef{{agentType: "codex", account: "work"}}}
+		options := func() []option { return pass.optionsOn(&p, []*runnerState{runner}) }
+		if len(options()) != 0 {
+			t.Fatal("started new work while signed out")
+		}
+		p.session = &liveSession{agentType: "codex", account: "work", login: login}
+		if len(options()) != 0 {
+			t.Fatal("resumed work while signed out")
+		}
+		p.refs[0].account = ""
+		if got := options(); len(got) != 1 || got[0].account != "other" || got[0].resumes {
+			t.Fatal("wrong fallback login")
+		}
+		p.refs[0].account = "work"
+		blocked.signIn.state = "signed_in"
+		if got := options(); len(got) != 1 || !got[0].resumes {
+			t.Fatal("did not resume after sign-in")
+		}
+	}
+}

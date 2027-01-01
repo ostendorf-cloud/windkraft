@@ -34,6 +34,7 @@ import (
 
 // commandEnv is a server with hosts, a runner hub and an address a service can connect to.
 type commandEnv struct {
+	hub *runnerhub.Hub
 	*env
 	url    string
 	client *http.Client
@@ -106,7 +107,7 @@ func newCommandEnvOn(t *testing.T, databaseURL string) *commandEnv {
 	e.api.Hosts().SetHub(connectedHub{Hub: hub, pool: e.pool})
 	e.api.Hosts().SetCommand("1.2.3", srv.URL)
 	hub.SetHosts(e.api.Hosts())
-	return &commandEnv{env: e, url: srv.URL, client: srv.Client()}
+	return &commandEnv{hub: hub, env: e, url: srv.URL, client: srv.Client()}
 }
 
 // endsInAnHour accepts a minute more than the hour a command is valid, because the

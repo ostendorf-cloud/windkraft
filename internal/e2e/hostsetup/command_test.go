@@ -121,6 +121,11 @@ func TestHostOfACommand(t *testing.T) {
 		}
 	}
 
+	if token != "" {
+		host.shell(t, "rm /usr/local/bin/codex")
+		succeeded(t, operate(t, client, created.Id, token, "repair Codex", gen.HostOperationStart{Kind: gen.HostOperationKindSetup, Setup: &gen.HostSetup{AddAgent: new(gen.AddCodex)}}))
+		connectedNow(t, client)
+	}
 	// After the snapshots: mise writes into the home of the runner user.
 	host.findsPinnedPrograms(t)
 	host.runsBoxedTools(t)

@@ -258,3 +258,20 @@ func TestDeviceSignInDiscardsUnusableWrites(t *testing.T) {
 		})
 	}
 }
+
+func TestProgramRemovedAfterHello(t *testing.T) {
+	t.Parallel()
+	binary := signInScript(t, "exit 0")
+	g := signInRig(t, signInAdapter{Codex: agent.Codex{Binary: binary}})
+	g.start()
+	if err := os.Remove(binary); err != nil {
+		t.Fatal(err)
+	}
+	g.srv.send(wire.SignInStart{Type: wire.TypeSignInStart, SignInID: uuid.New(), AgentType: gen.Codex})
+	g.srv.waitFor("missing executable", func() bool { return len(g.srv.signInFinished) > 0 })
+	g.srv.mu.Lock()
+	defer g.srv.mu.Unlock()
+	if f := g.srv.signInFinished[0]; f.Outcome != wire.SignInFailed || f.Reason != "program_missing" {
+		t.Errorf("unexpected failure: %v", f)
+	}
+}

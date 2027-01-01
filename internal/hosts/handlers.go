@@ -91,10 +91,11 @@ func (h *Handlers) Recover(ctx context.Context) error {
 		return fmt.Errorf("list running host operations: %w", err)
 	}
 	for _, r := range rows {
-		steps, err := interruptedSteps(r.Steps, r.Kind)
-		if err != nil {
-			return err
+		steps := []gen.HostStep{}
+		if err := json.Unmarshal(r.Steps, &steps); err != nil {
+			return fmt.Errorf("read steps: %w", err)
 		}
+		steps = interruptedSteps(steps, h.pausedNote(ctx, r.HostID, gen.HostOperationKind(r.Kind), steps))
 		data, err := json.Marshal(steps)
 		if err != nil {
 			return fmt.Errorf("encode steps: %w", err)
@@ -109,17 +110,10 @@ func (h *Handlers) Recover(ctx context.Context) error {
 }
 
 // interruptedSteps fails the running step, or the first waiting one when none
-// runs, and skips the steps after it. An update that had disabled the runner says so.
-func interruptedSteps(raw []byte, kind string) ([]gen.HostStep, error) {
-	steps := []gen.HostStep{}
-	if err := json.Unmarshal(raw, &steps); err != nil {
-		return nil, fmt.Errorf("read steps: %w", err)
-	}
+// runs, and skips the steps after it. note ends the message of the failed step.
+func interruptedSteps(steps []gen.HostStep, note string) []gen.HostStep {
+	steps = slices.Clone(steps)
 	failed := false
-	note := ""
-	if kind == "update" && runnerMayBeDisabled(steps) {
-		note = " " + RunnerStaysDisabled
-	}
 	for i := range steps {
 		switch steps[i].State {
 		case gen.HostStepStateRunning:
@@ -133,7 +127,55 @@ func interruptedSteps(raw []byte, kind string) ([]gen.HostStep, error) {
 		case gen.HostStepStateSucceeded, gen.HostStepStateFailed, gen.HostStepStateSkipped:
 		}
 	}
-	return steps, nil
+	return steps
+}
+
+// pausedNote returns the note that the runner stays paused, with a space before it, when an
+// interrupted operation may have left it so. Only the machine knows whether the operation or a
+// person paused the runner, so the server leaves the pause to a person.
+func (h *Handlers) pausedNote(ctx context.Context, hostID uuid.UUID, kind gen.HostOperationKind, steps []gen.HostStep) string {
+	const note = " " + RunnerStaysDisabled
+	if kind == gen.HostOperationKindUpdate && runnerMayBeDisabled(steps) {
+		return note
+	}
+	if kind != gen.HostOperationKindSetup || !addingProgram(steps) {
+		return ""
+	}
+	// The step pauses and resumes the runner itself, so its state alone does not say which it was.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	has, err := h.Registrar().HasRunner(ctx, hostID)
+	if err == nil && !has {
+		return ""
+	}
+	enabled := false
+	if err == nil {
+		enabled, err = h.Registrar().Enabled(ctx, hostID)
+	}
+	if err != nil {
+		// The note is the safe answer: a person looks at the runner.
+		h.logger.Warn("read whether the runner of a host is paused", slog.String("host_id", hostID.String()), slog.Any("error", err))
+		return note
+	}
+	if enabled {
+		return ""
+	}
+	return note
+}
+
+// addingProgram reports whether a setup that adds one program had begun to change the host. Its
+// list has the step agents, but not the registration of a full setup.
+func addingProgram(steps []gen.HostStep) bool {
+	begun := false
+	for _, st := range steps {
+		switch st.Key {
+		case "register":
+			return false
+		case "agents":
+			begun = st.State != gen.HostStepStatePending && st.State != gen.HostStepStateSkipped
+		}
+	}
+	return begun
 }
 
 // runnerMayBeDisabled reports whether an update was interrupted after its drain began and before
@@ -164,7 +206,7 @@ func (h *Handlers) toHost(r sqlcgen.GetHostRow, last *gen.HostOperation) gen.Hos
 	out := gen.Host{
 		Id: r.ID, Name: r.Name, Connected: h.Connected(r.ID), ServiceVersion: r.ServiceVersion,
 		RunnerId: r.RunnerID, LastOperation: last, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		HasLogin: r.HasLogin, LoginState: gen.HostLoginState(r.LoginState), LastSeenAt: r.LastSeenAt,
+		SetupSucceeded: &r.SetupSucceeded, HasLogin: r.HasLogin, LoginState: gen.HostLoginState(r.LoginState), LastSeenAt: r.LastSeenAt,
 	}
 	if r.RunnerPlatform != nil {
 		out.Platform = new(gen.RunnerPlatform(*r.RunnerPlatform))
@@ -421,7 +463,11 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 		id := u.ID
 		startedBy = &id
 	}
-	if kind == "update" || kind == "remove" {
+	adding := kind == gen.HostOperationKindSetup && form.AddAgent != nil
+	if adding && row.RunnerID == nil {
+		return none, problem.Conflict(msgNotSetUpHere)
+	}
+	if adding || kind == "update" || kind == "remove" {
 		if err := h.checkSetUpHere(ctx, q, hostID, kind == "remove"); err != nil {
 			return none, err
 		}
@@ -432,7 +478,7 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 	switch kind {
 	case gen.HostOperationKindSetup:
 		copied := *form
-		if copied.RunnerName == nil {
+		if !adding && copied.RunnerName == nil {
 			copied.RunnerName = &row.Name
 		}
 		body = &copied
@@ -444,7 +490,7 @@ func (h *Handlers) start(ctx context.Context, hostID uuid.UUID, kind gen.HostOpe
 	}
 	frame := hostwire.HostOperation{Kind: string(kind), Setup: body}
 	managed := kind == gen.HostOperationKindUpdate || (kind == gen.HostOperationKindCheck && row.RunnerID != nil)
-	if kind == gen.HostOperationKindSetup || kind == gen.HostOperationKindLogins || managed {
+	if (kind == gen.HostOperationKindSetup && !adding) || kind == gen.HostOperationKindLogins || managed {
 		of, err := h.loginOf(ctx, row)
 		if err != nil {
 			return none, err

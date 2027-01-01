@@ -164,7 +164,7 @@ func (s *Service) serve(ctx context.Context) (welcomed bool, err error) {
 		_ = ws.CloseNow()
 	}()
 
-	if err := c.send(hostwire.HostHello{Type: wire.TypeHello, Role: hostwire.RoleHost, Version: s.Version}); err != nil {
+	if err := c.send(hostwire.HostHello{AddAgent: true, Type: wire.TypeHello, Role: hostwire.RoleHost, Version: s.Version}); err != nil {
 		return false, closeError(err)
 	}
 	rctx, rcancel := context.WithTimeout(sctx, welcomeTimeout)
@@ -357,6 +357,9 @@ func (s *Service) steps(f *hostwire.HostOperation, reg ops.Registrar) ([]ops.Ste
 	case gen.HostOperationKindSetup:
 		if f.Setup == nil {
 			return nil, errors.New("the set-up has no form")
+		}
+		if f.Setup.AddAgent != nil && f.Login != nil {
+			return nil, errors.New("adding a program takes no login")
 		}
 		if fields := ops.ValidateSetup(f.Setup); len(fields) > 0 {
 			names := make([]string, len(fields))

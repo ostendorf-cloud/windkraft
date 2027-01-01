@@ -38,7 +38,7 @@ const (
 // carries text of a program.
 var SignInReasons = []string{
 	"not_signed_in", "incomplete_credentials", "status_failed", "status_timeout", "no_sign_in", // the status
-	"no_prompt", "start_failed", "exited", "canceled", "timeout", "runner_disconnected", // the end of a sign-in
+	"program_missing", "no_prompt", "start_failed", "exited", "canceled", "timeout", "runner_disconnected", // the end of a sign-in
 }
 
 // Limits of the sign-in frames.

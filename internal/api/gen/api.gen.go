@@ -434,6 +434,7 @@ const (
 	NotFound          ErrorCode = "not_found"
 	OriginNotAllowed  ErrorCode = "origin_not_allowed"
 	PayloadTooLarge   ErrorCode = "payload_too_large"
+	ProgramMissing    ErrorCode = "program_missing"
 	RateLimited       ErrorCode = "rate_limited"
 	SessionRequired   ErrorCode = "session_required"
 	TokenLimitReached ErrorCode = "token_limit_reached"
@@ -463,6 +464,8 @@ func (e ErrorCode) Valid() bool {
 	case OriginNotAllowed:
 		return true
 	case PayloadTooLarge:
+		return true
+	case ProgramMissing:
 		return true
 	case RateLimited:
 		return true
@@ -698,6 +701,27 @@ func (e HostOperationState) Valid() bool {
 	case HostOperationStateRunning:
 		return true
 	case HostOperationStateSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HostSetupAddAgent.
+const (
+	AddAntigravity HostSetupAddAgent = "antigravity"
+	AddClaude      HostSetupAddAgent = "claude"
+	AddCodex       HostSetupAddAgent = "codex"
+)
+
+// Valid indicates whether the value is a known member of the HostSetupAddAgent enum.
+func (e HostSetupAddAgent) Valid() bool {
+	switch e {
+	case AddAntigravity:
+		return true
+	case AddClaude:
+		return true
+	case AddCodex:
 		return true
 	default:
 		return false
@@ -4794,7 +4818,10 @@ type Host struct {
 	RunnerId *openapi_types.UUID `json:"runner_id"`
 
 	// ServiceVersion The version of the service on the machine.
-	ServiceVersion *string   `json:"service_version"`
+	ServiceVersion *string `json:"service_version"`
+
+	// SetupSucceeded Windkraft has successfully set up this host.
+	SetupSucceeded *bool     `json:"setup_succeeded,omitempty"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
@@ -4863,14 +4890,20 @@ type HostOperationStart struct {
 // HostOperationState defines model for HostOperationState.
 type HostOperationState string
 
-// HostSetup What the setup of a host needs. The logins (`writeOnly`) go to the host on
+// HostSetup Send only `{"add_agent":"codex"}` to install or repair one program on a host already
+// set up here. This waits for active runs and restarts the linked runner. Other settings
+// and logins stay unchanged. Empty, mixed and unsupported choices are refused.
+// For full setup send `agents`, for example `{"agents":{"claude":false,"codex":true}}`. The logins (`writeOnly`) go to the host on
 // the standard input of a command. The server keeps none of the values of
 // this form. A git login field or `plugins` that the form does not send
 // comes from the stored login (`/runner-login`). A sent value wins for this
 // setup, and the next change of the stored login overwrites it.
 type HostSetup struct {
+	// AddAgent Install only this program. Send no other field.
+	AddAgent *HostSetupAddAgent `json:"add_agent,omitempty"`
+
 	// Agents The agent programs the setup installs. Each one is a choice, also none.
-	Agents HostSetupAgents `json:"agents"`
+	Agents *HostSetupAgents `json:"agents,omitempty"`
 
 	// AllowedRepositories The repositories the runner serves. Missing keeps the list that is on the host, an empty list removes it. A host without a list serves every repository.
 	AllowedRepositories *[]string `json:"allowed_repositories,omitempty"`
@@ -4908,6 +4941,9 @@ type HostSetup struct {
 	// SigningKey OpenSSH private key for git SSH signing.
 	SigningKey *string `json:"signing_key,omitempty"`
 }
+
+// HostSetupAddAgent Install only this program. Send no other field.
+type HostSetupAddAgent string
 
 // HostSetupAgents The agent programs the setup installs. Each one is a choice, also none.
 type HostSetupAgents struct {
@@ -8370,7 +8406,7 @@ type RunnerSignIn struct {
 	EndsAt *time.Time        `json:"ends_at"`
 	Kind   *RunnerSignInKind `json:"kind"`
 
-	// Reason A fixed code that says why the state is not `signed_in`, such as `not_signed_in` (including a rejected login), `incomplete_credentials` (Codex has no usable stored access token or API key), `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account.
+	// Reason A fixed code that says why the state is not `signed_in`, such as `program_missing` (the latest runner report omits this program, state `unknown`), `not_signed_in` (including a rejected login), `incomplete_credentials` (Codex has no usable stored access token or API key), `status_failed`, `status_timeout` or `runner_outdated`. `runner_outdated` means the runner is too old to use a further account.
 	Reason *string           `json:"reason"`
 	State  RunnerSignInState `json:"state"`
 }

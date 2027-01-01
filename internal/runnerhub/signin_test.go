@@ -92,6 +92,13 @@ func TestSignInStatusIsStoredAndPublished(t *testing.T) {
 		t.Fatalf("an unchanged report published an event: %d, before %d", got, after)
 	}
 
+	for _, entries := range [][]wire.SignInStatusEntry{nil, {{AgentType: gen.Codex, State: "unknown", Reason: "status_failed"}}} {
+		c.reportSignIn(e, entries...)
+		if state, _, _, _, _ := e.signInRow("codex"); state != "signed_out" {
+			t.Errorf("Codex after inconclusive report = %q", state)
+		}
+	}
+
 	// An agent type that a later report leaves out goes back to unknown.
 	c.reportSignIn(e, wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedIn, Kind: wire.KindAPIKey})
 	if state, _, _, _, checked := e.signInRow("claude"); state != "unknown" || checked != nil {
@@ -606,4 +613,49 @@ func TestSignInCheckEndsWithoutAnAnswer(t *testing.T) {
 	if e.hub.SignInChecking(e.runnerID) {
 		t.Fatal("the check runs on after the runner disconnected")
 	}
+}
+
+func TestMissingProgramAtSignIn(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.exec(`INSERT INTO provider_accounts(name,family) VALUES ('acc','openai')`)
+	e.exec(`INSERT INTO runner_capacities(runner_id,agent_type,slots,account,sign_in_state,sign_in_kind) VALUES ($1,'codex',1,'acc','signed_in','subscription')`, e.runnerID)
+	checkAvailable := func() {
+		t.Helper()
+		for _, path := range []string{"/v1/runners/" + e.runnerID.String(), "/v1/provider-accounts"} {
+			status, _, data := e.do(http.MethodGet, path, "", "")
+			if status != http.StatusOK || strings.Contains(string(data), "program_missing") || !strings.Contains(string(data), `"state":"signed_in"`) {
+				t.Errorf("unexpected login on %s: %d", path, status)
+			}
+		}
+	}
+	c, _, err := e.dial(e.token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.sendJSON(wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol - 1, Version: "old"})
+	if c.closeCode() != wire.CloseProtocol {
+		t.Fatal("expected protocol refusal")
+	}
+	checkAvailable()
+	c, _ = e.connect(wire.Hello{Version: "1", AgentTypes: []gen.AgentType{}})
+	recv(t, e.reports.hellos, "hello")
+	status, _, data := e.do(http.MethodPost, "/v1/runners/"+e.runnerID.String()+"/sign-ins", `{"agent_type":"codex"}`, "")
+	if status != http.StatusUnprocessableEntity || !strings.Contains(string(data), "program_missing") {
+		t.Errorf("missing program = %d %s", status, data)
+	}
+	for _, path := range []string{"/v1/runners/" + e.runnerID.String(), "/v1/provider-accounts"} {
+		status, _, data = e.do(http.MethodGet, path, "", "")
+		if status != http.StatusOK || !strings.Contains(string(data), "program_missing") || strings.Contains(string(data), `"state":"signed_in"`) || strings.Contains(string(data), "codex login") {
+			t.Errorf("unexpected missing program response on %s: %d", path, status)
+		}
+	}
+	if state, _, _, _, _ := e.signInRow("codex"); state != "signed_in" {
+		t.Fatal("the report overwrote the login")
+	}
+	_ = c.ws.CloseNow()
+	recv(t, e.reports.disconnected, "disconnect")
+	e.connect(wire.Hello{Version: "2", AgentTypes: []gen.AgentType{gen.Codex}})
+	recv(t, e.reports.hellos, "recovery")
+	checkAvailable()
 }

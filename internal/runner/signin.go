@@ -5,6 +5,7 @@ package runner
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
@@ -269,6 +270,9 @@ func (r *Runner) runSignIn(ctx context.Context, sess *signInSession, a agent.Ada
 	}
 	ptmx, tty, err := startTerminal(cmd, &pty.Winsize{Rows: 40, Cols: 120})
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
+			return wire.SignInFailed, string(gen.ProgramMissing)
+		}
 		return wire.SignInFailed, "start_failed"
 	}
 	defer func() { _ = ptmx.Close() }()

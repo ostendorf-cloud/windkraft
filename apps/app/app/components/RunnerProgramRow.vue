@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
+import type { Schemas } from '@windkraft/api-client'
 // One agent program of a runner with one account: the slots in use and the sign-in. An action shows only
 // when there is something to do. It reflows by the width of the card, not of the window.
-const props = defineProps<{ row: ProgramRow; connected: boolean }>()
+const props = defineProps<{ row: ProgramRow; runner: Schemas['Runner'] }>()
 const emit = defineEmits<{
   signIn: [row: ProgramRow]
   help: [row: ProgramRow]
@@ -70,8 +71,13 @@ const badgeKey: Record<SignInBadge, string> = {
       />
       <span class="tabular-nums">{{ slots }}</span>
     </span>
+    <MissingProgram
+      v-if="programMissing(runner, row.agentType, row.signIn)"
+      :runner="runner"
+      :agent="row.agentType"
+    />
     <span
-      v-if="hasLogin(row.agentType)"
+      v-else-if="hasLogin(row.agentType)"
       ref="signInCell"
       tabindex="-1"
       class="flex min-w-0 flex-wrap items-center gap-2 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
@@ -92,12 +98,13 @@ const badgeKey: Record<SignInBadge, string> = {
       <span v-if="runnerOutdated(row.signIn)" class="basis-full" data-testid="runner-outdated">{{
         t('runner.signIn.outdated')
       }}</span>
+      <span v-if="row.signIn.state === 'signed_out'" class="basis-full">{{ t('signIn.wait') }}</span>
       <template v-if="toDo">
         <UiButton
           v-if="signsInFromApp(row.agentType)"
           variant="outline"
           size="sm"
-          :disabled="!connected"
+          :disabled="!runner.connected"
           @click="emit('signIn', row)"
           >{{
             row.signIn.state === 'signed_in' ? t('runner.signIn.again') : t('runner.signIn.button')
@@ -110,7 +117,7 @@ const badgeKey: Record<SignInBadge, string> = {
           @click="emit('help', row)"
           >{{ t('runner.signIn.how') }}</UiButton
         >
-        <UiButton variant="ghost" size="sm" :disabled="!connected" @click="emit('check')">{{
+        <UiButton variant="ghost" size="sm" :disabled="!runner.connected" @click="emit('check')">{{
           t('runner.signIn.check')
         }}</UiButton>
       </template>

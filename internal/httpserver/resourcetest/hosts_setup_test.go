@@ -4,9 +4,12 @@ package resourcetest
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -15,10 +18,13 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/db/dbtest"
 	"github.com/ostendorf-cloud/windkraft/internal/engine"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup/setuptest"
 	"github.com/ostendorf-cloud/windkraft/internal/problem"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 )
 
 // setupHost adds a host whose machine, a fake Debian host, is connected.
@@ -139,6 +145,12 @@ func TestHostSetupRefusesWhatIsWrong(t *testing.T) {
 	hostID, _ := setupHost(t, e)
 	path := "/hosts/" + hostID.String() + "/operations"
 
+	for _, form := range []map[string]any{{}, {"add_agent": "codex", "agents": map[string]any{}}, {"add_agent": "codex", "codex_slots": 2}, {"add_agent": "opencode"}} {
+		if rec := e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": form}); rec.Code != http.StatusBadRequest {
+			t.Errorf("invalid form = %d", rec.Code)
+		}
+	}
+	expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup", "setup": map[string]any{"add_agent": "codex"}}), http.StatusConflict, gen.Conflict)
 	// A setup without a form, and a check with one.
 	expectField(t, expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "setup"}), http.StatusBadRequest, gen.ValidationFailed), "setup", gen.Required)
 	expectField(t, expectProblem(t, e.do(http.MethodPost, path, map[string]any{"kind": "check", "setup": setupBody()}), http.StatusBadRequest, gen.ValidationFailed), "setup", gen.InvalidFormat)
@@ -419,10 +431,13 @@ func TestRegistrarControlsTheRunnerOfAHost(t *testing.T) {
 		t.Errorf("CutOff without a runner = %v, dropped %v", err, hub.dropped)
 	}
 
-	// Connection: empty without a runner and without a connection, else with the reason of the runner.
+	// A disconnected runner still has its identity.
 	connection := func(of uuid.UUID, want hosts.RunnerConnection) {
 		t.Helper()
-		if got, err := reg.Connection(ctx, of); err != nil || got != want {
+		if of == hostID {
+			want.RunnerID = runnerID
+		}
+		if got, err := reg.Connection(ctx, of); err != nil || !reflect.DeepEqual(got, want) {
 			t.Errorf("Connection = %+v, %v, want %+v", got, err, want)
 		}
 	}
@@ -589,5 +604,176 @@ func TestHostSetupGivesAProgramItsOnlyAccount(t *testing.T) {
 	}
 	if n := e.count("SELECT count(*) FROM provider_accounts"); n != 1 {
 		t.Errorf("provider accounts = %d, want 1", n)
+	}
+}
+
+func TestHostAddsProgramThroughService(t *testing.T) {
+	t.Parallel()
+	e := newCommandEnv(t)
+	id, machine := setupHost(t, e)
+	body := setupBody()
+	body["agents"] = map[string]any{"claude": true}
+	if op := e.startSetup(id, body); op.State != "succeeded" {
+		t.Fatalf("setup: %+v", op.Steps)
+	}
+	e.api.Hosts().SetHub(e.hub)
+	reg := e.api.Hosts().Registrar()
+	for _, retry := range []bool{false, true} {
+		if retry {
+			if _, err := reg.SetEnabled(t.Context(), id, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := len(machine.History())
+		op := decode[gen.HostOperation](t, e.do(http.MethodPost, "/hosts/"+id.String()+"/operations", map[string]any{"kind": "setup", "setup": map[string]string{"add_agent": "codex"}}), http.StatusAccepted)
+		e.until(id, "restarting", func(h gen.Host) bool {
+			if slices.Contains(machine.History()[before:], "systemctl restart windkraft-runner.service") {
+				return true
+			}
+			if h.LastOperation != nil && h.LastOperation.Id == op.Id && h.LastOperation.State != "running" {
+				t.Fatalf("before restart: %+v", h.LastOperation.Steps)
+			}
+			return false
+		})
+		if enabled, err := reg.Enabled(t.Context(), id); err != nil || enabled {
+			t.Fatalf("during restart: %v, %v", enabled, err)
+		}
+		p := e.dial(strings.TrimSpace(machine.Content("/etc/windkraft-runner/token")))
+		programs := []gen.AgentType{gen.Claude}
+		if retry {
+			programs = append(programs, gen.Codex)
+		}
+		p.send(wire.Hello{Type: wire.TypeHello, Protocol: wire.Protocol, Version: "1.2.3", AgentTypes: programs})
+		if _, err := p.read(); err != nil {
+			t.Fatal(err)
+		}
+		done := e.waitOperation(id, op.Id)
+		_ = p.ws.CloseNow()
+		if retry && done.State != "succeeded" || !retry && (done.State != "failed" || !strings.Contains(done.Steps[len(done.Steps)-1].Message, "did not report codex")) {
+			t.Fatalf("retry %v: %+v", retry, done.Steps)
+		}
+		if enabled, err := reg.Enabled(t.Context(), id); err != nil || enabled == retry {
+			t.Fatalf("after restart: %v, %v", enabled, err)
+		}
+	}
+}
+
+// addingService connects as the service of a host, starts the installation of Codex and brings it
+// to the step that pauses the runner.
+func (e *commandEnv) addingService(id uuid.UUID, token string) (*peer, gen.HostOperation, uuid.UUID) {
+	e.t.Helper()
+	p := e.dial(token)
+	p.send(hostwire.HostHello{Type: wire.TypeHello, Role: hostwire.RoleHost, Version: "1.2.3", AddAgent: true})
+	next[*hostwire.Welcome](p)
+	e.until(id, "connected", func(h gen.Host) bool { return h.Connected })
+	started := decode[gen.HostOperation](e.t, e.do(http.MethodPost, "/hosts/"+id.String()+"/operations", map[string]any{"kind": "setup", "setup": map[string]string{"add_agent": "codex"}}), http.StatusAccepted)
+	op := next[*hostwire.HostOperation](p)
+	p.send(hostwire.HostSteps{Type: hostwire.TypeHostSteps, ID: op.ID, Steps: []gen.HostStep{{Key: "os", State: gen.HostStepStateSucceeded}, {Key: "agents", State: gen.HostStepStateRunning}}})
+	return p, started, op.ID
+}
+
+func (p *peer) setEnabled(op uuid.UUID, call int, on bool) {
+	p.t.Helper()
+	p.send(hostwire.HostCall{Type: hostwire.TypeHostCall, ID: op, Call: call, Method: hostwire.CallSetEnabled, Params: json.RawMessage(fmt.Sprintf(`{"enabled":%t}`, on))})
+	if r := next[*hostwire.HostReply](p); r.Error != "" {
+		p.t.Fatal(r.Error)
+	}
+}
+
+// After the drain only the machine knows that the operation paused the runner. When it cannot
+// resume the runner, the step says that it stays paused, and the installation can start again.
+func TestAnInterruptedInstallationSaysTheRunnerStaysPaused(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		// stop is what ends the operation: the connection, the context of the operation, which a
+		// time limit ends too, or the whole server.
+		stop string
+		// paused is set when a person had paused the runner, resumed when the machine resumed it in time.
+		paused, resumed bool
+	}{
+		"connection":                 {stop: "connection"},
+		"connection after resume":    {stop: "connection", resumed: true},
+		"connection, paused before":  {stop: "connection", paused: true},
+		"context":                    {stop: "context"},
+		"server":                     {stop: "server"},
+		"server after resume":        {stop: "server", resumed: true},
+		"server, paused by a person": {stop: "server", paused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url := dbtest.NewMigrated(t)
+			e := newCommandEnvOn(t, url)
+			created, token := e.commandHost()
+			id := created.Id
+			e.exec(`UPDATE hosts SET runner_id = $1 WHERE id = $2`, e.runner("linked"), id)
+			e.exec(`INSERT INTO host_operations (host_id, kind, state, steps, ended_at) VALUES ($1, 'setup', 'succeeded', '[]', now())`, id)
+			if tc.paused {
+				if _, err := e.api.Hosts().Registrar().SetEnabled(t.Context(), id, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			p, started, op := e.addingService(id, token)
+			p.setEnabled(op, 1, false)
+			if tc.resumed {
+				p.setEnabled(op, 2, true)
+			}
+			message := "The connection to the machine was lost."
+			switch tc.stop {
+			case "connection":
+				_ = p.ws.CloseNow()
+			case "context":
+				message = "did not end in time or the server stopped"
+				e.api.Hosts().Close()
+			case "server":
+				message = "The server stopped during this step."
+				steps, err := json.Marshal(e.host(id).LastOperation.Steps)
+				if err != nil {
+					t.Fatal(err)
+				}
+				e.api.Hosts().Close()
+				// A server that was killed leaves the row as it was.
+				e.exec(`UPDATE host_operations SET state = 'running', ended_at = NULL, steps = $2::jsonb WHERE id = $1`, started.Id, string(steps))
+			}
+			if tc.stop != "connection" {
+				// The next server on the same database. Each one adds its own user.
+				e.exec(`UPDATE users SET github_id = 2, github_login = 'before'`)
+				e = newCommandEnvOn(t, url)
+				if err := e.api.Hosts().Recover(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			done := e.waitOperation(id, started.Id)
+			step := done.Steps[len(done.Steps)-1]
+			if done.State != gen.HostOperationStateFailed || step.Key != "agents" || !strings.Contains(step.Message, message) || strings.HasSuffix(step.Message, hosts.RunnerStaysDisabled) == tc.resumed {
+				logSteps(t, done)
+				t.Fatalf("operation = %s", done.State)
+			}
+			reg := e.api.Hosts().Registrar()
+			if on, err := reg.Enabled(t.Context(), id); err != nil || on != tc.resumed {
+				t.Fatalf("enabled = %v, %v", on, err)
+			}
+
+			// Again, after the person followed the note. Who keeps the runner paused finds it paused.
+			if !tc.paused {
+				if _, err := reg.SetEnabled(t.Context(), id, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.until(id, "gone", func(h gen.Host) bool { return !h.Connected })
+			p, started, op = e.addingService(id, token)
+			p.setEnabled(op, 1, false)
+			if !tc.paused {
+				p.setEnabled(op, 2, true)
+			}
+			p.send(hostwire.HostSteps{Type: hostwire.TypeHostSteps, ID: op, Steps: []gen.HostStep{{Key: "os", State: gen.HostStepStateSucceeded}, {Key: "agents", State: gen.HostStepStateSucceeded}}})
+			p.send(hostwire.HostFinished{Type: hostwire.TypeHostFinished, ID: op, OK: true})
+			if done := e.waitOperation(id, started.Id); done.State != gen.HostOperationStateSucceeded {
+				logSteps(t, done)
+				t.Fatalf("retry = %s", done.State)
+			}
+			if on, err := reg.Enabled(t.Context(), id); err != nil || on == tc.paused {
+				t.Fatalf("after the retry: enabled = %v, %v", on, err)
+			}
+		})
 	}
 }

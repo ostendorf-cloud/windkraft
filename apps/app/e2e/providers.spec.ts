@@ -586,3 +586,21 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(await accessibilityFindings(page)).toEqual([])
   })
 }
+
+test('a missing program in Kubernetes names the chart value', async ({ page, request }) => {
+  await request.post(`${apiOrigin}/__mock/host-setup`, {
+    data: {
+      missing: true,
+      platform: 'kubernetes',
+      accounts: [{ name: 'a'.repeat(50), provider: 'codex' }],
+      capacity: [{ agent_type: 'codex', account: 'a'.repeat(50) }],
+    },
+  })
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/de-DE/providers')
+  const row = page.getByTestId('account-runner-workstation')
+  await expect(row).toContainText('codexEnabled: true')
+  await expect(row.getByRole('button', { name: /Anmelden|installieren/i })).toHaveCount(0)
+  expect(await accessibilityFindings(page, '[data-testid="account-runner-workstation"]')).toEqual([])
+})

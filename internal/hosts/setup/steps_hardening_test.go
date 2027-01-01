@@ -513,7 +513,7 @@ func TestSetupWithEachChoiceOfPrograms(t *testing.T) {
 			claude, codex, agy := tc.Claude == nil || *tc.Claude, tc.Codex != nil && *tc.Codex, tc.Antigravity != nil && *tc.Antigravity
 			r := newRig(t, "0.7.1")
 			body := baseBody()
-			body.Agents, body.AllowedRepositories = tc, nil
+			body.Agents, body.AllowedRepositories = &tc, nil
 			body.CodexSlots = ptr(3)
 			steps, ok := r.run(body)
 			if !ok {

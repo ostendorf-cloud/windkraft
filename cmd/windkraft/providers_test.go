@@ -274,3 +274,28 @@ func TestProvidersListAnAccountWithOnlyAWeeklyLimit(t *testing.T) {
 		t.Errorf("output names a window the account did not report:\n%s", r.out)
 	}
 }
+
+func TestProvidersListNamesAMissingProgram(t *testing.T) {
+	t.Parallel()
+	f, srv := providersFake(t)
+	row := runnerRow(hetznerRunnerID, "hetzner-1")
+	row.SignIn = gen.RunnerSignIn{State: gen.RunnerSignInStateUnknown, Reason: ptr(string(gen.ProgramMissing))}
+	next := f.answer
+	f.answer = func(w http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path != "/v1/provider-accounts" {
+			return next(w, r)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(gen.ProviderAccountList{Items: []gen.ProviderAccount{{Name: "simon-max", Provider: gen.Claude, Limits: []gen.ProviderLimit{}, Runners: []gen.ProviderAccountRunner{row}}}})
+		return true
+	}
+	res := run(t, envFor(srv), "", "providers", "list")
+	if res.code != 0 || !strings.Contains(res.out, "hetzner-1 (claude program_missing (install the program on the runner))") || strings.Contains(res.out, "claude auth login") {
+		t.Errorf("code %d: %s\n%s", res.code, res.errOut, res.out)
+	}
+	js := run(t, envFor(srv), "", "providers", "list", "-o", "json")
+	var got []gen.ProviderAccount
+	if err := json.Unmarshal([]byte(js.out), &got); err != nil || len(got) != 1 || *got[0].Runners[0].SignIn.Reason != "program_missing" {
+		t.Errorf("json = %s, %v", js.out, err)
+	}
+}

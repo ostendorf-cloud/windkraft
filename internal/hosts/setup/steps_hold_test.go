@@ -69,7 +69,7 @@ func TestUpdateKeepsClaudeCodeHeld(t *testing.T) {
 func TestHostWithoutClaudeCodeGetsNoHold(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Claude: ptr(false), Codex: ptr(true)}
+	body.Agents = &gen.HostSetupAgents{Claude: ptr(false), Codex: ptr(true)}
 	got := changes(t, r, func() {
 		if steps, ok := r.run(body); !ok {
 			t.Fatalf("setup failed: %+v", failedStep(steps))

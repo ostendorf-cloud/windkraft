@@ -33,6 +33,15 @@ func ValidRepository(r string) bool { return len(r) <= maxRepository && reposito
 // ValidateSetup checks the form of a setup. A field error names the field and
 // never holds a value, because the logins in it are secrets.
 func ValidateSetup(s *gen.HostSetup) []gen.FieldError {
+	if s == nil || (s.Agents == nil && s.AddAgent == nil) {
+		return []gen.FieldError{problem.Field("setup.agents", gen.Required)}
+	}
+	if s.AddAgent != nil {
+		if !s.AddAgent.Valid() || *s != (gen.HostSetup{AddAgent: s.AddAgent}) {
+			return []gen.FieldError{problem.Field("setup.add_agent", gen.InvalidFormat)}
+		}
+		return nil
+	}
 	var out []gen.FieldError
 	bad := func(field string, code gen.FieldErrorCode) { out = append(out, problem.Field("setup."+field, code)) }
 	// line checks a value that must stay on one line, within its length.

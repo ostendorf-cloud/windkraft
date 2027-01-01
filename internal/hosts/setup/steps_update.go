@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hostwire"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 )
@@ -45,6 +46,10 @@ func (d drainConfig) budget(ctx context.Context) time.Duration {
 // msgRunStillActive is what a person does when an update could not wait long enough.
 const msgRunStillActive = "A run is still active on the runner. Pause the runner on the Runners page, wait until its runs have ended, run Update, then resume it."
 
+// msgRunStillActiveAdd is the same for a setup that adds one program: Update skips a program that
+// was never installed.
+const msgRunStillActiveAdd = "A run is still active on the runner. Pause the runner on the Runners page, wait until its runs have ended, start the installation again, then resume it."
+
 // UpdateSteps returns the steps that bring a host that was set up from here to the versions of this
 // server: the system check, the guard, the box of the agents, the wait for the runs, then the
 // packages, uv, mise, gh, the agents, the plugins, the runner binary, the git access to GitHub and the unit of the runner,
@@ -54,7 +59,7 @@ const msgRunStillActive = "A run is still active on the runner. Pause the runner
 // written one.
 // The plugin snapshot is independent of delivery of an outdated Git login.
 func (s *Setup) UpdateSteps(t ops.Target, hostID uuid.UUID, login *ops.HostLogin, plan *hostwire.PluginPlan) ([]ops.Step, error) {
-	st := &state{s: s, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
+	st := &state{body: gen.HostSetup{Agents: &gen.HostSetupAgents{}}, s: s, hostID: hostID, target: t, version: strings.TrimPrefix(s.opt.Version, "v")}
 	if login != nil || plan != nil {
 		var store ops.HostLogin
 		if login != nil {
@@ -202,6 +207,10 @@ func (st *state) drainCheck(context.Context) (bool, string, error) {
 // drainApply disables the runner and waits until its runs have ended. It enables the runner again
 // when it disabled it and has to give up.
 func (st *state) drainApply(ctx context.Context) error {
+	operation, stillActive := "update", msgRunStillActive
+	if st.body.AddAgent != nil {
+		operation, stillActive = "installation", msgRunStillActiveAdd
+	}
 	reg := st.s.opt.Registrar
 	was, err := reg.SetEnabled(ctx, st.hostID, false)
 	if err != nil {
@@ -220,11 +229,11 @@ func (st *state) drainApply(ctx context.Context) error {
 			return nil
 		}
 		if !time.Now().Before(deadline) {
-			return st.giveUp(ctx, fmt.Errorf("%s", msgRunStillActive))
+			return st.giveUp(ctx, errors.New(stillActive))
 		}
 		select {
 		case <-ctx.Done():
-			return st.giveUp(ctx, fmt.Errorf("the update stopped while it waited for the runs to end: %w", ctx.Err()))
+			return st.giveUp(ctx, fmt.Errorf("the %s stopped while it waited for the runs to end: %w", operation, ctx.Err()))
 		case <-time.After(st.s.drain.poll):
 		}
 	}

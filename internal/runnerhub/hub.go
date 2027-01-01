@@ -223,7 +223,7 @@ func (h *Hub) Connected() []engine.ConnectedRunner {
 			continue
 		}
 		out = append(out, engine.ConnectedRunner{
-			ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Accounts: c.accounts, ChecksCleanup: c.checksCleanup,
+			ConnectionID: c.connectionID, ID: id, AgentTypes: append([]string(nil), c.agentTypes...), Accounts: c.accounts, ChecksCleanup: c.checksCleanup,
 			ReportsRepositories: c.reportsRepositories, Repositories: slices.Clone(c.repositories),
 		})
 	}

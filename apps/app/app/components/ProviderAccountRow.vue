@@ -85,6 +85,10 @@ async function copy(command: string) {
   }
 }
 
+function missing(item: Schemas['ProviderAccountRunner']) {
+  return programMissing(runnerOf(item.runner_id), item.agent_type, item.sign_in)
+}
+
 function runnerOf(id: string): Schemas['Runner'] | undefined {
   return props.runners.find((runner) => runner.id === id)
 }
@@ -161,11 +165,12 @@ const badgeKey: Record<SignInBadge, string> = {
         >
           <div class="flex flex-wrap items-center gap-2">
             <span class="min-w-0 font-medium wrap-anywhere">{{ item.runner_name }}</span>
-            <UiBadge :variant="signInVariant(signInBadge(item.sign_in))">{{
+            <UiBadge v-if="!missing(item)" :variant="signInVariant(signInBadge(item.sign_in))">{{
               t(badgeKey[signInBadge(item.sign_in)])
             }}</UiBadge>
             <UiButton
               v-if="
+                !missing(item) &&
                 !item.sign_in.checking &&
                 !runnerOutdated(item.sign_in) &&
                 signsInFromApp(item.agent_type) &&
@@ -187,8 +192,10 @@ const badgeKey: Record<SignInBadge, string> = {
               >{{ t('providers.account.takeOffShort') }}</UiButton
             >
           </div>
+          <MissingProgram v-if="missing(item)" :runner="runnerOf(item.runner_id)" :agent="item.agent_type" />
+          <p v-else-if="item.sign_in.state === 'signed_out'">{{ t('signIn.wait') }}</p>
           <p
-            v-if="codexSignOut(item.agent_type, item.sign_in)"
+            v-if="!missing(item) && codexSignOut(item.agent_type, item.sign_in)"
             class="basis-full break-words"
             data-testid="codex-sign-out"
           >
@@ -199,6 +206,7 @@ const badgeKey: Record<SignInBadge, string> = {
           </p>
           <div
             v-if="
+              !missing(item) &&
               !item.sign_in.checking &&
               !runnerOutdated(item.sign_in) &&
               item.sign_in.state !== 'signed_in' &&

@@ -116,10 +116,8 @@ func toAPI(r sqlcgen.RunnersPublic, capacities []sqlcgen.RunnerCapacity, connect
 	}
 	capacity := make([]gen.RunnerCapacityState, 0, len(capacities))
 	for _, c := range capacities {
-		state := gen.RunnerCapacityState{AgentType: gen.AgentType(c.AgentType), Slots: int(c.Slots), Account: c.Account, SignIn: signInToAPI(c, checking)}
-		if cmd := provider.AccountSignInCommand(c.AgentType, c.Login); cmd != "" {
-			state.SignInCommand = &cmd
-		}
+		state := gen.RunnerCapacityState{AgentType: gen.AgentType(c.AgentType), Slots: int(c.Slots), Account: c.Account}
+		state.SignIn, state.SignInCommand = provider.SignIn(r.LastSeenAt != nil, r.AgentTypes, c.AgentType, c.Login, checking, c.SignInState, c.SignInKind, c.SignInEndsAt, c.SignInReason, c.SignInCheckedAt)
 		capacity = append(capacity, state)
 	}
 	problems := r.Problems

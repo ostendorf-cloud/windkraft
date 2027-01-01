@@ -19,7 +19,7 @@ import (
 // fullBody is a setup with both agents besides Claude Code.
 func fullBody() gen.HostSetup {
 	b := baseBody()
-	b.Agents = gen.HostSetupAgents{Codex: ptr(true), Antigravity: ptr(true)}
+	b.Agents = &gen.HostSetupAgents{Codex: ptr(true), Antigravity: ptr(true)}
 	return b
 }
 
@@ -321,7 +321,7 @@ func TestUpdateOfADevBuildStopsBeforeTheRunnerIsDisabled(t *testing.T) {
 func TestUpdateReadsTheInstalledAgents(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Codex: ptr(true)}
+	body.Agents = &gen.HostSetupAgents{Codex: ptr(true)}
 	if steps, ok := r.run(body); !ok {
 		t.Fatalf("setup failed: %+v", failedStep(steps))
 	}

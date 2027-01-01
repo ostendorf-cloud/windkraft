@@ -14,7 +14,7 @@ import (
 // MsgRunActive is the refusal while a run is active. The step idle of a remove uses it too.
 const MsgRunActive = "A run is active on the runner of this host. Pause the runner on the Runners page, wait until its runs have ended, then remove it."
 
-// RunnerStaysDisabled ends the message of a step of an update that failed after the runner was disabled.
+// RunnerStaysDisabled ends the message of a step of an update or an added program that failed after the runner was disabled.
 const RunnerStaysDisabled = "The runner stays paused. Resume it on the Runners page once the host works."
 
 // Capacity is the slots of one agent type of a runner.
@@ -40,7 +40,9 @@ type Registration struct {
 
 // RunnerConnection is what the server knows about the connection of a runner.
 type RunnerConnection struct {
-	Connected bool
+	RunnerID, ConnectionID uuid.UUID
+	AgentTypes             []string
+	Connected              bool
 	// NotReady is the reason a connected runner gives for taking no work, empty when it gives none.
 	NotReady string
 	// OutsideHours is set while a connected runner takes no work because of its hours.

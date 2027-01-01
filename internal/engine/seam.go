@@ -41,8 +41,9 @@ type Hub interface {
 
 // ConnectedRunner is a runner with a live connection.
 type ConnectedRunner struct {
-	ID         uuid.UUID
-	AgentTypes []string
+	ConnectionID uuid.UUID
+	ID           uuid.UUID
+	AgentTypes   []string
 	// Accounts tells that the runner can use further accounts of one program, each with a
 	// login directory of its own.
 	Accounts bool

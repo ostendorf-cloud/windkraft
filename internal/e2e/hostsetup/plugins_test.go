@@ -74,7 +74,7 @@ func TestManagedPluginRecovery(t *testing.T) {
 		}
 		return result
 	}
-	form := gen.HostSetup{RunnerName: new("local"), Agents: gen.HostSetupAgents{Claude: new(false), Codex: new(true)}}
+	form := gen.HostSetup{RunnerName: new("local"), Agents: &gen.HostSetupAgents{Claude: new(false), Codex: new(true)}}
 	store := runnerlogin.NewHandlers(pool, make([]byte, 32))
 	entries := []gen.HostSetupPlugin{{Marketplace: "acme/skills", Plugin: "one@skills"}}
 	if _, err := store.UpdateRunnerLogin(ctx, gen.UpdateRunnerLoginRequestObject{Body: &gen.RunnerLoginUpdate{Plugins: &entries}}); err != nil {

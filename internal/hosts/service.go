@@ -43,9 +43,10 @@ const (
 
 // serviceConn is the live connection of the service of one host.
 type serviceConn struct {
-	hostID  uuid.UUID
-	version string
-	ws      *websocket.Conn
+	hostID   uuid.UUID
+	version  string
+	addAgent bool
+	ws       *websocket.Conn
 	// ctx ends with the connection.
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -194,6 +195,7 @@ func (h *Handlers) ServeHost(ctx context.Context, hostID uuid.UUID, tokenHash []
 		_ = ws.Close(websocket.StatusProtocolError, "the first frame must be the hello of a host")
 		return
 	}
+	c.addAgent = hello.AddAgent
 	c.version = strings.TrimPrefix(hello.Version, "v")
 
 	q := sqlcgen.New(h.pool)
@@ -273,8 +275,13 @@ var callsOf = map[gen.HostOperationKind][]string{
 }
 
 // call answers one call of the service. The host is the one of the connection.
-func (h *Handlers) call(ctx context.Context, hostID uuid.UUID, kind gen.HostOperationKind, f *hostwire.HostCall) (json.RawMessage, error) {
-	if !slices.Contains(callsOf[kind], f.Method) {
+func (h *Handlers) call(ctx context.Context, op serviceOperation, f *hostwire.HostCall) (json.RawMessage, error) {
+	hostID, kind := op.hostID, op.kind
+	allowed := callsOf[kind]
+	if kind == gen.HostOperationKindSetup && op.frame.Setup != nil && op.frame.Setup.AddAgent != nil {
+		allowed = []string{hostwire.CallConnection, hostwire.CallRunnerOwnsToken, hostwire.CallSetEnabled, hostwire.CallLiveRuns}
+	}
+	if !slices.Contains(allowed, f.Method) {
 		return nil, fmt.Errorf("the operation %s may not call %q", kind, f.Method)
 	}
 	var p struct {
@@ -426,27 +433,20 @@ func (h *Handlers) runOnService(ctx context.Context, op serviceOperation, save f
 			remote = []gen.HostStep{{Key: string(op.kind), State: gen.HostStepStatePending}}
 		}
 		all := append(slices.Clone(local), remote...)
-		data, err := json.Marshal(all)
-		if err != nil {
-			return false
-		}
-		steps, err := interruptedSteps(data, string(op.kind))
-		if err != nil {
-			return false
-		}
+		steps := interruptedSteps(all, "")
 		i := slices.IndexFunc(steps, func(s gen.HostStep) bool { return s.State == gen.HostStepStateFailed })
 		if i < 0 {
 			// Every step ended and only the end of the operation is missing: the last one says why.
 			i = len(steps) - 1
 		}
-		steps[i].State, steps[i].Message = gen.HostStepStateFailed, message
-		if op.kind == gen.HostOperationKindUpdate && runnerMayBeDisabled(all) {
-			steps[i].Message += " " + RunnerStaysDisabled
-		}
+		steps[i].State, steps[i].Message = gen.HostStepStateFailed, message+h.pausedNote(ctx, op.hostID, op.kind, all)
 		save(steps)
 		return false
 	}
 	op.frame.Type, op.frame.ID = hostwire.TypeHostOperation, uuid.New()
+	if op.frame.Setup != nil && op.frame.Setup.AddAgent != nil && !conn.addAgent {
+		return fail("Update the host service before adding a program.")
+	}
 	if err := conn.send(op.frame); err != nil {
 		return fail(err.Error())
 	}
@@ -471,7 +471,7 @@ func (h *Handlers) runOnService(ctx context.Context, op serviceOperation, save f
 					continue
 				}
 				reply := hostwire.HostReply{Type: hostwire.TypeHostReply, ID: f.ID, Call: f.Call}
-				result, err := h.call(ctx, op.hostID, op.kind, f)
+				result, err := h.call(ctx, op, f)
 				if err != nil {
 					h.logger.Warn("call of a host", slog.String("host_id", op.hostID.String()), slog.String("method", f.Method), slog.Any("error", err))
 					reply.Error = err.Error()

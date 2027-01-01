@@ -19,6 +19,8 @@ import (
 
 // Errors of the sign-in operations.
 var (
+	// ErrProgramMissing means the latest hello omitted the requested program.
+	ErrProgramMissing = errors.New("agent program missing")
 	// ErrSignInUnsupported is returned when the agent type has no sign-in from the app, or the
 	// runner does not report sign-in state and has none.
 	ErrSignInUnsupported = errors.New("the runner has no sign-in from the app for this agent type")
@@ -164,7 +166,10 @@ func (h *Hub) StartSignIn(runnerID uuid.UUID, agentType gen.AgentType, account, 
 	if c == nil {
 		return SignIn{}, engine.ErrRunnerGone
 	}
-	if !c.reportsSignIn.Load() || !slices.Contains(c.agentTypes, string(agentType)) || (login != "" && !c.accounts) {
+	if !slices.Contains(c.agentTypes, string(agentType)) {
+		return SignIn{}, ErrProgramMissing
+	}
+	if !c.reportsSignIn.Load() || (login != "" && !c.accounts) {
 		return SignIn{}, ErrSignInUnsupported
 	}
 	now := h.clock.Now()
@@ -280,7 +285,7 @@ func (h *Hub) endRunnerSignIns(runnerID uuid.UUID) {
 
 // onSignInStatus stores the sign-in state a runner reported. Entries that do not
 // pass validation are left out. The state of an agent type the runner left out is
-// reset to unknown.
+// reset to unknown unless Codex is waiting for a positive sign-in.
 func (c *conn) onSignInStatus(f *wire.SignInStatus) bool {
 	h := c.h
 	entries := f.Valid()

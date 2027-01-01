@@ -122,6 +122,7 @@ func TestSignInFinishedValidate(t *testing.T) {
 	for _, f := range []wire.SignInFinished{
 		{SignInID: id, Outcome: "ok"},
 		{SignInID: id, Outcome: "failed", Reason: "no_prompt"},
+		{SignInID: id, Outcome: "failed", Reason: "program_missing"},
 		{SignInID: id, Outcome: "timeout", Reason: "timeout"},
 		{SignInID: id, Outcome: "canceled", Reason: "canceled"},
 	} {

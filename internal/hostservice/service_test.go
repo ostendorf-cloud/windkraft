@@ -31,7 +31,7 @@ func service() *Service {
 }
 
 func setupForm() *gen.HostSetup {
-	return &gen.HostSetup{Agents: gen.HostSetupAgents{}}
+	return &gen.HostSetup{Agents: &gen.HostSetupAgents{}}
 }
 
 func TestTheServiceRefusesWhatItDoesNotKnow(t *testing.T) {
@@ -59,6 +59,8 @@ func TestTheServiceRefusesWhatItDoesNotKnow(t *testing.T) {
 		"a set-up without form":  {Kind: "setup"},
 		"a bad form":             {Kind: "setup", Setup: bad},
 		"an unknown kind":        {Kind: "move"},
+		"mixed setup":            {Kind: "setup", Setup: &gen.HostSetup{Agents: &gen.HostSetupAgents{}, AddAgent: new(gen.AddClaude)}},
+		"add with login":         {Kind: "setup", Setup: &gen.HostSetup{AddAgent: new(gen.AddCodex)}, Login: &hostwire.HostLogin{}},
 	} {
 		if _, err := service().steps(f, nil); err == nil {
 			t.Errorf("%s was taken", name)

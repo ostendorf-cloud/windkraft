@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/ostendorf-cloud/windkraft/internal/api/gen"
+	"github.com/ostendorf-cloud/windkraft/internal/hosts"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/hoststest"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/ops"
 	"github.com/ostendorf-cloud/windkraft/internal/hosts/setup"
@@ -33,7 +35,8 @@ const canaryToken = "wkr_CANARY_RUNNER_TOKEN_1f9"
 type capacity = ops.Capacity
 
 type fakeRegistrar struct {
-	calls int
+	programs []string
+	calls    int
 	// capacity is what the last registration asked for.
 	capacity []capacity
 	// gone makes the registrar report that the runner of the host was deleted.
@@ -51,11 +54,15 @@ type fakeRegistrar struct {
 	// live is the number of live runs. After each call of LiveRuns it takes the next of liveAfter, when there is one.
 	live      int
 	liveAfter []int
+	// onLive runs when the runs are read.
+	onLive func()
 	// owner is the token hash the runner of the host owns.
 	owner        []byte
 	setEnabled   []bool
 	cutOffCalls  int
 	failSetState error
+	// failResume fails every try to enable the runner.
+	failResume error
 	// tasks maps the ID of a task to its number.
 	tasks map[uuid.UUID]int64
 	// What the operations noted about the login of the host.
@@ -111,6 +118,9 @@ func (r *fakeRegistrar) SetEnabled(_ context.Context, _ uuid.UUID, on bool) (boo
 	if r.failSetState != nil && !on {
 		return false, r.failSetState
 	}
+	if r.failResume != nil && on {
+		return false, r.failResume
+	}
 	was := r.enabled
 	r.enabled = on
 	r.setEnabled = append(r.setEnabled, on)
@@ -119,6 +129,9 @@ func (r *fakeRegistrar) SetEnabled(_ context.Context, _ uuid.UUID, on bool) (boo
 
 // Connection is connected when the runner is enabled, unless the test keeps it away.
 func (r *fakeRegistrar) Connection(ctx context.Context, id uuid.UUID) (ops.RunnerConnection, error) {
+	if r.programs != nil {
+		return ops.RunnerConnection{RunnerID: id, ConnectionID: uuid.New(), Connected: true, AgentTypes: r.programs}, nil
+	}
 	on, err := r.Enabled(ctx, id)
 	if err != nil || !on || (r.away && (r.comes == nil || !r.comes())) {
 		return ops.RunnerConnection{}, err
@@ -127,6 +140,9 @@ func (r *fakeRegistrar) Connection(ctx context.Context, id uuid.UUID) (ops.Runne
 }
 
 func (r *fakeRegistrar) LiveRuns(context.Context, uuid.UUID) (int, error) {
+	if r.onLive != nil {
+		r.onLive()
+	}
 	n := r.live
 	if len(r.liveAfter) > 0 {
 		r.live, r.liveAfter = r.liveAfter[0], r.liveAfter[1:]
@@ -191,7 +207,13 @@ func newRig(t *testing.T, version string) *rig {
 // run runs a setup and returns its steps.
 func (r *rig) run(body gen.HostSetup) ([]gen.HostStep, bool) {
 	r.t.Helper()
-	return r.runOp(r.t.Context(), func(t ops.Target, id uuid.UUID) ([]ops.Step, error) {
+	return r.runWith(r.t.Context(), body)
+}
+
+// runWith runs a setup that ctx can stop.
+func (r *rig) runWith(ctx context.Context, body gen.HostSetup) ([]gen.HostStep, bool) {
+	r.t.Helper()
+	return r.runOp(ctx, func(t ops.Target, id uuid.UUID) ([]ops.Step, error) {
 		return r.setup.Steps(t, id, body, r.hostLogin())
 	})
 }
@@ -223,7 +245,7 @@ func (r *rig) runOp(ctx context.Context, build func(ops.Target, uuid.UUID) ([]op
 func ptr[T any](v T) *T { return &v }
 
 func baseBody() gen.HostSetup {
-	return gen.HostSetup{RunnerName: ptr("Build Host 1"), AllowedRepositories: &[]string{"acme/shop"}}
+	return gen.HostSetup{Agents: &gen.HostSetupAgents{}, RunnerName: ptr("Build Host 1"), AllowedRepositories: &[]string{"acme/shop"}}
 }
 
 func step(steps []gen.HostStep, key string) gen.HostStep {
@@ -259,7 +281,7 @@ func notSaidAlreadyDone(t *testing.T, steps []gen.HostStep) {
 func TestSetupThenRepeatChangesNothing(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Codex: ptr(true), Antigravity: ptr(true)}
+	body.Agents = &gen.HostSetupAgents{Codex: ptr(true), Antigravity: ptr(true)}
 	steps, ok := r.run(body)
 	if !ok {
 		t.Fatalf("setup failed: %+v", failedStep(steps))
@@ -800,5 +822,115 @@ func TestLinksInTheHomeAreNeverFollowedAsRoot(t *testing.T) {
 	}
 	if len(r.fake.Symlinks) > 0 {
 		t.Errorf("links left in place: %v", r.fake.Symlinks)
+	}
+}
+
+func TestAddProgramDrainsAndVerifiesTheNewReport(t *testing.T) {
+	r := newRig(t, "0.7.1")
+	r.setup.SetDrain(time.Millisecond, time.Second, 0)
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatal(failedStep(steps))
+	}
+	r.reg.live, r.reg.liveAfter = 1, []int{0}
+	r.reg.programs = []string{"claude"}
+	form := gen.HostSetup{AddAgent: new(gen.AddCodex)}
+	if steps, ok := r.run(form); ok || !strings.Contains(failedStep(steps).Message, "did not report codex") || !r.reg.enabled || r.reg.live != 0 {
+		t.Fatalf("missing report: %+v", failedStep(steps))
+	}
+	r.reg.enabled = false
+	r.reg.programs = []string{"claude", "codex"}
+	if steps, ok := r.run(form); !ok || r.reg.enabled || r.reg.calls != 1 || !strings.Contains(step(steps, "agents").Message, "stays paused. Resume it on the Runners page") {
+		t.Fatalf("retry: %+v", steps)
+	}
+	r.reg.enabled = true
+	if steps, ok := r.run(form); !ok || !r.reg.enabled || strings.Contains(step(steps, "agents").Message, "paused") {
+		t.Fatalf("retry of a resumed runner: %+v", steps)
+	}
+}
+
+func TestAddProgramRefusesTruncatedConfiguration(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "0.7.1")
+	if steps, ok := r.run(baseBody()); !ok {
+		t.Fatal(failedStep(steps))
+	}
+	const path = "/etc/windkraft-runner/config.yaml"
+	full := r.fake.Content(path) + "\n#" + strings.Repeat("x", 1<<20) + "\nother: keep\n"
+	r.fake.SetContent(path, full)
+	before := len(r.reg.setEnabled)
+	steps, ok := r.run(gen.HostSetup{AddAgent: new(gen.AddCodex)})
+	if ok || !strings.Contains(failedStep(steps).Message, "complete runner configuration") || len(r.reg.setEnabled) != before || r.fake.Content(path) != full {
+		t.Fatalf("incomplete read: %+v", failedStep(steps))
+	}
+}
+
+func TestAddProgramWithAnActiveRunSaysToInstallAgain(t *testing.T) {
+	t.Parallel()
+	for name, stop := range map[string]bool{"too long": false, "stopped": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "0.7.1")
+			if steps, ok := r.run(baseBody()); !ok {
+				t.Fatal(failedStep(steps))
+			}
+			ctx, want := t.Context(), "wait until its runs have ended, start the installation again, then resume it."
+			r.setup.SetDrain(time.Millisecond, 30*time.Millisecond, 0)
+			if stop {
+				r.setup.SetDrain(time.Millisecond, time.Hour, 0)
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				defer cancel()
+				r.reg.onLive = cancel
+				want = "the installation stopped while it waited"
+			}
+			r.reg.live = 1
+			steps, ok := r.runWith(ctx, gen.HostSetup{AddAgent: new(gen.AddCodex)})
+			f := failedStep(steps)
+			if ok || !strings.Contains(f.Message, want) || strings.Contains(strings.ToLower(f.Message), "update") || strings.Contains(f.Message, hosts.RunnerStaysDisabled) || !r.reg.enabled {
+				t.Fatalf("enabled = %v, step = %+v", r.reg.enabled, f)
+			}
+		})
+	}
+}
+
+// The operation reaches its time limit after the drain.
+func TestAddProgramThatIsStoppedRestoresThePause(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		paused bool
+		resume error
+	}{
+		"running":       {},
+		"paused before": {paused: true},
+		"resume fails":  {resume: errors.New("the database is away")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, "0.7.1")
+			if steps, ok := r.run(baseBody()); !ok {
+				t.Fatal(failedStep(steps))
+			}
+			r.reg.programs = []string{"claude", "codex"}
+			r.reg.enabled, r.reg.failResume = !tc.paused, tc.resume
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r.fake.Hook = func(c string) {
+				if c == "systemctl restart windkraft-runner.service" {
+					cancel()
+				}
+			}
+			form := gen.HostSetup{AddAgent: new(gen.AddCodex)}
+			steps, ok := r.runWith(ctx, form)
+			f := failedStep(steps)
+			if ok || f.Key != "agents" || r.reg.enabled != (!tc.paused && tc.resume == nil) || strings.HasSuffix(f.Message, hosts.RunnerStaysDisabled) != (tc.resume != nil) {
+				t.Fatalf("enabled = %v, step = %+v", r.reg.enabled, f)
+			}
+			// A person resumes the runner when the step says so, then starts the installation again.
+			r.fake.Hook, r.reg.failResume = nil, nil
+			r.reg.enabled = !tc.paused
+			if steps, ok = r.run(form); !ok || r.reg.enabled == tc.paused {
+				t.Fatalf("retry: enabled = %v, steps = %+v", r.reg.enabled, steps)
+			}
+		})
 	}
 }

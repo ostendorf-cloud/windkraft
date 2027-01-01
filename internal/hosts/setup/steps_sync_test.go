@@ -730,7 +730,7 @@ func TestNativePluginSync(t *testing.T) {
 			r.store = fullStore(t)
 			r.store.Plugins = listOf("one@skills")
 			body := baseBody()
-			body.Agents = gen.HostSetupAgents{Claude: &tc.claude, Codex: &tc.codex, Antigravity: &tc.agy}
+			body.Agents = &gen.HostSetupAgents{Claude: &tc.claude, Codex: &tc.codex, Antigravity: &tc.agy}
 			r.mustSetUp(body)
 			if r.fake.CodexPlugin != tc.codex || r.fake.AgyPlugin != tc.agy || !slices.Equal(r.reg.loginPlugins, []string{"one@skills"}) {
 				t.Fatalf("codex %v agy %v recorded %v", r.fake.CodexPlugin, r.fake.AgyPlugin, r.reg.loginPlugins)
@@ -753,7 +753,7 @@ func TestNativeSetupOverrideAndAddedProgram(t *testing.T) {
 	r := newRig(t, "0.7.1")
 	r.store = fullStore(t)
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	body.Agents = &gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
 	list := pinned(strings.Repeat("a", 40), "one@skills")
 	body.Plugins = &list
 	r.mustSetUp(body)
@@ -774,7 +774,7 @@ func TestNativeSetupRefusesAnUnverifiedPin(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Claude: new(false), Antigravity: new(true)}
+	body.Agents = &gen.HostSetupAgents{Claude: new(false), Antigravity: new(true)}
 	list := pinned(strings.Repeat("b", 40), "one@skills")
 	body.Plugins = &list
 	steps, ok := r.run(body)
@@ -789,7 +789,7 @@ func TestCodexRepinsEveryCachedPlugin(t *testing.T) {
 	r.store = fullStore(t)
 	r.store.Plugins = listOf("one@skills", "two@skills")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	body.Agents = &gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
 	r.mustSetUp(body)
 	r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = pinned("v2", "one@skills", "two@skills") })
 	r.fake.FailPlugin = "cannot refresh with " + storedToken
@@ -819,7 +819,7 @@ func TestNativeSyncRestoresStoredSource(t *testing.T) {
 	r.store = fullStore(t)
 	r.store.Plugins = listOf("one@skills")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
+	body.Agents = &gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
 	override := pinned("v2", "one@skills")
 	body.Plugins = &override
 	r.mustSetUp(body)
@@ -844,7 +844,7 @@ func TestNativeDisabledPersonalPlugin(t *testing.T) {
 			r.store = fullStore(t)
 			r.store.Plugins = listOf("one@skills")
 			body := baseBody()
-			body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(name == "codex"), Antigravity: new(name == "antigravity")}
+			body.Agents = &gen.HostSetupAgents{Claude: new(false), Codex: new(name == "codex"), Antigravity: new(name == "antigravity")}
 			r.fake.NativeDisabled = true
 			r.fake.CodexPlugin = name == "codex"
 			r.fake.AgyPlugin = name == "antigravity"
@@ -870,7 +870,7 @@ func TestCodexMarketplaceChanges(t *testing.T) {
 			r.store = fullStore(t)
 			r.store.Plugins = listOf("one@skills")
 			body := baseBody()
-			body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+			body.Agents = &gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
 			r.mustSetUp(body)
 			if tc.name == "relist" {
 				r.change(func(l *runnerlogin.Login, _ int64) { l.Plugins = nil })
@@ -890,7 +890,7 @@ func TestCodexConflictingSources(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	body.Agents = &gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
 	list := append(listOf("one@skills"), pinned("v2", "two@skills")...)
 	body.Plugins = &list
 	steps, ok := r.run(body)
@@ -903,7 +903,7 @@ func TestCodexProtectsAnotherPlugin(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
+	body.Agents = &gen.HostSetupAgents{Claude: new(false), Codex: new(true)}
 	list := listOf("one@skills")
 	body.Plugins = &list
 	r.mustSetUp(body)
@@ -918,7 +918,7 @@ func TestAntigravityConflictingNames(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "0.7.1")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
+	body.Agents = &gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
 	list := append(listOf("one@a"), pinned("v2", "one@b")...)
 	body.Plugins = &list
 	steps, ok := r.run(body)
@@ -933,7 +933,7 @@ func TestUpdateRestoresNativePluginsWithoutLogin(t *testing.T) {
 	r.store = fullStore(t)
 	r.store.Plugins = listOf("one@skills")
 	body := baseBody()
-	body.Agents = gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
+	body.Agents = &gen.HostSetupAgents{Claude: new(false), Codex: new(true), Antigravity: new(true)}
 	r.mustSetUp(body)
 	r.fake.CodexPlugin, r.fake.AgyPlugin = false, false
 	update := func() ([]gen.HostStep, bool) {

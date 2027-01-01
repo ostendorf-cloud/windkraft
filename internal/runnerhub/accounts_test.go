@@ -99,6 +99,24 @@ windkraft_runner_signed_in{account="second",agent_type="codex",runner="r1"} 0
 	}
 }
 
+func TestAnOmittedNamedLoginStaysSignedOut(t *testing.T) {
+	t.Parallel()
+	e := twoAccountsEnv(t)
+	c := e.connectCodex(wire.FeatureAccounts)
+	expect[*wire.Accounts](c)
+	first := wire.SignInStatusEntry{AgentType: gen.Codex, State: wire.SignedIn, Kind: wire.KindSubscription}
+	c.reportSignIn(e, first, wire.SignInStatusEntry{AgentType: gen.Codex, Login: "second", State: wire.SignedOut, Reason: "not_signed_in"})
+	c.reportSignIn(e, first)
+	if e.ofAccount("sign_in_state", "first") != "signed_in" || e.ofAccount("sign_in_state", "second") != "signed_out" {
+		t.Fatal("the default login changed the named login")
+	}
+	first.Login = "second"
+	c.reportSignIn(e, first)
+	if e.ofAccount("sign_in_state", "second") != "signed_in" {
+		t.Fatal("the named login did not recover")
+	}
+}
+
 func TestTwoAccountsOfCodexSignInAtOnce(t *testing.T) {
 	t.Parallel()
 	e := twoAccountsEnv(t)

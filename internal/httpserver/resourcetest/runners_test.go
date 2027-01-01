@@ -195,7 +195,7 @@ func TestACapacityWithoutAnAccountStartsNoRunUntilOneIsPutOn(t *testing.T) {
 	e := newSchedEnv(t)
 	project := e.project("shop", e.workflow("flow", "build").Id)
 	runner := decode[gen.RunnerWithToken](t, e.do(http.MethodPost, "/runners", runnerBody("r1")), http.StatusCreated).Runner.Id
-	e.exec("UPDATE runners SET last_seen_at = $1 WHERE id = $2", e.clock.Now(), runner)
+	e.exec("UPDATE runners SET last_seen_at = $1, agent_types = '{claude}' WHERE id = $2", e.clock.Now(), runner)
 	e.hub.connect(runner)
 	e.signIn(runner, "claude", "signed_in", "subscription")
 	task := e.started(project.Id)
