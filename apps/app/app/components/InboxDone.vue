@@ -13,18 +13,30 @@ const mutations = useTaskMutations()
 const { query, items, total } = useInboxDoneQuery()
 const failed = computed(() => !!query.error.value && items.value.length === 0)
 
-async function acknowledge(id: string) {
+const buttonId = (id: string) => `inbox-done-${id}-seen`
+const leaveRow = useRowFocus(
+  () => items.value.map((item) => item.task.id),
+  (id) => document.getElementById(buttonId(id)),
+)
+
+async function acknowledge(id: string, button: HTMLElement) {
+  if (mutations.acknowledge.isLoading.value) return
+  const stay = leaveRow(id, button)
   try {
     await mutations.acknowledge.mutateAsync(id)
   } catch (error) {
+    stay()
     notify.failure(error)
   }
 }
 
-async function acknowledgeAll() {
+async function acknowledgeAll(button: HTMLElement) {
+  if (mutations.acknowledgeAll.isLoading.value) return
+  const stay = leaveRow(null, button)
   try {
     await mutations.acknowledgeAll.mutateAsync()
   } catch (error) {
+    stay()
     notify.failure(error)
   }
 }
@@ -42,14 +54,14 @@ async function acknowledgeAll() {
       <h2 id="inbox-done-title" class="text-lg font-semibold">
         {{ t('inbox.done.title', { count: total }) }}
       </h2>
-      <UiButton
+      <PendingButton
         variant="outline"
         size="sm"
-        :disabled="mutations.acknowledgeAll.isLoading.value"
-        @click="acknowledgeAll"
+        :pending="mutations.acknowledgeAll.isLoading.value"
+        @click="acknowledgeAll($event.currentTarget as HTMLElement)"
       >
         {{ t('inbox.done.acknowledgeAll') }}
-      </UiButton>
+      </PendingButton>
     </header>
     <ul class="flex flex-col gap-2">
       <li v-for="item in items" :key="item.task.id" class="flex items-center gap-2">
@@ -61,16 +73,17 @@ async function acknowledgeAll() {
             :time="t('inbox.done.doneAt', { time: format.relative(item.done_at) })"
           />
         </div>
-        <UiButton
+        <PendingButton
+          :id="buttonId(item.task.id)"
           variant="ghost"
           size="icon"
           :aria-label="t('inbox.done.acknowledge')"
           :title="t('inbox.done.acknowledge')"
-          :disabled="mutations.acknowledge.isLoading.value"
-          @click="acknowledge(item.task.id)"
+          :pending="mutations.acknowledge.isLoading.value"
+          @click="acknowledge(item.task.id, $event.currentTarget as HTMLElement)"
         >
           <Check />
-        </UiButton>
+        </PendingButton>
       </li>
     </ul>
     <LoadMore

@@ -6,8 +6,12 @@ import {
   apiOrigin,
   expect,
   expectFormFits,
+  expectPending,
   expectRetryWithEnter,
   holdRequests,
+  openStream,
+  readable,
+  serverError,
   signIn,
   taskId,
   test,
@@ -1018,6 +1022,156 @@ test.describe('with a session', () => {
     await expect(page.getByRole('heading', { name: /^Done/, level: 2 })).toBeHidden()
     await expect(page.getByRole('link', { name: /Ship the release/ })).toBeHidden()
     await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 1 })).toBeVisible()
+  })
+
+  test.describe('the focus after a finished task is marked as seen', () => {
+    test.use({ allowStatuses: [500], liveEvents: true })
+
+    /** An Inbox with the finished tasks A, B and so on. The requests and the later reads of the list wait. */
+    async function finished(page: Page, names: string[]) {
+      const left = new Set(names)
+      let hold = false
+      const waiting: (() => void)[] = []
+      let reads = 0
+      await page.route(/\/v1\/inbox\/done(\?|$)/, async (route) => {
+        const response = await route.fetch()
+        const body = (await response.json()) as { items: { task: object }[] }
+        if (hold) {
+          reads++
+          await new Promise<void>((resolve) => waiting.push(resolve))
+        }
+        const items = names
+          .filter((name) => left.has(name))
+          .map((name) => ({
+            ...body.items[0]!,
+            task: { ...body.items[0]!.task, id: taskId(900 + names.indexOf(name)), title: `Task ${name}` },
+          }))
+        await route.fulfill({ response, json: { items, total: items.length, next_cursor: null } })
+      })
+      let sent = 0
+      const answers: ((ok: boolean) => void)[] = []
+      await page.route(/\/acknowledge$/, async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        sent++
+        const ok = await new Promise<boolean>((resolve) => answers.push(resolve))
+        if (ok) await route.fulfill({ status: 204, headers: readable(page) })
+        else
+          await route.fulfill({
+            status: serverError.status,
+            contentType: 'application/problem+json',
+            headers: readable(page),
+            json: serverError.body,
+          })
+      })
+      await page.goto('/en-US/inbox')
+      await expect(page.getByRole('heading', { name: `Done (${names.length})` })).toBeVisible()
+      hold = true
+      return {
+        sent: () => sent,
+        reads: () => reads,
+        answer: (ok: boolean) => answers.shift()!(ok),
+        remove: (...gone: string[]) => gone.forEach((name) => left.delete(name)),
+        /** Lets every read go, those that wait and those that come. */
+        refresh: () => {
+          hold = false
+          waiting.splice(0).forEach((resolve) => resolve())
+        },
+      }
+    }
+    const seen = (page: Page, name: string) =>
+      page
+        .getByRole('listitem')
+        .filter({ hasText: `Task ${name}` })
+        .getByRole('button', { name: 'Mark as seen' })
+    const heading = (page: Page) => page.getByRole('heading', { level: 1 })
+
+    for (const { place, names, from, to } of [
+      { place: 'a middle row goes to the next one', names: ['A', 'B', 'C'], from: 'B', to: 'C' },
+      { place: 'the last row goes to the one before', names: ['A', 'B', 'C'], from: 'C', to: 'B' },
+      { place: 'the only row goes to the page heading', names: ['A'], from: 'A', to: null },
+    ]) {
+      test(place, async ({ page }) => {
+        const list = await finished(page, names)
+        await seen(page, from).press('Enter')
+        await expect.poll(list.sent).toBe(1)
+        await expectPending(seen(page, from))
+        // A second press asks for nothing.
+        await page.keyboard.press('Enter')
+        list.remove(from)
+        list.answer(true)
+        await expect.poll(list.reads).toBeGreaterThan(0)
+        await expect(seen(page, from)).toBeFocused()
+        list.refresh()
+        await expect(seen(page, from)).toBeHidden()
+        await expect(to ? seen(page, to) : heading(page)).toBeFocused()
+        expect(list.sent()).toBe(1)
+      })
+    }
+
+    test('a removal that shows before the answer moves it too', async ({ page, request }) => {
+      const list = await finished(page, ['A', 'B', 'C'])
+      await openStream(request)
+      await seen(page, 'A').press('Enter')
+      await expect.poll(list.sent).toBe(1)
+      list.remove('A')
+      list.refresh()
+      await request.post(`${apiOrigin}/__mock/emit/inbox`)
+      await expect(seen(page, 'A')).toBeHidden()
+      await expect(seen(page, 'B')).toBeFocused()
+      list.answer(true)
+      await expect(seen(page, 'B')).not.toHaveAttribute('aria-disabled', 'true')
+      await expect(seen(page, 'B')).toBeFocused()
+    })
+
+    test('Mark all as seen goes to the page heading', async ({ page }) => {
+      const list = await finished(page, ['A', 'B', 'C'])
+      const all = page.getByRole('button', { name: 'Mark all as seen' })
+      await all.press('Enter')
+      await expect.poll(list.sent).toBe(1)
+      await expectPending(all)
+      list.remove('A', 'B', 'C')
+      list.answer(true)
+      await expect.poll(list.reads).toBeGreaterThan(0)
+      await expect(all).toBeFocused()
+      list.refresh()
+      await expect(all).toBeHidden()
+      await expect(heading(page)).toBeFocused()
+    })
+
+    test('after a failure it stays, also through a refresh, and the Enter key sends it again', async ({
+      page,
+    }) => {
+      const list = await finished(page, ['A', 'B', 'C'])
+      for (const button of [seen(page, 'B'), page.getByRole('button', { name: 'Mark all as seen' })]) {
+        const before = list.sent()
+        await button.press('Enter')
+        await expect.poll(list.sent).toBe(before + 1)
+        list.answer(false)
+        await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+        list.refresh()
+        await expect(button).toBeFocused()
+        await page.keyboard.press('Enter')
+        await expect.poll(list.sent).toBe(before + 2)
+        list.answer(false)
+        await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+        await expect(button).toBeFocused()
+      }
+    })
+
+    test('a person who moved on with Tab stays there', async ({ page }) => {
+      const list = await finished(page, ['A', 'B', 'C'])
+      await seen(page, 'A').press('Enter')
+      await expect.poll(list.sent).toBe(1)
+      list.remove('A')
+      list.answer(true)
+      await expect.poll(list.reads).toBeGreaterThan(0)
+      await page.keyboard.press('Tab')
+      const next = page.getByRole('link', { name: /Task B/ })
+      await expect(next).toBeFocused()
+      list.refresh()
+      await expect(seen(page, 'A')).toBeHidden()
+      await expect(next).toBeFocused()
+    })
   })
 
   test('the board shows the columns of the project', async ({ page }) => {
