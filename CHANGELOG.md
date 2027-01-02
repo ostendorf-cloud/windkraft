@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.20.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.19.0...v0.20.0) (2027-01-02)
+
+### Features
+
+- **app:** group the menu and rebuild overview, open task and runners ([#628](https://github.com/ostendorf-cloud/windkraft/pull/628))
+
+### Bug Fixes
+
+- **deps:** update the ui library to 0.21.1 ([#642](https://github.com/ostendorf-cloud/windkraft/pull/642))
+- **chart:** accept Unicode in legal operator values ([#641](https://github.com/ostendorf-cloud/windkraft/pull/641))
+- **engine:** drop the older approval of a bypassed step ([#639](https://github.com/ostendorf-cloud/windkraft/pull/639))
+- **app:** keep each query answer under the key it was asked for ([#638](https://github.com/ostendorf-cloud/windkraft/pull/638))
+
 ## [v0.19.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.18.1...v0.19.0) (2027-01-01)
 
 ### Features
