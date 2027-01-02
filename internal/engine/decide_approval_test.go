@@ -25,7 +25,7 @@ func independent(s gen.Step) gen.Step {
 func judged() []gen.Step {
 	return []gen.Step{
 		agent("implement", o("implemented", "next")),
-		limit(independent(agent("review", o("approved", "next"), o("changes_requested", "implement"))), 5),
+		limit(independent(agent("review", o("approved", "next"), o("approved_routine", "open_pr"), o("changes_requested", "implement"))), 5),
 		limit(independent(agent("security", o("approved", "next"), o("changes_requested", "implement"))), 3),
 		agent("open_pr", o("opened", "next"), o("needs_work", "implement")),
 		check("ci", gen.WaitForCi, o("ok", "next"), o("failed", "implement")),
@@ -312,4 +312,85 @@ func TestAutomaticReturnPreservesExemptVisitAtLimit(t *testing.T) {
 	if a.task.ConflictRound != "ci" || a.task.Visits["review"] != 5 {
 		t.Fatal(a.task.ConflictRound, a.task.Visits)
 	}
+}
+
+// routine walks to Open PR after Review approved identity through the outcome
+// that leads past Security, which approved diffA.
+func routine(t *testing.T, identity string) *approvals {
+	t.Helper()
+	a := newApprovals(t)
+	a.commit = "c1"
+	a.run("implement", "implemented", diffA)
+	a.run("review", "approved", diffA)
+	a.run("security", "approved", diffA)
+	a.run("open_pr", "needs_work", diffA)
+	a.commit = "c2"
+	a.run("implement", "implemented", diffB)
+	a.run("review", "approved_routine", identity)
+	a.at("open_pr", "waiting")
+	return a
+}
+
+func TestABypassedStepDoesNotOutdateTheDiff(t *testing.T) {
+	t.Parallel()
+	a := routine(t, diffB)
+	if _, ok := a.task.Approvals["security"]; ok {
+		t.Error("the approval of security for the older diff stays")
+	}
+	if got := a.task.Reviewed["security"].Commit; got != "c1" {
+		t.Errorf("security reviewed %q, want c1", got)
+	}
+	a.run("open_pr", "opened", diffB)
+	a.at("ci", "checking")
+	if got := a.count(engine.CodeApprovalOutdated); got != 0 {
+		t.Errorf("approval_outdated comments = %d, want 0", got)
+	}
+}
+
+func TestADiffThatChangedAfterABypassIsReviewedAgain(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ name, approved, after string }{
+		{"another diff", diffB, "v1:cccc"},
+		{"the diff the bypassed step approved", diffB, diffA},
+		{"no identity after the bypass", diffB, ""},
+		{"no identity of the bypassing review", "", diffB},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			a := routine(t, tt.approved)
+			a.run("open_pr", "opened", tt.after)
+			a.at("review", "waiting")
+			if got := a.count(engine.CodeApprovalOutdated); got != 1 {
+				t.Errorf("approval_outdated comments = %d, want 1", got)
+			}
+		})
+	}
+}
+
+// Nothing counts as approved by the bypassed step: the normal route runs it.
+func TestABypassedStepRunsOnTheNormalRoute(t *testing.T) {
+	t.Parallel()
+	a := routine(t, diffB)
+	a.task.State, a.task.StepStatus = "needs_attention", nil
+	c := cmd(engine.CmdMove)
+	c.StepKey = "review"
+	a.apply(c)
+	a.run("review", "approved", diffB)
+	a.at("security", "waiting")
+}
+
+// A bypassed step that approved this very diff keeps its approval.
+func TestABypassKeepsAnApprovalOfTheSameDiff(t *testing.T) {
+	t.Parallel()
+	a := passed(t)
+	c := cmd(engine.CmdMove)
+	c.StepKey = "review"
+	a.task.State, a.task.StepStatus = "needs_attention", nil
+	a.apply(c)
+	a.run("review", "approved_routine", diffA)
+	if got := a.task.Approvals["security"].Identity; got != diffA {
+		t.Errorf("identity = %q, want %q", got, diffA)
+	}
+	a.run("open_pr", "opened", diffA)
+	a.at("ci", "checking")
 }

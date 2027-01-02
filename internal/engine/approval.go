@@ -35,6 +35,22 @@ func (d *decision) recordApproval(idx int, outcome string) {
 		return
 	}
 	d.t.Approvals[s.Key] = Approval{Identity: d.c.DiffIdentity, Outcome: outcome}
+	d.dropBypassed(idx, outcomeTo(s, outcome))
+}
+
+// dropBypassed drops the approvals of another diff from the judging steps that
+// an outcome of the step at idx leads past. The workflow lets this diff pass
+// without them, so their older approvals must not outdate it.
+func (d *decision) dropBypassed(idx int, to string) {
+	next, _ := EffectiveNext(d.steps, idx, to, d.t.CreatedBy)
+	if next < 0 {
+		next = len(d.steps) // The outcome leads to done.
+	}
+	for _, s := range d.steps[idx+1 : next] {
+		if judges(s) && d.t.Approvals[s.Key].Identity != d.c.DiffIdentity {
+			delete(d.t.Approvals, s.Key)
+		}
+	}
 }
 
 // recordReviewed keeps what the judging step at idx saw when it goes forward to
