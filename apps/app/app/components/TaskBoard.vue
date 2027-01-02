@@ -128,9 +128,9 @@ function retry() {
         class="shrink-0 gap-3 py-4 md:w-80"
       >
         <UiCardHeader class="px-4">
-          <h2 class="flex items-center justify-between text-sm leading-none font-semibold">
-            <span class="truncate">{{ columnTitle(column) }}</span>
-            <span class="text-muted-foreground tabular-nums">{{ column.count }}</span>
+          <h2 class="flex min-w-0 items-start justify-between gap-2 text-sm leading-tight font-semibold">
+            <span class="min-w-0 wrap-anywhere">{{ columnTitle(column) }}</span>
+            <span class="shrink-0 text-muted-foreground tabular-nums">{{ column.count }}</span>
           </h2>
         </UiCardHeader>
         <UiCardContent class="px-4">
