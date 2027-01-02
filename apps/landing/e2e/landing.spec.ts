@@ -590,16 +590,18 @@ const legalPages = [
     imprint: 'Imprint',
     privacy: 'Privacy policy',
     dispute: 'dispute resolution proceedings',
+    contract: 'A data processing agreement is in place with Cloudflare.',
   },
   {
     locale: 'de-DE',
     imprint: 'Impressum',
     privacy: 'Datenschutzerklärung',
     dispute: 'Streitbeilegungsverfahren',
+    contract: 'Mit Cloudflare besteht ein Vertrag über Auftragsverarbeitung.',
   },
 ]
 
-for (const { locale, dispute, ...titles } of legalPages) {
+for (const { locale, dispute, contract, ...titles } of legalPages) {
   test(`the imprint in ${locale} names the operator and holds the note on dispute resolution`, async ({
     page,
   }) => {
@@ -610,9 +612,12 @@ for (const { locale, dispute, ...titles } of legalPages) {
     await expect(page.getByRole('main')).toContainText(dispute)
   })
 
-  test(`the privacy page in ${locale} names the operator and no hosting provider`, async ({ page }) => {
+  test(`the privacy page in ${locale} names the operator, the contract with Cloudflare and no hosting provider`, async ({
+    page,
+  }) => {
     await openHydrated(page, `/${locale}/privacy`)
     await expect(page.getByRole('main')).toContainText('Erika Beispiel')
+    await expect(page.getByRole('main')).toContainText(contract)
     await expect(page.getByRole('main')).not.toContainText('Hetzner')
   })
 
