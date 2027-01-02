@@ -437,7 +437,7 @@ class EngineTest(unittest.TestCase):
                         self.assertEqual(
                             start[:6], [engine, "run", "--rm", "--detach", "--name", name]
                         )
-                        self.assertEqual(start[-1], seo_browser.base_image())
+                        self.assertEqual(start[-1], seo_browser.base_image(site))
                         self.assertIn(f"{ROOT / 'apps' / site}:/public:ro", start)
                     self.assertEqual(commands.pop(0), [engine, "rm", "--force", *names])
                 warning = errors.getvalue()
@@ -496,10 +496,11 @@ class BrowserSettingsTest(unittest.TestCase):
                     self.assertRegex(manifest, declared, f"{name}: {key}")
 
     def test_the_base_image_is_pinned_by_digest(self) -> None:
-        self.assertRegex(
-            seo_browser.base_image(),
-            r"^ghcr\.io/ostendorf-cloud/static-server:\S+@sha256:[0-9a-f]{64}$",
-        )
+        for site in ("app", "docs", "landing"):
+            self.assertRegex(
+                seo_browser.base_image(site),
+                r"^ghcr\.io/ostendorf-cloud/static-server:\S+@sha256:[0-9a-f]{64}$",
+            )
 
 
 if __name__ == "__main__":

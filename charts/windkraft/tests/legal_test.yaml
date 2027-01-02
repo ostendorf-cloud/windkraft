@@ -118,12 +118,15 @@ tests:
     values: [../ci/all-values.yaml]
     set:
       docs.enabled: false
+      landing.operator.name: "Müller und Söhne"
+      landing.operator.street: "Musterstraße 1"
+      landing.operator.city: "Köln"
     documentSelector: { path: kind, value: Deployment }
     asserts:
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_NAME, value: "Erika Beispiel" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_STREET, value: "Beispielweg 1" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_NAME, value: "Müller und Söhne" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_STREET, value: "Musterstraße 1" } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_POSTAL_CODE, value: "12345" } }
-      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_CITY, value: "Beispielstadt" } }
+      - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_CITY, value: "Köln" } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_EMAIL, value: "mail@example.com" } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_COUNTRY, value: "Germany" } }
       - contains: { path: 'spec.template.spec.containers[0].env', content: { name: STATIC_SERVER_VAR_OPERATOR_PHONE, value: "+49 30 000000" } }
@@ -195,5 +198,29 @@ tests:
     set:
       landing.enabled: true
       landing.operator.name: "Erika Mueller=x"
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses an ampersand in the operator name
+    template: templates/sites.yaml
+    set:
+      landing.enabled: true
+      landing.operator.name: "Müller & Söhne"
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses markup in an operator value
+    template: templates/sites.yaml
+    set:
+      landing.enabled: true
+      landing.operator.city: "<b>Köln</b>"
+    asserts:
+      - failedTemplate: {}
+
+  - it: refuses a line break in an operator value
+    template: templates/sites.yaml
+    set:
+      landing.enabled: true
+      landing.operator.street: "Musterstraße 1\nKöln"
     asserts:
       - failedTemplate: {}

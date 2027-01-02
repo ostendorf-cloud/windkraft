@@ -449,7 +449,9 @@ def real_steps(compose: str) -> Steps:
         "PRIVACY_URL": LEGAL_SETTINGS["privacy_url"],
         "LANDING_DOCS_URL": LANDING_SETTINGS["docs_url"],
         "REPOSITORY_URL": LANDING_SETTINGS["repository_url"],
-        "OPERATOR_NAME": "Erika Beispiel",
+        "OPERATOR_NAME": "Müller und Söhne",
+        "OPERATOR_STREET": "Musterstraße 1",
+        "OPERATOR_CITY": "Köln",
     }
     ready_url = f"http://127.0.0.1:{api_port}/readyz"
     app_port = free_port()
