@@ -87,6 +87,7 @@ watch(open, (isOpen) => {
 })
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   detail.value = undefined
   const session = initial
@@ -174,7 +175,9 @@ async function submit() {
         </fieldset>
       </form>
       <CustomDialogFooter :close-label="t('dialog.cancel')">
-        <UiButton type="submit" form="edit-task-form" :disabled="busy">{{ t('task.edit.submit') }}</UiButton>
+        <PendingButton type="submit" form="edit-task-form" :pending="busy">{{
+          t('task.edit.submit')
+        }}</PendingButton>
       </CustomDialogFooter>
     </CustomDialogContent>
   </UiDialog>

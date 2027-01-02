@@ -28,10 +28,24 @@ const stateOptions = computed(() =>
 
 const { query, items, waiting } = useIncomingListQuery(state)
 const status = useViewState(query, () => items.value.length)
-const busy = ref<string | null>(null)
+const busy = ref(new Set<string>())
 
-async function decide(item: Schemas['IncomingItem'], action: 'accept' | 'ignore') {
-  busy.value = item.id
+const menuId = (id: string) => `incoming-${id}-menu`
+const leaveRow = useRowFocus(
+  () => items.value.map((item) => item.id),
+  (id) => document.getElementById(menuId(id)),
+)
+
+async function ignore(item: Schemas['IncomingItem'], button: HTMLElement) {
+  if (busy.value.has(item.id)) return
+  const stay = leaveRow(item.id, button)
+  if (!(await decide(item, 'ignore'))) stay()
+}
+
+/** Whether the server took the decision. */
+async function decide(item: Schemas['IncomingItem'], action: 'accept' | 'ignore'): Promise<boolean> {
+  if (busy.value.has(item.id)) return false
+  busy.value.add(item.id)
   try {
     if (action === 'accept') {
       await mutations.acceptIncoming.mutateAsync(item.id)
@@ -40,10 +54,12 @@ async function decide(item: Schemas['IncomingItem'], action: 'accept' | 'ignore'
       await mutations.ignoreIncoming.mutateAsync(item.id)
       notify.success(t('incoming.ignored'))
     }
+    return true
   } catch (error) {
     notify.failure(error)
+    return false
   } finally {
-    busy.value = null
+    busy.value.delete(item.id)
   }
 }
 </script>
@@ -94,25 +110,25 @@ async function decide(item: Schemas['IncomingItem'], action: 'accept' | 'ignore'
             <UiBadge variant="outline">{{ t(`incoming.state.${item.state}`) }}</UiBadge>
           </template>
           <template v-if="item.state === 'waiting' || item.task_id" #action>
-            <UiButton
+            <PendingButton
               v-if="item.state === 'waiting'"
               size="sm"
-              :disabled="busy === item.id"
+              :pending="busy.has(item.id)"
               :aria-label="t('incoming.startLabel', { title: item.title })"
               @click="decide(item, 'accept')"
             >
               {{ t('incoming.start') }}
-            </UiButton>
+            </PendingButton>
             <UiButton v-else as-child size="sm" variant="outline">
               <NuxtLink :to="localePath(`/tasks/${item.task_id}`)">{{ t('incoming.openTask') }}</NuxtLink>
             </UiButton>
           </template>
           <template v-if="item.state === 'waiting' || safeIssueUrl(item.url)" #menu>
-            <RowMenu :name="item.title">
+            <RowMenu :id="menuId(item.id)" v-slot="{ choose }" :name="item.title">
               <UiDropdownMenuItem
                 v-if="item.state === 'waiting'"
-                :disabled="busy === item.id"
-                @select="decide(item, 'ignore')"
+                :disabled="busy.has(item.id)"
+                @select="choose((button) => ignore(item, button))"
               >
                 {{ t('incoming.ignore') }}
               </UiDropdownMenuItem>

@@ -23,6 +23,7 @@ const text = ref('')
 const failure = ref<string | null>(null)
 
 async function send(answer: Schemas['OrchestratorQuestionAnswer']) {
+  if (busy.value) return
   failure.value = null
   try {
     await chat.answer.mutateAsync({ id: props.question.id, answer })
@@ -132,15 +133,15 @@ function outcome(value: string): string {
         </ul>
         <p v-else class="text-muted-foreground">{{ t('chat.question.noEffect') }}</p>
         <div v-if="open && (!off || option.effects.length > 0)">
-          <UiButton
+          <PendingButton
             size="sm"
             variant="outline"
-            :disabled="busy"
+            :pending="busy"
             :aria-describedby="`${id}-option-${index}`"
             @click="send({ option: index })"
           >
             {{ t('chat.question.pick') }}
-          </UiButton>
+          </PendingButton>
         </div>
       </li>
     </ol>
@@ -156,9 +157,9 @@ function outcome(value: string): string {
         :rows="card ? 5 : 2"
         :mono="card"
       />
-      <UiButton type="submit" size="sm" :disabled="!canSend(text, busy)">
+      <PendingButton type="submit" size="sm" :pending="busy" :disabled="!canSend(text, false)">
         {{ card ? t('chat.card.send') : t('chat.question.send') }}
-      </UiButton>
+      </PendingButton>
     </form>
     <UiAlert v-if="failure" variant="destructive" role="alert">
       <CircleAlert />

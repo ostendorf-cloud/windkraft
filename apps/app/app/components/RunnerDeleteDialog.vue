@@ -17,6 +17,7 @@ const failure = ref<string | null>(null)
 const busy = ref(false)
 
 async function remove() {
+  if (busy.value) return
   failure.value = null
   busy.value = true
   try {
@@ -63,9 +64,9 @@ async function remove() {
       </UiAlert>
       <UiAlertDialogFooter>
         <UiAlertDialogCancel>{{ t('dialog.cancel') }}</UiAlertDialogCancel>
-        <UiButton variant="destructive" :disabled="busy" @click="remove">
+        <PendingButton variant="destructive" :pending="busy" @click="remove">
           {{ atRisk.length ? t('runner.delete.anyway') : t('runner.delete.confirm') }}
-        </UiButton>
+        </PendingButton>
       </UiAlertDialogFooter>
     </UiAlertDialogContent>
   </UiAlertDialog>

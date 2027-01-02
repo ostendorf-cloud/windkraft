@@ -76,7 +76,7 @@ async function begin() {
 
 async function cancel() {
   const id = signInId.value
-  if (!id) return
+  if (!id || busy.value) return
   const mine = attempt
   busy.value = true
   try {
@@ -236,9 +236,9 @@ const endText = computed(() => {
       </UiAlert>
 
       <UiDialogFooter>
-        <UiButton v-if="active" type="button" variant="outline" :disabled="busy" @click="cancel">
+        <PendingButton v-if="active" type="button" variant="outline" :pending="busy" @click="cancel">
           {{ t('dialog.cancel') }}
-        </UiButton>
+        </PendingButton>
         <UiButton v-else type="button" variant="outline" @click="open = false">{{
           t('signIn.close')
         }}</UiButton>

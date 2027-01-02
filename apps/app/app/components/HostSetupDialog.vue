@@ -58,6 +58,7 @@ watch(
 )
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   errors.value = validateSetup(values.value, onRunner.value)
   if (Object.keys(errors.value).length > 0) {
@@ -87,7 +88,8 @@ async function submit() {
     :title="t('host.setup.title', { name: host.name })"
     :description="t('host.setup.description')"
     :submit-label="t('host.setup.submit')"
-    :busy="busy || waiting"
+    :busy="busy"
+    :disabled="waiting"
     :failure="failure"
     @submit="submit"
   >

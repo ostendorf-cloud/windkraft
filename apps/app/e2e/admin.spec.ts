@@ -7,7 +7,11 @@ import {
   apiOrigin,
   chooseFromMenu,
   expect,
+  expectPending,
+  expectRetryWithEnter,
+  holdRequests,
   sentSettings,
+  serverError,
   signIn,
   taskId,
   test,
@@ -78,6 +82,97 @@ async function changeRunners(page: Page, change: (runner: Schemas['Runner']) => 
 
 test.beforeEach(async ({ context }) => {
   await signIn(context)
+})
+
+test.describe('a request that the server fails', () => {
+  test.use({ allowStatuses: [404, 409, 500] })
+
+  test('a form keeps its input and the focus, and the Enter key sends it again', async ({ page }) => {
+    await page.goto('/en-US/projects')
+    const requests = await holdRequests(page, 'POST', /\/v1\/projects$/)
+    await page.getByRole('button', { name: 'New project' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'New project' })
+    await dialog.getByLabel('Name').fill('docs')
+    const repository = dialog.getByLabel('Repository', { exact: true })
+    await repository.fill('git@github.com:example/docs.git')
+    const create = dialog.getByRole('button', { name: 'Create project' })
+    // The Enter key of a field submits too, and it sends nothing while the first request is on its way.
+    await repository.press('Enter')
+    await expect.poll(requests.count).toBe(1)
+    await repository.press('Enter')
+    await expect(create).toHaveAttribute('aria-disabled', 'true')
+    requests.release(serverError)
+    await expect(dialog.getByRole('alert')).toContainText('The server had an error. Try again later.')
+    await expect(repository).toBeFocused()
+    await expect(repository).toHaveValue('git@github.com:example/docs.git')
+    expect(requests.count()).toBe(1)
+
+    await create.press('Enter')
+    await expect.poll(requests.count).toBe(2)
+    await expectPending(create)
+    await page.keyboard.press('Enter')
+    requests.release(serverError)
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await expect(create).toBeFocused()
+    await expect(dialog.getByLabel('Name')).toHaveValue('docs')
+    await page.keyboard.press('Enter')
+    await expect.poll(requests.count).toBe(3)
+    requests.release()
+    await expect(page.getByText('Project created')).toBeVisible()
+    expect(requests.count()).toBe(3)
+  })
+
+  test('a confirmation gives the focus back to its button, which opens it again', async ({ page }) => {
+    await page.goto('/en-US/settings?tab=work')
+    const requests = await holdRequests(page, 'PATCH', /\/v1\/scheduler$/)
+    const pause = page.getByRole('main').getByRole('button', { name: 'Pause', exact: true })
+    const dialog = page.getByRole('alertdialog', { name: 'Pause the scheduler?' })
+    await pause.press('Enter')
+    // Two presses before the page renders confirm once.
+    await dialog.getByRole('button', { name: 'Pause' }).evaluate((button: HTMLElement) => {
+      button.click()
+      button.click()
+    })
+    await expect(dialog).toBeHidden()
+    await expect.poll(requests.count).toBe(1)
+    await expectPending(pause)
+    await page.keyboard.press('Enter')
+    await expect(dialog).toBeHidden()
+    requests.release(serverError)
+    await expect(page.getByText('The server had an error. Try again later.')).toBeVisible()
+    await expect(pause).toBeFocused()
+    await page.keyboard.press('Enter')
+    await dialog.getByRole('button', { name: 'Pause' }).press('Enter')
+    await expect.poll(requests.count).toBe(2)
+    requests.release()
+    await expect(page.getByText('The scheduler is paused.')).toBeVisible()
+    expect(requests.count()).toBe(2)
+  })
+
+  test('the default of the providers is saved again with the Enter key', async ({ page }) => {
+    await page.goto('/en-US/providers')
+    const save = page.getByRole('button', { name: 'Save the default' })
+    await expect(save).toBeEnabled()
+    const requests = await holdRequests(page, 'PUT', /\/v1\/settings$/)
+    await save.press('Enter')
+    await expectRetryWithEnter(save, requests)
+    await expect(page.getByText('Default saved')).toBeVisible()
+  })
+
+  test('the address of the webhook is saved again with the Enter key', async ({ page }) => {
+    await page.goto('/en-US/settings')
+    const address = page.getByLabel('Address', { exact: true })
+    await address.fill('https://example.com/hook')
+    await page.getByRole('button', { name: 'Save address' }).click()
+    // The form follows the saved webhook until then.
+    await expect(page.getByRole('button', { name: 'Delete webhook' })).toBeVisible()
+    await address.fill('https://example.com/other')
+    const requests = await holdRequests(page, 'PUT', /\/v1\/me\/webhook$/)
+    const save = page.getByRole('button', { name: 'Save changes' })
+    await save.press('Enter')
+    await expectRetryWithEnter(save, requests)
+    await expect(address).toHaveValue('https://example.com/other')
+  })
 })
 
 test.describe('projects', () => {
@@ -622,6 +717,25 @@ test.describe('the workflow editor', () => {
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My way')
     await page.getByRole('button', { name: 'Overwrite' }).click()
     await expect(page.getByText('Saved as revision 2')).toBeVisible()
+  })
+
+  test.describe('with a server that fails', () => {
+    test.use({ allowStatuses: [404, 409, 500] })
+
+    test('Overwrite keeps the focus and is sent again with the Enter key', async ({ page, request }) => {
+      await customize(page)
+      const id = /workflows\/([^/]+)\/edit/.exec(page.url())?.[1] ?? ''
+      await page.getByLabel('Name', { exact: true }).fill('My way')
+      await request.post(`${apiOrigin}/__mock/bump-workflow/${id}`)
+      await page.getByRole('button', { name: 'Save workflow' }).click()
+      const overwrite = page.getByRole('button', { name: 'Overwrite' })
+      await expect(overwrite).toBeVisible()
+      const requests = await holdRequests(page, 'PUT', /\/v1\/workflows\/[^/]+$/)
+      await overwrite.press('Enter')
+      await expectRetryWithEnter(overwrite, requests)
+      await expect(page.getByText('Saved as revision 2')).toBeVisible()
+      await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My way')
+    })
   })
 
   test('leaving with unsaved changes asks first', async ({ page }) => {
@@ -1903,7 +2017,7 @@ test.describe('accessibility of the admin views', () => {
     await page.emulateMedia({ colorScheme: 'dark' })
     let release = () => {}
     const held = new Promise<void>((resolve) => (release = resolve))
-    // The button is disabled while the save runs and fades back in with the answer.
+    // The button fades out while the save runs and fades back in with the answer.
     await page.route('**/v1/settings', async (route) => {
       if (route.request().method() === 'PUT') await held
       await route.continue()
@@ -1925,7 +2039,7 @@ test.describe('accessibility of the admin views', () => {
             transition.currentTime = 0
           }
           resolve(transitions.length)
-        }).observe(button, { attributeFilter: ['disabled'] })
+        }).observe(button, { attributeFilter: ['aria-disabled'] })
       }),
     }))
     release()

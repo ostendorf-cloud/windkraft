@@ -40,6 +40,7 @@ const sources = computed(() =>
 )
 
 async function submit() {
+  if (busy.value) return
   // The Enter key submits too: nothing is saved before the dialog can name the hosts.
   if (props.hostsState !== 'ready') return
   failure.value = null
@@ -76,7 +77,8 @@ async function submit() {
     :title="t('settings.runnerLogin.dialog.title')"
     :description="t('settings.runnerLogin.dialog.description')"
     :submit-label="t('settings.runnerLogin.dialog.submit')"
-    :busy="busy || hostsState !== 'ready'"
+    :busy="busy"
+    :disabled="hostsState !== 'ready'"
     :failure="failure"
     @submit="submit"
   >

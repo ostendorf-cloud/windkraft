@@ -2,7 +2,16 @@
 
 import { settingsInventory } from '../app/utils/settings-tabs.ts'
 import type { BrowserContext, Locator, Page } from '@playwright/test'
-import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures'
+import {
+  accessibilityFindings,
+  apiOrigin,
+  expect,
+  expectPending,
+  holdRequests,
+  serverError,
+  signIn,
+  test,
+} from './fixtures'
 
 // The settings ask for the webhook of the person, which the mock does not have.
 test.use({ allowStatuses: [404] })
@@ -331,6 +340,29 @@ test.describe('saving a draft', () => {
     await expect(page.getByText('Limits saved')).toBeVisible()
     await page.reload()
     await expect(runs).toHaveValue('23')
+  })
+
+  test('the retry keeps the focus while it runs and after it fails', async ({ page }) => {
+    await page.goto('/en-US/settings?tab=work')
+    const requests = await holdRequests(page, 'PUT', /\/v1\/settings$/)
+    const runs = page.getByLabel('Runs')
+    await runs.fill('23')
+    await runs.press('Enter')
+    await expect.poll(requests.count).toBe(1)
+    requests.release(serverError)
+    const retry = page.locator('#task-limits').getByRole('button', { name: 'Try again' })
+    // Leaving the field sends the draft again, while the focus arrives on the button.
+    await retry.focus()
+    await expect.poll(requests.count).toBe(2)
+    await expectPending(retry)
+    requests.release(serverError)
+    await expect(retry).not.toHaveAttribute('aria-disabled', 'true')
+    await expect(retry).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect.poll(requests.count).toBe(3)
+    requests.release()
+    await expect(page.getByText('Limits saved')).toBeVisible()
+    expect(requests.count()).toBe(3)
   })
 
   for (const reject of [false, true]) {

@@ -27,6 +27,7 @@ const title = computed(() =>
 )
 
 async function close(resolution: Schemas['CaughtSecretResolution']) {
+  if (busy.value) return
   try {
     await mutations.closeSecret.mutateAsync({ id: props.item.id, resolution })
   } catch (error) {
@@ -56,9 +57,15 @@ async function close(resolution: Schemas['CaughtSecretResolution']) {
       <ItemLevelBadge :level="item.level" />
     </template>
     <template #action>
-      <UiButton variant="outline" size="sm" class="max-sm:h-11" :disabled="busy" @click="close('replaced')">
+      <PendingButton
+        variant="outline"
+        size="sm"
+        class="max-sm:h-11"
+        :pending="busy"
+        @click="close('replaced')"
+      >
         {{ t('inbox.secret.replaced') }}
-      </UiButton>
+      </PendingButton>
     </template>
     <template v-if="secret.source === 'pattern'" #menu>
       <RowMenu :name="title" class="max-sm:size-11">

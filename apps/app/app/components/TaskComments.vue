@@ -57,6 +57,7 @@ function heading(comment: (typeof comments.items.value)[number]): string {
 }
 
 async function submit() {
+  if (busy.value) return
   fieldError.value = null
   if (body.value.trim() === '') {
     fieldError.value = t('errors.field.required')
@@ -120,14 +121,14 @@ async function submit() {
         </li>
       </ul>
       <div v-if="comments.query.hasNextPage.value">
-        <UiButton
+        <PendingButton
           variant="outline"
           size="sm"
-          :disabled="comments.query.isLoading.value"
+          :pending="comments.query.isLoading.value"
           @click="comments.query.loadNextPage()"
         >
           {{ t('states.loadMore') }}
-        </UiButton>
+        </PendingButton>
       </div>
     </ViewState>
 
@@ -144,7 +145,7 @@ async function submit() {
         <UiFieldError class="wrap-anywhere" :errors="[fieldError ?? undefined]" />
       </UiField>
       <div>
-        <UiButton type="submit" size="sm" :disabled="busy">{{ t('task.comment.submit') }}</UiButton>
+        <PendingButton type="submit" size="sm" :pending="busy">{{ t('task.comment.submit') }}</PendingButton>
       </div>
     </form>
   </section>

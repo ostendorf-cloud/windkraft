@@ -36,6 +36,7 @@ watch(open, (isOpen) => {
 })
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   errors.value = {}
   if (name.value.trim() === '') {

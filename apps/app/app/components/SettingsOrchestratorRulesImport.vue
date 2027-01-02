@@ -64,6 +64,7 @@ function serverText(error: unknown, lines: number[]): string {
 }
 
 async function submit() {
+  if (busy.value) return
   failure.value = refusalText()
   if (failure.value) return
   const added = parsed.value.added

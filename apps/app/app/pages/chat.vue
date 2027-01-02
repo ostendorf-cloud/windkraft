@@ -106,9 +106,13 @@ function dayLabel(date: string): string {
     <ChatNotes v-if="view === 'notes'" />
     <div v-else class="flex min-w-0 flex-col gap-6">
       <div v-if="list.query.hasNextPage.value">
-        <UiButton variant="outline" :disabled="list.query.isLoading.value" @click="list.query.loadNextPage()">
+        <PendingButton
+          variant="outline"
+          :pending="list.query.isLoading.value"
+          @click="list.query.loadNextPage()"
+        >
           {{ t('chat.older') }}
-        </UiButton>
+        </PendingButton>
       </div>
       <ViewState
         size="page"

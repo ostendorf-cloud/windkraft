@@ -45,6 +45,7 @@ watch(dialog, (next) => {
 })
 
 async function run(action: () => Promise<unknown>, done: string, closeDialog: boolean) {
+  if (busy.value) return
   failure.value = null
   busy.value = true
   try {
@@ -104,43 +105,43 @@ const cancel = () => {
     <UiButton v-if="has('hold')" variant="outline" size="sm" @click="dialog = 'hold'">
       {{ t('task.action.hold') }}
     </UiButton>
-    <UiButton v-if="has('end_hold')" variant="outline" size="sm" :disabled="busy" @click="endHold">
+    <PendingButton v-if="has('end_hold')" variant="outline" size="sm" :pending="busy" @click="endHold">
       {{ t('task.action.endHold') }}
-    </UiButton>
-    <UiButton v-if="has('activate')" variant="outline" size="sm" :disabled="busy" @click="activate">
+    </PendingButton>
+    <PendingButton v-if="has('activate')" variant="outline" size="sm" :pending="busy" @click="activate">
       {{ t('task.action.activate') }}
-    </UiButton>
-    <UiButton v-if="has('reopen')" variant="outline" size="sm" :disabled="busy" @click="reopen">
+    </PendingButton>
+    <PendingButton v-if="has('reopen')" variant="outline" size="sm" :pending="busy" @click="reopen">
       {{ t('task.action.reopen') }}
-    </UiButton>
-    <UiButton
+    </PendingButton>
+    <PendingButton
       v-if="has('start_anyway') && task.state !== 'active'"
       variant="outline"
       size="sm"
-      :disabled="busy"
+      :pending="busy"
       @click="startAnyway"
     >
       {{ t('task.action.startAnyway') }}
-    </UiButton>
-    <UiButton v-if="has('retry')" variant="outline" size="sm" :disabled="busy" @click="retry">
+    </PendingButton>
+    <PendingButton v-if="has('retry')" variant="outline" size="sm" :pending="busy" @click="retry">
       {{ t('task.action.retry') }}
-    </UiButton>
+    </PendingButton>
     <UiButton v-if="has('move')" variant="outline" size="sm" @click="dialog = 'move'">
       {{ t('task.action.move') }}
     </UiButton>
     <UiButton v-if="has('rebind')" variant="outline" size="sm" @click="dialog = 'rebind'">
       {{ t('task.action.rebind') }}
     </UiButton>
-    <UiButton
+    <PendingButton
       v-if="has('defer')"
       variant="ghost"
       size="sm"
       class="text-muted-foreground"
-      :disabled="busy"
+      :pending="busy"
       @click="defer"
     >
       {{ t('task.action.defer') }}
-    </UiButton>
+    </PendingButton>
     <UiButton v-if="has('cancel')" variant="outline" size="sm" @click="dialog = 'cancel'">
       {{ t('task.action.cancel') }}
     </UiButton>
@@ -159,9 +160,9 @@ const cancel = () => {
           <UiInput id="pass-on-reason" v-model="reason" maxlength="500" required />
         </UiField>
         <CustomDialogFooter :close-label="t('dialog.cancel')">
-          <UiButton :disabled="busy || !reason.trim()" @click="passOn">
+          <PendingButton :pending="busy" :disabled="!reason.trim()" @click="passOn">
             {{ t('task.action.passOn') }}
-          </UiButton>
+          </PendingButton>
         </CustomDialogFooter>
       </CustomDialogContent>
     </UiDialog>
@@ -198,9 +199,9 @@ const cancel = () => {
           </UiNativeSelect>
         </UiField>
         <CustomDialogFooter :close-label="t('dialog.cancel')">
-          <UiButton :disabled="busy" @click="dialog === 'rebind' ? rebind() : move()">
+          <PendingButton :pending="busy" @click="dialog === 'rebind' ? rebind() : move()">
             {{ dialog === 'rebind' ? t('task.rebind.submit') : t('task.move.submit') }}
-          </UiButton>
+          </PendingButton>
         </CustomDialogFooter>
       </CustomDialogContent>
     </UiDialog>
@@ -219,9 +220,9 @@ const cancel = () => {
         <UiAlertDialogFooter>
           <UiAlertDialogCancel>{{ t('task.cancel.keep') }}</UiAlertDialogCancel>
           <UiAlertDialogAction as-child>
-            <UiButton variant="destructive" :disabled="busy" @click="cancel">{{
+            <PendingButton variant="destructive" :pending="busy" @click="cancel">{{
               t('task.cancel.confirm')
-            }}</UiButton>
+            }}</PendingButton>
           </UiAlertDialogAction>
         </UiAlertDialogFooter>
       </UiAlertDialogContent>

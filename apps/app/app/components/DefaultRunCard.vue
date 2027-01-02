@@ -37,6 +37,7 @@ const none = computed({
 })
 
 async function save() {
+  if (busy.value) return
   if (!settings.data.value) return
   failure.value = null
   errors.value = choice.value ? validateChoice('default_run', choice.value, accounts.value) : {}
@@ -93,9 +94,9 @@ async function save() {
             @update:model-value="touched = true"
           />
           <div>
-            <UiButton type="submit" :disabled="busy || !settings.data.value">{{
+            <PendingButton type="submit" :pending="busy" :disabled="!settings.data.value">{{
               t('providers.default.save')
-            }}</UiButton>
+            }}</PendingButton>
           </div>
         </form>
       </ViewState>

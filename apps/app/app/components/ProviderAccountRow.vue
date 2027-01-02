@@ -52,6 +52,7 @@ const replacingName = computed(
 )
 
 async function attach(runnerId: string, replace = false) {
+  if (busy.value) return
   busy.value = true
   try {
     await mutations.attachProviderAccount.mutateAsync({ name: props.account.name, runnerId, replace })
@@ -234,12 +235,13 @@ function runnerOf(id: string): Schemas['Runner'] | undefined {
           }}</UiNativeSelectOption>
         </UiNativeSelect>
       </UiField>
-      <UiButton
+      <PendingButton
         variant="outline"
         class="shrink-0"
-        :disabled="chosen === '' || busy"
+        :pending="busy"
+        :disabled="chosen === ''"
         @click="attach(chosen)"
-        >{{ t('providers.account.put') }}</UiButton
+        >{{ t('providers.account.put') }}</PendingButton
       >
     </div>
 

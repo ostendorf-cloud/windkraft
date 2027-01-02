@@ -44,6 +44,7 @@ function openDialog(group: Schemas['PriorityGroup'] | null, button: HTMLElement)
 }
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   error.value = name.value.trim() ? undefined : 'errors.field.required'
   if (error.value) {
@@ -76,6 +77,7 @@ async function submit() {
 const menuId = (group: Schemas['PriorityGroup']) => `priority-group-${group.id}-menu`
 
 async function move(group: Schemas['PriorityGroup'], direction: -1 | 1) {
+  if (busy.value) return
   busy.value = true
   try {
     await mutations.updatePriorityGroup.mutateAsync({

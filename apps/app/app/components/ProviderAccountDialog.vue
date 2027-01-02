@@ -82,6 +82,7 @@ function finish() {
 }
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   const existing = currentName.value
   const taken = props.names.filter((item) => item !== existing)
@@ -121,6 +122,7 @@ async function submit() {
 }
 
 async function replaceConfirmed() {
+  if (busy.value) return
   const name = currentName.value
   if (!name) return
   const ids = [...conflicts.value]

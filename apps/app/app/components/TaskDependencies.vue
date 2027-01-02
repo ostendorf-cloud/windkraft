@@ -20,6 +20,7 @@ const shown = computed(() => props.task.blocked_by.length > 0 || props.task.bloc
 const busy = ref(false)
 
 async function run(action: () => Promise<unknown>, done: string) {
+  if (busy.value) return
   busy.value = true
   try {
     await action()
@@ -60,9 +61,9 @@ const groups = computed(() => [
     <UiAlert v-if="held">
       <UiAlertDescription class="flex flex-col items-start gap-2">
         <p>{{ t('dependencies.held') }}</p>
-        <UiButton variant="outline" size="sm" :disabled="busy" @click="startAnyway">
+        <PendingButton variant="outline" size="sm" :pending="busy" @click="startAnyway">
           {{ t('task.action.startAnyway') }}
-        </UiButton>
+        </PendingButton>
       </UiAlertDescription>
     </UiAlert>
     <template v-for="group in groups" :key="group.key">
@@ -87,15 +88,15 @@ const groups = computed(() => [
                 <UiBadge v-if="link.waived" variant="outline">{{ t('dependencies.waived') }}</UiBadge>
               </template>
               <template v-if="group.removable" #action>
-                <UiButton
+                <PendingButton
                   variant="ghost"
                   size="icon-sm"
-                  :disabled="busy"
+                  :pending="busy"
                   :aria-label="t('dependencies.remove', { number: link.number })"
                   @click="remove(link.id)"
                 >
                   <X />
-                </UiButton>
+                </PendingButton>
               </template>
             </ListRow>
           </li>

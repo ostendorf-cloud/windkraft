@@ -40,6 +40,7 @@ watch(
 )
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   errors.value = validateModels('models', models.value, providers.data.value?.items ?? [])
   if (Object.keys(errors.value).length > 0) {
@@ -69,7 +70,8 @@ async function submit() {
     :title="t('opinions.ask')"
     :description="t('opinions.askText')"
     :submit-label="t('opinions.start')"
-    :busy="busy || !filled"
+    :busy="busy"
+    :disabled="!filled"
     :failure="failure"
     @submit="submit"
   >

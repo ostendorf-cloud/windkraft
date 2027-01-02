@@ -40,6 +40,7 @@ function expires(item: Schemas['ApiToken']): string {
 }
 
 async function revoke() {
+  if (busy.value) return
   const item = revoking.value
   if (!item) return
   busy.value = true

@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test as base, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import {
+  expect,
+  test as base,
+  type APIRequestContext,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test'
+import { problem, type ProblemAnswer } from './mock-problem.ts'
 
 // The config of the suite sets E2E_API_URL to the free port it picked.
 export const apiOrigin = process.env.E2E_API_URL!
@@ -61,6 +69,77 @@ export async function accessibilityFindings(
 export async function chooseFromMenu(row: Locator, item: string | RegExp) {
   await row.getByRole('button', { name: /^(Actions for|Aktionen für) / }).click()
   await row.page().getByRole('menuitem', { name: item, exact: true }).click()
+}
+
+/** Waits until the app listens to the events of the mock. Needs `liveEvents`. */
+export async function openStream(request: APIRequestContext) {
+  await expect
+    .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
+    .toBeGreaterThan(0)
+}
+
+/** The headers that let the app read an answer which a test writes itself. */
+export const readable = (page: Page) => ({
+  'access-control-allow-origin': new URL(page.url()).origin,
+  'access-control-allow-credentials': 'true',
+})
+
+export const serverError = problem(500, 'internal')
+
+/**
+ * Holds every request with this method and address until the test lets it go: with the answer of the mock, or
+ * with a problem of the server.
+ */
+export async function holdRequests(page: Page, method: string, address: RegExp) {
+  const waiting: ((refusal?: ProblemAnswer) => void)[] = []
+  let count = 0
+  await page.route(address, async (route) => {
+    if (route.request().method() !== method) return route.fallback()
+    count++
+    const refusal = await new Promise<ProblemAnswer | undefined>((resolve) => waiting.push(resolve))
+    if (!refusal) return route.fallback()
+    await route.fulfill({
+      status: refusal.status,
+      contentType: 'application/problem+json',
+      headers: readable(page),
+      json: refusal.body,
+    })
+  })
+  return {
+    count: () => count,
+    release: (refusal?: ProblemAnswer) => waiting.shift()!(refusal),
+  }
+}
+
+/** The button has the focus, does nothing for now and looks like it. */
+export async function expectPending(button: Locator) {
+  await expect(button).toBeFocused()
+  await expect(button).toHaveAttribute('aria-disabled', 'true')
+  await expect(button).toHaveCSS('opacity', '0.5')
+}
+
+/**
+ * While the request that `button` sent is held, a further activation sends nothing. After the failure the focus
+ * is still on the button, and the Enter key sends exactly one request more, which the mock answers.
+ */
+export async function expectRetryWithEnter(
+  button: Locator,
+  requests: Awaited<ReturnType<typeof holdRequests>>,
+) {
+  const page = button.page()
+  await expect.poll(requests.count).toBe(1)
+  await expectPending(button)
+  await page.keyboard.press('Enter')
+  await button.click({ force: true })
+  await expectPending(button)
+  requests.release(serverError)
+  await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(button).toBeFocused()
+  expect(requests.count()).toBe(1)
+  await page.keyboard.press('Enter')
+  await expect.poll(requests.count).toBe(2)
+  await expectPending(button)
+  requests.release()
 }
 
 interface Options {

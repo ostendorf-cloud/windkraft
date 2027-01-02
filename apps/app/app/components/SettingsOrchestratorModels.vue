@@ -55,7 +55,7 @@ function useSuggestion() {
   choices.decide_run = choiceValues(suggestion.value.decide)
 }
 
-const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
+const { edit, commitField, commit, retry, retryable } = useSettingWrite(touched, failure, () => {
   if (!touched.value) return
   const found: FormErrors = {}
   for (const stage of stages) {
@@ -155,8 +155,8 @@ const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
         </div>
       </div>
     </div>
-    <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+    <PendingButton v-if="retryable" type="button" :pending="busy" @mousedown.prevent @click="retry">{{
       t('states.error.retry')
-    }}</UiButton>
+    }}</PendingButton>
   </form>
 </template>

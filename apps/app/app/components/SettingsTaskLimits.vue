@@ -28,7 +28,7 @@ watch(
   { immediate: true },
 )
 
-const { edit, leave, commitField, commit, retry } = useSettingWrite(touched, () => {
+const { edit, leave, commitField, commit, retry, retryable } = useSettingWrite(touched, failure, () => {
   if (!touched.value || invalidTokens.value) return
   if (!settings.data.value) return
   const result = limitsBody(drafts.value)
@@ -79,13 +79,14 @@ function editTokens(fields: TokenFields, invalid: boolean) {
         <p v-if="tokenError" role="alert" class="text-sm text-destructive">{{ t(tokenError) }}</p>
         <TokenFieldsForm :fields="controls" @edit="editTokens" @focusout="leave" />
         <TaskLimitFields v-model="drafts" :errors="errors" @update:model-value="edit()" />
-        <UiButton
-          v-if="failure"
+        <PendingButton
+          v-if="retryable"
           type="button"
-          :disabled="busy || invalidTokens"
+          :pending="busy"
+          :disabled="invalidTokens"
           @mousedown.prevent
           @click="retry"
-          >{{ t('states.error.retry') }}</UiButton
+          >{{ t('states.error.retry') }}</PendingButton
         >
       </form>
     </ViewState>

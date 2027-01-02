@@ -90,15 +90,15 @@ const lists = computed(() => [
       </template>
     </template>
     <div class="flex flex-wrap items-center gap-3">
-      <UiButton
+      <PendingButton
         v-if="view === 'open' || view === 'done' || view === 'failed'"
         variant="outline"
         size="sm"
-        :disabled="busy"
+        :pending="busy"
         @click="emit('check')"
       >
         {{ view === 'open' ? t('releases.tagCheck.start') : t('releases.tagCheck.again') }}
-      </UiButton>
+      </PendingButton>
       <a
         v-if="view === 'noApp' || view === 'failed'"
         :href="tagCheckGuideUrl($settings.docs_url)"

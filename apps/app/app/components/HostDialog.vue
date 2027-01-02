@@ -28,6 +28,7 @@ watch(open, (isOpen) => {
 })
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   errors.value = validateHost(values.value)
   if (Object.keys(errors.value).length > 0) {

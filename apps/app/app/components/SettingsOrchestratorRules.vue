@@ -86,6 +86,7 @@ const dialogTitle = computed(() =>
 )
 
 async function submit() {
+  if (busy.value) return
   textError.value = undefined
   dialogFailure.value = null
   if (text.value.trim() === '') {

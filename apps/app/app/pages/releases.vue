@@ -95,6 +95,7 @@ const notify = useNotify()
 const mutations = useTaskMutations()
 const checking = ref(false)
 async function checkTags() {
+  if (checking.value) return
   if (!projectId.value || !current.value) return
   checking.value = true
   try {

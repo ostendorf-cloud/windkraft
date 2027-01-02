@@ -164,7 +164,7 @@ async function copy(text: string) {
         })
       "
       :description="question('settings.runnerLogin.clearText', 'settings.runnerLogin.clearNoHosts')"
-      :busy="hostsState !== 'ready'"
+      :disabled="hostsState !== 'ready'"
       :confirm-label="t('settings.runnerLogin.clear')"
       :cancel-label="t('dialog.cancel')"
       @confirm="clearing && clear(clearing)"
@@ -173,7 +173,7 @@ async function copy(text: string) {
       v-model:open="deleting"
       :title="t('settings.runnerLogin.deleteTitle')"
       :description="question('settings.runnerLogin.deleteText', 'settings.runnerLogin.deleteNoHosts')"
-      :busy="hostsState !== 'ready'"
+      :disabled="hostsState !== 'ready'"
       :confirm-label="t('settings.runnerLogin.delete')"
       :cancel-label="t('dialog.cancel')"
       @confirm="remove"

@@ -125,8 +125,13 @@ async function focusFirstInvalid() {
 }
 
 async function save() {
-  failure.value = null
+  if (busy.value) return
   stale.value = null
+  await send()
+}
+
+async function send() {
+  failure.value = null
   publicationErrors.value = {}
   errors.value = clientProblems(draft.value, providers.data.value?.items ?? [])
   if (hasErrors(errors.value)) {
@@ -175,11 +180,17 @@ async function reloadFromServer() {
 
 /** Keeps the draft, takes the version the server has now and saves. */
 async function overwrite() {
-  const latest = await props.reload()
-  if (!latest) return
-  version.value = latest.version
-  stale.value = null
-  await save()
+  if (busy.value) return
+  busy.value = true
+  try {
+    const latest = await props.reload()
+    if (!latest) return
+    version.value = latest.version
+    // The choice stays until the server has the draft: a failed save keeps its button, and the focus on it.
+    await send()
+  } finally {
+    busy.value = false
+  }
 }
 </script>
 
@@ -196,9 +207,9 @@ async function overwrite() {
           <UiButton type="button" variant="outline" size="sm" @click="confirmReload = true">
             {{ t('workflow.conflict.reload') }}
           </UiButton>
-          <UiButton type="button" variant="outline" size="sm" :disabled="busy" @click="overwrite">
+          <PendingButton type="button" variant="outline" size="sm" :pending="busy" @click="overwrite">
             {{ t('workflow.conflict.overwrite') }}
-          </UiButton>
+          </PendingButton>
         </div>
       </UiAlertDescription>
     </UiAlert>
@@ -219,7 +230,7 @@ async function overwrite() {
       </div>
       <div class="flex flex-wrap items-center gap-3">
         <p v-if="dirty" class="text-sm text-muted-foreground" role="status">{{ t('workflow.unsaved') }}</p>
-        <UiButton type="submit" :disabled="busy">{{ t('workflow.save.button') }}</UiButton>
+        <PendingButton type="submit" :pending="busy">{{ t('workflow.save.button') }}</PendingButton>
       </div>
     </div>
     <TextAreaField

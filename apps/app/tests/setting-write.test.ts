@@ -112,3 +112,17 @@ it('commits on leaving a field only what no commit has seen', async () => {
   await queue.leave()
   expect(sent).toEqual(['changed', 'cleared'])
 })
+
+it('sends one request for two retries at once', async () => {
+  let attempts = 0
+  const gate = Promise.withResolvers<undefined>()
+  const queue = settingWrite(() => async () => {
+    if (++attempts === 1) throw new Error('offline')
+    await gate.promise
+  })
+  await expect(queue.commit()).rejects.toThrow('offline')
+  const retries = [queue.retry(), queue.retry()]
+  gate.resolve(undefined)
+  await Promise.all(retries)
+  expect(attempts).toBe(2)
+})

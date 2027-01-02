@@ -31,6 +31,7 @@ const mutations = useAdminMutations()
 const copying = ref(false)
 /** Copies the workflow and opens the editor of the copy. */
 async function customize() {
+  if (copying.value) return
   if (!workflow.value) return
   copying.value = true
   try {
@@ -50,6 +51,7 @@ const refused = ref<string | null>(null)
 const deleting = ref(false)
 watch(deleteOpen, () => (refused.value = null))
 async function remove() {
+  if (deleting.value) return
   if (!workflow.value) return
   deleting.value = true
   refused.value = null
@@ -85,10 +87,10 @@ async function remove() {
       </UiBadge>
     </template>
     <template v-if="status === 'content' && workflow" #action>
-      <UiButton v-if="workflow.built_in" type="button" :disabled="copying" @click="customize">
+      <PendingButton v-if="workflow.built_in" type="button" :pending="copying" @click="customize">
         <CopyPlus />
         {{ t('workflow.customize.button') }}
-      </UiButton>
+      </PendingButton>
       <UiButton v-else as-child>
         <NuxtLink :to="localePath(`/workflows/${workflow.id}/edit`)">
           <Pencil />
@@ -110,10 +112,10 @@ async function remove() {
 
     <template v-if="workflow">
       <div v-if="!workflow.built_in" class="flex flex-wrap gap-2">
-        <UiButton type="button" variant="outline" :disabled="copying" @click="customize">
+        <PendingButton type="button" variant="outline" :pending="copying" @click="customize">
           <CopyPlus />
           {{ t('workflow.customize.button') }}
-        </UiButton>
+        </PendingButton>
         <UiButton v-if="workflow.origin" as-child variant="outline">
           <NuxtLink :to="localePath(`/workflows/${workflow.id}/compare`)">
             <GitCompare />
@@ -179,9 +181,9 @@ async function remove() {
           </UiAlert>
           <UiAlertDialogFooter>
             <UiAlertDialogCancel>{{ t('dialog.cancel') }}</UiAlertDialogCancel>
-            <UiButton variant="destructive" :disabled="deleting" @click="remove">
+            <PendingButton variant="destructive" :pending="deleting" @click="remove">
               {{ t('workflow.delete.button') }}
-            </UiButton>
+            </PendingButton>
           </UiAlertDialogFooter>
         </UiAlertDialogContent>
       </UiAlertDialog>

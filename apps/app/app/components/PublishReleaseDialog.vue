@@ -27,6 +27,7 @@ watch(open, (isOpen) => {
 })
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   errors.value = {}
   const parsed = parseVersion(version.value)

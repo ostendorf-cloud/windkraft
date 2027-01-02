@@ -40,6 +40,7 @@ watch(open, (isOpen) => {
 })
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   errors.value = validateRunner(values.value)
   if (Object.keys(errors.value).length > 0) {
