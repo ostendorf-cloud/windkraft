@@ -2,16 +2,18 @@
 <script setup lang="ts">
 import type { NuxtError } from '#app'
 
-// Shown when the app cannot start: no valid /config.json, or an API that cannot be reached.
-// A view that cannot reach the API offers only "Try again". The other errors offer the inbox too.
+// Shown when the app cannot start (no valid /config.json, or an API that cannot be reached), for an address that
+// leads nowhere and for an unexpected error. An app that cannot start offers only "Try again", an address that
+// leads nowhere only the overview, because asking again cannot help there.
 const props = defineProps<{ error: NuxtError }>()
 const { t } = useI18n()
 const localePath = useLocalePath()
 
-type Kind = 'settings' | 'unreachable' | 'page'
+type Kind = 'settings' | 'unreachable' | 'missing' | 'page'
 const kind = computed<Kind>(() => {
   if (props.error.statusMessage === 'settings') return 'settings'
   if (props.error.statusMessage === 'unreachable') return 'unreachable'
+  if (props.error.status === 404) return 'missing'
   return 'page'
 })
 
@@ -19,13 +21,16 @@ const kind = computed<Kind>(() => {
 const titles: Record<Kind, string> = {
   settings: messageKey('errors.settings.title'),
   unreachable: messageKey('errors.unreachable.title'),
+  missing: messageKey('errors.missing.title'),
   page: messageKey('errors.page.title'),
 }
 const texts: Record<Kind, string> = {
   settings: messageKey('errors.settings.text'),
   unreachable: messageKey('errors.unreachable.text'),
+  missing: messageKey('errors.missing.text'),
   page: messageKey('errors.page.text'),
 }
+useHead({ title: () => t(titles[kind.value]) })
 </script>
 
 <template>
@@ -37,9 +42,13 @@ const texts: Record<Kind, string> = {
     <h1 class="text-xl font-semibold">{{ t(titles[kind]) }}</h1>
     <p class="text-muted-foreground">{{ t(texts[kind]) }}</p>
     <div class="flex flex-wrap gap-3">
-      <UiButton @click="reloadNuxtApp()">{{ t('states.error.retry') }}</UiButton>
-      <UiButton v-if="kind === 'page'" as-child variant="outline">
-        <a :href="localePath('/inbox')">{{ t('errors.toInbox') }}</a>
+      <UiButton v-if="kind !== 'missing'" @click="reloadNuxtApp()">{{ t('states.error.retry') }}</UiButton>
+      <UiButton
+        v-if="kind === 'missing' || kind === 'page'"
+        as-child
+        :variant="kind === 'missing' ? 'default' : 'outline'"
+      >
+        <a :href="localePath('/')">{{ t('errors.toOverview') }}</a>
       </UiButton>
     </div>
   </main>

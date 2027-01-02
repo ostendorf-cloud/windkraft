@@ -91,11 +91,15 @@
       "title": "The app cannot start",
       "text": "The file config.json is missing or not valid. Ask the person who runs Windkraft to check it."
     },
+    "missing": {
+      "title": "This page does not exist",
+      "text": "The address is wrong, or the page has moved."
+    },
     "page": {
       "title": "This page cannot be shown",
       "text": "Try again. If the problem stays, contact the person who runs Windkraft."
     },
-    "toInbox": "Go to the inbox",
+    "toOverview": "Go to the overview",
     "unreachable": {
       "title": "The server cannot be reached",
       "text": "Check the connection and try again."

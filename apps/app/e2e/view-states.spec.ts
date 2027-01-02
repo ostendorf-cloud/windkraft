@@ -452,7 +452,9 @@ test.describe('phone task panel', () => {
           await page.emulateMedia({ colorScheme })
           const list = `/${locale}/${path}q=login&keep=yes`
           await page.goto(`${list}&task=${taskId(9999)}`)
-          await expect(page.getByRole('button', { name: retry })).toBeVisible()
+          await expect(page.getByTestId('side-panel').getByRole('alert')).toBeVisible()
+          // The task is not there, so a second try cannot help.
+          await expect(page.getByRole('button', { name: retry })).toHaveCount(0)
           const close = page.getByRole('button', { name: closeLabel })
           await expect(close).toBeVisible()
           expect(await accessibilityFindings(page)).toEqual([])
@@ -466,6 +468,38 @@ test.describe('phone task panel', () => {
       }
     }
   }
+  for (const [locale, retry, gone, tasks] of [
+    ['en-US', 'Try again', 'The item does not exist any more.', 'Tasks'],
+    ['de-DE', 'Erneut versuchen', 'Diesen Eintrag gibt es nicht mehr.', 'Aufgaben'],
+  ] as const) {
+    test(`the page of a missing task leads back to the tasks, ${locale}`, async ({ page }) => {
+      await page.goto(`/${locale}/tasks/${taskId(9999)}`)
+      const main = page.getByRole('main')
+      await expect(main.getByRole('alert')).toContainText(gone)
+      await expect(page.getByRole('button', { name: retry })).toHaveCount(0)
+      expect(await accessibilityFindings(page)).toEqual([])
+      await main.getByRole('link', { name: tasks, exact: true }).press('Enter')
+      await expect(page).toHaveURL(new RegExp(`/${locale}/tasks$`))
+      await expect(page.getByRole('heading', { name: tasks, level: 1 })).toBeFocused()
+    })
+  }
+  test.describe('a server error', () => {
+    test.use({ allowStatuses: [500] })
+    for (const path of [`/en-US/tasks?task=${taskId(1)}`, `/en-US/tasks/${taskId(1)}`]) {
+      test(`keeps the retry on ${path.includes('?') ? 'the panel' : 'the page'}`, async ({ page }) => {
+        const task = `**/v1/tasks/${taskId(1)}`
+        const problem = { status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }
+        await page.route(task, (route) => route.fulfill(problem))
+        await page.goto(path)
+        const retry = page.getByRole('button', { name: 'Try again' })
+        await expect(retry).toBeVisible()
+        await page.unroute(task)
+        await retry.press('Enter')
+        await expect(page.getByRole('heading', { name: 'Add cursor pagination' })).toBeVisible()
+        await expect(retry).toHaveCount(0)
+      })
+    }
+  })
   test('retry restores a disconnected detail', async ({ page }) => {
     await page.route(`**/v1/tasks/${taskId(1)}`, (route) => route.abort('aborted'), { times: 1 })
     await page.goto(`/en-US/tasks?task=${taskId(1)}`)

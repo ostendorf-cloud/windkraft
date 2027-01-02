@@ -7,6 +7,8 @@ withDefaults(
     status: ViewStatus
     error?: unknown
     errorTitle?: string
+    /** Off when asking again cannot help, see `LoadError`. */
+    canRetry?: boolean
     emptyTitle?: string
     emptyText?: string
     shape?: SkeletonShape
@@ -17,6 +19,7 @@ withDefaults(
   {
     error: undefined,
     errorTitle: undefined,
+    canRetry: true,
     emptyTitle: undefined,
     emptyText: undefined,
     shape: 'rows',
@@ -41,7 +44,13 @@ const emit = defineEmits<{ retry: [] }>()
       />
     </slot>
 
-    <LoadError v-else-if="status === 'error'" :error="error" :title="errorTitle" @retry="emit('retry')" />
+    <LoadError
+      v-else-if="status === 'error'"
+      :error="error"
+      :title="errorTitle"
+      :can-retry="canRetry"
+      @retry="emit('retry')"
+    />
 
     <UiEmpty
       v-else-if="status === 'empty'"

@@ -91,11 +91,15 @@
       "title": "Die App kann nicht starten",
       "text": "Die Datei config.json fehlt oder ist ungültig. Bitte die Person, die Windkraft betreibt, sie zu prüfen."
     },
+    "missing": {
+      "title": "Diese Seite gibt es nicht",
+      "text": "Die Adresse ist falsch, oder die Seite ist umgezogen."
+    },
     "page": {
       "title": "Diese Seite kann nicht angezeigt werden",
       "text": "Versuche es erneut. Wenn das Problem bleibt, wende dich an die Person, die Windkraft betreibt."
     },
-    "toInbox": "Zum Posteingang",
+    "toOverview": "Zur Übersicht",
     "unreachable": {
       "title": "Der Server ist nicht erreichbar",
       "text": "Prüfe deine Verbindung und versuche es erneut."
