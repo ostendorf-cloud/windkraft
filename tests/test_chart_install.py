@@ -58,7 +58,7 @@ class OperatorDocsTest(unittest.TestCase):
             self.assertIn(host, header)
         dev = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8").split("\n  dev:landing:")[1]
         self.assertIn(f'{variable} | default "{port}"', dev.split("\n\n")[0])
-        for language, label in [("", "landing page"), ("de", "Landingpage")]:
+        for language, label in [("", "landing page"), ("de", "Landing Page")]:
             with self.subTest(language=language):
                 page = ROOT / "docs" / language / "04.reference/1.server-configuration.md"
                 heading = "Lokale Ports" if language else "Local ports"
