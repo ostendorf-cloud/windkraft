@@ -170,6 +170,8 @@ func repositoryScript() *script {
 	return &script{answers: map[string]checks.Output{
 		"mise --version": {Stdout: "2026.1.0"},
 		"mise install":   {},
+		// One tool of the host, so there is no folder to look at.
+		"mise ls --current --json": {Stdout: `{"go":[{"version":"system","installed":true,"install_path":"/nowhere"}]}`},
 		"git push --dry-run origin HEAD:refs/heads/windkraft-preflight-run1": {},
 	}}
 }

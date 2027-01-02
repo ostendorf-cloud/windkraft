@@ -91,15 +91,25 @@ type runBox struct {
 
 // caches are the directories below the home the runs of one repository share.
 var caches = map[string]string{
-	"cache": ".cache",
-	"mise":  ".local/share/mise",
-	"go":    "go",
-	"npm":   ".npm",
-	"pnpm":  ".local/share/pnpm",
+	"cache":        ".cache",
+	"mise":         ".local/share/mise",
+	miseUnfinished: filepath.Join(".local/state/mise", miseUnfinishedDir),
+	"go":           "go",
+	"npm":          ".npm",
+	"pnpm":         ".local/share/pnpm",
 }
 
+// mise notes an install that did not end in this folder of its state, and the
+// next `mise install` does it again. Runs that share the data of mise need the
+// notes too. The rest of the state, such as the trusted configs, belongs to a task.
+const (
+	miseUnfinished    = "mise-incomplete-installs"
+	miseUnfinishedDir = "incomplete-installs"
+)
+
 // cacheTargets is where a box mounts each cache, by name. mise keeps its data
-// where MISE_DATA_DIR says, and the box gets that variable like the runner.
+// where MISE_DATA_DIR says and its state where MISE_STATE_DIR says, and the box
+// gets both variables like the runner.
 func cacheTargets(env []string) map[string]string {
 	get := lookupEnv(env)
 	out := map[string]string{}
@@ -110,6 +120,9 @@ func cacheTargets(env []string) map[string]string {
 	}
 	if dir := get("MISE_DATA_DIR"); filepath.IsAbs(dir) {
 		out["mise"] = filepath.Clean(dir)
+	}
+	if dir := get("MISE_STATE_DIR"); filepath.IsAbs(dir) {
+		out[miseUnfinished] = filepath.Join(dir, miseUnfinishedDir)
 	}
 	return out
 }

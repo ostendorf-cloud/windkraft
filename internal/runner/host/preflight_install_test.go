@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -46,10 +47,14 @@ func TestMiseInstallIsRepeatedOnceUnderTheLock(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			worktree := miseWorktree(t)
-			locked, calls := false, 0
-			install := func(context.Context, string, ...string) (checks.Output, error) {
+			locked, listed, calls := false, false, 0
+			install := func(_ context.Context, _ string, args ...string) (checks.Output, error) {
 				if !locked {
-					t.Error("mise install runs without the lock")
+					t.Errorf("mise %q runs without the lock", args)
+				}
+				if slices.Contains(args, "ls") {
+					listed = true
+					return checks.Output{Stdout: "{}"}, nil
 				}
 				calls++
 				if calls > len(tt.answers) {
@@ -72,6 +77,9 @@ func TestMiseInstallIsRepeatedOnceUnderTheLock(t *testing.T) {
 			})
 			if calls != tt.calls {
 				t.Errorf("%d calls of mise install, want %d", calls, tt.calls)
+			}
+			if listed == tt.problem {
+				t.Errorf("the tools are checked: %v, want it only after a mise install that worked", listed)
 			}
 			if locked {
 				t.Error("the lock is not released")
