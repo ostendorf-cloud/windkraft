@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -33,6 +34,7 @@ import (
 	"github.com/ostendorf-cloud/windkraft/internal/runner/boundary"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/checks"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/host"
+	"github.com/ostendorf-cloud/windkraft/internal/runner/testutil"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/wire"
 	"github.com/ostendorf-cloud/windkraft/internal/runner/workspace"
 )
@@ -603,6 +605,219 @@ func TestTheProgramsOfTheHostLeaveMiseInABoxAlone(t *testing.T) {
 				t.Errorf("a tool of the host left %v in the caches of the project", left)
 			}
 		})
+	}
+}
+
+// miseBox is a rig whose repositories pin versions of the tool dummy, which the
+// real mise installs in the box with a plugin that needs no network.
+type miseBox struct {
+	*rig
+	home string
+	// state is the state folder of mise below the home.
+	state string
+}
+
+// dummyInstall is the plugin. The log beside it names each install. The file
+// "interrupt" makes it stop mise in the middle of one, as the end of a run does,
+// and "nothing" makes it leave an empty folder. The tool holds what the install
+// saw of the state of mise.
+const dummyInstall = `#!/bin/sh
+plugin=$(dirname "$0")/..
+echo "$ASDF_INSTALL_VERSION" >> "$plugin/log"
+mkdir -p "$ASDF_INSTALL_PATH"
+[ -e "$plugin/nothing" ] && exit 0
+if [ -e "$plugin/interrupt" ]; then
+	mkdir "$ASDF_INSTALL_PATH/partial"
+	kill -9 "$PPID"
+	exit 1
+fi
+mkdir "$ASDF_INSTALL_PATH/bin"
+printf '#!/bin/sh\n' > "$ASDF_INSTALL_PATH/bin/dummy"
+chmod +x "$ASDF_INSTALL_PATH/bin/dummy"
+cd "${MISE_STATE_DIR:-$HOME/.local/state/mise}" && find . > "$ASDF_INSTALL_PATH/state"
+`
+
+// newMiseBox takes the folders of mise below the home, empty for the ones mise
+// has without a setting.
+func newMiseBox(t *testing.T, state, data string) *miseBox {
+	t.Helper()
+	path := filepath.Dir(realMise(t)) + string(os.PathListSeparator) + os.Getenv("PATH")
+	ok := func(context.Context, string, ...string) (checks.Output, error) { return checks.Output{}, nil }
+	g, home := boxedRig(t, func(o *runner.Options) {
+		o.RepositoryPreflight = func(ctx context.Context, in host.Checkout) host.RepositoryResult {
+			return host.RepositoryPreflight(ctx, ok, ok, in)
+		}
+	})
+	m := &miseBox{rig: g, home: home, state: ".local/state/mise"}
+	environ := g.ws.Environ
+	g.ws.Environ = func() []string {
+		// The settings of mise on this host stay out of the test.
+		env := slices.DeleteFunc(environ(), func(kv string) bool {
+			return strings.HasPrefix(kv, "MISE_") || strings.HasPrefix(kv, "XDG_")
+		})
+		env = append(env, "PATH="+path, "MISE_OFFLINE=1", "MISE_YES=1", "MISE_TRUSTED_CONFIG_PATHS="+filepath.Join(g.ws.Root(), "tasks"))
+		if data != "" {
+			env = append(env, "MISE_DATA_DIR="+filepath.Join(home, data))
+		}
+		if state != "" {
+			env = append(env, "MISE_STATE_DIR="+filepath.Join(home, state))
+		}
+		return env
+	}
+	if state != "" {
+		m.state = state
+	}
+	return m
+}
+
+func (m *miseBox) write(path, data string, mode os.FileMode) {
+	m.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		m.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), mode); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// cache is a path in the caches of a repository.
+func (m *miseBox) cache(repo string, elems ...string) string {
+	return filepath.Join(append([]string{m.ws.Root(), "caches", "example__" + repo}, elems...)...)
+}
+
+func (m *miseBox) plugin(repo, file string) string {
+	return m.cache(repo, "mise/plugins/dummy", file)
+}
+
+func (m *miseBox) tool(repo, version string, elems ...string) string {
+	return m.cache(repo, append([]string{"mise/installs/dummy", version}, elems...)...)
+}
+
+// pin adds versions of dummy to a repository and its plugin to the caches.
+func (m *miseBox) pin(repo, remote string, versions ...string) {
+	m.t.Helper()
+	m.write(m.plugin(repo, "bin/list-all"), "#!/bin/sh\necho 1.0.0 2.0.0\n", 0o700)
+	m.write(m.plugin(repo, "bin/install"), dummyInstall, 0o700)
+	seed := filepath.Join(m.t.TempDir(), "seed")
+	m.git(m.home, "clone", "--quiet", remote, seed)
+	m.write(filepath.Join(seed, "mise.toml"), "[tools]\ndummy = [\""+strings.Join(versions, "\", \"")+"\"]\n", 0o600)
+	m.git(seed, "add", ".")
+	m.git(seed, "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "chore: pin a tool")
+	m.git(seed, "push", "--quiet", "origin", "main")
+}
+
+// run sends a run of a new task of a repository.
+func (m *miseBox) run(n int, repo string) wire.Start {
+	start := newStart("mode=ok\n", onBranch(n))
+	start.RepositoryURL = "https://github.com/example/" + repo
+	m.srv.send(start)
+	return start
+}
+
+func (m *miseBox) works(start wire.Start) {
+	m.t.Helper()
+	m.srv.waitFor("the end of the run", func() bool {
+		return len(m.srv.finished[start.RunID])+len(m.srv.refused[start.RunID]) > 0
+	})
+	m.srv.mu.Lock()
+	refused := m.srv.refused[start.RunID]
+	m.srv.mu.Unlock()
+	if len(refused) > 0 {
+		m.t.Fatalf("refused: %s", refused[0].Reason)
+	}
+	if fin := m.srv.waitFinished(start.RunID, 1); fin.Result == nil || fin.Error != nil {
+		m.t.Fatalf("finished = %v %v\n%s", deref(fin.Result), deref(fin.Error), m.srv.output(start.RunID))
+	}
+}
+
+func (m *miseBox) read(path string) string {
+	m.t.Helper()
+	data, err := os.ReadFile(path) //nolint:gosec // a path of the test
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	return string(data)
+}
+
+// The first task is stopped in the middle of an install. Its folder holds
+// something, so only the note of mise tells the second task to install again.
+func TestAnInterruptedMiseInstallIsFinishedByTheNextTask(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ state, data string }{
+		"the folders mise has without a setting": {},
+		"a state folder of its own":              {state: "mise-state"},
+		"a data folder of its own":               {data: "mise-data"},
+		"both folders of their own":              {state: "mise-state", data: "mise-data"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			m := newMiseBox(t, c.state, c.data)
+			m.pin("shop", m.remote, "1.0.0")
+			m.pin("site", testutil.AddGitRemoteEnv(t, m.env, "example", "site"), "2.0.0")
+			interrupt := m.plugin("shop", "interrupt")
+			m.write(interrupt, "", 0o600)
+			m.start()
+
+			first := m.run(1, "shop")
+			if got := m.refusal(first).Reason; !strings.Contains(got, "mise install failed") {
+				t.Fatalf("reason = %q, want a failed mise install", got)
+			}
+			if _, err := os.Stat(m.tool("shop", "1.0.0", "partial")); err != nil {
+				t.Fatalf("the install was not interrupted, so the test proves nothing: %v", err)
+			}
+			private := filepath.Join(m.ws.Root(), "tasks", first.TaskID.String(), "home", m.state)
+			if _, err := os.Stat(filepath.Join(private, "tracked-configs")); err != nil {
+				t.Fatalf("mise keeps its state elsewhere: %v", err)
+			}
+			m.write(filepath.Join(private, "private"), "", 0o600)
+
+			m.works(m.run(2, "site"))
+			if seen := m.read(m.tool("site", "2.0.0", "state")); strings.Contains(seen, "1.0.0") || !strings.Contains(seen, "incomplete-installs/dummy/2.0.0") {
+				t.Errorf("another repository sees the notes of this one:\n%s", seen)
+			}
+
+			if err := os.Remove(interrupt); err != nil {
+				t.Fatal(err)
+			}
+			m.works(m.run(3, "shop"))
+			if _, err := os.Stat(m.tool("shop", "1.0.0", "bin/dummy")); err != nil {
+				t.Errorf("the interrupted install was not finished: %v", err)
+			}
+			if seen := m.read(m.tool("shop", "1.0.0", "state")); strings.Contains(seen, "private") {
+				t.Errorf("another task sees the state of the first:\n%s", seen)
+			}
+		})
+	}
+}
+
+// mise takes an empty folder without a note for an installed tool.
+func TestAnEmptyToolFolderInABoxIsRepairedOrRefusesTheRun(t *testing.T) {
+	t.Parallel()
+	m := newMiseBox(t, "", "")
+	m.pin("shop", m.remote, "1.0.0", "2.0.0")
+	if err := os.MkdirAll(m.tool("shop", "1.0.0"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.write(m.tool("shop", "2.0.0", "bin/dummy"), "#!/bin/sh\n", 0o700)
+	nothing, log := m.plugin("shop", "nothing"), m.plugin("shop", "log")
+	m.write(nothing, "", 0o600)
+	m.start()
+
+	reason := m.refusal(m.run(1, "shop")).Reason
+	if want := "the folder of dummy@1.0.0 was empty and mise install --force failed"; !strings.Contains(reason, want) {
+		t.Errorf("reason = %q, want %q", reason, want)
+	}
+	if err := os.Remove(nothing); err != nil {
+		t.Fatal(err)
+	}
+	m.works(m.run(2, "shop"))
+	if _, err := os.Stat(m.tool("shop", "1.0.0", "bin/dummy")); err != nil {
+		t.Errorf("the empty folder was not repaired: %v", err)
+	}
+	m.works(m.run(3, "shop"))
+	// One install for each of the first two runs, none of the healthy version.
+	if got := m.read(log); got != "1.0.0\n1.0.0\n" {
+		t.Errorf("installs = %q, want two of 1.0.0", got)
 	}
 }
 
