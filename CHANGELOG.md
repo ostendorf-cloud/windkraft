@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.20.1](https://github.com/ostendorf-cloud/windkraft/compare/v0.20.0...v0.20.1) (2027-01-02)
+
+### Bug Fixes
+
+- **app:** keep the keyboard focus when a save fails ([#653](https://github.com/ostendorf-cloud/windkraft/pull/653))
+- **app:** repair the faults of a second walk through the app ([#651](https://github.com/ostendorf-cloud/windkraft/pull/651))
+- **runner:** repair empty mise tool folders before a run ([#646](https://github.com/ostendorf-cloud/windkraft/pull/646))
+
 ## [v0.20.0](https://github.com/ostendorf-cloud/windkraft/compare/v0.19.0...v0.20.0) (2027-01-02)
 
 ### Features
