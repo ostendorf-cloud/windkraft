@@ -31,7 +31,7 @@ function change(value: ChoiceValues[]) {
   models.value = value
 }
 
-const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
+const { edit, commitField, commit, retry, retryable } = useSettingWrite(touched, failure, () => {
   if (!touched.value) return
   if (!settings.data.value) return
   errors.value = validateModels('opinion_runs', models.value, providers.data.value?.items ?? [], true)
@@ -78,9 +78,9 @@ const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
           :errors="errors"
           @update:model-value="change"
         />
-        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+        <PendingButton v-if="retryable" type="button" :pending="busy" @mousedown.prevent @click="retry">{{
           t('states.error.retry')
-        }}</UiButton>
+        }}</PendingButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

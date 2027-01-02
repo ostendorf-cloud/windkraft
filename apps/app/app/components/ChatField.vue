@@ -28,7 +28,7 @@ const ready = computed(() => orchestrator.data.value !== undefined)
 const busy = computed(
   () => chat.post.asyncStatus.value === 'loading' || tasks.create.asyncStatus.value === 'loading',
 )
-const sendable = computed(() => ready.value && canSend(text.value, busy.value))
+const sendable = computed(() => ready.value && canSend(text.value, false))
 const projectOptions = computed(() => projectChoices(projects.items.value, t('chat.field.pick')))
 const noProjects = computed(
   () => projects.query.status.value === 'success' && projects.items.value.length === 0,
@@ -43,7 +43,7 @@ watch(
 )
 
 async function send() {
-  if (!sendable.value) return
+  if (busy.value || !sendable.value) return
   projectError.value = undefined
   if (off.value && !project.value) {
     projectError.value = 'errors.field.required'
@@ -114,11 +114,11 @@ function onKeydown(event: KeyboardEvent) {
         </template>
         <template v-else>{{ t('chat.field.hint') }}</template>
       </p>
-      <UiButton type="submit" :disabled="!sendable || (off && noProjects)">
+      <PendingButton type="submit" :pending="busy" :disabled="!sendable || (off && noProjects)">
         <Send />
         <template v-if="busy">{{ t('chat.field.sending') }}</template>
         <template v-else>{{ off ? t('chat.field.create') : t('chat.field.send') }}</template>
-      </UiButton>
+      </PendingButton>
     </div>
     <LoadError
       v-if="orchestrator.status.value === 'error' && !orchestrator.data.value"

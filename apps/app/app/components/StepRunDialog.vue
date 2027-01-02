@@ -46,6 +46,7 @@ function changed(agent: Schemas['AgentStep']): Schemas['AgentStep'] {
 }
 
 async function submit() {
+  if (busy.value) return
   const current = step.value
   if (!current?.agent) return
   failure.value = null

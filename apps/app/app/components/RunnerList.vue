@@ -129,6 +129,7 @@ async function setEnabled(runner: Runner, enabled: boolean) {
 }
 
 async function rotate(runner: Runner) {
+  if (busy.value) return
   busy.value = true
   try {
     const result = await mutations.rotateToken(runner.id)

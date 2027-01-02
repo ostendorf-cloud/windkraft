@@ -43,6 +43,7 @@ const acceptOpen = computed({
 })
 
 async function perform(entry: Entry) {
+  if (busy.value) return
   const failed = await send(() => mutations.accept.mutateAsync(entry.id), t('orchestrator.entry.accepted'))
   if (failed) notify.error(failed)
   else emit('decided')
@@ -78,6 +79,7 @@ function open(entry: Entry, kind: 'decline' | 'takeBack') {
 }
 
 async function submit() {
+  if (busy.value) return
   const current = dialog.value
   if (!current) return
   const takeBack = current.entry.take_back

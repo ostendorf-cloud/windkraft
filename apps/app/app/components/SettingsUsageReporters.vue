@@ -34,6 +34,7 @@ const tokenOpen = computed({
 const command = computed(() => `windkraft usage external enable --server ${$settings.api_url}`)
 
 async function revoke() {
+  if (busy.value) return
   const item = revoking.value
   if (!item) return
   busy.value = true

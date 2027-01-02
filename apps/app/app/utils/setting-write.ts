@@ -3,13 +3,15 @@
 export type PrepareSetting = () =>
   ((current: () => boolean, latest: () => boolean) => Promise<void>) | undefined
 
-/** Validate and capture the request at commit time, before another edit changes the draft. */
-export function settingWrite(prepare: PrepareSetting) {
+/**
+ * Validate and capture the request at commit time, before another edit changes the draft. `running` holds
+ * whether a request is on its way, for a caller that shows it.
+ */
+export function settingWrite(prepare: PrepareSetting, running = { value: false }) {
   let revision = 0
   let committed = 0
   let pending: (() => Promise<void>) | undefined
   let last: typeof pending
-  let running = false
   function edit() {
     revision++
   }
@@ -32,8 +34,8 @@ export function settingWrite(prepare: PrepareSetting) {
   }
   async function submit() {
     pending = last
-    if (running) return
-    running = true
+    if (running.value) return
+    running.value = true
     try {
       while (pending) {
         const send = pending
@@ -41,8 +43,12 @@ export function settingWrite(prepare: PrepareSetting) {
         await send()
       }
     } finally {
-      running = false
+      running.value = false
     }
   }
-  return { edit, leave, commit, retry: submit }
+  // A write that runs sends the newest submission anyway.
+  async function retry() {
+    if (!running.value) await submit()
+  }
+  return { edit, leave, commit, retry }
 }

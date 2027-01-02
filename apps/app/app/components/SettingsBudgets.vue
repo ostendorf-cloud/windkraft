@@ -67,7 +67,7 @@ function remove(index: number) {
   edit(true)
 }
 
-const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
+const { edit, commitField, commit, retry, retryable } = useSettingWrite(touched, failure, () => {
   if (!touched.value) return
   const result = budgetBody(drafts.value)
   problems.value = result.errors
@@ -173,9 +173,9 @@ const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
             <Plus />
             {{ t('settings.budgets.add') }}
           </UiButton>
-          <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+          <PendingButton v-if="retryable" type="button" :pending="busy" @mousedown.prevent @click="retry">{{
             t('states.error.retry')
-          }}</UiButton>
+          }}</PendingButton>
         </div>
       </form>
     </ViewState>

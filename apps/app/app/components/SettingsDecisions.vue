@@ -43,7 +43,7 @@ const options = computed(() => {
   ]
 })
 
-const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
+const { edit, commitField, commit, retry, retryable } = useSettingWrite(touched, failure, () => {
   if (!touched.value) return
   error.value = undefined
   const body = { decisions_project: choice.value || null }
@@ -95,9 +95,9 @@ const { edit, commitField, commit, retry } = useSettingWrite(touched, () => {
           :error="error"
           @update:model-value="edit(true)"
         />
-        <UiButton v-if="failure" type="button" :disabled="busy" @mousedown.prevent @click="retry">{{
+        <PendingButton v-if="retryable" type="button" :pending="busy" @mousedown.prevent @click="retry">{{
           t('states.error.retry')
-        }}</UiButton>
+        }}</PendingButton>
       </form>
     </ViewState>
   </CustomSettingsCard>

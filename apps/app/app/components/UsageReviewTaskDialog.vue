@@ -48,6 +48,7 @@ const priorityOptions = computed(() =>
 )
 
 async function submit() {
+  if (busy.value) return
   const finding = props.finding
   if (!finding) return
   failure.value = null

@@ -110,22 +110,23 @@ const name = computed(() =>
       {{ t('orchestrator.entry.unseen') }}
     </p>
     <div v-if="entry.state === 'proposed'" class="flex flex-wrap gap-2">
-      <UiButton
+      <PendingButton
         size="sm"
-        :disabled="busy || unseen"
+        :pending="busy"
+        :disabled="unseen"
         :aria-describedby="unseen ? `${id}-unseen` : undefined"
         @click="emit('accept')"
-        >{{ t('orchestrator.entry.accept') }}</UiButton
+        >{{ t('orchestrator.entry.accept') }}</PendingButton
       >
-      <UiButton size="sm" variant="outline" :disabled="busy" @click="emit('decline')">{{
+      <PendingButton size="sm" variant="outline" :pending="busy" @click="emit('decline')">{{
         t('orchestrator.entry.decline')
-      }}</UiButton>
+      }}</PendingButton>
     </div>
     <div v-else-if="entry.take_back.possible">
-      <UiButton size="sm" variant="outline" :disabled="busy" @click="emit('takeBack')">
+      <PendingButton size="sm" variant="outline" :pending="busy" @click="emit('takeBack')">
         <Undo2 />
         {{ t('orchestrator.entry.takeBack') }}
-      </UiButton>
+      </PendingButton>
     </div>
     <p v-else-if="entry.state === 'done' && entry.take_back.reason" class="text-sm text-muted-foreground">
       {{ label('orchestrator.noWayBack', entry.take_back.reason) }}

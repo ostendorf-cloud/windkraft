@@ -89,6 +89,7 @@ const decisionsPath = (project: Schemas['Project']) => ({
 })
 
 async function lift(project: Schemas['Project']) {
+  if (busy.value) return
   busy.value = true
   try {
     await mutations.liftMergeHold.mutateAsync(project.id)
@@ -117,6 +118,7 @@ async function setGroup(project: Schemas['Project'], group: string) {
 }
 
 async function setArchived(project: Schemas['Project'], value: boolean) {
+  if (busy.value) return
   busy.value = true
   try {
     await mutations.updateProject.mutateAsync({ id: project.id, changes: { archived: value } })
@@ -190,15 +192,15 @@ async function setArchived(project: Schemas['Project'], value: boolean) {
             <UiButton v-if="!project.archived" as-child variant="outline" size="sm">
               <NuxtLink :to="boardPath(project)">{{ t('projects.openBoard') }}</NuxtLink>
             </UiButton>
-            <UiButton
+            <PendingButton
               v-else
               variant="outline"
               size="sm"
-              :disabled="busy"
+              :pending="busy"
               @click="setArchived(project, false)"
             >
               {{ t('project.restore.button') }}
-            </UiButton>
+            </PendingButton>
           </template>
           <template #menu>
             <RowMenu v-slot="{ choose }" :name="project.name">

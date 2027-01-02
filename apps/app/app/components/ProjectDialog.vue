@@ -62,6 +62,7 @@ function toggle(id: string | null) {
 }
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   errors.value = validateProject(values.value)
   if (Object.keys(errors.value).length > 0) {

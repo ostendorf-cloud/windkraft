@@ -19,6 +19,7 @@ const rangeOptions = computed(() =>
 const busy = ref(false)
 
 async function start() {
+  if (busy.value) return
   if (!isReviewRange(range.value)) return
   busy.value = true
   try {
@@ -43,7 +44,9 @@ async function start() {
     @retry="reviews.query.refetch()"
   >
     <template #action>
-      <UiButton :disabled="busy || open" @click="start">{{ t('usageReview.start') }}</UiButton>
+      <PendingButton :pending="busy" :disabled="open" @click="start">{{
+        t('usageReview.start')
+      }}</PendingButton>
     </template>
     <template #intro>
       <p>{{ t('usageReview.text') }}</p>
@@ -55,7 +58,7 @@ async function start() {
       <p v-if="open" class="text-sm text-muted-foreground" role="status">{{ t('usageReview.open') }}</p>
     </template>
     <template #empty-action>
-      <UiButton :disabled="busy" @click="start">{{ t('usageReview.start') }}</UiButton>
+      <PendingButton :pending="busy" @click="start">{{ t('usageReview.start') }}</PendingButton>
     </template>
 
     <ul class="flex flex-col gap-2" :aria-label="t('usageReview.listLabel')">

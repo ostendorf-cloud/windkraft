@@ -80,6 +80,7 @@ watch(
 // With `decideAll` every question without an answer is left to the agent. The answers given so
 // far stay as they are.
 async function send(outcome: string, decideAll = false) {
+  if (busy.value) return
   failure.value = null
   conflict.value = false
   if (props.changed) return
@@ -212,49 +213,54 @@ async function send(outcome: string, decideAll = false) {
       />
 
       <div class="flex flex-wrap gap-2.5">
-        <UiButton
+        <PendingButton
           v-if="request.kind === 'approval' && can('approve')"
           type="button"
-          :disabled="busy || changed"
+          :pending="busy"
+          :disabled="changed"
           @click="send('approve')"
         >
           {{ t('respond.approve') }}
-        </UiButton>
-        <UiButton
+        </PendingButton>
+        <PendingButton
           v-if="request.kind === 'approval' && can('reject')"
           type="button"
           variant="outline"
-          :disabled="busy || changed"
+          :pending="busy"
+          :disabled="changed"
           @click="send('reject')"
         >
           {{ t('respond.reject') }}
-        </UiButton>
-        <UiButton
+        </PendingButton>
+        <PendingButton
           v-if="request.kind === 'answers' && can('answered')"
           type="button"
-          :disabled="busy || changed"
+          :pending="busy"
+          :disabled="changed"
           @click="send('answered')"
         >
           {{ t('respond.send') }}
-        </UiButton>
-        <UiButton
+        </PendingButton>
+        <PendingButton
           v-if="request.kind === 'answers' && can('answered')"
           type="button"
           variant="outline"
           class="h-auto min-h-9 max-w-full py-1.5 whitespace-normal"
-          :disabled="busy || changed"
+          :pending="busy"
+          :disabled="changed"
           @click="send('answered', true)"
         >
           {{ t('respond.decideAll') }}
-        </UiButton>
-        <UiButton
+        </PendingButton>
+        <PendingButton
           v-if="request.kind === 'action' && can('done')"
           type="button"
-          :disabled="busy || changed"
+          :pending="busy"
+          :disabled="changed"
           @click="send('done')"
         >
           {{ t('respond.actionDone') }}
-        </UiButton>
+        </PendingButton>
       </div>
     </form>
   </section>

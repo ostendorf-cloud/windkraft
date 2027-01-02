@@ -49,6 +49,7 @@ function repositoryChanged(): boolean {
 }
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   errors.value = validateSource(values.value)
   if (Object.keys(errors.value).length > 0) {

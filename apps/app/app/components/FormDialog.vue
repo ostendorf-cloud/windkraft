@@ -9,11 +9,14 @@ const props = withDefaults(
     title: string
     description?: string
     submitLabel: string
+    /** The request runs. */
     busy?: boolean
+    /** The form cannot be sent yet for another reason. */
+    disabled?: boolean
     failure?: string | null
     wide?: boolean
   }>(),
-  { description: undefined, busy: false, failure: null, wide: false },
+  { description: undefined, busy: false, disabled: false, failure: null, wide: false },
 )
 const emit = defineEmits<{ submit: [] }>()
 const open = defineModel<boolean>('open', { required: true })
@@ -28,6 +31,11 @@ watch(
     document.querySelector<HTMLElement>(`[id="${formId}"] [aria-invalid="true"]`)?.focus()
   },
 )
+
+// The Enter key in a field submits too.
+function submit() {
+  if (!props.busy && !props.disabled) emit('submit')
+}
 
 /** The parent calls it after it set errors on fields. */
 function focusInvalid() {
@@ -47,7 +55,7 @@ defineExpose({ focusInvalid })
         <UiDialogTitle>{{ title }}</UiDialogTitle>
         <UiDialogDescription>{{ description ?? title }}</UiDialogDescription>
       </UiDialogHeader>
-      <form :id="formId" novalidate class="flex min-w-0 flex-col gap-4" @submit.prevent="emit('submit')">
+      <form :id="formId" novalidate class="flex min-w-0 flex-col gap-4" @submit.prevent="submit">
         <UiAlert v-if="failure" variant="destructive" role="alert">
           <CircleAlert />
           <UiAlertDescription class="wrap-anywhere">{{ failure }}</UiAlertDescription>
@@ -55,7 +63,9 @@ defineExpose({ focusInvalid })
         <slot />
       </form>
       <CustomDialogFooter :close-label="t('dialog.cancel')">
-        <UiButton type="submit" :form="formId" :disabled="busy">{{ submitLabel }}</UiButton>
+        <PendingButton type="submit" :form="formId" :pending="busy" :disabled="disabled">{{
+          submitLabel
+        }}</PendingButton>
       </CustomDialogFooter>
     </CustomDialogContent>
   </UiDialog>

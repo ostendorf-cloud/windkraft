@@ -38,6 +38,7 @@ const icons = {
 }
 
 async function retry(turnId: string) {
+  if (chat.retry.asyncStatus.value === 'loading') return
   try {
     await chat.retry.mutateAsync(turnId)
   } catch (error) {
@@ -75,15 +76,15 @@ async function retry(turnId: string) {
       >
         {{ t('chat.field.offLink') }}
       </NuxtLink>
-      <UiButton
+      <PendingButton
         v-if="state.kind === 'failed'"
         variant="outline"
         size="sm"
-        :disabled="chat.retry.asyncStatus.value === 'loading'"
+        :pending="chat.retry.asyncStatus.value === 'loading'"
         @click="retry(state.turnId)"
       >
         {{ t('states.error.retry') }}
-      </UiButton>
+      </PendingButton>
     </div>
     <p v-if="state.kind === 'sessionNone'" class="text-muted-foreground wrap-anywhere">
       {{ t('chat.state.startSession') }}

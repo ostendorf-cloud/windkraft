@@ -19,6 +19,7 @@ const invalid = computed(() => target.value !== '' && parseRelease(target.value)
 const none = computed(() => props.taskIds.length === 0)
 
 async function set(release: string | null) {
+  if (busy.value) return
   busy.value = true
   try {
     await mutations.setTargetRelease.mutateAsync({ ids: props.taskIds, release })
@@ -52,9 +53,9 @@ function setChosen() {
       </span>
     </p>
     <template v-if="mode === 'decide'">
-      <UiButton variant="outline" size="sm" :disabled="none || busy" @click="set(nextRelease)">
+      <PendingButton variant="outline" size="sm" :pending="busy" :disabled="none" @click="set(nextRelease)">
         {{ t('releases.bar.toNext') }}
-      </UiButton>
+      </PendingButton>
       <UiButton
         variant="outline"
         size="sm"
@@ -64,19 +65,20 @@ function setChosen() {
       >
         {{ t('releases.bar.toVersion') }}
       </UiButton>
-      <UiButton variant="outline" size="sm" :disabled="none || busy" @click="set(null)">
+      <PendingButton variant="outline" size="sm" :pending="busy" :disabled="none" @click="set(null)">
         {{ t('releases.bar.takeOut') }}
-      </UiButton>
+      </PendingButton>
     </template>
     <template v-if="mode === 'set' || choosing">
       <ReleaseField v-model="target" :label="t('releases.bar.release')" :versions="versions" class="w-auto" />
-      <UiButton
+      <PendingButton
         size="sm"
-        :disabled="none || busy || invalid || (mode === 'decide' && target === '')"
+        :pending="busy"
+        :disabled="none || invalid || (mode === 'decide' && target === '')"
         @click="setChosen"
       >
         {{ target === '' && mode === 'set' ? t('releases.bar.takeOut') : t('releases.bar.set') }}
-      </UiButton>
+      </PendingButton>
     </template>
   </div>
 </template>

@@ -71,9 +71,9 @@ function link(url: string): string | undefined {
           {{ t('project.branch.repair', { number: hold.repair_task_number ?? '' }) }}
         </NuxtLink>
       </p>
-      <UiButton v-if="held" variant="outline" size="sm" :disabled="busy" @click="emit('lift')">
+      <PendingButton v-if="held" variant="outline" size="sm" :pending="busy" @click="emit('lift')">
         {{ t('project.branch.lift') }}
-      </UiButton>
+      </PendingButton>
     </template>
   </div>
 </template>

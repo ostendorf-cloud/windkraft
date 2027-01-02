@@ -16,6 +16,7 @@ const confirming = ref(false)
 const busy = ref(false)
 
 async function set(paused: boolean) {
+  if (busy.value) return
   busy.value = true
   try {
     await mutations.updateScheduler.mutateAsync(paused)
@@ -52,14 +53,14 @@ function stopText(stop: Schemas['BudgetStop']): string {
               scheduler.data.value.paused ? t('settings.scheduler.paused') : t('settings.scheduler.running')
             }}
           </p>
-          <UiButton v-if="scheduler.data.value.paused" :disabled="busy" @click="set(false)">
+          <PendingButton v-if="scheduler.data.value.paused" :pending="busy" @click="set(false)">
             <Play />
             {{ t('settings.scheduler.resume') }}
-          </UiButton>
-          <UiButton v-else variant="outline" :disabled="busy" @click="confirming = true">
+          </PendingButton>
+          <PendingButton v-else variant="outline" :pending="busy" @click="confirming = true">
             <Pause />
             {{ t('settings.scheduler.pause') }}
-          </UiButton>
+          </PendingButton>
         </div>
         <p class="text-sm text-muted-foreground">
           {{

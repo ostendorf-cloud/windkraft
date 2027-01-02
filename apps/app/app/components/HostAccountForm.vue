@@ -142,6 +142,7 @@ async function attach(account: string, replace: boolean) {
 }
 
 async function save() {
+  if (busy.value) return
   failure.value = null
   if (invalid()) return
   busy.value = true
@@ -187,6 +188,7 @@ async function save() {
 }
 
 async function replaceConfirmed() {
+  if (busy.value) return
   busy.value = true
   try {
     await attach(selected.value, true)
@@ -239,7 +241,9 @@ async function replaceConfirmed() {
       <TextField v-model="monthly" :label="t('settings.budgets.monthly')" :error="errors.monthly" />
     </template>
     <div class="flex flex-wrap gap-2">
-      <UiButton type="submit" size="sm" :disabled="busy">{{ t('host.runner.account.save') }}</UiButton>
+      <PendingButton type="submit" size="sm" :pending="busy">{{
+        t('host.runner.account.save')
+      }}</PendingButton>
       <UiButton
         v-if="settled || adding"
         type="button"

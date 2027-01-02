@@ -73,6 +73,7 @@ async function toggle(source: Schemas['Source']) {
 }
 
 async function remove() {
+  if (busy.value) return
   const source = removing.value
   if (!source) return
   busy.value = true

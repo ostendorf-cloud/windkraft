@@ -23,6 +23,7 @@ const open = computed({
 })
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   errors.value = {}
   if (!reason.value.trim()) {

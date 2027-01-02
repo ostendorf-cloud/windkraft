@@ -15,6 +15,8 @@ const mutations = useWebhookMutations()
 const url = ref('')
 const enabled = ref(true)
 const busy = ref(false)
+// The switch saves by itself, so its change needs no button.
+const switching = ref(false)
 const secret = ref<string | null>(null)
 const urlError = ref<string | null>(null)
 const confirmingDelete = ref(false)
@@ -39,8 +41,12 @@ const dirty = computed(
   () => !query.data.value || url.value !== query.data.value.url || enabled.value !== query.data.value.enabled,
 )
 
-function saveSwitch() {
-  if (query.data.value) void nextTick(save)
+async function saveSwitch() {
+  if (!query.data.value) return
+  switching.value = true
+  await nextTick()
+  await save()
+  switching.value = false
 }
 
 async function save() {
@@ -63,6 +69,7 @@ async function save() {
 }
 
 async function rotate() {
+  if (busy.value) return
   busy.value = true
   try {
     secret.value = await mutations.rotate()
@@ -74,6 +81,7 @@ async function rotate() {
 }
 
 async function remove() {
+  if (busy.value) return
   busy.value = true
   try {
     await mutations.remove.mutateAsync()
@@ -174,18 +182,24 @@ async function copy() {
           }}</template>
         </p>
         <div class="flex flex-wrap gap-2">
-          <UiButton v-if="!query.data.value || (dirty && !busy)" type="submit" :disabled="busy || !dirty">{{
-            view.state === 'saved'
-              ? t('settings.notifications.webhook.save')
-              : t('settings.notifications.webhook.create')
-          }}</UiButton>
+          <PendingButton
+            v-if="!query.data.value || (dirty && !switching)"
+            type="submit"
+            :pending="busy"
+            :disabled="!dirty"
+            >{{
+              view.state === 'saved'
+                ? t('settings.notifications.webhook.save')
+                : t('settings.notifications.webhook.create')
+            }}</PendingButton
+          >
           <template v-if="view.state === 'saved'">
-            <UiButton type="button" variant="outline" :disabled="busy" @click="rotate">{{
+            <PendingButton type="button" variant="outline" :pending="busy" @click="rotate">{{
               t('settings.notifications.webhook.rotate')
-            }}</UiButton>
-            <UiButton type="button" variant="outline" :disabled="busy" @click="confirmingDelete = true">{{
+            }}</PendingButton>
+            <PendingButton type="button" variant="outline" :pending="busy" @click="confirmingDelete = true">{{
               t('settings.notifications.webhook.delete')
-            }}</UiButton>
+            }}</PendingButton>
           </template>
         </div>
       </form>

@@ -69,6 +69,7 @@ watch(createTask.open, (open) => {
 })
 
 async function submit() {
+  if (busy.value) return
   failure.value = null
   detail.value = undefined
   errors.value = validateTaskForm(values.value, true)
@@ -135,9 +136,9 @@ async function submit() {
         />
       </form>
       <CustomDialogFooter :close-label="t('dialog.cancel')">
-        <UiButton type="submit" form="create-task-form" :disabled="busy">{{
+        <PendingButton type="submit" form="create-task-form" :pending="busy">{{
           t('task.create.submit')
-        }}</UiButton>
+        }}</PendingButton>
       </CustomDialogFooter>
     </CustomDialogContent>
   </UiDialog>

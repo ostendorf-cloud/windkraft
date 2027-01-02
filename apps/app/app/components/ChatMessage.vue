@@ -71,9 +71,9 @@ function onKeydown(event: KeyboardEvent) {
       <span class="text-muted-foreground">
         {{ t('chat.message.cut', { count: format.number(message.length) }) }}
       </span>
-      <UiButton variant="outline" size="sm" :disabled="full.isLoading.value" @click="whole = true">
+      <PendingButton variant="outline" size="sm" :pending="full.isLoading.value" @click="whole = true">
         {{ t('chat.message.showAll') }}
-      </UiButton>
+      </PendingButton>
       <span v-if="full.status.value === 'error'" role="alert" class="text-destructive">
         {{ t(describeFailure(full.error.value).messageKey) }}
       </span>
@@ -108,13 +108,14 @@ function onKeydown(event: KeyboardEvent) {
           :aria-label="t('chat.message.what')"
           @keydown="onKeydown"
         />
-        <UiButton
+        <PendingButton
           type="submit"
           size="sm"
-          :disabled="!canSend(correction, chat.post.asyncStatus.value === 'loading')"
+          :pending="chat.post.asyncStatus.value === 'loading'"
+          :disabled="!canSend(correction, false)"
         >
           {{ t('chat.field.send') }}
-        </UiButton>
+        </PendingButton>
       </form>
     </div>
   </article>

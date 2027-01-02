@@ -19,7 +19,11 @@ const tokenOpen = computed({
   },
 })
 
+// The parent holds `busy`, so it changes only with the next render.
+let sending = false
 async function run(action: () => Promise<unknown>, done: string) {
+  if (sending || busy.value) return
+  sending = true
   busy.value = true
   try {
     await action()
@@ -27,6 +31,7 @@ async function run(action: () => Promise<unknown>, done: string) {
   } catch (error) {
     notify.failure(error)
   } finally {
+    sending = false
     busy.value = false
   }
 }
@@ -45,7 +50,7 @@ function useLimit(key: 'daily_limit_usd' | 'no_reaction_minutes') {
     },
     { immediate: true },
   )
-  const write = useSettingWrite(touched, () => {
+  const write = useSettingWrite(touched, failure, () => {
     if (!touched.value || badInput.value) return
     fieldError.value = undefined
     const amount = Number(draft.value)
@@ -138,16 +143,16 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
             :error="field.fieldError"
             @number-input="field.input"
           />
-          <template v-if="field.failure">
-            <p role="alert" class="text-sm text-destructive">{{ field.failure }}</p>
-            <UiButton
-              type="button"
-              :disabled="busy || field.badInput"
-              @mousedown.prevent
-              @click="field.retry()"
-              >{{ t('states.error.retry') }}</UiButton
-            >
-          </template>
+          <p v-if="field.failure" role="alert" class="text-sm text-destructive">{{ field.failure }}</p>
+          <PendingButton
+            v-if="field.retryable"
+            type="button"
+            :pending="busy"
+            :disabled="field.badInput"
+            @mousedown.prevent
+            @click="field.retry()"
+            >{{ t('states.error.retry') }}</PendingButton
+          >
         </form>
 
         <SettingsOrchestratorRules />
@@ -175,16 +180,16 @@ const revoke = () => run(() => mutations.revokeToken.mutateAsync(), t('orchestra
           <p v-else class="text-sm">{{ t('orchestrator.settings.token.none') }}</p>
           <div class="flex flex-wrap gap-2">
             <template v-if="orchestrator.data.value.token">
-              <UiButton variant="outline" :disabled="busy" @click="replacing = true">
+              <PendingButton variant="outline" :pending="busy" @click="replacing = true">
                 {{ t('orchestrator.settings.token.replace') }}
-              </UiButton>
-              <UiButton variant="outline" :disabled="busy" @click="revoking = true">
+              </PendingButton>
+              <PendingButton variant="outline" :pending="busy" @click="revoking = true">
                 {{ t('orchestrator.settings.token.revoke') }}
-              </UiButton>
+              </PendingButton>
             </template>
-            <UiButton v-else :disabled="busy" @click="createToken">
+            <PendingButton v-else :pending="busy" @click="createToken">
               {{ t('orchestrator.settings.token.create') }}
-            </UiButton>
+            </PendingButton>
           </div>
         </section>
         <NuxtLink

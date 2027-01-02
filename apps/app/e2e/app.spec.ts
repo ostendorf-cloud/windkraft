@@ -1,7 +1,17 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import type { BrowserContext, Page } from '@playwright/test'
-import { accessibilityFindings, apiOrigin, expect, expectFormFits, signIn, taskId, test } from './fixtures'
+import {
+  accessibilityFindings,
+  apiOrigin,
+  expect,
+  expectFormFits,
+  expectRetryWithEnter,
+  holdRequests,
+  signIn,
+  taskId,
+  test,
+} from './fixtures'
 
 test.describe('without a session', () => {
   test.use({ allowStatuses: [401] })
@@ -1212,6 +1222,47 @@ test.describe('a server failure', () => {
     await dialog.getByRole('button', { name: 'Save' }).click()
     expect((await patch).postDataJSON()).toEqual({ title: 'Retry', description: 'Kept text' })
     await expect(dialog).toBeHidden()
+  })
+
+  test('a new task is sent again with the Enter key after a failure', async ({ page }) => {
+    await page.goto('/en-US/tasks')
+    const requests = await holdRequests(page, 'POST', /\/v1\/tasks$/)
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await page.keyboard.press('c')
+    const dialog = page.getByRole('dialog', { name: 'New task' })
+    await dialog.getByLabel('Title').fill('Kept title')
+    await dialog.getByLabel('Description').fill('Kept text')
+    await dialog.getByRole('button', { name: 'Create task' }).press('Enter')
+    await expectRetryWithEnter(dialog.getByRole('button', { name: 'Create task' }), requests)
+    await expect(dialog).toBeHidden()
+    await expect(page.getByText(/Task \d+ created/)).toBeVisible()
+    expect(requests.count()).toBe(2)
+  })
+
+  test('an approval is sent again with the Enter key after a failure', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(3)}`)
+    const requests = await holdRequests(page, 'POST', /\/respond$/)
+    const approve = page.getByRole('button', { name: 'Approve' })
+    await page.getByLabel('Comment (required to reject)').fill('Kept comment')
+    await approve.press('Enter')
+    // Every answer waits for the one that is on its way.
+    await expect(page.getByRole('button', { name: 'Reject' })).toHaveAttribute('aria-disabled', 'true')
+    await expectRetryWithEnter(approve, requests)
+    await expect(page.getByText('Response sent')).toBeVisible()
+    expect(requests.count()).toBe(2)
+  })
+
+  test('two presses before the page renders send one request', async ({ page }) => {
+    await page.goto(`/en-US/tasks/${taskId(3)}`)
+    const requests = await holdRequests(page, 'POST', /\/respond$/)
+    await page.getByRole('button', { name: 'Approve' }).evaluate((button: HTMLElement) => {
+      button.click()
+      button.click()
+    })
+    await expect.poll(requests.count).toBe(1)
+    requests.release()
+    await expect(page.getByText('Response sent')).toBeVisible()
+    expect(requests.count()).toBe(1)
   })
 })
 
