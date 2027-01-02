@@ -61,12 +61,31 @@ const pages: Record<string, Parts> = {
     action: 'Mark as published',
     filter: 'Project',
   },
-  runs: { path: '/activity', width: 'full', intro: 'How many runs worked', filter: 'Range' },
-  results: { path: '/activity?view=results', width: 'full', intro: 'How often work', filter: 'Range' },
-  holdUps: { path: '/activity?view=hold-ups', width: 'full', intro: 'How many runs', filter: 'Range' },
+  runs: {
+    path: '/activity',
+    width: 'full',
+    back: 'Overview',
+    intro: 'How many runs worked',
+    filter: 'Range',
+  },
+  results: {
+    path: '/activity?view=results',
+    width: 'full',
+    back: 'Overview',
+    intro: 'How often work',
+    filter: 'Range',
+  },
+  holdUps: {
+    path: '/activity?view=hold-ups',
+    width: 'full',
+    back: 'Overview',
+    intro: 'How many runs',
+    filter: 'Range',
+  },
   orchestratorActivity: {
     path: '/activity?view=orchestrator',
     width: 'full',
+    back: 'Overview',
     intro: 'What the orchestrator did',
     filter: 'Range',
   },
@@ -88,7 +107,7 @@ const pages: Record<string, Parts> = {
   decision: { path: `/decisions/${decisionId(1)}`, width: 'full', back: 'All decisions' },
   settings: { path: '/settings?tab=work', width: 'settings' },
   chat: { path: '/chat', width: 'full', filter: 'Conversation' },
-  orchestrator: { path: '/orchestrator', width: 'full', filter: 'State' },
+  orchestrator: { path: '/orchestrator', width: 'full', back: 'Inbox', filter: 'State' },
 }
 
 // The settings read the webhook of the person, which the mock does not have, and the sign-in page asks who is signed in.

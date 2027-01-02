@@ -91,11 +91,15 @@
       "title": "The app cannot start",
       "text": "The file config.json is missing or not valid. Ask the person who runs Windkraft to check it."
     },
+    "missing": {
+      "title": "This page does not exist",
+      "text": "The address is wrong, or the page has moved."
+    },
     "page": {
       "title": "This page cannot be shown",
       "text": "Try again. If the problem stays, contact the person who runs Windkraft."
     },
-    "toInbox": "Go to the inbox",
+    "toOverview": "Go to the overview",
     "unreachable": {
       "title": "The server cannot be reached",
       "text": "Check the connection and try again."
@@ -2306,7 +2310,7 @@
     },
     "apiKeys": {
       "title": "API keys",
-      "soon": "Comes with task #659"
+      "soon": "An API key cannot be an account of its own yet."
     },
     "account": {
       "paused": "Paused until {time}",
@@ -2958,7 +2962,7 @@
   },
   "source": {
     "title": "Sources",
-    "text": "Where new issues come from: a GitHub repository or a Linear team. Only you see your sources and their issues, and Windkraft switches a source off when you can no longer read it. An issue becomes an item under Incoming. A rule starts a task by itself or lets the item wait for you. Without a triage approval in the workflow, a task that a rule starts waits in the backlog. Windkraft writes one status comment on the issue and edits it as the task moves.",
+    "text": "Where new issues come from: a GitHub repository or a Linear team. Only you see your sources and their issues, and Windkraft switches a source off when you can no longer read it. An issue becomes an item in the Triage inbox. A rule starts a task by itself or lets the item wait for you. Without a triage approval in the workflow, a task that a rule starts waits in the backlog. Windkraft writes one status comment on the issue and edits it as the task moves.",
     "empty": "No source yet. Add a repository or a team to get its issues.",
     "noKinds": "No source kind is set up on this server. An operator sets the credentials of the GitHub App or of Linear first.",
     "list": "Sources",
@@ -3129,7 +3133,7 @@
     "settings": {
       "text": "Choose who runs the orchestrator. Every action is logged with its reason.",
       "mode": "Mode",
-      "modeHint": "Choose \"Built in\" to let an agent of this installation answer the chat, or \"Outside session\" to let a session with the token work, which waits with windkraft orchestrator wait. With \"Off\" nothing runs, and a text on the start page becomes a task.",
+      "modeHint": "Choose \"Built in\" to let an agent of this installation answer the chat, or \"Outside session\" to let a session with the token work, which waits with windkraft orchestrator wait. With \"Off\" nothing runs, and a text in the chat becomes a task.",
       "saved": "Orchestrator saved",
       "authority": "Authority",
       "authorityText": "Choose for each kind of action whether the orchestrator does it alone, proposes it for you to accept, or never does it.",

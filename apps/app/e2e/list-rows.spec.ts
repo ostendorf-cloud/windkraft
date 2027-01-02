@@ -114,18 +114,79 @@ function lengthen(value: unknown): unknown {
   )
 }
 
+/** Answers every read of the page with the long words of `lengthen`. */
+function useLongWords(page: Page) {
+  return page.route(`${apiOrigin}/v1/**`, async (route) => {
+    // The event stream never ends: it stays as the fixtures set it up.
+    if (route.request().method() !== 'GET' || route.request().url().includes('/v1/events'))
+      return route.fallback()
+    const response = await route.fetch()
+    if (!response.headers()['content-type']?.includes('json')) return route.fulfill({ response })
+    return route.fulfill({ response, json: lengthen(await response.json()) })
+  })
+}
+
+const sidewaysOf = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+
+/** What a part of the page holds that reaches over its left or right edge. Text for screen readers is 1 px wide. */
+const partsOutside = (part: Locator) =>
+  part.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return [...element.querySelectorAll('*')].flatMap((inner) => {
+      const { left, right, width } = inner.getBoundingClientRect()
+      return width > 1 && (left < box.left - 1 || right > box.right + 1)
+        ? [`${inner.tagName} ${inner.textContent?.trim().slice(0, 40)}`]
+        : []
+    })
+  })
+
 for (const locale of ['en-US', 'de-DE']) {
+  for (const width of [360, 390]) {
+    test(`long names of steps, runners and hosts stay inside at ${width} px in ${locale}`, async ({
+      page,
+    }) => {
+      // It walks through four pages in one test.
+      test.slow()
+      await useLongWords(page)
+      await page.setViewportSize({ width, height: 800 })
+      const main = page.getByRole('main')
+
+      await page.goto(`/${locale}`)
+      const needsYou = page.getByTestId('overview-needs-you').getByRole('listitem')
+      // The step comes with the workflow of the task, after the row. A screen reader hears its place.
+      const place = locale === 'de-DE' ? /\(Schritt \d+ von \d+\)/ : /\(step \d+ of \d+\)/
+      await expect(needsYou.first()).toContainText(place)
+      expect(await sidewaysOf(page), 'overview').toBeLessThanOrEqual(0)
+      for (const item of await needsYou.all()) expect(await partsOutside(item), 'overview').toEqual([])
+
+      await page.goto(`/${locale}/tasks?view=board`)
+      const column = main.getByRole('region', { name: long('name'), exact: true }).first()
+      await expect(column).toBeVisible()
+      expect(await sidewaysOf(page), 'board').toBeLessThanOrEqual(0)
+      for (const region of await main.getByRole('region').all())
+        expect(await partsOutside(region), 'board').toEqual([])
+      await expect(column.getByRole('heading', { level: 2 })).toHaveText(/\d+$/)
+
+      for (const path of ['/runners', '/runners?tab=hosts']) {
+        await page.goto(`/${locale}${path}`)
+        const menu = menuButton(main)
+        await expect(menu.first(), path).toBeVisible()
+        await expect(page.locator('[aria-busy=true]')).toHaveCount(0)
+        expect(await sidewaysOf(page), path).toBeLessThanOrEqual(0)
+        for (const button of await menu.all()) {
+          const box = (await button.boundingBox())!
+          expect(box.x, path).toBeGreaterThanOrEqual(0)
+          expect(box.x + box.width, path).toBeLessThanOrEqual(width)
+        }
+      }
+    })
+  }
+
   test(`a long unbroken text stays inside its row on a phone in ${locale}`, async ({ page }) => {
     // It walks through many pages in one test.
     test.slow()
-    await page.route(`${apiOrigin}/v1/**`, async (route) => {
-      // The event stream never ends: it stays as the fixtures set it up.
-      if (route.request().method() !== 'GET' || route.request().url().includes('/v1/events'))
-        return route.fallback()
-      const response = await route.fetch()
-      if (!response.headers()['content-type']?.includes('json')) return route.fulfill({ response })
-      return route.fulfill({ response, json: lengthen(await response.json()) })
-    })
+    await useLongWords(page)
     await page.setViewportSize({ width: 360, height: 800 })
     for (const [name, { path }] of Object.entries(pages)) {
       await open(page, path, locale)
@@ -145,10 +206,7 @@ for (const locale of ['en-US', 'de-DE']) {
         }),
       )
       expect(outside, name).toEqual([])
-      const sideways = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      )
-      expect(sideways, name).toBeLessThanOrEqual(0)
+      expect(await sidewaysOf(page), name).toBeLessThanOrEqual(0)
     }
   })
 }

@@ -89,6 +89,28 @@ test('Finished today leads to the activity, also with nothing finished', async (
   await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible()
 })
 
+for (const [locale, finished, overview, orchestrator, inbox] of [
+  ['en-US', /Finished today/, 'Overview', 'Orchestrator', 'Inbox'],
+  ['de-DE', /Heute fertig/, 'Übersicht', 'Orchestrator', 'Posteingang'],
+] as const) {
+  test(`Activity and Orchestrator lead back by keyboard, ${locale}`, async ({ page }) => {
+    const main = page.getByRole('main')
+    await page.goto(`/${locale}`)
+    await main.getByRole('link', { name: finished }).press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/${locale}/activity$`))
+    await main.getByRole('link', { name: overview, exact: true }).press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/${locale}$`))
+    await expect(page.getByRole('heading', { name: overview, level: 1 })).toBeFocused()
+
+    await page.goto(`/${locale}/inbox`)
+    await main.getByRole('link', { name: orchestrator }).press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/${locale}/orchestrator$`))
+    await main.getByRole('link', { name: inbox, exact: true }).press('Enter')
+    await expect(page).toHaveURL(new RegExp(`/${locale}/inbox$`))
+    await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  })
+}
+
 test.describe('with a project whose releases cannot be read', () => {
   test.use({ allowStatuses: [500] })
 

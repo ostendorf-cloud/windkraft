@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { apiOrigin, expect, signIn, test } from './fixtures.ts'
+import { accessibilityFindings, apiOrigin, expect, signIn, test } from './fixtures.ts'
 
 // Links to the chats of an earlier release: a chat that became a task has the ID of that task.
 const task = '0192f0a0-0000-7000-8000-000000000101'
@@ -73,3 +73,41 @@ for (const locale of ['en-US', 'de-DE']) {
     )
   })
 }
+
+test.describe('an address that leads nowhere', () => {
+  // Nuxt writes each error that it shows to the console.
+  test.use({ allowMessages: ['[NUXT_E1005]'] })
+
+  for (const [locale, title, button, overview, retry] of [
+    ['en-US', 'This page does not exist', 'Go to the overview', 'Overview', 'Try again'],
+    ['de-DE', 'Diese Seite gibt es nicht', 'Zur Übersicht', 'Übersicht', 'Erneut versuchen'],
+  ] as const) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      test(`says so and leads to the overview by keyboard (${locale}, ${colorScheme})`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 })
+        await page.emulateMedia({ colorScheme })
+        await page.goto(`/${locale}/nothing-here?q=1`)
+        await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+        await expect(page).toHaveTitle(new RegExp(`^${title}`))
+        // Trying again cannot find the page.
+        await expect(page.getByRole('button', { name: retry })).toHaveCount(0)
+        expect(await accessibilityFindings(page)).toEqual([])
+
+        await page.getByRole('link', { name: button }).press('Enter')
+        await expect(page).toHaveURL(new RegExp(`/${locale}$`))
+        await expect(page.getByRole('heading', { name: overview, level: 1 })).toBeVisible()
+      })
+    }
+  }
+
+  test('a server that does not answer still offers to try again', async ({ page }) => {
+    const me = `${apiOrigin}/v1/me`
+    await page.route(me, (route) => route.fulfill({ status: 500, body: '' }))
+    await page.goto('/en-US/tasks')
+    await expect(page.getByRole('heading', { name: 'The server cannot be reached' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Go to the overview' })).toHaveCount(0)
+    await page.unroute(me)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('heading', { name: 'Tasks', level: 1 })).toBeVisible()
+  })
+})

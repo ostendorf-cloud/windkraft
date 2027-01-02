@@ -26,6 +26,8 @@ const { shown, changed, showNew, answered, edited } = useShownRequest(id, task)
 const title = computed(() => shown.value?.title ?? task.value?.title)
 const description = computed(() => shown.value?.description ?? task.value?.description ?? '')
 const status = useViewState(taskQuery, () => (task.value ? 1 : 0))
+// The server says that there is no such task: asking again cannot help.
+const missing = computed(() => describeFailure(taskQuery.error.value).code === 'not_found')
 // What the orchestrator proposes for this task waits for a person, above the form of the step.
 const proposals = useOrchestratorLogQuery(() => ({ state: 'proposed' as const, task_id: props.taskId }), {
   all: true,
@@ -270,6 +272,7 @@ const blocked = computed(() => task.value?.attention_reason === 'agent_blocked')
       shape="detail"
       :status="status"
       :error="status === 'error' ? taskQuery.error.value : undefined"
+      :can-retry="!missing"
       @retry="taskQuery.refetch()"
     >
       <div v-if="task" class="flex min-w-0 flex-col gap-5">

@@ -91,11 +91,15 @@
       "title": "Die App kann nicht starten",
       "text": "Die Datei config.json fehlt oder ist ungültig. Bitte die Person, die Windkraft betreibt, sie zu prüfen."
     },
+    "missing": {
+      "title": "Diese Seite gibt es nicht",
+      "text": "Die Adresse ist falsch, oder die Seite ist umgezogen."
+    },
     "page": {
       "title": "Diese Seite kann nicht angezeigt werden",
       "text": "Versuche es erneut. Wenn das Problem bleibt, wende dich an die Person, die Windkraft betreibt."
     },
-    "toInbox": "Zum Posteingang",
+    "toOverview": "Zur Übersicht",
     "unreachable": {
       "title": "Der Server ist nicht erreichbar",
       "text": "Prüfe deine Verbindung und versuche es erneut."
@@ -2306,7 +2310,7 @@
     },
     "apiKeys": {
       "title": "API-Schlüssel",
-      "soon": "Kommt mit Aufgabe #659"
+      "soon": "Ein API-Schlüssel kann noch kein eigenes Konto sein."
     },
     "account": {
       "paused": "Pausiert bis {time}",
@@ -2958,7 +2962,7 @@
   },
   "source": {
     "title": "Quellen",
-    "text": "Füge ein GitHub-Repository oder ein Linear-Team als Quelle hinzu. Nur du siehst deine Quellen und deren Issues. Verlierst du den Lesezugriff, schaltet Windkraft die Quelle aus. Jedes neue Issue erscheint auf der Seite „Issues“. Deine Regel legt fest, ob Windkraft automatisch eine Aufgabe startet oder der Eintrag auf dich wartet. Fehlt im Workflow die Triage-Freigabe, wartet die automatisch angelegte Aufgabe im Backlog. Windkraft kommentiert das Issue einmal und aktualisiert den Kommentar, sobald sich der Status der Aufgabe ändert.",
+    "text": "Füge ein GitHub-Repository oder ein Linear-Team als Quelle hinzu. Nur du siehst deine Quellen und deren Issues. Verlierst du den Lesezugriff, schaltet Windkraft die Quelle aus. Jedes neue Issue erscheint im Eingang. Deine Regel legt fest, ob Windkraft automatisch eine Aufgabe startet oder der Eintrag auf dich wartet. Fehlt im Workflow die Triage-Freigabe, wartet die automatisch angelegte Aufgabe im Backlog. Windkraft kommentiert das Issue einmal und aktualisiert den Kommentar, sobald sich der Status der Aufgabe ändert.",
     "empty": "Du hast noch keine Quelle. Füge ein Repository oder ein Team hinzu, um neue Issues zu sehen.",
     "noKinds": "Auf diesem Server sind noch keine Quellen eingerichtet. Wer Windkraft betreibt, muss zuerst die Zugangsdaten für die GitHub App oder für Linear hinterlegen.",
     "list": "Quellen",
@@ -3129,7 +3133,7 @@
     "settings": {
       "text": "Wähle, wer den Orchestrator ausführt. Jede Aktion wird mit ihrem Grund protokolliert.",
       "mode": "Modus",
-      "modeHint": "Bei „Eingebaut“ beantwortet ein Agent dieser Installation den Chat. Bei „Externe Sitzung“ übernimmt das eine Sitzung, die das Token hat und mit windkraft orchestrator wait wartet. Bei „Aus“ läuft nichts, und ein Text auf der Startseite wird zu einer Aufgabe.",
+      "modeHint": "Bei „Eingebaut“ beantwortet ein Agent dieser Installation den Chat. Bei „Externe Sitzung“ übernimmt das eine Sitzung, die das Token hat und mit windkraft orchestrator wait wartet. Bei „Aus“ läuft nichts, und ein Text im Chat wird zu einer Aufgabe.",
       "saved": "Orchestrator gespeichert",
       "authority": "Befugnisse",
       "authorityText": "Wähle für jede Art von Aktion, ob der Orchestrator sie allein ausführt, dir zur Annahme vorschlägt oder nie ausführt.",

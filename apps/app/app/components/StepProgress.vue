@@ -13,7 +13,8 @@ const parts = computed(() =>
 
 <template>
   <div class="min-w-0">
-    <p class="mb-1.5 truncate text-xs text-foreground/85" :title="name">
+    <!-- `relative` holds the hidden text: it stands after the name, which can be wider than the screen. -->
+    <p class="relative mb-1.5 truncate text-xs text-foreground/85" :title="name">
       {{ name }}
       <span v-if="parts.length" class="sr-only">{{
         t('task.progress.place', { step: (index ?? 0) + 1, total: total ?? 0 })

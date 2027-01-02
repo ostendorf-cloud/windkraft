@@ -66,6 +66,8 @@ export async function chooseFromMenu(row: Locator, item: string | RegExp) {
 interface Options {
   /** HTTP statuses that a test provokes on purpose. The browser logs them as console errors. */
   allowStatuses: number[]
+  /** The start of a console error that a test provokes on purpose, such as the one of Nuxt for an unknown page. */
+  allowMessages: string[]
   /**
    * Whether the event stream of the app opens. The app reads everything again when it does, which can
    * overtake a test that changed the mock, so only a test about events opens it.
@@ -76,14 +78,16 @@ interface Options {
 // Every test starts from the same data, and fails on a console error or an error of the page.
 export const test = base.extend<Options>({
   allowStatuses: [[], { option: true }],
+  allowMessages: [[], { option: true }],
   liveEvents: [false, { option: true }],
-  page: async ({ context, page, request, allowStatuses, liveEvents }, use) => {
+  page: async ({ context, page, request, allowStatuses, allowMessages, liveEvents }, use) => {
     await request.post(`${apiOrigin}/__mock/reset`)
     // Never answered: the stream stays "connecting", so it neither opens nor fails.
     if (!liveEvents) await context.route('**/v1/events', () => {})
     const problems: string[] = []
     page.on('console', (message) => {
       if (message.type() !== 'error') return
+      if (allowMessages.some((start) => message.text().startsWith(start))) return
       // A refused websocket upgrade is logged with the code of the answer.
       if (
         allowStatuses.some(

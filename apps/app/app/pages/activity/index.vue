@@ -6,12 +6,14 @@ import ActivityResultsView from '~/components/ActivityResultsView.vue'
 import ActivityRuns from '~/components/ActivityRuns.vue'
 
 const { t } = useI18n()
+const localePath = useLocalePath()
 useHead({ title: () => t('nav.activity') })
 
 // The view, the range and the filters live in the URL, so that a reload and a shared link show the same page.
 const viewParam = useQueryParam('view')
 const view = computed(() => activityView(viewParam.value))
 const setView = (value: ActivityView) => (viewParam.value = value === 'runs' ? null : value)
+// Each view is one `ViewFrame`, so its `back` falls through to that.
 const components = {
   runs: ActivityRuns,
   results: ActivityResultsView,
@@ -31,7 +33,13 @@ onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
-  <component :is="components[view]" :range="range" :report="report" :now="now">
+  <component
+    :is="components[view]"
+    :range="range"
+    :report="report"
+    :now="now"
+    :back="{ to: localePath('/'), label: t('nav.overview') }"
+  >
     <template #filters>
       <ActivityFilters :filters="filters" />
       <div role="group" :aria-label="t('activity.viewLabel')" class="flex w-full flex-wrap gap-2">
