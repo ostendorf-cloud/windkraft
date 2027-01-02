@@ -218,9 +218,9 @@ services:
       STATIC_SERVER_VAR_PRIVACY_URL: ${PRIVACY_URL-http://localhost:${LANDING_PORT:-3200}/privacy}
       # A made-up operator. Without a name the two pages show no text.
       STATIC_SERVER_VAR_OPERATOR_NAME: ${OPERATOR_NAME-Erika Beispiel}
-      STATIC_SERVER_VAR_OPERATOR_STREET: "Beispielweg 1"
+      STATIC_SERVER_VAR_OPERATOR_STREET: ${OPERATOR_STREET-Beispielweg 1}
       STATIC_SERVER_VAR_OPERATOR_POSTAL_CODE: "12345"
-      STATIC_SERVER_VAR_OPERATOR_CITY: "Beispielstadt"
+      STATIC_SERVER_VAR_OPERATOR_CITY: ${OPERATOR_CITY-Beispielstadt}
       STATIC_SERVER_VAR_OPERATOR_EMAIL: "mail@example.com"
       STATIC_SERVER_LOG_LEVEL: info
     read_only: true

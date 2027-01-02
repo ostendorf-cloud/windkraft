@@ -305,7 +305,7 @@ landing:
   privacyHetznerHosting: false
   # -- The privacy page describes the delivery through the proxy of Cloudflare.
   privacyCloudflare: false
-  # The operator that the imprint and the privacy page of the landing page name. The two pages show their text only with `name`, `street`, `postalCode`, `city` and `email`. With these five and `landing.ingressHost`, the landing page and the documentation link the two pages. The values are ASCII only, for example `Beispielstrasse`.
+  # The operator that the imprint and the privacy page of the landing page name. The two pages show their text only with `name`, `street`, `postalCode`, `city` and `email`. With these five and `landing.ingressHost`, the landing page and the documentation link the two pages. The values accept letters, combining marks, and decimal digits from any language. Write `und` or `and` in place of `&`.
   operator:
     # -- Name of the operator.
     name: ""

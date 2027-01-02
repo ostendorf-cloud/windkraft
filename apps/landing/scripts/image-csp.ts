@@ -164,10 +164,11 @@ try {
     if (href !== repository) problems.push(`the repository link is ${href}, want ${repository}`)
   }
 
-  // The imprint and the privacy page. With an operator they hold his name and the imprint holds the
-  // note on dispute resolution. Without a name they show one sentence, which comes after the mount.
   const operator = process.env.OPERATOR_NAME
   if (operator !== undefined) {
+    const address = [process.env.OPERATOR_STREET, process.env.OPERATOR_CITY].filter(
+      (value): value is string => value !== undefined && value !== '',
+    )
     for (const [locale, text, dispute] of [
       ['/en-US', english, 'dispute resolution proceedings'],
       ['/de-DE', german, 'Streitbeilegungsverfahren'],
@@ -178,7 +179,9 @@ try {
         if (response?.status() !== 200) problems.push(`${path} answered ${response?.status()}`)
         if ((await page.content()).includes('__ss_')) problems.push(`${path}: a placeholder is left`)
         const main = await page.locator('main').innerText()
-        const wanted = operator ? [operator, ...(name === 'imprint' ? [dispute] : [])] : [text.legal.missing]
+        const wanted = operator
+          ? [operator, ...address, ...(name === 'imprint' ? [dispute] : [])]
+          : [text.legal.missing]
         for (const part of wanted) if (!main.includes(part)) problems.push(`${path}: the page lacks ${part}`)
         if (!operator && main.includes(dispute)) problems.push(`${path}: legal text without an operator`)
         const changes = await page.evaluate(

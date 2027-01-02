@@ -690,62 +690,62 @@
             "name": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "street": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "postalCode": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "city": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "email": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "country": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "phone": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "representative": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "register": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "vatId": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "contentResponsible": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             },
             "dataProtection": {
               "type": "string",
               "maxLength": 200,
-              "pattern": "^[A-Za-z0-9 \\-_.,:@/+()!?#~*]*$"
+              "pattern": "^[\\p{L}\\p{M}\\p{Nd} \\-_.,:@/+()!?#~*]*$"
             }
           }
         },

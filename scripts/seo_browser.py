@@ -210,12 +210,12 @@ def server_environment(site: Site, sites: dict[str, Site], api_url: str) -> dict
     return env
 
 
-def base_image() -> str:
-    """The static-server image of the Containerfiles, with its digest."""
-    text = (ROOT / "build" / "app" / "Containerfile").read_text(encoding="utf-8")
+def base_image(site: str) -> str:
+    """The static-server image of the site, with its digest."""
+    text = (ROOT / "build" / site / "Containerfile").read_text(encoding="utf-8")
     match = BASE_IMAGE_PATTERN.search(text)
     if match is None:
-        raise RuntimeError("build/app/Containerfile has no static-server base image")
+        raise RuntimeError(f"build/{site}/Containerfile has no static-server base image")
     return match.group(1)
 
 
@@ -261,7 +261,6 @@ def running(engine: str, layout: str, api_url: str) -> Iterator[dict[str, Site]]
         name: Site(name, free_port(), base, f"http://localhost:{front}" if front else "")
         for name, base in LAYOUTS[layout].items()
     }
-    image = base_image()
     names: list[str] = []
     front_server: ThreadingHTTPServer | None = None
     try:
@@ -269,7 +268,7 @@ def running(engine: str, layout: str, api_url: str) -> Iterator[dict[str, Site]]
             name = f"windkraft-seo-{os.getpid()}-{layout}-{site.name}"
             names.append(name)
             command = container_command(
-                engine, site, server_environment(site, sites, api_url), name, image
+                engine, site, server_environment(site, sites, api_url), name, base_image(site.name)
             )
             subprocess.run(command, check=True, stdout=subprocess.DEVNULL)  # noqa: S603
         if front:
