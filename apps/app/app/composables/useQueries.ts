@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Elastic-2.0
 
 import { useInfiniteQuery, useQuery } from '@pinia/colada'
-import type { EntryKey } from '@pinia/colada'
+import type { EntryKey, QueryCache, UseQueryEntry } from '@pinia/colada'
 import type { MaybeRefOrGetter } from 'vue'
 import type { Schemas } from '@windkraft/api-client'
 import type { MetricsRange } from '../utils/runner-metrics'
@@ -18,6 +18,18 @@ interface Page<T> {
 function body<T>(result: { data?: T }): T {
   if (result.data === undefined) throw new Error('The API answered without a body')
   return result.data
+}
+
+/**
+ * Ends a read of an entry whose key has no ID. Colada starts one when the ID arrives just before a
+ * refetch: `enabled` has the new ID, and the query is still on the old key. The entry stays pending,
+ * without a request and without an error, because other components can share it.
+ */
+async function skip<T>(context: { entry: UseQueryEntry<T>; queryCache: QueryCache }): Promise<never> {
+  // Colada registers the read only after this function has started, so a cancel before that does nothing.
+  await Promise.resolve()
+  context.queryCache.cancel(context.entry)
+  throw new Error('The query has no ID')
 }
 
 function useCursorList<T, P extends Page<T>>(
@@ -113,8 +125,8 @@ export function useTaskListQuery(
   const { $api } = useNuxtApp()
   const list = useCursorList<Schemas['TaskSummary'], Schemas['TaskList']>(
     () => ['tasks', toValue(filters)],
-    async (cursor, signal) => {
-      const f = toValue(filters)
+    async (cursor, signal, key) => {
+      const f = key[1] as TaskFilters
       return body(
         await $api.GET('/tasks', {
           params: {
@@ -149,8 +161,8 @@ export function useTaskSearchQuery(text: MaybeRefOrGetter<string>, enabled: Mayb
   return useQuery({
     key: () => ['tasks', 'search', toValue(text).trim()],
     enabled: () => toValue(enabled),
-    query: async ({ signal }) => {
-      const q = toValue(text).trim()
+    query: async ({ signal, entry }) => {
+      const q = entry.key[2] as string
       return body(
         await $api.GET('/tasks', {
           params: {
@@ -168,8 +180,13 @@ export function useTaskQuery(id: MaybeRefOrGetter<string | null>) {
   return useQuery({
     key: () => ['task', toValue(id)],
     enabled: () => toValue(id) !== null,
-    query: async ({ signal }) =>
-      body(await $api.GET('/tasks/{task_id}', { params: { path: { task_id: toValue(id) ?? '' } }, signal })),
+    query: async (context) => {
+      const id = context.entry.key[1] as string | null
+      if (id === null) return skip(context)
+      return body(
+        await $api.GET('/tasks/{task_id}', { params: { path: { task_id: id } }, signal: context.signal }),
+      )
+    },
   })
 }
 
@@ -178,25 +195,28 @@ export function useOpinionRoundsQuery(id: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['OpinionRound'], Schemas['OpinionRoundList']>(
     () => ['task', toValue(id), 'opinions'],
-    async (cursor, signal) =>
+    async (cursor, signal, key) =>
       body(
         await $api.GET('/tasks/{task_id}/opinions', {
-          params: { path: { task_id: toValue(id) }, query: { limit: 20, ...(cursor ? { cursor } : {}) } },
+          params: {
+            path: { task_id: key[1] as string },
+            query: { limit: 20, ...(cursor ? { cursor } : {}) },
+          },
           signal,
         }),
       ),
   )
 }
 
-export function useCommentsQuery(id: MaybeRefOrGetter<string | null>) {
+export function useCommentsQuery(id: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Comment'], Schemas['CommentList']>(
     () => ['task', toValue(id), 'comments'],
-    async (cursor, signal) =>
+    async (cursor, signal, key) =>
       body(
         await $api.GET('/tasks/{task_id}/comments', {
           params: {
-            path: { task_id: toValue(id) ?? '' },
+            path: { task_id: key[1] as string },
             query: { limit: 50, ...(cursor ? { cursor } : {}) },
           },
           signal,
@@ -219,8 +239,8 @@ export function useSessionListQuery(
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Session'], Schemas['SessionList']>(
     () => ['sessions', toValue(filters)],
-    async (cursor, signal) => {
-      const f = toValue(filters)
+    async (cursor, signal, key) => {
+      const f = key[1] as SessionFilters
       return body(
         await $api.GET('/sessions', {
           params: {
@@ -246,13 +266,16 @@ export function useSessionQuery(id: MaybeRefOrGetter<string | null>) {
   return useQuery({
     key: () => ['session', toValue(id)],
     enabled: () => toValue(id) !== null,
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const id = context.entry.key[1] as string | null
+      if (id === null) return skip(context)
+      return body(
         await $api.GET('/sessions/{session_id}', {
-          params: { path: { session_id: toValue(id) ?? '' } },
-          signal,
+          params: { path: { session_id: id } },
+          signal: context.signal,
         }),
-      ),
+      )
+    },
   })
 }
 
@@ -265,13 +288,16 @@ export function useTaskSessionsQuery(
   return useQuery({
     key: () => ['sessions', 'of-task', toValue(taskId)],
     enabled: () => toValue(taskId) !== null && toValue(enabled),
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const id = context.entry.key[2] as string | null
+      if (id === null) return skip(context)
+      return body(
         await $api.GET('/sessions', {
-          params: { query: { limit: 50, task_id: toValue(taskId) ?? '' } },
-          signal,
+          params: { query: { limit: 50, task_id: id } },
+          signal: context.signal,
         }),
-      ).items,
+      ).items
+    },
   })
 }
 
@@ -312,15 +338,23 @@ export function useReleasesOnDayQuery(
     },
     enabled: () => toValue(projectIds) !== null && toValue(day) !== null,
     placeholderData: (previous: PublishedOnDay | undefined) => previous,
-    query: ({ signal }) =>
-      countPublished(toValue(projectIds) ?? [], toValue(day)!, async (project_id, cursor) =>
+    query: async (context) => {
+      const [, date, timeZone, ids] = context.entry.key as readonly [
+        string,
+        string | null,
+        string | null,
+        string[] | null,
+      ]
+      if (date === null || timeZone === null || ids === null) return skip(context)
+      return countPublished(ids, { date, timeZone }, async (project_id, cursor) =>
         body(
           await $api.GET('/projects/{project_id}/releases', {
             params: { path: { project_id }, query: { limit: 200, ...(cursor ? { cursor } : {}) } },
-            signal,
+            signal: context.signal,
           }),
         ),
-      ),
+      )
+    },
   })
 }
 
@@ -351,13 +385,16 @@ export function useReleaseQuery(
   return useQuery({
     key: () => ['releases', toValue(projectId), toValue(release)],
     enabled: () => toValue(projectId) !== null && toValue(release) !== null,
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const [, id, name] = context.entry.key as readonly (string | null)[]
+      if (id == null || name == null) return skip(context)
+      return body(
         await $api.GET('/projects/{project_id}/releases/{release}', {
-          params: { path: { project_id: toValue(projectId) ?? '', release: toValue(release) ?? '' } },
-          signal,
+          params: { path: { project_id: id, release: name } },
+          signal: context.signal,
         }),
-      ),
+      )
+    },
   })
 }
 
@@ -367,13 +404,16 @@ export function useProjectQuery(id: MaybeRefOrGetter<string | null>) {
   return useQuery({
     key: () => ['projects', toValue(id)],
     enabled: () => toValue(id) !== null,
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const id = context.entry.key[1] as string | null
+      if (id === null) return skip(context)
+      return body(
         await $api.GET('/projects/{project_id}', {
-          params: { path: { project_id: toValue(id) ?? '' } },
-          signal,
+          params: { path: { project_id: id } },
+          signal: context.signal,
         }),
-      ),
+      )
+    },
   })
 }
 
@@ -381,14 +421,14 @@ export function useProjectListQuery(archived: MaybeRefOrGetter<boolean>) {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Project'], Schemas['ProjectList']>(
     () => ['projects', { archived: toValue(archived) }],
-    async (cursor, signal) =>
+    async (cursor, signal, key) =>
       body(
         await $api.GET('/projects', {
           params: {
             query: {
               limit: 200,
               ...(cursor ? { cursor } : {}),
-              ...(toValue(archived) ? { archived: true } : {}),
+              ...((key[1] as { archived: boolean }).archived ? { archived: true } : {}),
             },
           },
           signal,
@@ -442,8 +482,16 @@ export function useRunnerQuery(id: MaybeRefOrGetter<string | null>) {
   return useQuery({
     key: () => ['runners', toValue(id) ?? ''],
     enabled: () => !!toValue(id),
-    query: async ({ signal }) =>
-      body(await $api.GET('/runners/{runner_id}', { params: { path: { runner_id: toValue(id)! } }, signal })),
+    query: async (context) => {
+      const id = context.entry.key[1] as string
+      if (!id) return skip(context)
+      return body(
+        await $api.GET('/runners/{runner_id}', {
+          params: { path: { runner_id: id } },
+          signal: context.signal,
+        }),
+      )
+    },
   })
 }
 
@@ -499,7 +547,10 @@ export function useRunnerMetricsQuery(
   return useQuery({
     key: () => ['runners', toValue(id), 'metrics', toValue(range)],
     enabled: () => toValue(id) !== null,
-    query: async ({ signal, queryCache }) => {
+    query: async (context) => {
+      const { signal, queryCache, entry } = context
+      const [, runner, , span] = entry.key as readonly [string, string | null, string, MetricsRange]
+      if (runner === null) return skip(context)
       // One invalidation starts all its reads in the same tick, in any order.
       await Promise.resolve()
       const list = queryCache.get(['runners'])?.pending
@@ -511,7 +562,7 @@ export function useRunnerMetricsQuery(
       signal.throwIfAborted()
       return body(
         await $api.GET('/runners/{runner_id}/metrics', {
-          params: { path: { runner_id: toValue(id) ?? '' }, query: { range: toValue(range) } },
+          params: { path: { runner_id: runner }, query: { range: span } },
           signal,
         }),
       )
@@ -532,13 +583,16 @@ export function useSignInQuery(
     key: () => ['runners', toValue(runnerId), 'sign-ins', toValue(signInId)],
     enabled: () => toValue(signInId) !== null,
     gcTime: 0,
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const [, runner, , signIn] = context.entry.key as readonly [string, string, string, string | null]
+      if (signIn === null) return skip(context)
+      return body(
         await $api.GET('/runners/{runner_id}/sign-ins/{sign_in_id}', {
-          params: { path: { runner_id: toValue(runnerId), sign_in_id: toValue(signInId) ?? '' } },
-          signal,
+          params: { path: { runner_id: runner, sign_in_id: signIn } },
+          signal: context.signal,
         }),
-      ),
+      )
+    },
   })
 }
 
@@ -551,19 +605,27 @@ export function useBoardQuery(
   return useQuery({
     key: () => ['board', toValue(projectId), toValue(release), toValue(q) ?? null],
     enabled: () => toValue(projectId) !== null,
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const [, id, version, text] = context.entry.key as readonly [
+        string,
+        string | null,
+        string | null,
+        string | null,
+      ]
+      if (id === null) return skip(context)
+      return body(
         await $api.GET('/projects/{project_id}/board', {
           params: {
-            path: { project_id: toValue(projectId) ?? '' },
+            path: { project_id: id },
             query: {
-              ...(toValue(release) ? { release: toValue(release) ?? '' } : {}),
-              ...(toValue(q) ? { q: toValue(q) } : {}),
+              ...(version ? { release: version } : {}),
+              ...(text ? { q: text } : {}),
             },
           },
-          signal,
+          signal: context.signal,
         }),
-      ),
+      )
+    },
   })
 }
 
@@ -601,8 +663,8 @@ export function useExternalUsageQuery(
     key: () => ['usage', 'external', toValue(range)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const { from, to, account } = toValue(range)
+    query: async ({ signal, entry }) => {
+      const { from, to, account } = entry.key[2] as { from: string; to: string; account: string | null }
       return body(
         await $api.GET('/usage/external', {
           params: { query: { from, to, ...filterQuery({ account }) } },
@@ -632,8 +694,12 @@ export function useUsageQuery(
     key: () => ['usage', 'report', toValue(range)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const { from, to, group, ...filters } = toValue(range)
+    query: async ({ signal, entry }) => {
+      const { from, to, group, ...filters } = entry.key[2] as {
+        from: string
+        to: string
+        group: string
+      } & UsageFilters
       return body(
         await $api.GET('/usage', {
           params: {
@@ -668,8 +734,13 @@ export function useUsageSeriesQuery(
     key: () => ['usage', 'series', toValue(window)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const { from, to, bucket, group, ...filters } = toValue(window)
+    query: async ({ signal, entry }) => {
+      const { from, to, bucket, group, ...filters } = entry.key[2] as {
+        from: string
+        to: string
+        bucket: Schemas['UsageSeries']['bucket']
+        group: string
+      } & UsageFilters
       return body(
         await $api.GET('/usage/series', {
           params: {
@@ -717,8 +788,8 @@ export function useRunActivityQuery(
     enabled: () => toValue(enabled),
     // The range moves with every new bucket: the answer on the screen stays until the next one is there.
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const q = toValue(query)
+    query: async ({ signal, entry }) => {
+      const q = entry.key[2] as RunReportQuery & { group: Schemas['RunGroupBy'] }
       return body(
         await $api.GET('/runs/activity', {
           params: { query: { ...runReportQuery(q), group_by: q.group } },
@@ -739,8 +810,13 @@ export function useRunEndingsQuery(
     key: () => ['runs', 'endings', toValue(query)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) =>
-      body(await $api.GET('/runs/endings', { params: { query: runReportQuery(toValue(query)) }, signal })),
+    query: async ({ signal, entry }) =>
+      body(
+        await $api.GET('/runs/endings', {
+          params: { query: runReportQuery(entry.key[2] as RunReportQuery) },
+          signal,
+        }),
+      ),
   })
 }
 
@@ -753,8 +829,8 @@ export function useActivityTodayQuery(query: MaybeRefOrGetter<{ project?: string
   return useQuery<Schemas['ActivityToday']>({
     key: () => ['activity-today', toValue(query)],
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const { project } = toValue(query)
+    query: async ({ signal, entry }) => {
+      const { project } = entry.key[1] as { project?: string | null }
       return inViewerZone(async (time_zone) =>
         body(
           await $api.GET('/activity/today', {
@@ -779,8 +855,8 @@ export function useTaskActivityQuery(
     key: () => ['activity', 'tasks', toValue(query)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const { from, to, bucket, project } = toValue(query)
+    query: async ({ signal, entry }) => {
+      const { from, to, bucket, project } = entry.key[2] as ActivitySpan & { project?: string | null }
       return inViewerZone(async (time_zone) =>
         body(
           await $api.GET('/activity/tasks', {
@@ -803,8 +879,11 @@ export function useResourceActivityQuery(
     key: () => ['activity', 'resources', toValue(query)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const { from, to, bucket, runner, account } = toValue(query)
+    query: async ({ signal, entry }) => {
+      const { from, to, bucket, runner, account } = entry.key[2] as ActivitySpan & {
+        runner?: string | null
+        account?: string | null
+      }
       return body(
         await $api.GET('/activity/resources', {
           params: {
@@ -827,8 +906,13 @@ export function useLimitActivityQuery(
     key: () => ['activity', 'limits', toValue(query)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const { from, to, window, account } = toValue(query)
+    query: async ({ signal, entry }) => {
+      const { from, to, window, account } = entry.key[2] as {
+        from: string
+        to: string
+        window: string
+        account?: string | null
+      }
       return body(
         await $api.GET('/activity/limits', {
           params: { query: { from, to, window, ...(account ? { account } : {}) } },
@@ -849,8 +933,8 @@ export function useOrchestratorActivityQuery(
     key: () => ['activity', 'orchestrator', toValue(query)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const { from, to } = toValue(query)
+    query: async ({ signal, entry }) => {
+      const { from, to } = entry.key[2] as Pick<ActivitySpan, 'from' | 'to'>
       return body(await $api.GET('/activity/orchestrator', { params: { query: { from, to } }, signal }))
     },
   })
@@ -866,8 +950,8 @@ export function useActivityReadingQuery(
     key: () => ['activity', 'reading', toValue(query)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) => {
-      const { from, to } = toValue(query)
+    query: async ({ signal, entry }) => {
+      const { from, to } = entry.key[2] as Pick<ActivitySpan, 'from' | 'to'>
       return body(await $api.GET('/activity/reading', { params: { query: { from, to } }, signal }))
     },
   })
@@ -894,9 +978,12 @@ export function useRunStatisticsQuery(
     key: () => ['runs', 'statistics', toValue(query)],
     enabled: () => toValue(enabled),
     placeholderData: (previous) => previous,
-    query: async ({ signal }) =>
+    query: async ({ signal, entry }) =>
       body(
-        await $api.GET('/runs/statistics', { params: { query: statisticsParams(toValue(query)) }, signal }),
+        await $api.GET('/runs/statistics', {
+          params: { query: statisticsParams(entry.key[2] as StatisticsQuery) },
+          signal,
+        }),
       ),
   })
 }
@@ -910,8 +997,8 @@ export function useStatisticsTasksQuery(
   return useQuery<Schemas['StatisticsTaskList']>({
     key: () => ['runs', 'statistics-tasks', toValue(query)],
     enabled: () => toValue(enabled),
-    query: async ({ signal }) => {
-      const q = toValue(query)
+    query: async ({ signal, entry }) => {
+      const q = entry.key[2] as StatisticsQuery & StatisticsSelection
       return body(
         await $api.GET('/runs/statistics/tasks', {
           params: {
@@ -936,8 +1023,13 @@ export function useTaskRoundsQuery(id: MaybeRefOrGetter<string>) {
   return useQuery<Schemas['TaskRounds']>({
     // The key starts with the task, so a change of the task reads the rounds again.
     key: () => ['task', toValue(id), 'rounds'],
-    query: async ({ signal }) =>
-      body(await $api.GET('/tasks/{task_id}/rounds', { params: { path: { task_id: toValue(id) } }, signal })),
+    query: async ({ signal, entry }) =>
+      body(
+        await $api.GET('/tasks/{task_id}/rounds', {
+          params: { path: { task_id: entry.key[1] as string } },
+          signal,
+        }),
+      ),
   })
 }
 
@@ -947,8 +1039,13 @@ export function useTaskUsageQuery(id: MaybeRefOrGetter<string>) {
   return useQuery({
     // The key starts with the task, so a change of the task reads the usage again.
     key: () => ['task', toValue(id), 'usage'],
-    query: async ({ signal }) =>
-      body(await $api.GET('/tasks/{task_id}/usage', { params: { path: { task_id: toValue(id) } }, signal })),
+    query: async ({ signal, entry }) =>
+      body(
+        await $api.GET('/tasks/{task_id}/usage', {
+          params: { path: { task_id: entry.key[1] as string } },
+          signal,
+        }),
+      ),
   })
 }
 
@@ -1015,10 +1112,12 @@ export function useOrchestratorLogQuery(
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['OrchestratorLogEntry'], Schemas['OrchestratorLogList']>(
     () => ['orchestrator-log', { ...toValue(filters) }],
-    async (cursor, signal) =>
+    async (cursor, signal, key) =>
       body(
         await $api.GET('/orchestrator/log', {
-          params: { query: { ...toValue(filters), limit: 50, ...(cursor ? { cursor } : {}) } },
+          params: {
+            query: { ...(key[1] as OrchestratorLogFilters), limit: 50, ...(cursor ? { cursor } : {}) },
+          },
           signal,
         }),
       ),
@@ -1041,13 +1140,16 @@ export function useWorkflowQuery(id: MaybeRefOrGetter<string | null>) {
   return useQuery({
     key: () => ['workflows', toValue(id)],
     enabled: () => toValue(id) !== null,
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const id = context.entry.key[1] as string | null
+      if (id === null) return skip(context)
+      return body(
         await $api.GET('/workflows/{workflow_id}', {
-          params: { path: { workflow_id: toValue(id) ?? '' } },
-          signal,
+          params: { path: { workflow_id: id } },
+          signal: context.signal,
         }),
-      ),
+      )
+    },
   })
 }
 
@@ -1057,10 +1159,10 @@ export function useWorkflowExportQuery(id: MaybeRefOrGetter<string>, enabled: Ma
   return useQuery({
     key: () => ['workflows', toValue(id), 'export'],
     enabled: () => toValue(enabled),
-    query: async ({ signal }) =>
+    query: async ({ signal, entry }) =>
       body(
         await $api.GET('/workflows/{workflow_id}/export', {
-          params: { path: { workflow_id: toValue(id) } },
+          params: { path: { workflow_id: entry.key[1] as string } },
           parseAs: 'text',
           signal,
         }),
@@ -1073,10 +1175,10 @@ export function useWorkflowComparisonQuery(id: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()
   return useQuery({
     key: () => ['workflows', toValue(id), 'compare'],
-    query: async ({ signal }) =>
+    query: async ({ signal, entry }) =>
       body(
         await $api.GET('/workflows/{workflow_id}/compare', {
-          params: { path: { workflow_id: toValue(id) } },
+          params: { path: { workflow_id: entry.key[1] as string } },
           signal,
         }),
       ),
@@ -1096,18 +1198,21 @@ export function useWorkflowRevisionQuery(
       toValue(task)?.workflow_revision ?? null,
     ],
     enabled: () => !!toValue(task),
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const [, id, , number] = context.entry.key as readonly [string, string | null, string, number | null]
+      if (id === null || number === null) return skip(context)
+      return body(
         await $api.GET('/workflows/{workflow_id}/revisions/{number}', {
           params: {
             path: {
-              workflow_id: toValue(task)?.workflow_id ?? '',
-              number: toValue(task)?.workflow_revision ?? 0,
+              workflow_id: id,
+              number,
             },
           },
-          signal,
+          signal: context.signal,
         }),
-      ),
+      )
+    },
   })
 }
 
@@ -1141,11 +1246,13 @@ export function useIncomingListQuery(state: MaybeRefOrGetter<Schemas['IncomingSt
   const { $api } = useNuxtApp()
   const list = useCursorList<Schemas['IncomingItem'], Schemas['IncomingItemList']>(
     () => ['incoming', 'list', toValue(state) ?? 'all'],
-    async (cursor, signal) => {
-      const s = toValue(state)
+    async (cursor, signal, key) => {
+      const s = key[2] as Schemas['IncomingState'] | 'all'
       return body(
         await $api.GET('/incoming', {
-          params: { query: { limit: 50, ...(cursor ? { cursor } : {}), ...(s ? { state: s } : {}) } },
+          params: {
+            query: { limit: 50, ...(cursor ? { cursor } : {}), ...(s === 'all' ? {} : { state: s }) },
+          },
           signal,
         }),
       )
@@ -1173,8 +1280,8 @@ export function useOrchestratorMessagesQuery(search: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['OrchestratorMessage'], Schemas['OrchestratorMessageList']>(
     () => ['orchestrator-messages', 'list', toValue(search)],
-    async (cursor, signal) => {
-      const q = toValue(search)
+    async (cursor, signal, key) => {
+      const q = key[2] as string
       return body(
         await $api.GET('/orchestrator/messages', {
           params: {
@@ -1193,13 +1300,16 @@ export function useOrchestratorMessageQuery(id: MaybeRefOrGetter<string | null>)
   return useQuery({
     key: () => ['orchestrator-messages', 'one', toValue(id)],
     enabled: () => toValue(id) !== null,
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const id = context.entry.key[2] as string | null
+      if (id === null) return skip(context)
+      return body(
         await $api.GET('/orchestrator/messages/{message_id}', {
-          params: { path: { message_id: toValue(id) ?? '' } },
-          signal,
+          params: { path: { message_id: id } },
+          signal: context.signal,
         }),
-      ),
+      )
+    },
   })
 }
 
@@ -1246,10 +1356,10 @@ export function useUsageReviewQuery(id: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()
   return useQuery({
     key: () => ['usage-reviews', 'detail', toValue(id)],
-    query: async ({ signal }) =>
+    query: async ({ signal, entry }) =>
       body(
         await $api.GET('/usage/reviews/{review_id}', {
-          params: { path: { review_id: toValue(id) } },
+          params: { path: { review_id: entry.key[2] as string } },
           signal,
         }),
       ),
@@ -1268,10 +1378,10 @@ export function useDecisionListQuery(filters: MaybeRefOrGetter<DecisionFilters>)
   const { $api } = useNuxtApp()
   return useCursorList<Schemas['Decision'], Schemas['DecisionList']>(
     () => ['decisions', 'list', toValue(filters)],
-    async (cursor, signal) =>
+    async (cursor, signal, key) =>
       body(
         await $api.GET('/decisions', {
-          params: { query: { ...toValue(filters), limit: 50, ...(cursor ? { cursor } : {}) } },
+          params: { query: { ...(key[2] as DecisionFilters), limit: 50, ...(cursor ? { cursor } : {}) } },
           signal,
         }),
       ),
@@ -1283,10 +1393,10 @@ export function useDecisionQuery(id: MaybeRefOrGetter<string>) {
   const { $api } = useNuxtApp()
   return useQuery({
     key: () => ['decisions', 'one', toValue(id)],
-    query: async ({ signal }) =>
+    query: async ({ signal, entry }) =>
       body(
         await $api.GET('/decisions/{decision_id}', {
-          params: { path: { decision_id: toValue(id) } },
+          params: { path: { decision_id: entry.key[2] as string } },
           signal,
         }),
       ),
@@ -1299,13 +1409,16 @@ export function useConceptQuery(projectId: MaybeRefOrGetter<string | null>) {
   return useQuery({
     key: () => ['decisions', 'concept', toValue(projectId)],
     enabled: () => toValue(projectId) !== null,
-    query: async ({ signal }) =>
-      body(
+    query: async (context) => {
+      const id = context.entry.key[2] as string | null
+      if (id === null) return skip(context)
+      return body(
         await $api.GET('/projects/{project_id}/concept', {
-          params: { path: { project_id: toValue(projectId) ?? '' } },
-          signal,
+          params: { path: { project_id: id } },
+          signal: context.signal,
         }),
-      ),
+      )
+    },
   })
 }
 
@@ -1324,10 +1437,10 @@ export function useAttributionQuery(
   return useQuery<Schemas['UsageSummary']>({
     key: () => ['usage', 'summary', selection()],
     enabled: () => !!selection(),
-    query: async ({ signal }) => {
-      const query = selection()
-      if (!query) throw new Error('Missing range')
-      return body(await $api.GET('/usage/summary', { params: { query }, signal }))
+    query: async (context) => {
+      const query = context.entry.key[2] as ReturnType<typeof selection>
+      if (!query) return skip(context)
+      return body(await $api.GET('/usage/summary', { params: { query }, signal: context.signal }))
     },
   })
 }
