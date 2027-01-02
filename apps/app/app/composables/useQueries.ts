@@ -338,15 +338,23 @@ export function useReleasesOnDayQuery(
     },
     enabled: () => toValue(projectIds) !== null && toValue(day) !== null,
     placeholderData: (previous: PublishedOnDay | undefined) => previous,
-    query: ({ signal }) =>
-      countPublished(toValue(projectIds) ?? [], toValue(day)!, async (project_id, cursor) =>
+    query: async (context) => {
+      const [, date, timeZone, ids] = context.entry.key as readonly [
+        string,
+        string | null,
+        string | null,
+        string[] | null,
+      ]
+      if (date === null || timeZone === null || ids === null) return skip(context)
+      return countPublished(ids, { date, timeZone }, async (project_id, cursor) =>
         body(
           await $api.GET('/projects/{project_id}/releases', {
             params: { path: { project_id }, query: { limit: 200, ...(cursor ? { cursor } : {}) } },
-            signal,
+            signal: context.signal,
           }),
         ),
-      ),
+      )
+    },
   })
 }
 

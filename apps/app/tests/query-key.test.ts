@@ -6,6 +6,7 @@ import { computed, createApp, effectScope, nextTick, ref, toValue, watch } from 
 import type { Ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as queries from '../app/composables/useQueries'
+import { countPublished } from '../app/utils/releases-today'
 
 // The auto-imports of Nuxt that the queries name.
 beforeEach(() => {
@@ -15,6 +16,7 @@ beforeEach(() => {
   vi.stubGlobal('watch', watch)
   vi.stubGlobal('useInfiniteQuery', useInfiniteQuery)
   vi.stubGlobal('useQuery', useQuery)
+  vi.stubGlobal('countPublished', countPublished)
   vi.stubGlobal('inViewerZone', (ask: (zone: string) => unknown) => ask('UTC'))
 })
 afterEach(() => {
@@ -50,7 +52,8 @@ async function setup<T>(use: (value: () => T) => Read, start: T, movesFirst: boo
       requests.push([path, params])
       await Promise.resolve()
       signal.throwIfAborted()
-      const asked = { path, params }
+      // The time is for the query that returns a count: it is another day in UTC than in Berlin.
+      const asked = { path, params, published_at: '2027-01-01T23:30:00Z' }
       return { data: { asked, items: [asked], next_cursor: params.query?.cursor ? null : 'next' } }
     }),
   }
@@ -117,6 +120,7 @@ const range = { from: '2027-01-01', to: '2027-01-02' }
 const later = { from: '2027-02-01', to: '2027-02-02' }
 const day = { ...range, bucket: '1d' as const }
 const laterDay = { ...later, bucket: '1d' as const }
+const inUtc = { date: '2027-01-01', timeZone: 'UTC' }
 const id = (name: string, value = 'a') => ({ path: { [name]: value } })
 
 const cases: Case[] = [
@@ -182,6 +186,19 @@ const cases: Case[] = [
     'b',
     '/projects/{project_id}',
     id('project_id'),
+  ),
+  // It returns a count. With the projects, the date or the time zone of the second value, the first one gets another.
+  query(
+    'useReleasesOnDayQuery',
+    (v) =>
+      queries.useReleasesOnDayQuery(
+        () => v().projects,
+        () => v().day,
+      ),
+    { projects: ['a'], day: inUtc },
+    { projects: ['b', 'c'], day: { date: '2027-01-03', timeZone: 'Europe/Berlin' } },
+    '/projects/{project_id}/releases',
+    { ...id('project_id'), query: { limit: 200 } },
   ),
   query('useProjectListQuery', (v) => queries.useProjectListQuery(v), true, false, '/projects', {
     query: { limit: 200, archived: true },
@@ -442,15 +459,15 @@ const cases: Case[] = [
   }),
 ]
 
-/** A query that reads nothing while its value is `none`. */
-function optional<T>(name: string, use: (value: () => T) => Read, none: T, some: T): Case {
+/** A query that reads nothing while its value is `none`. With `some` it reads that many pages. */
+function optional<T>(name: string, use: (value: () => T) => Read, none: T, some: T, pages = 1): Case {
   return {
     name,
     async check(movesFirst) {
       const { requests, stays, moves, changeAndInvalidate } = await setup(use, none, movesFirst)
       expect(requests).toEqual([])
       await changeAndInvalidate(some)
-      expect(requests).toHaveLength(1)
+      expect(requests).toHaveLength(pages)
       expect(moves.status.value).toBe('success')
       expect(stays.status.value).toBe('pending')
       expect(stays.asyncStatus.value).toBe('idle')
@@ -473,6 +490,20 @@ describe.each([
     optional<Id>('useSessionQuery', (v) => queries.useSessionQuery(v), null, 'a'),
     optional<Id>('useTaskSessionsQuery', (v) => queries.useTaskSessionsQuery(v, true), null, 'a'),
     optional<Id>('useReleaseQuery', (v) => queries.useReleaseQuery('p', v), null, '1'),
+    optional<string[] | null>(
+      'useReleasesOnDayQuery (projects)',
+      (v) => queries.useReleasesOnDayQuery(v, inUtc),
+      null,
+      ['a'],
+      2,
+    ),
+    optional<typeof inUtc | null>(
+      'useReleasesOnDayQuery (day)',
+      (v) => queries.useReleasesOnDayQuery(['a'], v),
+      null,
+      inUtc,
+      2,
+    ),
     optional<Id>('useProjectQuery', (v) => queries.useProjectQuery(v), null, 'a'),
     optional<Id>('useRunnerQuery', (v) => queries.useRunnerQuery(v), null, 'a'),
     optional<Id>('useRunnerMetricsQuery', (v) => queries.useRunnerMetricsQuery(v, '24h'), null, 'a'),
