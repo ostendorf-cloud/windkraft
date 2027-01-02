@@ -46,6 +46,12 @@ const lines = (word: string) => Array.from({ length: 60 }, (_, n) => `${word} ${
 for (const locale of ['en-US', 'de-DE']) {
   test(`the command that starts a runner wraps, ${locale}`, async ({ page }) => {
     await page.goto(`/${locale}/runners`)
+    await page
+      .getByRole('button', { name: /^(Actions for|Aktionen für) / })
+      .first()
+      .click()
+    await page.getByRole('menuitem', { name: /^(Show details|Details zeigen)$/ }).click()
+    await page.getByTestId('runner-start').getByRole('button').click()
     await expectWrapped(page, page.locator('pre').filter({ hasText: 'runner run --server' }))
   })
 }
@@ -105,6 +111,8 @@ for (const [locale, codeName, tableName] of [
     })
     expect(patched.ok()).toBe(true)
     await page.goto(`/${locale}/tasks/${taskId(3)}`)
+    // The approval holds the text, folded until the person reads all of it.
+    await page.getByTestId('respond').getByRole('button', { expanded: false }).click()
 
     for (const name of [codeName, tableName]) {
       await expectKeyboardScroll(page.getByRole('group', { name, exact: true }), 'right')

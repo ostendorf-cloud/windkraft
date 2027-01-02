@@ -39,3 +39,37 @@ test('an old link stays when the server fails, and asks again', async ({ page })
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page).toHaveURL(new RegExp(`/en-US/tasks/${task}$`))
 })
+
+for (const locale of ['en-US', 'de-DE']) {
+  test(`the old addresses of the board and the hosts keep what they name (${locale})`, async ({ page }) => {
+    const project = '0192f0a0-0000-7000-8000-000000000010'
+    await page.goto(`/${locale}/board?project=${project}&q=cursor&task=${task}#part`)
+    await expect(page).toHaveURL((url) => {
+      const query = Object.fromEntries(url.searchParams)
+      return (
+        url.pathname === `/${locale}/tasks` &&
+        url.hash === '#part' &&
+        query.view === 'board' &&
+        query.project === project &&
+        query.q === 'cursor' &&
+        query.task === task
+      )
+    })
+    await expect(page.getByTestId('side-panel')).toContainText('Add cursor pagination')
+
+    await page.goto(`/${locale}/hosts?keep=yes#part`)
+    await expect(page).toHaveURL((url) => {
+      const query = Object.fromEntries(url.searchParams)
+      return (
+        url.pathname === `/${locale}/runners` &&
+        url.hash === '#part' &&
+        query.tab === 'hosts' &&
+        query.keep === 'yes'
+      )
+    })
+    await expect(page.getByRole('link', { name: 'Hosts', exact: true })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+  })
+}

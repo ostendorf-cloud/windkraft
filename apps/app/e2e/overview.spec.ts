@@ -1,39 +1,109 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import type { APIRequestContext, Page, Route } from '@playwright/test'
+import type { APIRequestContext, Locator, Page, Route } from '@playwright/test'
 import { accessibilityFindings, apiOrigin, expect, signIn, taskId, test } from './fixtures'
-import { account, fourProducts, red, useAccounts, week } from './provider-limits'
+import { account, fourProducts, red, useAccounts, week, green, yellow } from './provider-limits'
 
 test.beforeEach(async ({ page: _page, context }) => {
   await signIn(context)
 })
 
+const needsYou = (page: Page) => page.getByTestId('overview-needs-you')
+const details = (page: Page) => page.getByTestId('overview-details')
+
 test('the root shows the overview and does not redirect', async ({ page }) => {
   await page.goto('/en-US')
   await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible()
   await expect(page).not.toHaveURL(/inbox/)
-  await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 2 })).toBeVisible()
-  await expect(page.getByText('With the orchestrator (2)')).toBeVisible()
-  await expect(page.getByTestId('overview-needs-you')).not.toContainText('Fix login redirect')
-  await expect(page.getByRole('heading', { name: 'Runners', level: 2 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Accounts', level: 2 })).toBeVisible()
+  await expect(page.getByTestId('overview-counts')).toHaveText(/1 task running.*2 waiting for you/)
+  for (const name of [/^Needs you/, /^Running now/, 'Accounts', 'Runners']) {
+    await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible()
+  }
+  await expect(page.getByTestId('overview-finished')).toContainText('Finished today')
   await expect(page.getByRole('link', { name: 'Overview', exact: true })).toHaveAttribute(
     'aria-current',
     'page',
   )
+  // The details are behind a click.
+  await expect(details(page)).toHaveCount(0)
+  await expect(page.getByLabel('Range')).toHaveCount(0)
 })
 
-test('the overview shows both lists, and one with the orchestrator off', async ({ page, request }) => {
+test('a row that needs you says what to do, in which step and since when', async ({ page }) => {
+  await page.goto('/en-US')
+  const rows = needsYou(page).getByRole('listitem')
+  await expect(rows).toHaveCount(2)
+  const plan = rows.filter({ hasText: 'Plan the export' })
+  await expect(plan).toContainText('shop-api')
+  await expect(plan).toContainText('Approve')
+  await expect(plan).toContainText('Plan approval')
+  await expect(plan).toContainText(/for \d/)
+  await expect(rows.filter({ hasText: 'Choose the pagination' })).toContainText('Answer 3 questions')
+  await needsYou(page).getByRole('link', { name: 'Show all' }).click()
+  await expect(page).toHaveURL(/\/en-US\/inbox$/)
+})
+
+test('what the orchestrator works on is not on the overview, until it is off', async ({ page, request }) => {
   await page.goto('/de-DE')
-  await expect(page.getByRole('heading', { name: 'Braucht dich (2)', level: 2 })).toBeVisible()
-  await page.getByText('Beim Orchestrator (2)').click()
-  await expect(page.getByRole('link', { name: /Fix login redirect/ })).toContainText('Ein Lauf ist zweimal')
+  await expect(page.getByRole('heading', { name: /^Braucht dich/, level: 2 })).toBeVisible()
+  await expect(needsYou(page).getByRole('listitem')).toHaveCount(2)
+  await expect(needsYou(page)).not.toContainText('Fix login redirect')
 
   await request.post(`${apiOrigin}/__mock/orchestrator-off`)
   await page.goto('/en-US')
-  await expect(page.getByRole('heading', { name: 'Needs you (4)', level: 2 })).toBeVisible()
-  await expect(page.getByTestId('overview-needs-you')).toContainText('Fix login redirect')
-  await expect(page.getByText(/With the orchestrator/)).toHaveCount(0)
+  await expect(needsYou(page).getByRole('listitem')).toHaveCount(4)
+  await expect(needsYou(page)).toContainText('Fix login redirect')
+})
+
+test('a running task names its agent and runner, and a check has no agent', async ({ page, request }) => {
+  await page.goto('/en-US')
+  const running = page.getByTestId('overview-running')
+  const row = running.getByRole('listitem').filter({ hasText: 'Add cursor pagination' })
+  await expect(row).toContainText('Claude on workstation')
+  await expect(row).toContainText('Implement')
+  await request.post(`${apiOrigin}/__mock/step-status/${taskId(1)}/checking`)
+  await page.reload()
+  await expect(row).toContainText('Check without an agent')
+  await expect(row).not.toContainText('workstation')
+})
+
+test('a wait opens with its reason, and never counts what waits for the person', async ({ page }) => {
+  await page.goto('/en-US')
+  const waiting = page.getByTestId('overview-waiting')
+  const other = waiting.getByRole('button', { name: '1 waits for something else' })
+  await expect(other).toHaveAttribute('aria-expanded', 'false')
+  await expect(waiting).not.toContainText('for you')
+  await other.click()
+  await expect(other).toHaveAttribute('aria-expanded', 'true')
+  await expect(waiting).toContainText('These tasks wait for a check on GitHub')
+  await waiting.getByRole('link', { name: 'Show the hold-ups' }).click()
+  await expect(page).toHaveURL(/\/activity\?view=hold-ups/)
+})
+
+test('Finished today leads to the activity, also with nothing finished', async ({ page }) => {
+  await page.goto('/en-US')
+  const card = page.getByTestId('overview-finished')
+  await expect(card).toContainText(/\d+ tasks?.*0 releases/)
+  await card.getByRole('link').click()
+  await expect(page).toHaveURL(/\/en-US\/activity$/)
+  await expect(page.getByRole('heading', { name: 'Activity', level: 1 })).toBeVisible()
+})
+
+test.describe('with a project whose releases cannot be read', () => {
+  test.use({ allowStatuses: [500] })
+
+  test('Finished today says that its count is not complete, and tries again', async ({ page }) => {
+    const url = /\/v1\/projects\/[^/]+\/releases(\?.*)?$/
+    await page.route(url, (route) =>
+      route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
+    )
+    await page.goto('/en-US')
+    const card = page.getByTestId('overview-finished')
+    await expect(card).toContainText('The releases of today could not be counted in full.')
+    await page.unroute(url)
+    await card.getByRole('button', { name: 'Try again' }).click()
+    await expect(card).not.toContainText('could not be counted')
+  })
 })
 
 test('the sorting of a message on a host has no number and links to its session', async ({ page }) => {
@@ -54,7 +124,7 @@ test('the sorting of a message on a host has no number and links to its session'
     })
     await route.fulfill({ response, json: body })
   })
-  await page.goto('/en-US')
+  await page.goto('/en-US?details=runners')
   const row = page
     .getByTestId('overview-host')
     .first()
@@ -64,18 +134,25 @@ test('the sorting of a message on a host has no number and links to its session'
   await expect(row).toHaveAttribute('href', '/en-US/sessions/0192f0a0-0000-7000-8000-0000000005ee')
 })
 
-test('the status line is on every page', async ({ page }) => {
-  await page.goto('/en-US/tasks')
-  const line = page.getByTestId('status-line')
-  await expect(line).toContainText('2 need you')
-  await expect(line.getByRole('img', { name: 'Work in progress' })).toBeVisible()
-  // The tightest limit of the provider and its reset. No count of done work and no budget.
-  await expect(line.getByTestId('status-claude')).toContainText(/62\s?%, 2\s?h/)
-  await expect(line).not.toContainText('done')
-  await expect(line).not.toContainText('budget')
-})
-
 const products = ['Claude', 'Codex', 'Antigravity', 'OpenCode']
+/** One account of each product with its limit used up: only such a product is in the status line. */
+const usedUp = () => products.map((name) => account(name.toLowerCase(), [week(0, 2)]))
+
+test('the status line shows only warnings', async ({ page }) => {
+  await useAccounts(page, fourProducts())
+  await page.goto('/en-US/tasks')
+  await expect(page.getByRole('heading', { name: 'Tasks', level: 1 })).toBeVisible()
+  await expect(page.getByTestId('phone-limit')).toHaveCount(1)
+  await expect(page.getByTestId('status-line')).toHaveCount(0)
+
+  const paused = { ...account('codex', [green()]), paused_until: '2099-01-01T00:00:00Z' }
+  await useAccounts(page, [account('claude', [week(0, 2)]), paused as never, account('opencode', [red()])])
+  await page.reload()
+  const line = page.getByTestId('status-line')
+  await expect(line.getByTestId('status-claude')).toContainText(/0\s?%, [12]\s?h/)
+  await expect(line.getByTestId('status-codex')).toContainText('paused until')
+  await expect(line.getByTestId('status-opencode')).toHaveCount(0)
+})
 
 /** The images of a product in the status line that are shown, with the file each one loads. */
 const shownLogos = (page: Page, provider: string) =>
@@ -89,7 +166,7 @@ const shownLogos = (page: Page, provider: string) =>
     )
 
 test('the status line shows the logo of each product, named for screen readers', async ({ page }) => {
-  await useAccounts(page, fourProducts())
+  await useAccounts(page, usedUp())
   await page.goto('/en-US/tasks')
   const line = page.getByTestId('status-line')
   for (const name of products) {
@@ -110,7 +187,7 @@ for (const [chosen, system] of [
   test(`the logos follow the ${chosen} theme of the app, not the ${system} one of the system`, async ({
     page,
   }) => {
-    await useAccounts(page, fourProducts())
+    await useAccounts(page, usedUp())
     await page.emulateMedia({ colorScheme: system })
     await page.addInitScript((mode) => localStorage.setItem('ui-color-mode', mode), chosen)
     await page.goto('/en-US/tasks')
@@ -122,42 +199,19 @@ for (const [chosen, system] of [
   })
 }
 
-test('the status line colors the pace and says it in words', async ({ page }) => {
+test('an account on the overview colors the pace and says it in words', async ({ page }) => {
   await useAccounts(page, fourProducts())
-  await page.goto('/en-US/tasks')
-  const line = page.getByTestId('status-line')
-  const claude = line.getByTestId('status-claude')
-  await expect(claude.getByText(/40\s?%, 3\s?d/)).toHaveCSS('color', 'oklch(0.5 0.19 27)')
-  await expect(claude).toHaveAccessibleName(
-    /^Claude 40\s?%, 3\s?d claude-main, Week, At this pace used up on \w+ at .+, 1 day before the reset$/,
-  )
-  const codex = line.getByTestId('status-codex')
-  await expect(codex.getByText(/27\s?%/)).toHaveCSS('color', 'rgb(138, 97, 0)')
-  await expect(codex).toHaveAccessibleName(/At this pace used up on \w+ at .+, \d+ hours before the reset$/)
-  const antigravity = line.getByTestId('status-antigravity')
-  // A limit that lasts has no color of its own: it is as muted as the row.
-  const muted = await page.evaluate(() => {
-    const probe = document.body.appendChild(document.createElement('span'))
-    probe.style.color = 'var(--muted-foreground)'
-    const color = getComputedStyle(probe).color
-    probe.remove()
-    return color
-  })
-  await expect(antigravity.getByText(/90\s?%/)).toHaveCSS('color', muted)
-  await expect(antigravity).toHaveAccessibleName(/At this pace it lasts until the reset$/)
-  await codex.click()
-  await expect(page.getByRole('dialog')).toContainText('At this pace used up on')
-})
-
-test('the status line says the pace in German', async ({ page }) => {
-  await useAccounts(page, fourProducts())
-  await page.goto('/de-DE/tasks')
-  const claude = page.getByTestId('status-line').getByTestId('status-claude')
-  await expect(claude).toHaveAccessibleName(
-    /Bei diesem Tempo ist das Limit am \S+ um \d\d:\d\d aufgebraucht, 1 Tag vor dem Zurücksetzen$/,
-  )
-  await claude.click()
-  await expect(page.getByRole('dialog')).toContainText('vor dem Zurücksetzen')
+  await page.goto('/en-US')
+  const row = (name: string) =>
+    page.getByTestId('overview-accounts').getByRole('listitem').filter({ hasText: name })
+  const bar = (name: string) => row(name).getByRole('progressbar').locator('> div')
+  await expect(row('claude-main')).toContainText(/40\s?%/)
+  await expect(bar('claude-main')).toHaveCSS('background-color', 'oklch(0.5 0.19 27)')
+  await expect(bar('codex-main')).not.toHaveCSS('background-color', 'oklch(0.5 0.19 27)')
+  await expect(row('claude-main')).toContainText('Used up on')
+  await expect(row('antigravity-main')).toContainText('Lasts until')
+  await page.goto('/de-DE')
+  await expect(row('claude-main')).toContainText(/Bei diesem Tempo am \S+ leer/)
 })
 
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
@@ -223,21 +277,20 @@ test('the header of a phone shows no count without items and no limit that canno
   )
   await page.setViewportSize({ width: 360, height: 800 })
   const answered = page.waitForResponse(/\/v1\/provider-accounts/)
-  await page.goto('/en-US/tasks')
+  await page.goto('/en-US')
   await answered
-  // The row holds the same data: once it says "n/a", the header had its chance too.
-  await expect(page.getByTestId('status-claude')).toHaveText('n/a')
+  // The card holds the same data: once it shows the account, the header had its chance too.
+  await expect(page.getByTestId('overview-accounts')).toContainText('claude-main')
   await expect(page.getByTestId('phone-need-you')).toHaveCount(0)
   await expect(page.getByTestId('phone-limit')).toHaveCount(0)
 })
 
 test('the row on a computer is one line without a border', async ({ page }) => {
-  await useAccounts(page, fourProducts())
+  await useAccounts(page, usedUp())
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/en-US/tasks')
   const line = page.getByTestId('status-line')
   await expect(line.getByTestId('status-opencode')).toBeVisible()
-  await expect(line.getByTestId('status-running')).toBeVisible()
   const centers = await line
     .locator('a, button')
     .evaluateAll((items) =>
@@ -245,7 +298,7 @@ test('the row on a computer is one line without a border', async ({ page }) => {
         Math.round(item.getBoundingClientRect().y + item.getBoundingClientRect().height / 2),
       ),
     )
-  expect(centers).toHaveLength(6)
+  expect(centers).toHaveLength(4)
   expect(new Set(centers).size).toBe(1)
   await expect(line).toHaveCSS('border-bottom-width', '0px')
   await expect(page.getByTestId('phone-limit')).toBeHidden()
@@ -265,7 +318,10 @@ for (const scheme of ['light', 'dark'] as const) {
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`the colored limits and their popover pass axe in ${scheme}`, async ({ page }) => {
-    await useAccounts(page, [account('claude', [fourProducts()[0]!.limits[0]!]), fourProducts()[1]!])
+    await useAccounts(page, [
+      account('claude', [week(0, 2), red()]),
+      account('codex', [week(0, 2), yellow()]),
+    ])
     await page.emulateMedia({ colorScheme: scheme })
     await page.goto('/en-US/tasks')
     for (const provider of ['claude', 'codex']) {
@@ -278,30 +334,40 @@ for (const scheme of ['light', 'dark'] as const) {
   })
 }
 
-test('the overview shows the runs of a host and the usage of each account', async ({ page }) => {
+test('the details show the runs of a host and the usage of each account', async ({ page }) => {
   await page.goto('/en-US')
+  await page
+    .getByTestId('overview-runners')
+    .getByRole('link', { name: /workstation/ })
+    .click()
+  await expect(page).toHaveURL(/details=runners/)
   const host = page.getByTestId('overview-host').first()
   await expect(host).toContainText('workstation')
   await expect(host).toContainText('Add cursor pagination')
   await expect(host.locator('[data-slot=item-description]').first()).toHaveText(/^\s*shop-api ·/)
+  await details(page).getByRole('tab', { name: 'Accounts' }).click()
   // Every account has a card, also the one without usage, the dearest first.
   const titles = [/Claude Code: personal/, /Codex: team/, /Claude Code: weekly/]
-  await expect(page.getByTestId('provider-tile')).toContainText(titles)
   await expect(page.getByTestId('overview-usage-card')).toContainText(titles)
+  await details(page).getByRole('tab', { name: 'Today' }).click()
   const tiles = page.getByTestId('provider-tile')
+  await expect(tiles).toContainText(titles)
   await expect(tiles.filter({ hasText: 'Codex: team' })).toContainText('estimated by Windkraft')
   await expect(tiles.filter({ hasText: 'Claude Code: personal' })).not.toContainText('estimated by Windkraft')
+  await page.getByRole('button', { name: 'Close the details' }).click()
+  await expect(details(page)).toHaveCount(0)
+  await expect(page).toHaveURL(/\/en-US$/)
 })
 
 test('a runner shows the account of each program and says which has none', async ({ page }) => {
-  await page.goto('/en-US')
+  await page.goto('/en-US?details=runners')
   const accounts = page.getByTestId('overview-host').first().getByTestId('runner-accounts')
   await expect(accounts.getByRole('listitem')).toContainText([
     'Claude Code: personal',
     'Codex: team',
     'Antigravity: no account, starts no run',
   ])
-  await accounts.getByRole('link', { name: 'Put one on in Providers' }).click()
+  await accounts.getByRole('link', { name: 'Put one on in Accounts' }).click()
   await expect(page).toHaveURL(/\/en-US\/providers$/)
 })
 
@@ -328,7 +394,7 @@ test('an account card shows its limits and its sign-in on each runner', async ({
     ]
     await route.fulfill({ response, json: body })
   })
-  await page.goto('/en-US')
+  await page.goto('/en-US?details=accounts')
   const cards = page.getByTestId('overview-usage-card')
   const personal = cards.filter({ hasText: 'Claude Code: personal' })
   await expect(personal.getByTestId('overview-limits')).toContainText('62% left')
@@ -347,7 +413,7 @@ test.describe('with accounts that cannot be read', () => {
     await page.route(`${apiOrigin}/v1/provider-accounts`, (route) =>
       route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
     )
-    await page.goto('/en-US')
+    await page.goto('/en-US?details=accounts')
     const alert = page.getByRole('alert').filter({ hasText: 'The accounts could not be loaded.' })
     await expect(alert).toBeVisible()
     await expect(alert.getByRole('button', { name: 'Try again' })).toBeVisible()
@@ -373,20 +439,21 @@ test('a long unbroken account name stays inside its card, in German and dark at 
   })
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.setViewportSize({ width: 360, height: 800 })
-  await page.goto('/de-DE')
-  await expect(page.getByRole('heading', { name: 'Konten', level: 2 })).toBeVisible()
-  await expect(page.getByText('Kein Konto zugewiesen, keine Läufe möglich')).toBeVisible()
-  const parts = [
-    page.getByTestId('overview-host').first(),
-    page.getByTestId('provider-tile').filter({ hasText: name }),
-    page.getByTestId('overview-usage-card').filter({ hasText: name }),
-  ]
-  for (const card of parts) {
+  const inside = async (card: Locator) => {
     await expect(card).toContainText(name)
     const box = (await card.boundingBox())!
     const inner = (await card.getByText(name).first().boundingBox())!
     expect(inner.x + inner.width).toBeLessThanOrEqual(box.x + box.width + 0.5)
   }
+  await page.goto('/de-DE')
+  await inside(page.getByTestId('overview-accounts'))
+  await page.goto('/de-DE?details=runners')
+  await expect(page.getByText('Kein Konto zugewiesen, keine Läufe möglich')).toBeVisible()
+  await inside(page.getByTestId('overview-host').first())
+  await details(page).getByRole('tab', { name: 'Konten' }).click()
+  await inside(page.getByTestId('overview-usage-card').filter({ hasText: name }))
+  await details(page).getByRole('tab', { name: 'Heute' }).click()
+  await inside(page.getByTestId('provider-tile').filter({ hasText: name }))
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )
@@ -401,8 +468,33 @@ test('a needs-you item opens in the panel and an answer selects the next one', a
   await expect(page).toHaveURL(new RegExp(`task=${taskId(4)}`))
 })
 
-test('the range is in the URL and survives a reload', async ({ page }) => {
+test('the panel closes with Escape, the back key and its button, and the focus is on the row again', async ({
+  page,
+}) => {
   await page.goto('/en-US')
+  const row = needsYou(page).getByRole('link', { name: /Plan the export/ })
+  const panel = page.getByTestId('side-panel')
+  for (const close of [
+    () => page.keyboard.press('Escape'),
+    () => page.goBack(),
+    () => page.getByRole('button', { name: 'Close the details' }).click(),
+  ]) {
+    await row.focus()
+    await page.keyboard.press('Enter')
+    await expect(panel.getByRole('heading', { name: 'Plan the export' })).toBeVisible()
+    await close()
+    await expect(panel).toHaveCount(0)
+    await expect(page).toHaveURL(/\/en-US$/)
+    await expect(row).toBeFocused()
+  }
+  await page.goForward()
+  await expect(panel).toBeVisible()
+  await page.reload()
+  await expect(panel.getByRole('heading', { name: 'Plan the export' })).toBeVisible()
+})
+
+test('the range is in the URL and survives a reload', async ({ page }) => {
+  await page.goto('/en-US?details=accounts')
   await page.getByLabel('Range').selectOption('7d')
   await expect(page).toHaveURL(/range=7d/)
   await page.reload()
@@ -411,38 +503,53 @@ test('the range is in the URL and survives a reload', async ({ page }) => {
   await expect(page).not.toHaveURL(/range=/)
 })
 
+test('an older link with a range opens the accounts, and closing takes it out', async ({ page }) => {
+  await page.goto('/en-US?range=7d&compact=1')
+  await expect(details(page).getByRole('tab', { name: 'Accounts' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByLabel('Range')).toHaveValue('7d')
+  await page.keyboard.press('Escape')
+  await expect(details(page)).toHaveCount(0)
+  await expect(page).toHaveURL(/\/en-US$/)
+})
+
 test('compact mode hides the charts and keeps the numbers', async ({ page }) => {
-  await page.goto('/en-US')
+  await page.goto('/en-US?details=accounts')
   await expect(page.getByTestId('overview-usage-chart').first()).toBeVisible()
-  await expect(page.getByTestId('overview-host-chart')).toBeVisible()
   await page.getByRole('switch', { name: 'Compact' }).click()
   await expect(page).toHaveURL(/compact=1/)
   await expect(page.getByTestId('overview-usage-chart')).toHaveCount(0)
-  await expect(page.getByTestId('overview-host-chart')).toHaveCount(0)
-  await expect(page.getByTestId('provider-tile').first()).toBeVisible()
+  await expect(page.getByTestId('overview-usage-card').first()).toBeVisible()
   await page.reload()
   await expect(page.getByRole('switch', { name: 'Compact' })).toBeChecked()
+  await expect(page.getByTestId('overview-usage-card').first()).toBeVisible()
   await expect(page.getByTestId('overview-usage-chart')).toHaveCount(0)
+  await details(page).getByRole('tab', { name: 'Runners' }).click()
+  await expect(page.getByTestId('overview-host').first()).toBeVisible()
+  await expect(page.getByTestId('overview-host-chart')).toHaveCount(0)
+  await page.getByRole('switch', { name: 'Compact' }).click()
+  await expect(page.getByTestId('overview-host-chart')).toBeVisible()
 })
 
-test('on a phone needs you comes first and the page does not scroll sideways', async ({ page }) => {
+test('the cards stand below the lists on a phone and beside them on a computer', async ({ page }) => {
+  const top = async (id: string) => (await page.getByTestId(id).boundingBox())!
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/en-US')
-  const needs = await page.getByRole('heading', { name: /Needs you/, level: 2 }).boundingBox()
-  const stats = await page.getByRole('heading', { name: 'Agents and usage', level: 2 }).boundingBox()
-  const hosts = await page.getByRole('heading', { name: 'Runners', level: 2 }).boundingBox()
-  expect(needs!.y).toBeLessThan(stats!.y)
-  expect(stats!.y).toBeLessThan(hosts!.y)
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-  )
-  expect(overflow).toBeLessThanOrEqual(0)
-  await expect(page.getByTestId('provider-tile').filter({ hasText: 'Codex: team' })).toContainText(
-    'estimated by Windkraft',
-  )
+  await expect(page.getByTestId('overview-finished')).toBeVisible()
+  const order = ['needs-you', 'running', 'waiting', 'accounts', 'runners', 'finished']
+  let end = 0
+  for (const name of order) {
+    const box = await top(`overview-${name}`)
+    expect(box.y, name).toBeGreaterThanOrEqual(end)
+    end = box.y + box.height
+  }
+  expect(await sideways(page)).toBeLessThanOrEqual(0)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const list = await top('overview-needs-you')
+  expect((await top('overview-accounts')).x).toBeGreaterThanOrEqual(list.x + list.width)
+  expect(await sideways(page)).toBeLessThanOrEqual(0)
 })
 
-// The providers of the status line are list items too: a task row is one that opens a task.
+// A task row is a list item that opens a task.
 const taskRows = (page: Page) =>
   page
     .getByRole('main')
@@ -452,14 +559,15 @@ const taskRows = (page: Page) =>
 const setStatus = (request: APIRequestContext, n: number, status: string) =>
   request.post(`${apiOrigin}/__mock/step-status/${taskId(n)}/${status}`)
 
-test('the status line counts the running tasks and leads to exactly them', async ({ page, request }) => {
+test('the overview counts the running tasks, and Show all leads to exactly them', async ({
+  page,
+  request,
+}) => {
   await setStatus(request, 3, 'checking')
-  await page.goto('/en-US/inbox')
-  const running = page.getByTestId('status-running')
-  await expect(running).toHaveText('2 running')
-  await expect(running).toHaveAccessibleName('2 running, show tasks')
-  await running.click()
-  await expect(page).toHaveURL(/\/tasks\?state=running/)
+  await page.goto('/en-US')
+  await expect(page.getByTestId('overview-counts')).toContainText('2 tasks running')
+  await expect(page.getByTestId('overview-running').getByRole('listitem')).toHaveCount(2)
+  await page.goto('/en-US/tasks?state=running')
   await expect(page.getByLabel('State')).toHaveValue('running')
   const rows = taskRows(page)
   await expect(rows).toHaveCount(2)
@@ -471,16 +579,16 @@ test.describe('with live events', () => {
   test.use({ liveEvents: true })
 
   test('the number of running tasks follows a task event without a reload', async ({ page, request }) => {
-    await page.goto('/en-US/inbox')
-    const running = page.getByTestId('status-running')
-    await expect(running).toHaveText('1 running')
+    await page.goto('/en-US')
+    const counts = page.getByTestId('overview-counts')
+    await expect(counts).toContainText('1 task running')
     await expect
       .poll(async () => (await (await request.get(`${apiOrigin}/__mock/streams`)).json()).open)
       .toBeGreaterThan(0)
     await setStatus(request, 1, 'waiting_for_person')
     await request.post(`${apiOrigin}/__mock/emit/task`)
-    await expect(running).toHaveText('0 running')
-    await expect(running).toHaveClass(/text-muted-foreground/)
+    await expect(counts).toContainText('0 tasks running')
+    await expect(page.getByTestId('overview-running')).toContainText('Nothing runs right now')
   })
 })
 
@@ -503,7 +611,6 @@ test('a waiting task does not move the filters', async ({ page, request }) => {
   await page.setViewportSize({ width: 1280, height: 800 })
   const select = page.getByLabel('State')
   await page.goto('/en-US/tasks?state=running')
-  await expect(page.getByTestId('status-running')).toBeVisible()
   await expect(taskRows(page)).toHaveCount(1)
   const without = await select.boundingBox()
   await setStatus(request, 3, 'waiting')
@@ -513,13 +620,13 @@ test('a waiting task does not move the filters', async ({ page, request }) => {
   expect(await select.boundingBox()).toEqual(without)
 })
 
-test('the German status line says one runs and two run', async ({ page, request }) => {
-  await page.goto('/de-DE/inbox')
-  const running = page.getByTestId('status-running')
-  await expect(running).toHaveText('1 läuft')
+test('the German overview says one task runs and two run', async ({ page, request }) => {
+  await page.goto('/de-DE')
+  const counts = page.getByTestId('overview-counts')
+  await expect(counts).toContainText('1 Aufgabe läuft')
   await setStatus(request, 3, 'running')
   await page.reload()
-  await expect(running).toHaveText('2 laufen')
+  await expect(counts).toContainText('2 Aufgaben laufen')
 })
 
 for (const scheme of ['light', 'dark'] as const) {
@@ -528,9 +635,20 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     await page.goto('/en-US/tasks?state=running')
     await expect(page.getByRole('link', { name: /waits for a slot/ })).toBeVisible()
-    await expect(page.getByTestId('status-running')).toBeVisible()
     expect(await accessibilityFindings(page)).toEqual([])
   })
+}
+
+/** Nothing in a row is wider than the row. */
+async function expectInside(row: Locator) {
+  const outside = await row.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return [...element.querySelectorAll('*')].filter((part) => {
+      const inner = part.getBoundingClientRect()
+      return inner.width > 0 && (inner.right > box.right + 0.5 || inner.left < box.left - 0.5)
+    }).length
+  })
+  expect(outside).toBe(0)
 }
 
 const longWords = 'A very long title that keeps going and going '.repeat(5).trim()
@@ -557,37 +675,16 @@ for (const viewport of [
       await route.fulfill({ response, json: body })
     }
     await page.route(`${apiOrigin}/v1/inbox?*`, replace([longWords, noSpaces], 'title'))
+    await page.route(`${apiOrigin}/v1/tasks?*`, replace([longWords, noSpaces], 'title'))
     await page.route(`${apiOrigin}/v1/sessions?*`, replace([longWords, noSpaces], 'task_title'))
     await page.goto('/en-US')
-    await expect(page.getByTestId('overview-host').first()).toContainText('workstation')
+    await expect(page.getByTestId('overview-runners')).toContainText('workstation')
     release()
 
-    const lists = [page.getByTestId('overview-needs-you'), page.getByTestId('overview-host').first()]
-    for (const list of lists) {
-      const rows = list.locator('[data-slot=item]')
+    for (const list of [needsYou(page), page.getByTestId('overview-running')]) {
+      const rows = list.getByRole('listitem')
       await expect(rows.first()).toBeVisible()
-      for (const row of await rows.all()) {
-        const box = (await row.boundingBox())!
-        for (const part of [
-          '[data-slot=item-title]',
-          '[data-slot=item-title] > span:last-child',
-          '[data-slot=item-description]',
-          '[data-slot=item-actions]',
-        ]) {
-          const inner = (await row.locator(part).first().boundingBox())!
-          expect(inner.x + inner.width, part).toBeLessThanOrEqual(box.x + box.width + 0.5)
-          expect(inner.x, part).toBeGreaterThanOrEqual(box.x - 0.5)
-        }
-        await expect(row.locator('[data-slot=item-actions] [data-slot=badge]').last()).toBeVisible()
-      }
-    }
-
-    if (viewport.name === 'desktop') {
-      const heading = (await page.getByRole('heading', { name: 'Agents and usage', level: 2 }).boundingBox())!
-      for (const row of await page.getByTestId('overview-needs-you').locator('[data-slot=item]').all()) {
-        const box = (await row.boundingBox())!
-        expect(box.x + box.width).toBeLessThanOrEqual(heading.x)
-      }
+      for (const row of await rows.all()) await expectInside(row)
     }
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -603,24 +700,33 @@ test.describe('with a failing usage', () => {
     await page.route(`${apiOrigin}/v1/usage/series*`, (route) =>
       route.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal"}' }),
     )
-    await page.goto('/en-US')
+    await page.goto('/en-US?details=accounts')
     await expect(page.getByRole('alert').first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Try again' }).first()).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 2 })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(needsYou(page).getByRole('listitem')).toHaveCount(2)
   })
 })
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`the overview has no finding in ${scheme} mode`, async ({ page }) => {
-    await page.emulateMedia({ colorScheme: scheme })
-    await page.goto('/en-US')
-    await expect(page.getByTestId('overview-usage-chart').first()).toBeVisible()
-    expect(await accessibilityFindings(page)).toEqual([])
-  })
+  for (const locale of ['en-US', 'de-DE']) {
+    test(`the overview and its details have no finding in ${scheme} mode, ${locale}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.goto(`/${locale}`)
+      await expect(page.getByTestId('overview-finished')).toBeVisible()
+      await page.getByTestId('overview-waiting').getByRole('button').first().click()
+      expect(await accessibilityFindings(page)).toEqual([])
+      await page.goto(`/${locale}?details=accounts`)
+      await expect(page.getByTestId('overview-usage-chart').first()).toBeVisible()
+      expect(await accessibilityFindings(page)).toEqual([])
+    })
+  }
 }
 
 test('the numbers of today stand above the tiles', async ({ page }) => {
   await page.goto('/en-US')
+  await page.getByTestId('overview-counts').click()
+  await expect(page).toHaveURL(/details=totals/)
   await expect(page.getByTestId('today-open')).toHaveText('7')
   await expect(page.getByTestId('tasks-today')).toContainText('For you: 1')
   await expect(page.getByTestId('tasks-today')).toContainText('For something else: 2')
@@ -649,51 +755,63 @@ test.describe('what blocks runs', () => {
     })
   }
 
+  const problems = (page: Page, about: 'accounts' | 'runners') =>
+    page.getByTestId(`overview-blockers-${about}`)
+
   test('each cause is named with the page that fixes it', async ({ page }) => {
     await blockers(page, all)
     await page.goto('/en-US')
-    const banner = page.getByTestId('overview-blockers')
-    await expect(banner).toContainText('Runs are blocked')
-    const entries: [string, string, string][] = [
-      ['claude-old', 'Open Providers', '/en-US/providers'],
-      ['codex-api', 'Open the settings', '/en-US/settings?tab=usage#budgets'],
-      ['bare has no account for Codex', 'Open Providers', '/en-US/providers'],
-      ['laptop is not ready', 'Open Runners', '/en-US/runners'],
-      ['attic (version 0.5.0) is older than the server', 'Open Runners', '/en-US/runners'],
-      ['cellar has not been connected since', 'Open Runners', '/en-US/runners'],
-    ]
-    await expect(banner.getByRole('listitem')).toHaveCount(entries.length)
-    for (const [text, link, href] of entries) {
-      const entry = banner.getByRole('listitem').filter({ hasText: text })
-      await expect(entry.getByRole('link', { name: link })).toHaveAttribute('href', href)
+    const entries = {
+      accounts: [
+        ['claude-old', 'Open Accounts', '/en-US/providers'],
+        ['codex-api', 'Open the settings', '/en-US/settings?tab=usage#budgets'],
+      ],
+      runners: [
+        ['bare has no account for Codex', 'Open Accounts', '/en-US/providers'],
+        ['laptop is not ready', 'Open Runners', '/en-US/runners'],
+        ['attic (version 0.5.0) is older than the server', 'Open Runners', '/en-US/runners'],
+        ['cellar has not been connected since', 'Open Runners', '/en-US/runners'],
+      ],
+    } as const
+    for (const about of ['accounts', 'runners'] as const) {
+      const list = problems(page, about)
+      const toggle = list.getByRole('button', { name: `${entries[about].length} problems` })
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+      await toggle.click()
+      await expect(list.getByRole('listitem')).toHaveCount(entries[about].length)
+      for (const [text, link, href] of entries[about]) {
+        const entry = list.getByRole('listitem').filter({ hasText: text })
+        await expect(entry.getByRole('link', { name: link })).toHaveAttribute('href', href)
+      }
+      expect(await accessibilityFindings(page, `[data-testid="overview-blockers-${about}"]`)).toEqual([])
     }
     // The reason comes from a host: it stays text.
-    await expect(banner.getByText('<b>no space</b>')).toBeVisible()
-    expect(await accessibilityFindings(page, '[data-testid="overview-blockers"]')).toEqual([])
+    await expect(problems(page, 'runners').getByText('<b>no space</b>')).toBeVisible()
   })
 
   test('nothing shows when nothing blocks', async ({ page }) => {
     const answered = page.waitForResponse(`${apiOrigin}/v1/run-blockers`)
     await page.goto('/en-US')
     await answered
-    await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 2 })).toBeVisible()
-    await expect(page.getByTestId('overview-blockers')).toHaveCount(0)
-    await expect(page.getByText('Runs are blocked')).toHaveCount(0)
+    await expect(needsYou(page).getByRole('listitem')).toHaveCount(2)
+    await expect(problems(page, 'accounts')).toHaveCount(0)
+    await expect(problems(page, 'runners')).toHaveCount(0)
   })
 
   test.describe('a failed request', () => {
     // The browser logs the answer of the server.
     test.use({ allowStatuses: [500] })
 
-    test('shows an error with a retry', async ({ page }) => {
+    test('shows one error with a retry', async ({ page }) => {
       let failing = true
       await blockers(page, all.slice(0, 1), () => (failing ? 500 : 200))
       await page.goto('/en-US')
       const error = page.getByRole('alert').filter({ hasText: 'What blocks runs could not be read.' })
-      await expect(error).toBeVisible()
+      await expect(error).toHaveCount(1)
       failing = false
       await error.getByRole('button', { name: 'Try again' }).click()
-      await expect(page.getByTestId('overview-blockers')).toContainText('claude-old')
+      await problems(page, 'accounts').getByRole('button', { name: '1 problem' }).click()
+      await expect(problems(page, 'accounts')).toContainText('claude-old')
       await expect(error).toHaveCount(0)
     })
   })
@@ -710,25 +828,26 @@ test.describe('what blocks runs', () => {
       },
     ])
     await page.goto('/en-US')
-    const entries = page.getByTestId('overview-blockers').getByRole('listitem')
-    await expect(entries).toHaveCount(2)
-    for (const entry of await entries.all()) {
+    for (const about of ['accounts', 'runners'] as const) {
+      await problems(page, about).getByRole('button').click()
+      const entry = problems(page, about).getByRole('listitem')
+      await expect(entry).toHaveCount(1)
       expect(await entry.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
   })
 
-  test('the banner is in German', async ({ page }) => {
+  test('the problems are in German', async ({ page }) => {
     await blockers(page, all)
     await page.goto('/de-DE')
-    const banner = page.getByTestId('overview-blockers')
-    await expect(banner).toContainText('Läufe sind blockiert')
-    await expect(banner).toContainText('Der Runner attic (Version 0.5.0) ist älter als der Server.')
-    await expect(banner).toContainText(/Der Runner cellar ist seit .*2026.* nicht verbunden\./)
-    await expect(banner.getByRole('link', { name: 'Zu den Einstellungen' })).toHaveAttribute(
-      'href',
-      '/de-DE/settings?tab=usage#budgets',
-    )
+    await problems(page, 'accounts').getByRole('button', { name: '2 Probleme' }).click()
+    await problems(page, 'runners').getByRole('button', { name: '4 Probleme' }).click()
+    const list = problems(page, 'runners')
+    await expect(list).toContainText('Der Runner attic (Version 0.5.0) ist älter als der Server.')
+    await expect(list).toContainText(/Der Runner cellar ist seit .*2026.* nicht verbunden\./)
+    await expect(
+      problems(page, 'accounts').getByRole('link', { name: 'Zu den Einstellungen' }),
+    ).toHaveAttribute('href', '/de-DE/settings?tab=usage#budgets')
   })
 })
 
@@ -739,23 +858,15 @@ for (const [locale, needs, urgent, important] of [
   test(`the rows that need you say how urgent they are (${locale})`, async ({ page, request }) => {
     await request.post(`${apiOrigin}/__mock/levels`)
     await page.setViewportSize({ width: 360, height: 740 })
-    for (const [path, level] of [
-      [`/${locale}`, 2],
-      [`/${locale}/inbox`, 1],
-    ] as const) {
-      await page.goto(path)
-      await expect(page.getByRole('heading', { name: needs, level })).toBeVisible()
-      // One urgent, one important and no badge for a normal item.
-      const badges = page.getByTestId('item-level')
-      await expect(badges.filter({ hasText: urgent })).toHaveCount(1)
-      await expect(badges.filter({ hasText: important })).toHaveCount(1)
-      await expect(badges).toHaveCount(2)
-      await expect(badges.filter({ hasText: urgent })).toHaveAttribute('title', urgent)
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      )
-      expect(overflow).toBeLessThanOrEqual(0)
-    }
+    await page.goto(`/${locale}/inbox`)
+    await expect(page.getByRole('heading', { name: needs, level: 1 })).toBeVisible()
+    // One urgent, one important and no badge for a normal item.
+    const badges = page.getByTestId('item-level')
+    await expect(badges.filter({ hasText: urgent })).toHaveCount(1)
+    await expect(badges.filter({ hasText: important })).toHaveCount(1)
+    await expect(badges).toHaveCount(2)
+    await expect(badges.filter({ hasText: urgent })).toHaveAttribute('title', urgent)
+    expect(await sideways(page)).toBeLessThanOrEqual(0)
   })
 }
 

@@ -41,6 +41,11 @@ for (const list of ['runners', 'hosts'] as const) {
 
           const heading = page.getByRole('heading', { level: 2, name, exact: true })
           const card = page.getByRole('listitem').filter({ has: heading })
+          // A runner keeps it in its details.
+          if (list === 'runners') {
+            await card.getByRole('button', { name: /^(Actions for|Aktionen für) / }).click()
+            await page.getByRole('menuitem', { name: /^(Show details|Details zeigen)$/ }).click()
+          }
           const logo = card.getByRole('img', { name: text[platform], exact: true })
           await expect(logo).toBeVisible()
           await expect(logo).toHaveAttribute('title', text[platform])
@@ -57,13 +62,15 @@ for (const list of ['runners', 'hosts'] as const) {
             await expect(logo.locator('svg')).toBeVisible()
           }
 
-          // The logo is beside the first line of the name, which wraps.
-          const lineHeight = await heading.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight))
-          const title = (await heading.boundingBox())!
-          const box = (await logo.boundingBox())!
-          expect(title.height).toBeGreaterThan(lineHeight * 1.5)
-          expect(box.x + box.width).toBeLessThanOrEqual(title.x)
-          expect(Math.abs(box.y + box.height / 2 - (title.y + lineHeight / 2))).toBeLessThanOrEqual(2)
+          // The logo of a host is beside the first line of its name, which wraps.
+          if (list === 'hosts') {
+            const lineHeight = await heading.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight))
+            const title = (await heading.boundingBox())!
+            const box = (await logo.boundingBox())!
+            expect(title.height).toBeGreaterThan(lineHeight * 1.5)
+            expect(box.x + box.width).toBeLessThanOrEqual(title.x)
+            expect(Math.abs(box.y + box.height / 2 - (title.y + lineHeight / 2))).toBeLessThanOrEqual(2)
+          }
 
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
           expect(await accessibilityFindings(page, 'li:has([data-platform])')).toEqual([])

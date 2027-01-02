@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import { apiOrigin, expect, signIn, test } from './fixtures'
+import { apiOrigin, chooseFromMenu, expect, signIn, test } from './fixtures'
 
 const project = `project-${'x'.repeat(100)}`
 const reason = `mise install failed in the repository: ${'y'.repeat(200)}`
@@ -34,7 +34,7 @@ for (const text of cases) {
       expect(await line.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 
-      await page.getByRole('button', { name: text.details }).first().click()
+      await chooseFromMenu(page.getByRole('main').getByRole('listitem').first(), text.details)
       await expect(page.getByTestId('runner-details')).toContainText(reason)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
     })

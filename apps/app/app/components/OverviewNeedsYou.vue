@@ -13,25 +13,26 @@ const hidden = computed(() => Math.max(0, total.value - shown.value.length))
 </script>
 
 <template>
-  <OverviewSection
-    :title="
-      total > 0 ? t('overview.needsYou.titleWithCount', { count: total }) : t('overview.needsYou.title')
-    "
+  <OverviewList
+    :title="t('overview.needsYou.title')"
+    :count="query.data.value ? total : null"
     :status="status"
     :error="query.error.value"
     :empty-title="t('overview.needsYou.empty.title')"
     :empty-text="t('overview.needsYou.empty.text')"
+    data-testid="overview-needs-you"
     @retry="query.refetch()"
   >
-    <ul class="flex flex-col gap-2" data-testid="overview-needs-you">
-      <li v-for="item in shown" :key="item.id">
-        <InboxRow :item="item" :selected="selected" />
-      </li>
-    </ul>
-    <UiButton as-child variant="outline" size="sm" class="self-start">
-      <NuxtLink :to="localePath('/inbox')">
+    <template v-if="total > 0" #more>
+      <NuxtLink
+        :to="localePath('/inbox')"
+        class="text-sm text-muted-foreground underline-offset-4 hover:underline"
+      >
         {{ hidden > 0 ? t('overview.needsYou.more', { count: hidden }) : t('overview.needsYou.showAll') }}
       </NuxtLink>
-    </UiButton>
-  </OverviewSection>
+    </template>
+    <li v-for="item in shown" :key="item.id">
+      <OverviewInboxRow :item="item" :selected="selected === item.id" />
+    </li>
+  </OverviewList>
 </template>

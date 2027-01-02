@@ -35,7 +35,7 @@ test.describe('with live events', () => {
     request,
   }) => {
     await setUpHost(request, { accounts: [], capacity: [{ agent_type: 'codex', account: null }] })
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     const runner = section(page)
     const codex = runner.getByTestId('host-program-codex')
     await expect(runner.getByTestId('host-runner-verdict')).toHaveText('Not ready')
@@ -77,7 +77,7 @@ test.describe('with live events', () => {
       ],
       capacity: [{ agent_type: 'claude', account: 'first' }],
     })
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     const claude = section(page).getByTestId('host-program-claude')
     await claude.getByRole('button', { name: 'Change account' }).click()
     await claude.getByLabel('Account for Claude Code').selectOption('second')
@@ -97,7 +97,7 @@ test.describe('with live events', () => {
     await atTheRunner(request, 'runner-answers')
     await expect(onRunner).toContainText('Signed in')
 
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await expect(section(page).getByTestId('host-runner-verdict')).toHaveText('Ready')
   })
 
@@ -106,7 +106,7 @@ test.describe('with live events', () => {
       accounts: [{ name: 'first', provider: 'claude' }],
       capacity: [{ agent_type: 'claude', account: 'first' }],
     })
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     const runner = section(page)
     await runner.getByRole('button', { name: 'Add another account for Claude Code' }).click()
     const form = runner.getByTestId('host-add-account-claude')
@@ -129,7 +129,7 @@ test('the only account is on the runner, so the person only signs in', async ({ 
     accounts: [{ name: 'shared', provider: 'claude', otherRunner: 'build-2' }],
     capacity: [{ agent_type: 'claude', account: 'shared' }],
   })
-  await page.goto('/en-US/hosts')
+  await page.goto('/en-US/runners?tab=hosts')
   const claude = section(page).getByTestId('host-program-claude')
   await expect(claude).toContainText('Account: shared')
   await expect(claude.getByRole('button', { name: 'Save account' })).toHaveCount(0)
@@ -152,7 +152,7 @@ test('with several accounts nothing is chosen', async ({ page, request }) => {
     ],
     capacity: [{ agent_type: 'claude', account: null }],
   })
-  await page.goto('/en-US/hosts')
+  await page.goto('/en-US/runners?tab=hosts')
   const claude = section(page).getByTestId('host-program-claude')
   const select = claude.getByLabel('Account for Claude Code')
   await expect(select).toHaveValue('')
@@ -172,7 +172,7 @@ test('an account that pays per use gets a budget, and the other budgets stay', a
     capacity: [{ agent_type: 'claude', account: 'keys' }],
     budgets: ['older'],
   })
-  await page.goto('/en-US/hosts')
+  await page.goto('/en-US/runners?tab=hosts')
   const claude = section(page).getByTestId('host-program-claude')
   await expect(claude).toContainText('Give the account a daily or a monthly budget.')
   await claude.getByRole('button', { name: 'Save account' }).click()
@@ -211,7 +211,7 @@ test('a save that stops after the account was added goes on without a second one
   page.on('request', (r) => {
     if (r.method() === 'POST' && r.url().endsWith('/provider-accounts')) added.push(r.url())
   })
-  await page.goto('/en-US/hosts')
+  await page.goto('/en-US/runners?tab=hosts')
   const claude = section(page).getByTestId('host-program-claude')
   await claude.getByLabel('Account name').fill('mine')
   await claude.getByRole('button', { name: 'Save account' }).click()
@@ -233,7 +233,7 @@ test('the section in German, dark, at phone width fits a long account name', asy
   })
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.setViewportSize({ width: 360, height: 800 })
-  await page.goto('/de-DE/hosts')
+  await page.goto('/de-DE/runners?tab=hosts')
   const runner = section(page)
   await expect(runner).toContainText(`Konto: ${long}`)
   await expect(runner.getByLabel('Konto für Codex')).toBeVisible()
@@ -262,7 +262,7 @@ test('two accounts of one program show in German, dark, at phone width, each wit
   })
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.setViewportSize({ width: 320, height: 800 })
-  await page.goto('/de-DE/hosts')
+  await page.goto('/de-DE/runners?tab=hosts')
   const runner = section(page)
   const first = runner.getByTestId('host-program-claude-team')
   const further = runner.getByTestId(`host-program-claude-${second}`)
@@ -294,7 +294,7 @@ test('a runner too old for a further account is named on Providers, Runners and 
   })
   const text = 'The runner is too old to use this account. Update the runner.'
 
-  await page.goto('/en-US/hosts')
+  await page.goto('/en-US/runners?tab=hosts')
   const further = section(page).getByTestId('host-program-claude-extra')
   await expect(further).toContainText(text)
   await expect(further).not.toContainText('windkraft-runner sign-in')
@@ -321,7 +321,7 @@ test('the only account of a program, with a login of its own, is replaced by the
     ],
     capacity: [{ agent_type: 'claude', account: 'left', further: true }],
   })
-  await page.goto('/en-US/hosts')
+  await page.goto('/en-US/runners?tab=hosts')
   const claude = section(page).getByTestId('host-program-claude')
   await claude.getByRole('button', { name: 'Change account' }).click()
   await claude.getByLabel('Account for Claude Code').selectOption('next')
@@ -352,19 +352,32 @@ test.describe('managed installation', () => {
       await expect(install).toBeVisible()
       await expect(page.getByText(/Choose Update to install/)).toHaveCount(0)
       await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(0)
+      if (path !== 'runners') continue
+      // The details do not call a login unknown when its program is missing.
+      await page.getByRole('button', { name: /^Actions for / }).click()
+      await page.getByRole('menuitem', { name: 'Show details' }).click()
+      await expect(page.getByTestId('runner-details')).toBeVisible()
+      await expect(page.getByTestId('runner-details').getByTestId(/^sign-in-/)).toHaveCount(0)
     }
+    // The page says that the operation runs before the server has it.
+    const accepted = () =>
+      page.waitForResponse((res) => res.request().method() === 'POST' && res.url().endsWith('/operations'))
     const calls: unknown[] = []
     page.on('request', (req) => {
       if (req.method() === 'POST' && req.url().endsWith('/operations')) calls.push(req.postDataJSON())
     })
+    let started = accepted()
     await page.getByRole('button', { name: 'Install Codex' }).press('Enter')
+    await started
     await expect(page.getByRole('status').filter({ hasText: 'Host operation in progress' })).toBeVisible()
     expect(calls).toEqual([{ kind: 'setup', setup: { add_agent: 'codex' } }])
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await request.post(`${apiOrigin}/__mock/finish-install?state=failed`)
     await request.post(`${apiOrigin}/__mock/emit/host`)
     await expect(page.getByText('Check the failed step under Hosts, then try again.')).toBeVisible()
+    started = accepted()
     await page.getByRole('button', { name: 'Install Codex' }).click()
+    await started
     await expect(page.getByRole('status').filter({ hasText: 'Host operation in progress' })).toBeVisible()
     expect(calls).toEqual(Array(2).fill({ kind: 'setup', setup: { add_agent: 'codex' } }))
     await atTheRunner(request, 'finish-install?state=succeeded')

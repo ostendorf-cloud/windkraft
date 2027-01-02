@@ -32,9 +32,9 @@ test('runners: the empty state registers a runner and mentions no API', async ({
   await page.goto('/en-US/runners')
   await expect(page.getByText('No runners found')).toBeVisible()
   await expect(main(page)).not.toContainText(/\bAPI\b/)
-  await expect(page.getByRole('button', { name: 'New runner' })).toHaveCount(2)
-  await page.getByRole('button', { name: 'New runner' }).last().click()
-  await expect(page.getByRole('dialog', { name: 'New runner' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Set up a runner' })).toHaveCount(2)
+  await page.getByRole('button', { name: 'Set up a runner' }).last().click()
+  await expect(page.getByRole('dialog', { name: 'Set up a runner' })).toBeVisible()
 })
 
 test('workflows: the empty state says where a workflow comes from and has no create button', async ({
@@ -74,7 +74,7 @@ test('the same pages in German say what to do', async ({ page }) => {
 
 test('providers: every provider says it has no account and offers to add one', async ({ page }) => {
   await page.goto('/en-US/providers')
-  await expect(page.getByRole('heading', { name: 'Providers', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Accounts', level: 1 })).toBeVisible()
   await expect(page.getByText('No account yet. Add one to put it on a runner.')).toHaveCount(4)
   await expect(page.getByRole('button', { name: /Add account/ })).toHaveCount(4)
   await expect(page.getByTestId('provider-api-keys')).toContainText('Comes with task #659')

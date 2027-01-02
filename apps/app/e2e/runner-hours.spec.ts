@@ -93,12 +93,13 @@ for (const text of cases) {
     ])
     await expect(dialog).toHaveCount(0)
 
-    await expect(page.getByText(text.badge, { exact: true })).toBeVisible()
+    await expect(page.getByTestId('runner-state').first()).toContainText(text.badge)
     await expect(page.getByTestId('runner-pause')).toContainText(text.again)
     // Outside its hours a machine that is off is no fault.
     await expect(disconnected).toHaveCount(before - 1)
     await expect(page.getByRole('heading', { name })).toBeVisible()
-    await page.getByRole('button', { name: text.details }).click()
+    await page.getByRole('button', { name: text.actions }).click()
+    await page.getByRole('menuitem', { name: text.details }).click()
     await expect(page.getByTestId('runner-details')).toContainText(text.line)
     await fits()
 
@@ -107,7 +108,7 @@ for (const text of cases) {
     const removed = page.waitForRequest((request) => request.method() === 'PUT')
     await dialog.getByRole('button', { name: text.save }).click()
     expect((await removed).postDataJSON().hours).toBeNull()
-    await expect(page.getByText(text.badge, { exact: true })).toHaveCount(0)
+    await expect(page.getByTestId('runner-state').first()).not.toContainText(text.badge)
     await expect(page.getByTestId('runner-pause')).toHaveCount(0)
   })
 }

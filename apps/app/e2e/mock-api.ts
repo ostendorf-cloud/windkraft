@@ -2261,6 +2261,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (url.pathname === '/__mock/empty' && method === 'POST') {
     admin.empty()
+    // A task would point to a project and a workflow that are gone.
+    state.tasks = []
     noUsage = true
     response.writeHead(204).end()
     return

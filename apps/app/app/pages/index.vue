@@ -1,174 +1,57 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
 const { t } = useI18n()
-const localePath = useLocalePath()
 useHead({ title: () => t('overview.title') })
 
-// The view lives in the URL: the range, the compact mode and the selected task.
-const compactParam = useQueryParam('compact')
+// The view lives in the URL: the selected item or the details of a number.
 const { task, proposal, selected, selectNext } = useInboxSelection()
-
-const { preset: range, presetValue: rangeValue } = useTimeRange(isOverviewRange, defaultOverviewRange)
-const rangeOptions = computed(() =>
-  overviewRanges.map((value) => ({ value, label: t(`overview.range.${value}`) })),
-)
-const compact = computed({
-  get: () => compactParam.value === '1',
-  set: (value: boolean) => {
-    compactParam.value = value ? '1' : null
-  },
-})
-const compactId = useId()
-
-// The window of the usage moves with the clock, once a minute.
-const now = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => (now.value = Date.now()), 60_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
-const window = computed(() => seriesWindow(range.value, now.value))
-
+const details = useOverviewDetails()
 const inbox = useInboxQuery()
-const inboxDone = useInboxDoneQuery()
+
+const waiting = useInboxCountQuery()
 const scheduler = useSchedulerQuery()
-const budgets = useBudgetsQuery()
-const series = useUsageSeriesQuery(() => ({ ...window.value, group: 'account' }))
-const accounts = useProviderAccountsQuery()
-const runners = useRunnerListQuery()
-const sessions = useSessionListQuery({ running: true })
-
-// The overview still shows what is done and not seen yet: the status line no longer does.
-const counts = computed(() => ({
-  ...agentCounts(inbox.total.value, scheduler.data.value),
-  done: inboxDone.total.value ?? 0,
-}))
-const cards = computed(() => providerCards(series.data.value, accounts.data.value?.items, budgets.data.value))
-const accountsFailed = computed(() => accounts.status.value === 'error' && !accounts.data.value)
-const runs = computed(() => runsByRunner(sessions.items.value))
-
-const usageStatus = computed<ViewStatus>(() => {
-  if (series.status.value === 'pending' || accounts.status.value === 'pending') return 'loading'
-  if (series.status.value === 'error' && !series.data.value) return 'error'
-  return cards.value.length > 0 || accountsFailed.value ? 'content' : 'empty'
+const counts = computed(() => {
+  const running = scheduler.data.value?.running_tasks
+  const needYou = waiting.data.value
+  return [
+    running === undefined ? null : t('overview.counts.running', { count: running }, running),
+    needYou === undefined ? null : t('overview.counts.waiting', { count: needYou }, needYou),
+  ]
+    .filter((part) => part !== null)
+    .join(', ')
 })
-// The counts show without usage, so the numbers section is never empty.
-const statsStatus = computed<ViewStatus>(() =>
-  usageStatus.value === 'empty' ? 'content' : usageStatus.value,
-)
-const hostStatus = useViewState(runners.query, () => runners.items.value.length)
-const runsFailed = computed(() => sessions.query.error.value)
 </script>
 
 <template>
-  <SplitView :detail="selected !== null">
+  <SplitView
+    :detail="selected !== null || details.part.value !== null"
+    :close-label="selected ? t('task.detail.close') : t('overview.details.close')"
+    :panel-keys="['range', 'compact']"
+  >
     <ViewFrame :title="t('overview.title')">
-      <template #filters>
-        <FilterSelect v-model="rangeValue" :label="t('overview.rangeLabel')" :options="rangeOptions" />
-        <div class="flex items-center gap-2 pb-2">
-          <UiSwitch :id="compactId" v-model="compact" />
-          <UiLabel :for="compactId" :title="t('overview.compactHint')">{{ t('overview.compact') }}</UiLabel>
-        </div>
-      </template>
-
-      <OverviewBlockers />
-
-      <section class="flex flex-col gap-3">
-        <ChatField link />
-      </section>
-
-      <TasksToday />
-
-      <div class="grid items-start gap-6 md:grid-cols-2">
-        <div class="flex min-w-0 flex-col gap-4">
-          <OverviewNeedsYou :selected="selected" />
-          <InboxOrchestrator :selected="selected" />
-        </div>
-        <OverviewSection
-          :title="t('overview.stats.title')"
-          shape="cards"
-          :count="2"
-          :status="statsStatus"
-          :error="series.error.value"
-          :empty-title="t('overview.stats.empty.title')"
-          :empty-text="t('overview.stats.empty.text')"
-          @retry="series.refetch()"
+      <template v-if="counts" #subtitle>
+        <NuxtLink
+          :to="details.to('totals')"
+          data-item="totals"
+          class="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          data-testid="overview-counts"
+          >{{ counts }}</NuxtLink
         >
-          <OverviewStats :cards="cards" :counts="counts" :runs="series.data.value?.totals.runs ?? null" />
-          <p v-if="cards.length === 0" class="text-sm text-muted-foreground">
-            {{ t('overview.stats.noUsage') }}
-          </p>
-        </OverviewSection>
+      </template>
+      <template #action><NewTaskButton plain /></template>
+
+      <div class="grid items-start gap-7 @4xl/page-frame:grid-cols-[minmax(0,1fr)_21.25rem]">
+        <div class="flex min-w-0 flex-col gap-6">
+          <OverviewNeedsYou :selected="selected" />
+          <OverviewRunning :selected="selected" />
+        </div>
+        <!-- The cards start beside the first row, below the heading of the list. -->
+        <div class="flex min-w-0 flex-col gap-4 @4xl/page-frame:mt-7">
+          <OverviewAccounts />
+          <OverviewRunners />
+          <OverviewFinished />
+        </div>
       </div>
-
-      <OverviewSection
-        :title="t('overview.hosts.title')"
-        shape="cards"
-        :count="2"
-        :status="hostStatus"
-        :error="runners.query.error.value"
-        :empty-title="t('overview.hosts.empty.title')"
-        :empty-text="t('overview.hosts.empty.text')"
-        @retry="runners.query.refetch()"
-      >
-        <template #empty-action>
-          <UiButton as-child variant="outline">
-            <NuxtLink :to="localePath('/runners')">{{ t('overview.hosts.empty.action') }}</NuxtLink>
-          </UiButton>
-        </template>
-        <LoadError
-          v-if="runsFailed"
-          :error="runsFailed"
-          :title="t('overview.hosts.runsFailed')"
-          @retry="sessions.query.refetch()"
-        />
-        <div class="grid gap-4 lg:grid-cols-2">
-          <OverviewHostCard
-            v-for="runner in runners.items.value"
-            :key="runner.id"
-            :runner="runner"
-            :runs="runs.get(runner.id) ?? []"
-            :range="range"
-            :compact="compact"
-          />
-        </div>
-      </OverviewSection>
-
-      <OverviewSection
-        :title="t('overview.usage.title')"
-        shape="cards"
-        :count="2"
-        :status="usageStatus"
-        :error="series.error.value"
-        :empty-title="t('overview.usage.empty.title')"
-        :empty-text="t('overview.usage.empty.text')"
-        @retry="series.refetch()"
-      >
-        <template #empty-action>
-          <UiButton as-child variant="outline">
-            <NuxtLink :to="localePath('/providers')">{{ t('overview.usage.empty.action') }}</NuxtLink>
-          </UiButton>
-        </template>
-        <LoadError
-          v-if="accountsFailed"
-          :error="accounts.error.value"
-          :title="t('overview.usage.failed')"
-          @retry="accounts.refetch()"
-        />
-        <div class="grid gap-4 lg:grid-cols-2">
-          <OverviewUsageCard
-            v-for="card in cards"
-            :key="card.account"
-            :card="card"
-            :bucket-seconds="window.bucketSeconds"
-            :range="range"
-            :compact="compact"
-          />
-        </div>
-        <p class="max-w-3xl text-sm text-muted-foreground">{{ t('overview.usage.hint') }}</p>
-      </OverviewSection>
-
-      <OverviewUsageReview />
     </ViewFrame>
     <template #detail>
       <ProposalDetail
@@ -183,6 +66,7 @@ const runsFailed = computed(() => sessions.query.error.value)
         variant="panel"
         @responded="(audience) => selectNext(inbox.items.value, audience)"
       />
+      <OverviewDetails v-else-if="details.part.value" :part="details.part.value" />
     </template>
   </SplitView>
 </template>

@@ -147,14 +147,13 @@ interface Scene {
 const shown = (selector: string) => (page: Page) => page.locator(selector).first().waitFor()
 
 const scenes: Record<View, Scene> = {
-  // The larger layout keeps the approval form and the concept below it both in the picture.
+  // Just high enough for the whole panel.
   task: {
     path: `inbox?task=${shownTask}`,
-    layout: 1.5,
+    layout: 1.05,
     contentOnly: false,
     ready: (page, locale) => page.getByText(concepts[locale]!.title).first().waitFor(),
   },
-  // Ends above the card with the start command, which holds the address of this run.
   runners: { path: 'runners', layout: 1.15, contentOnly: true, ready: shown('text=cluster-pod') },
   usage: {
     path: 'usage?range=7d',
@@ -195,10 +194,11 @@ async function take(context: BrowserContext, view: View, locale: string) {
   let clip = { x: 0, y: 0, width, height }
   if (contentOnly) {
     // The window grows by what is left of the content and above it, so the content has the size of the
-    // picture. The status line above it counts what the mock of the app holds, so it stays out.
+    // picture. The status line above it shows only while something needs a warning, and stays out.
     const { x } = (await page.locator('main').boundingBox())!
-    const line = (await page.getByTestId('status-line').boundingBox())!
-    const y = Math.ceil(line.y + line.height)
+    const line = page.getByTestId('status-line')
+    const box = (await line.count()) > 0 ? await line.boundingBox() : null
+    const y = box ? Math.ceil(box.y + box.height) : 0
     await page.setViewportSize({ width: width + x, height: height + y })
     clip = { x, y, width, height }
   }

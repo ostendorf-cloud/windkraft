@@ -82,9 +82,9 @@ const failures: Failure[] = [
   },
   {
     name: 'the runners on Overview',
-    address: '/en-US',
+    address: '/en-US?details=runners',
     request: /\/v1\/runners(\?.*)?$/,
-    place: (page) => page.getByRole('region', { name: 'Runners' }),
+    place: (page) => page.getByTestId('overview-details').getByRole('region', { name: 'Runners' }),
     content: (page) => page.getByTestId('overview-host').first(),
   },
   {
@@ -167,7 +167,7 @@ const failures: Failure[] = [
   },
   {
     name: 'the dialog for host setup',
-    address: '/en-US/hosts',
+    address: '/en-US/runners?tab=hosts',
     request: /\/v1\/runners\/[^/]+$/,
     open: (page) =>
       page.getByTestId('host-vm-managed').getByRole('button', { name: 'Set up', exact: true }).click(),
@@ -220,7 +220,7 @@ test.describe('a refused read', () => {
     await page.route(/\/v1\/hosts\/[^/]+\/command$/, (route) =>
       route.fulfill({ status: refused.status, json: refused.body }),
     )
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await chooseFromMenu(page.getByTestId('host-vm-managed'), 'New command')
     await expect(await expectLoadError(page.getByRole('dialog'))).toContainText(reason)
   })
@@ -289,7 +289,12 @@ test.describe('a failed refresh of an empty answer', () => {
 
 const loading = [
   { address: '/en-US/tasks', request: /\/v1\/tasks(\?.*)?$/, shape: 'rows', place: main },
-  { address: '/en-US/board', request: /\/v1\/projects\/[^/]+\/board/, shape: 'board', place: main },
+  {
+    address: '/en-US/tasks?view=board',
+    request: /\/v1\/projects\/[^/]+\/board/,
+    shape: 'board',
+    place: main,
+  },
   { address: '/en-US/usage', request: /\/v1\/usage(\/series)?\?/, shape: 'charts', place: main },
   { address: '/en-US/runners', request: /\/v1\/runners(\?.*)?$/, shape: 'cards', place: main },
   {
@@ -442,13 +447,13 @@ test.describe('phone task panel', () => {
     ['de-DE', 'Erneut versuchen', 'Details schließen'],
   ] as const) {
     for (const colorScheme of ['light', 'dark'] as const) {
-      for (const path of ['tasks', 'inbox', 'board']) {
+      for (const path of ['tasks?', 'inbox?', 'tasks?view=board&']) {
         test(`a missing task closes by keyboard on ${path}, ${locale}, ${colorScheme}`, async ({ page }) => {
           await page.emulateMedia({ colorScheme })
-          const list = `/${locale}/${path}?q=login&keep=yes`
+          const list = `/${locale}/${path}q=login&keep=yes`
           await page.goto(`${list}&task=${taskId(9999)}`)
           await expect(page.getByRole('button', { name: retry })).toBeVisible()
-          const close = page.getByRole('link', { name: closeLabel })
+          const close = page.getByRole('button', { name: closeLabel })
           await expect(close).toBeVisible()
           expect(await accessibilityFindings(page)).toEqual([])
           await close.focus()
@@ -456,7 +461,7 @@ test.describe('phone task panel', () => {
           await page.keyboard.press('Enter')
           await expect(page).toHaveURL(list)
           await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-          if (path !== 'inbox') await expect(page.getByRole('searchbox')).toHaveValue('login')
+          if (path !== 'inbox?') await expect(page.getByRole('searchbox')).toHaveValue('login')
         })
       }
     }

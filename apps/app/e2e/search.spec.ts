@@ -81,7 +81,7 @@ test('matches that the filters hide are counted and can be shown', async ({ page
 })
 
 test('the board shrinks to the matches and links to the others', async ({ page }) => {
-  await page.goto('/en-US/board')
+  await page.goto('/en-US/tasks?view=board')
   await field(page).fill('login')
   const attention = page.getByRole('region', { name: 'Needs attention' })
   await expect(attention.getByRole('link', { name: /Fix login redirect/ })).toBeVisible()
@@ -101,8 +101,8 @@ test('the board shrinks to the matches and links to the others', async ({ page }
 
 test('a long search stays inside a phone, in German', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
-  for (const path of ['/de-DE/tasks', '/de-DE/board']) {
-    await page.goto(`${path}?q=${'x'.repeat(150)}`)
+  for (const view of ['list', 'board']) {
+    await page.goto(`/de-DE/tasks?view=${view}&q=${'x'.repeat(150)}`)
     await expect(page.getByText('Keine passende Aufgabe')).toBeVisible()
     await expect(page.getByRole('searchbox', { name: 'Suche' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
@@ -130,9 +130,9 @@ test.describe(() => {
       if (new URL(request.url()).pathname.endsWith('/board') && request.resourceType() === 'fetch')
         boards.push(request.url())
     })
-    await page.goto(`/en-US/board?project=${missing}&release=1.2.3&q=login&keep=yes`)
+    await page.goto(`/en-US/tasks?view=board&project=${missing}&release=1.2.3&q=login&keep=yes`)
     await expect(page.getByRole('combobox', { name: 'Project' })).toHaveValue(shop)
-    await expect(page).toHaveURL(`/en-US/board?project=${shop}&q=login&keep=yes`)
+    await expect(page).toHaveURL(`/en-US/tasks?view=board&project=${shop}&q=login&keep=yes`)
     await expect(row(page, 'Fix login redirect')).toBeVisible()
     await page.reload()
     await expect(row(page, 'Fix login redirect')).toBeVisible()
@@ -159,7 +159,7 @@ test('a later Board project keeps its release', async ({ page, request }) => {
         json: { items: items.slice(0, 1), next_cursor: 'later' },
       })
   })
-  const link = `/en-US/board?project=${shop}&release=1.2.3`
+  const link = `/en-US/tasks?view=board&project=${shop}&release=1.2.3`
   await page.goto(link)
   const options = page.getByRole('combobox', { name: 'Project' }).locator('option')
   // The selection keeps its entry, by ID until its page has arrived.
@@ -175,7 +175,7 @@ test.describe(() => {
   test.use({ allowStatuses: [404] })
   test('a stale Board link without projects stays empty', async ({ page }) => {
     await page.route(projects, (route) => route.fulfill({ json: { items: [], next_cursor: null } }))
-    const link = `/en-US/board?project=${missing}`
+    const link = `/en-US/tasks?view=board&project=${missing}`
     await page.goto(link)
     await expect(page.getByText('No board to show')).toBeVisible()
     await expect(page).toHaveURL(link)
@@ -215,7 +215,10 @@ for (const [view, path, key] of [
 ] as const) {
   test(`archived link on ${view} survives reload`, async ({ page, request }) => {
     await request.post(`${apiOrigin}/__mock/archive-project`)
-    const link = `/en-US/${view}?project=${shop}${view === 'board' ? '&release=1.2.3' : ''}`
+    const link =
+      view === 'board'
+        ? `/en-US/tasks?view=board&project=${shop}&release=1.2.3`
+        : `/en-US/${view}?project=${shop}`
     for (const reload of [false, true]) {
       const requests: URL[] = []
       page.on('request', (r) => requests.push(new URL(r.url())))
@@ -257,7 +260,7 @@ test.describe(() => {
       },
       { times: 1 },
     )
-    const link = `/en-US/board?project=${shop}&release=next&keep=yes`
+    const link = `/en-US/tasks?view=board&project=${shop}&release=next&keep=yes`
     const lookup = page.waitForRequest(`**/v1/projects/${shop}`)
     await page.goto(link)
     await lookup
@@ -273,7 +276,7 @@ test.describe(() => {
       route.fulfill({ json: { project_id: other.id, columns: [] } }),
     )
     await page.getByRole('combobox', { name: 'Project' }).selectOption(other.id)
-    await expect(page).toHaveURL(`/en-US/board?project=${other.id}&keep=yes`)
+    await expect(page).toHaveURL(`/en-US/tasks?view=board&project=${other.id}&keep=yes`)
     await expect
       .poll(() =>
         boards.find((url) => url.pathname === `/v1/projects/${other.id}/board`)?.searchParams.has('release'),

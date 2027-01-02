@@ -296,13 +296,15 @@ test.describe('orchestrator', () => {
 
     // A person holds the waiting item and ends the hold.
     await row.click()
+    const behind = page.getByRole('link', { name: new RegExp(title), includeHidden: true })
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('button', { name: 'Hold', exact: true }).click()
     const dialog = page.getByRole('dialog')
     await dialog.getByLabel('Reason').fill('Waits for the release.')
     await dialog.getByRole('button', { name: 'Hold', exact: true }).click()
-    await expect(row).toContainText('Held: Waits for the release.')
+    await expect(behind).toContainText('Held: Waits for the release.')
     await page.getByRole('button', { name: 'End hold' }).click()
-    await expect(row).not.toContainText('Held:')
+    await expect(behind).not.toContainText('Held:')
 
     await page.goto('/en-US/settings?tab=orchestrator')
     await saveOrchestrator(page, () => plan.selectOption('ask'))
@@ -311,12 +313,12 @@ test.describe('orchestrator', () => {
     await expect(row).toContainText('The orchestrator may not decide this alone')
   })
 
-  test('with the orchestrator off the start page creates a task in the picked project', async ({ page }) => {
+  test('with the orchestrator off the chat creates a task in the picked project', async ({ page }) => {
     const project = unique('chat-off')
     const title = unique('Fix the export')
     await createProject(page, project)
 
-    await page.goto('/en-US')
+    await page.goto('/en-US/chat')
     await page.getByRole('textbox', { name: 'What should happen?' }).fill(`${title}\nIt drops the last row.`)
     await page.getByLabel('Project', { exact: true }).selectOption({ label: project })
     await page.getByRole('button', { name: 'Create task' }).first().click()

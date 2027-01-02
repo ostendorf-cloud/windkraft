@@ -757,6 +757,12 @@ tasks:
     cmds:
       - pnpm --filter @windkraft/app exec nuxt generate
 
+  web:preview:
+    desc: Show the built web app with invented data on a free port of 127.0.0.1, signed in, and print the links. It runs until Ctrl+C
+    deps: [build:web]
+    cmds:
+      - pnpm --filter @windkraft/app exec node e2e/repeat-start.ts node e2e/preview.ts
+
   fmt:web:
     desc: Format the web workspace with Prettier
     deps: [install:web]

@@ -836,8 +836,8 @@ test.describe('API tokens', () => {
 test.describe('runners', () => {
   test('a runner is created and its token shows once', async ({ page }) => {
     await page.goto('/en-US/runners')
-    await page.getByRole('button', { name: 'New runner' }).first().click()
-    const dialog = page.getByRole('dialog', { name: 'New runner' })
+    await page.getByRole('button', { name: 'Set up a runner' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Set up a runner' })
     await dialog.getByLabel('Name').fill('build-box')
     await expect(dialog.getByLabel('Account', { exact: true })).toHaveCount(0)
     await dialog.getByLabel('Slots for claude').fill('3')
@@ -859,10 +859,8 @@ test.describe('runners', () => {
     await expect(page.getByText('build-box')).toBeVisible()
     // There are two accounts of Claude Code, so the runner gets none and the card says where to put one.
     const row = page.getByRole('listitem').filter({ hasText: 'build-box' }).first()
-    await expect(row.getByTestId('runner-program-claude')).toContainText(
-      /no account, starts no run.*0 of 3 slots/,
-    )
-    await expect(row.getByRole('link', { name: 'Put one on in Providers' })).toHaveAttribute(
+    await expect(row.getByTestId('runner-program-claude')).toContainText(/no account, starts no run.*0 of 3/)
+    await expect(row.getByRole('link', { name: 'Put one on in Accounts' })).toHaveAttribute(
       'href',
       '/en-US/providers',
     )
@@ -870,8 +868,8 @@ test.describe('runners', () => {
 
   test('a runner gets a runner priority, which the card shows unless it is 0', async ({ page }) => {
     await page.goto('/en-US/runners')
-    await page.getByRole('button', { name: 'New runner' }).first().click()
-    const dialog = page.getByRole('dialog', { name: 'New runner' })
+    await page.getByRole('button', { name: 'Set up a runner' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'Set up a runner' })
     await expect(dialog.getByLabel('Runner priority')).toHaveValue('0')
     await dialog.getByLabel('Name').fill('strong-box')
     await dialog.getByLabel('Runner priority').fill('101')
@@ -882,9 +880,10 @@ test.describe('runners', () => {
     await page.getByRole('button', { name: 'I have copied it' }).click()
 
     const row = page.getByRole('listitem').filter({ hasText: 'strong-box' }).first()
+    await chooseFromMenu(row, 'Show details')
     await expect(row).toContainText('Runner priority 10')
     // Pause writes the whole runner, the priority with it.
-    await row.getByRole('button', { name: 'Pause', exact: true }).click()
+    await chooseFromMenu(row, 'Pause')
     await expect(page.getByText('Runner paused')).toBeVisible()
     await expect(row).toContainText('Runner priority 10')
 
@@ -917,6 +916,7 @@ test.describe('runners', () => {
       })
       await page.setViewportSize({ width: 360, height: 740 })
       await page.goto(`/${locale}/runners`)
+      await chooseFromMenu(page.getByRole('main'), /^(Show details|Details zeigen)$/)
       await expect(page.getByText(`${label} -100`)).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
     })
@@ -942,16 +942,16 @@ test.describe('runners', () => {
     expect(await appState(page)).not.toContain('wkr_rotated_token_')
   })
 
-  test('the focus after New runner does not go to a menu that was used before', async ({ page }) => {
+  test('the focus after Set up a runner does not go to a menu that was used before', async ({ page }) => {
     await page.goto('/en-US/runners')
     const actions = page.getByRole('button', { name: 'Actions for workstation' })
     await choose(page, 'Edit')
     await page.getByRole('dialog', { name: 'Edit runner' }).getByRole('button', { name: 'Cancel' }).click()
     await expect(actions).toBeFocused()
 
-    const create = page.getByRole('button', { name: 'New runner' })
+    const create = page.getByRole('button', { name: 'Set up a runner' })
     await create.click()
-    const dialog = page.getByRole('dialog', { name: 'New runner' })
+    const dialog = page.getByRole('dialog', { name: 'Set up a runner' })
     await dialog.getByLabel('Name').fill('build-box')
     await dialog.getByRole('button', { name: 'Create runner' }).click()
     await page.getByRole('button', { name: 'I have copied it' }).click()
@@ -995,7 +995,8 @@ test.describe('runners', () => {
     })
     await page.goto('/en-US/runners')
     const line = page.getByTestId('runner-disconnected')
-    await expect(line).toContainText(/Not connected since .*2026/)
+    await expect(line).toContainText(/heard nothing since .*2026/)
+    await expect(page.getByTestId('runner-state').first()).toContainText('Not reachable, last contact')
     await expect(line).toHaveCount(1)
     enabled = false
     await page.reload()
@@ -1005,10 +1006,10 @@ test.describe('runners', () => {
 
   test('a runner is paused and resumed', async ({ page }) => {
     await page.goto('/en-US/runners')
-    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    await choose(page, 'Pause')
     await expect(page.getByText('Runner paused')).toBeVisible()
-    await expect(page.getByText('Paused', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Resume', exact: true }).click()
+    await expect(page.getByTestId('runner-state')).toContainText('Paused')
+    await choose(page, 'Resume')
     await expect(page.getByText('Runner resumed')).toBeVisible()
   })
 
@@ -1021,7 +1022,7 @@ test.describe('runners', () => {
     await expect(remove).toBeDisabled()
     await expect(page.getByText('Pause the runner before you delete it.')).toBeVisible()
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    await choose(page, 'Pause')
     await actions.click()
     await expect(page.getByText('Pause the runner before you delete it.')).toHaveCount(0)
     await remove.click()
@@ -1059,7 +1060,7 @@ test.describe('runners', () => {
       })
     })
     await page.goto('/en-US/runners')
-    await page.getByRole('button', { name: 'Pause', exact: true }).click()
+    await choose(page, 'Pause')
     await choose(page, 'Delete')
     const dialog = page.getByRole('alertdialog')
     await dialog.getByRole('button', { name: 'Delete runner' }).click()
@@ -1069,9 +1070,9 @@ test.describe('runners', () => {
   test('the latest metrics show and the dialog draws the charts', async ({ page }) => {
     await page.goto('/en-US/runners')
     const metrics = page.getByTestId('runner-metrics')
-    await expect(metrics).toHaveText(/CPU\s*12%\s*Memory\s*3.1 GB \/ 16 GB\s*Disk\s*40 GB \/ 200 GB/)
+    await expect(metrics).toHaveText(/CPU\s*12%\s*Memory\s*3 \/ 16 GB\s*Disk\s*40 \/ 200 GB/)
     await expect(metrics.getByRole('progressbar')).toHaveCount(3)
-    await page.getByRole('button', { name: 'Show details' }).click()
+    await choose(page, 'Show details')
     await expect(page.getByTestId('runner-details')).toContainText('Uptime 3d')
     // The policy of the app forbids a <style> element, so the charts must not write one.
     const styles = await page.locator('style').count()
@@ -1091,15 +1092,36 @@ test.describe('runners', () => {
     await expect(page.getByRole('button', { name: 'Actions for workstation' })).toBeFocused()
   })
 
+  test('the details of a runner keep a program and its account apart', async ({ page }) => {
+    await changeRunners(page, (runner) => {
+      const codex = runner.capacity.find((item) => item.agent_type === 'codex')!
+      const signIn = {
+        ...codex.sign_in,
+        state: 'signed_in' as const,
+        kind: 'subscription' as const,
+        ends_at: '2099-03-01T12:00:00Z',
+      }
+      runner.capacity = ['work', 'team'].map((account) => ({ ...codex, account, sign_in: signIn }))
+    })
+    await page.goto('/en-US/runners')
+    await choose(page, 'Show details')
+    const details = page.getByTestId('runner-details')
+    await expect(details.getByRole('listitem').filter({ hasText: 'work' })).toContainText('Codex work')
+    await expect(details.getByText('Sign-in ends').first()).toContainText(
+      'Codex work: Sign-in ends 03/01/2099',
+    )
+  })
+
   test('the sign-in state shows per agent program and an API key is its own state', async ({ page }) => {
     await page.goto('/en-US/runners')
-    await expect(page.getByTestId('sign-in-claude')).toHaveText('Signed in')
-    // The end is not near: the date is in the details.
+    // A sign-in that works and ends much later shows only in the details.
+    await expect(page.getByTestId('runner-program-claude')).not.toContainText('Signed in')
     await expect(page.getByText('Sign-in ends 03/01/2027')).toBeHidden()
-    await page.getByRole('button', { name: 'Show details' }).click()
+    await choose(page, 'Show details')
+    await expect(page.getByTestId('sign-in-claude')).toHaveText('Signed in')
     await expect(page.getByTestId('runner-details')).toContainText('Claude Code: Sign-in ends 03/01/2027')
     await expect(page.getByTestId('sign-in-codex')).toHaveText('Not signed in')
-    await expect(page.getByTestId('codex-sign-out')).toContainText('Sign in under Providers')
+    await expect(page.getByTestId('codex-sign-out')).toContainText('Sign in under')
     await expect(page.getByTestId('sign-in-antigravity')).toHaveText('Signed in with an API key')
     // Only the program that is signed out has something to do.
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toHaveCount(1)
@@ -1336,7 +1358,7 @@ test.describe('runners', () => {
     const hints = page.getByRole('list', { name: 'Problems of the runner' })
     await expect(hints).toHaveText('Codex 0.180.0 is not the verified version 0.179.0')
     await expect(page.getByText(warning)).toBeHidden()
-    await page.getByRole('button', { name: 'Show details' }).click()
+    await choose(page, 'Show details')
     await expect(page.getByText(warning)).toBeVisible()
   })
 
@@ -1355,8 +1377,8 @@ test.describe('runners', () => {
       })
     })
     await page.goto('/en-US/runners')
-    await expect(page.getByTestId('runner-program-claude')).toContainText('2 of 2 slots')
-    await expect(page.getByTestId('runner-program-codex')).toContainText('0 of 1 slot')
+    await expect(page.getByTestId('runner-program-claude')).toContainText('2 of 2')
+    await expect(page.getByTestId('runner-program-codex')).toContainText('0 of 1')
   })
 
   test('the slots in use show a dash when the runs cannot be read', async ({ page }) => {
@@ -1371,7 +1393,7 @@ test.describe('runners', () => {
     })
     await page.goto('/en-US/runners')
     const claude = page.getByTestId('runner-program-claude')
-    await expect(claude).toContainText('– of 2 slots')
+    await expect(claude).toContainText('– of 2')
     await expect(claude.getByRole('progressbar')).toHaveCount(0)
   })
 
@@ -1397,10 +1419,7 @@ test.describe('runners', () => {
       await page.setViewportSize({ width: 360, height: 740 })
       await page.goto(`/${locale}/runners`)
       await expect(page.getByText(`${long}11`)).toBeVisible()
-      await page
-        .getByRole('button', { name: locale === 'de-DE' ? 'Details zeigen' : 'Show details' })
-        .first()
-        .click()
+      await chooseFromMenu(page.getByRole('listitem').first(), /^(Show details|Details zeigen)$/)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
       // A card can hide an overflow from the page, so each one is measured too.
       const overflowing = await page
@@ -1410,8 +1429,10 @@ test.describe('runners', () => {
     })
   }
 
-  test('the box tells how to start the runner', async ({ page }) => {
+  test('the details tell how to start the runner', async ({ page }) => {
     await page.goto('/en-US/runners')
+    await choose(page, 'Show details')
+    await page.getByRole('button', { name: 'Start the runner' }).click()
     await expect(page.getByText(`runner run --server ${apiOrigin}`)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Read the runner documentation' })).toHaveAttribute(
       'href',
@@ -1919,8 +1940,10 @@ test.describe('accessibility of the admin views', () => {
         runner.problems = ['warning: something new', 'something broke']
       })
       await page.goto('/en-US/runners')
-      await page.getByRole('button', { name: 'Show details' }).click()
+      await choose(page, 'Show details')
       await expect(page.getByTestId('runner-details')).toBeVisible()
+      // The menu fades out: until it is gone, it stands outside the landmarks.
+      await expect(page.locator('[data-reka-popper-content-wrapper]')).toHaveCount(0)
       expect(await accessibilityFindings(page)).toEqual([])
       await page.getByRole('button', { name: 'Actions for workstation' }).click()
       await expect(page.getByRole('menu')).toBeVisible()
@@ -1949,7 +1972,7 @@ test.describe('hosts', () => {
   }
 
   test('a host is added with a command', async ({ page }) => {
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await page.getByRole('button', { name: 'Add host' }).first().click()
     const form = page.getByRole('dialog', { name: 'Add host' })
     // A host is only a name.
@@ -1995,7 +2018,7 @@ test.describe('hosts', () => {
     ]
     await page.route(/\/v1\/hosts(\?|$)/, (route) => route.fulfill({ json: { items } }))
     await page.setViewportSize({ width: 375, height: 800 })
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     const connected = page.getByTestId(`host-${items[0]!.name}`)
     await expect(connected.getByTestId('host-summary')).toHaveText('Connected')
     await expect(connected.getByRole('button', { name: /Move|host key/ })).toHaveCount(0)
@@ -2047,7 +2070,7 @@ test.describe('hosts', () => {
         await page.emulateMedia({ colorScheme })
         for (const width of [1440, 375]) {
           await page.setViewportSize({ width, height: 800 })
-          await page.goto(`/${locale}/hosts`)
+          await page.goto(`/${locale}/runners?tab=hosts`)
           const message = page.getByTestId('host-step-runner-check').getByText('skills@local')
           await expect(message).toBeVisible()
           expect((await message.innerText()).split('\n')).toEqual(inventory)
@@ -2067,7 +2090,7 @@ test.describe('hosts', () => {
   })
 
   test('a host is renamed and removed', async ({ page }) => {
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await chooseFromMenu(page.getByTestId('host-vm-new'), 'Rename')
     const dialog = page.getByRole('dialog', { name: 'Rename host' })
     await dialog.getByLabel('Name').fill('build-box')
@@ -2087,7 +2110,7 @@ test.describe('hosts', () => {
     test(`the command in German at phone width, ${scheme}, is accessible and wraps`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width: 375, height: 800 })
-      await page.goto('/de-DE/hosts')
+      await page.goto('/de-DE/runners?tab=hosts')
       await chooseFromMenu(page.getByTestId('host-vm-new'), 'Neuer Befehl')
       const dialog = page.getByRole('dialog', { name: 'Befehl für vm-new' })
       await expect(dialog.getByTestId('host-command')).toContainText('wke_')
@@ -2101,7 +2124,7 @@ test.describe('hosts', () => {
 
   test('Set up opens the form of a connected host', async ({ page }) => {
     const bodies = started(page)
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await page.getByTestId('host-vm-new').getByRole('button', { name: 'Set up' }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Set up vm-new as a runner' })
@@ -2121,7 +2144,7 @@ test.describe('hosts', () => {
 
   test('a repeat selects the programs of the runner and asks no slots for them', async ({ page }) => {
     const bodies = started(page)
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await page.getByTestId('host-vm-managed').getByRole('button', { name: 'Set up' }).click()
     const dialog = page.getByRole('dialog', { name: 'Set up vm-managed as a runner' })
     await expect(dialog.getByRole('checkbox', { name: 'Claude Code' })).toBeChecked()
@@ -2137,7 +2160,7 @@ test.describe('hosts', () => {
   })
 
   test('the setup names the stored login, and warns when a value is missing', async ({ page }) => {
-    await page.goto('/en-US/hosts')
+    await page.goto('/en-US/runners?tab=hosts')
     await page.getByTestId('host-vm-managed').getByRole('button', { name: 'Set up' }).click()
     const dialog = page.getByRole('dialog', { name: 'Set up vm-managed as a runner' })
     await expect(dialog.getByTestId('setup-logins-notice')).toHaveText('No login is stored.')
@@ -2155,7 +2178,7 @@ test.describe('hosts', () => {
     }) => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.setViewportSize({ width: 375, height: 800 })
-      await page.goto('/de-DE/hosts')
+      await page.goto('/de-DE/runners?tab=hosts')
       const card = page.getByTestId('host-vm-new')
       await card.getByRole('button', { name: 'Einrichten' }).click()
       const dialog = page.getByRole('dialog', { name: 'vm-new als Runner einrichten' })

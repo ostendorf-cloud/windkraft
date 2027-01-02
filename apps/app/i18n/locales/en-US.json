@@ -7,7 +7,6 @@
     "toggle": "Open or close the navigation",
     "inbox": "Inbox",
     "tasks": "Tasks",
-    "board": "Board",
     "sessions": "Sessions",
     "projects": "Projects",
     "workflows": "Workflows",
@@ -18,15 +17,19 @@
     "usage": "Usage",
     "hosts": "Hosts",
     "overview": "Overview",
-    "providers": "Providers",
+    "providers": "Accounts",
     "releases": "Releases",
     "activity": "Activity",
-    "incoming": "Incoming",
+    "incoming": "Triage inbox",
     "incomingCount": "{count} issue waits for a decision | {count} issues wait for a decision",
-    "orchestrator": "Orchestrator",
     "proposalCount": "{count} proposal waits for you | {count} proposals wait for you",
     "chat": "Chat",
-    "decisions": "Decisions"
+    "decisions": "Decisions",
+    "group": {
+      "work": "Work",
+      "operation": "Operation",
+      "setup": "Setup"
+    }
   },
   "preferences": {
     "language": "Language",
@@ -195,7 +198,9 @@
       "noDescription": "This task has no description.",
       "overlap": "Overlap with other tasks",
       "pullRequest": "Open the pull request",
-      "openFull": "Open in full view"
+      "openFull": "Open in full view",
+      "actions": "Actions",
+      "more": "More"
     },
     "stepStatus": {
       "waiting": "Waiting",
@@ -217,7 +222,7 @@
       "lease": "lease {lease}",
       "lastStep": "Last finished step",
       "none": "None yet",
-      "commit": "commit",
+      "commit": "Commit",
       "usageLine": "{cost}, run time {time}",
       "release": "Release",
       "openRelease": "Open the release",
@@ -229,7 +234,6 @@
     },
     "field": {
       "state": "State",
-      "step": "Step",
       "priority": "Priority",
       "askLevel": "Asks",
       "branch": "Branch",
@@ -237,12 +241,14 @@
       "updated": "Updated",
       "pullRequest": "Pull request",
       "description": "Description",
-      "release": "Release"
+      "release": "Release",
+      "waitsFor": "Waits for"
     },
     "priorityChanged": "Priority changed",
     "progress": {
       "label": "Steps of the workflow",
-      "current": "(current step)"
+      "current": "(current step)",
+      "place": "(step {step} of {total})"
     },
     "form": {
       "project": "Project",
@@ -335,7 +341,7 @@
     },
     "openTerminal": "Open the terminal",
     "repeatingChecks": "Failed checks run again: {checks}",
-    "waitingBlocked": "These accounts take no run now: {accounts}. Open Providers to change that.",
+    "waitingBlocked": "These accounts take no run now: {accounts}. Open Accounts to change that.",
     "waitingReason": {
       "slot": "Waits for a free slot.",
       "slotOn": "Waits for a free slot on {runner}. The task moves when another runner that may take it has a free slot.",
@@ -411,7 +417,8 @@
       "noNames": "none",
       "knownFor": "{text} (known for {known} of {ended} runs)",
       "pluginsLine": "Plugins: {names}",
-      "skillsLine": "Used skills: {names}"
+      "skillsLine": "Used skills: {names}",
+      "short": "{tokens} tokens"
     },
     "runnerNotReady": {
       "title": "Runner {name} is not ready",
@@ -456,7 +463,23 @@
       "important": "Important",
       "urgent": "Urgent"
     },
-    "levelBadge": "Notification: {level}"
+    "levelBadge": "Notification: {level}",
+    "priorityLong": {
+      "urgent": "urgent priority",
+      "high": "high priority",
+      "normal": "normal priority",
+      "low": "low priority"
+    },
+    "priorityChange": "Change priority",
+    "waitsForNothing": "nothing",
+    "history": {
+      "title": "History",
+      "waits": "waits for you",
+      "waitsOrchestrator": "waits for the orchestrator",
+      "skipped": "skipped",
+      "done": "(done)",
+      "next": "(still to come)"
+    }
   },
   "inbox": {
     "orchestrator": {
@@ -502,7 +525,6 @@
     "proposal": {
       "title": "The orchestrator proposes: {operation}",
       "label": "Proposal of the orchestrator",
-      "close": "Close the proposal",
       "gone": "This proposal is no longer open. Close it and choose another item."
     },
     "personReason": {
@@ -514,14 +536,20 @@
       "no_reaction": "No reaction of the orchestrator",
       "orchestrator_limit": "The daily cost limit of the orchestrator is reached"
     },
-    "noReactionSince": "No reaction of the orchestrator since {time}"
+    "noReactionSince": "No reaction of the orchestrator since {time}",
+    "toOrchestrator": "Orchestrator"
   },
   "tasks": {
     "empty": {
       "title": "No tasks found",
       "text": "Nothing here yet, or no task matches the filters. To add one, choose a project and describe the work. An agent starts on it at the first step of the workflow."
     },
-    "waitingForSlot": "{count} task waits for a slot in all projects | {count} tasks wait for a slot in all projects"
+    "waitingForSlot": "{count} task waits for a slot in all projects | {count} tasks wait for a slot in all projects",
+    "view": {
+      "label": "View of the tasks",
+      "list": "List",
+      "board": "Board"
+    }
   },
   "search": {
     "label": "Search",
@@ -636,13 +664,17 @@
     },
     "metrics": {
       "unknown": "–",
-      "label": "Metrics of the host"
+      "label": "Metrics of the host",
+      "memory": "Memory",
+      "disk": "Disk"
     },
     "status": {
       "notReady": "Not ready: {cause}",
+      "lastContact": "Not reachable, last contact {time}",
       "refused": "Refuses runs until {time}",
       "refusedProject": "Refuses runs of {project} until {time}",
-      "disconnected": "Not connected since {time}"
+      "disconnected": "The server has heard nothing since {time}. What the runner does now is not known.",
+      "neverConnected": "This runner has never connected."
     },
     "slots": "{used} of {n} slots | {used} of {n} slot | {used} of {n} slots",
     "slotsLabel": "Slots in use of {program}",
@@ -685,7 +717,12 @@
       "checksLeft": "{count} check still runs. | {count} checks still run.",
       "done": "The machine can be switched off.",
       "again": "Takes work again {time}."
-    }
+    },
+    "viewLabel": "Runners and hosts",
+    "noSlots": "No slots",
+    "slotCount": "{used} of {n}",
+    "slotsInUse": "{used} of {n} slots in use | {used} of {n} slot in use | {used} of {n} slots in use",
+    "slotsOf": "Slots in use on {name}"
   },
   "hosts": {
     "empty": {
@@ -1001,7 +1038,6 @@
     "cancel": "Cancel"
   },
   "respond": {
-    "title": "Waiting for your response",
     "conflict": "Your answer was not sent, because the task changed in the meantime.",
     "changed": "This task changed while you had it open. You still see the old version. Load the new one before you answer.",
     "showNew": "Show the new version",
@@ -1022,7 +1058,10 @@
     "send": "Send answers",
     "actionDone": "Done",
     "done": "Response sent",
-    "cancelReason": "Reason for rejecting (optional)"
+    "cancelReason": "Reason for rejecting (optional)",
+    "readPlan": "Read the whole plan",
+    "readDescription": "Read the whole description",
+    "readLess": "Show less"
   },
   "field": {
     "count": "{count} of {max} characters"
@@ -1145,7 +1184,7 @@
       "submit": "Save",
       "done": "Saved",
       "useDefault": "Use the default of the installation",
-      "useDefaultHint": "The step runs where the default of the installation says. You set it on the Providers page.",
+      "useDefaultHint": "The step runs where the default of the installation says. You set it on the Accounts page.",
       "run": "Runs on",
       "fallbacks": "If that is not possible",
       "fallbacksHint": "Up to {max} choices, tried in this order.",
@@ -1271,8 +1310,8 @@
   },
   "runner": {
     "create": {
-      "button": "New runner",
-      "title": "New runner",
+      "button": "Set up a runner",
+      "title": "Set up a runner",
       "description": "Register a computer that runs agents. You get a token once. Use it to start the runner on that computer.",
       "submit": "Create runner",
       "tokenTitle": "Token of the new runner"
@@ -1359,8 +1398,8 @@
       "check": "Check again",
       "checking": "The runner reads the sign-in state again.",
       "badgeChecking": "Checking sign-in",
-      "incomplete": "The Codex credentials on this runner are incomplete. Sign in again under Providers.",
-      "rejected": "Codex needs a new sign-in on this runner. Sign in under Providers.",
+      "incomplete": "The Codex credentials on this runner are incomplete. Sign in again under Accounts.",
+      "rejected": "Codex needs a new sign-in on this runner. Sign in under Accounts.",
       "outdated": "The runner is too old to use this account. Update the runner."
     },
     "delete": {
@@ -1376,7 +1415,7 @@
     "accounts": {
       "list": "Accounts of the agent programs",
       "none": "no account, starts no run",
-      "put": "Put one on in Providers"
+      "put": "Put one on in Accounts"
     },
     "notReady": {
       "since": "Not ready since {time}: {reason}",
@@ -1580,19 +1619,19 @@
       "checking": "The runner checks the sign-in",
       "command": "Run this command on the host. Then choose Check again.",
       "signInUnknown": "The runner cannot tell whether this program is signed in. Choose Check again, or start a task to try it.",
-      "privateOnly": "The account {account} serves private projects only. To let it serve public projects, edit it on the Providers page.",
+      "privateOnly": "The account {account} serves private projects only. To let it serve public projects, edit it on the Accounts page.",
       "missing": {
         "disabled": "The runner is paused. Resume it so that it takes work.",
         "disconnected": "The runner is not connected. Check that the host is on, then choose Run check.",
         "noSlots": "{program} has 0 slots. Give it at least 1 slot on the Runners page.",
         "noAccount": "Choose an account for {program}, or add one.",
         "signedOut": "{program} is not signed in on the host. Sign in below.",
-        "signInKind": "The sign-in on the host does not fit the kind of the account. Change the kind of the account on the Providers page, or sign in with a login of that kind.",
+        "signInKind": "The sign-in on the host does not fit the kind of the account. Change the kind of the account on the Accounts page, or sign in with a login of that kind.",
         "billing_unknown": "Choose whether the account is a subscription or pays per use.",
         "api_without_budget": "Give the account a daily or a monthly budget.",
         "limit_pause": "The account is paused after a usage limit. Runs start again when the pause ends.",
         "budget_spent": "The account spent its budget. Raise the budget in the settings, or wait for the next day or month.",
-        "below_reserve": "The account reached its reserve. Wait for the limit to reset, or lower the reserve on the Providers page.",
+        "below_reserve": "The account reached its reserve. Wait for the limit to reset, or lower the reserve on the Accounts page.",
         "outsideHours": "The runner is outside its hours. It takes work again {time}."
       },
       "account": {
@@ -2033,7 +2072,6 @@
   },
   "overview": {
     "blockers": {
-      "title": "Runs are blocked",
       "failed": "What blocks runs could not be read.",
       "billingUnknown": "The billing of the account {account} is unknown. Choose whether it is a subscription or pays per use.",
       "apiWithoutBudget": "The account {account} pays per use and has no budget. Give it a daily or a monthly budget.",
@@ -2042,9 +2080,10 @@
       "runnerDisconnected": "The runner {runner} has not been connected since {time}. Check that its host is on and has a network.",
       "runnerOutdated": "The runner {runner} (version {version}) is older than the server. Install the runner of the release of the server on its host.",
       "runnerOutdatedNoVersion": "The runner {runner} is older than the server. Install the runner of the release of the server on its host.",
-      "openProviders": "Open Providers",
+      "openProviders": "Open Accounts",
       "openRunners": "Open Runners",
-      "openSettings": "Open the settings"
+      "openSettings": "Open the settings",
+      "count": "{count} problem | {count} problems"
     },
     "title": "Overview",
     "rangeLabel": "Range",
@@ -2059,12 +2098,13 @@
     "needsYou": {
       "title": "Needs you",
       "titleWithCount": "Needs you ({count})",
-      "showAll": "Show all in the inbox",
-      "more": "{count} more in the inbox",
+      "showAll": "Show all",
+      "more": "Show {count} more",
       "empty": {
         "title": "Nothing waits for you",
         "text": "An agent that needs your answer or approval shows up here. Right now nothing needs you."
-      }
+      },
+      "closeSecret": "Replace the secret"
     },
     "stats": {
       "title": "Agents and usage",
@@ -2111,8 +2151,8 @@
       "failed": "The accounts could not be loaded. The usage still shows.",
       "empty": {
         "title": "No accounts yet",
-        "text": "An account is the login an agent program signs in with. Add one under Providers.",
-        "action": "Open Providers"
+        "text": "An account is the login an agent program signs in with. Add one under Accounts.",
+        "action": "Open Accounts"
       }
     },
     "review": {
@@ -2120,18 +2160,68 @@
       "link": "Open the review",
       "all": "All reviews",
       "failed": "The usage review could not be loaded"
+    },
+    "counts": {
+      "running": "{count} task running | {count} tasks running",
+      "waiting": "{count} waiting for you | {count} waiting for you"
+    },
+    "since": "for {time}",
+    "running": {
+      "title": "Running now",
+      "showAll": "Show all",
+      "agent": "{agent} on {runner}",
+      "check": "Check without an agent",
+      "empty": {
+        "title": "Nothing runs right now",
+        "text": "A task shows up here as soon as an agent or a check works on it."
+      }
+    },
+    "waiting": {
+      "runner": "{count} waits for a free slot | {count} wait for a free slot",
+      "dependency": "{count} waits for another task | {count} wait for another task",
+      "limit": "{count} waits for a limit | {count} wait for a limit",
+      "orchestrator": "{count} waits for the orchestrator | {count} wait for the orchestrator",
+      "other": "{count} waits for something else | {count} wait for something else",
+      "text": {
+        "runner": "These tasks start as soon as a runner has a free slot for their agent program.",
+        "dependency": "These tasks start once the task they depend on is done.",
+        "limit": "These tasks go on once the limit of an account resets.",
+        "orchestrator": "The orchestrator decides on these tasks.",
+        "other": "These tasks wait for a check on GitHub, a merge hold or a retry, for example."
+      }
+    },
+    "waitingLink": {
+      "tasks": "Show the waiting tasks",
+      "accounts": "Open the accounts",
+      "inbox": "Open the inbox",
+      "holdUps": "Show the hold-ups"
+    },
+    "accounts": {
+      "name": "{program}, {account}",
+      "more": "{count} more account | {count} more accounts"
+    },
+    "runners": {
+      "more": "{count} more runner | {count} more runners"
+    },
+    "finished": {
+      "title": "Finished today",
+      "tasks": "{count} task | {count} tasks",
+      "releases": "{count} release | {count} releases",
+      "incomplete": "The releases of today could not be counted in full."
+    },
+    "details": {
+      "title": "Details",
+      "close": "Close the details",
+      "totals": "Today"
     }
   },
   "statusLine": {
     "label": "Status",
     "needYou": "{count} needs you | {count} need you",
-    "working": "Work in progress",
     "paused": "paused until {time}",
     "pausedShort": "paused",
     "limit": "{percent}, {time}",
     "unavailable": "n/a",
-    "running": "{count} running | {count} running",
-    "runningLabel": "{count} running, show tasks | {count} running, show tasks",
     "notReacting": "Orchestrator does not react",
     "limitReached": "Orchestrator at its daily limit"
   },
@@ -2202,7 +2292,7 @@
     },
     "empty": {
       "title": "No providers yet",
-      "text": "Providers appear here once the accounts can be read."
+      "text": "Accounts appear here once the accounts can be read."
     },
     "independent": {
       "label": "Independent review",
@@ -2255,7 +2345,8 @@
         "program_has_no_reading": "not available: the program shows no limit",
         "api_key": "not available: an API key has no plan limit",
         "read_failed": "not available: the program did not answer"
-      }
+      },
+      "unknown": "not known"
     },
     "tokens": {
       "k": "{amount} k",
@@ -2300,7 +2391,13 @@
       "fiveHour": "At this pace used up at {time}, {gap} before the reset",
       "lasts": "At this pace it lasts until the reset",
       "usedUp": "Used up until the reset",
-      "tooEarly": "Too early to say whether it lasts"
+      "tooEarly": "Too early to say whether it lasts",
+      "short": {
+        "lastsWeek": "Lasts until {date}",
+        "lastsFiveHour": "Lasts until {time}",
+        "week": "Used up on {day} at this pace",
+        "fiveHour": "Used up at {time} at this pace"
+      }
     }
   },
   "runChoice": {
@@ -2827,7 +2924,7 @@
     "closed": "Closed as duplicate"
   },
   "incoming": {
-    "titleWithCount": "Incoming ({count})",
+    "titleWithCount": "Triage inbox ({count})",
     "by": "by {author}",
     "labels": "Labels of the issue",
     "start": "Start",
@@ -3716,5 +3813,14 @@
       "read": "Read",
       "activated": "Activated"
     }
+  },
+  "request": {
+    "plan_approval": "Approve the plan",
+    "concept_approval": "Approve the concept",
+    "triage_approval": "Approve the triage",
+    "approval": "Approve the task",
+    "questions": "Answer {count} question | Answer {count} questions",
+    "answers": "Answer questions",
+    "action": "Do a step yourself"
   }
 }

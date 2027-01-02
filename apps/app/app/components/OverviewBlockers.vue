@@ -1,9 +1,12 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { TriangleAlert } from '@lucide/vue'
+import { ChevronRight, TriangleAlert } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
-// What a person must change before runs start. Nothing shows while it loads or when nothing blocks.
+// What a person must change before runs start, on the card of the accounts or of the runners. One line says how
+// much it is, the reasons and the way to fix them open below it. Nothing shows while it loads or when nothing
+// blocks.
+const props = defineProps<{ about: 'accounts' | 'runners' }>()
 const { t } = useI18n()
 const localePath = useLocalePath()
 const settingsLink = useSettingsLink()
@@ -55,39 +58,50 @@ function target(b: Blocker) {
   }
 }
 
+const ofAccounts: Blocker['kind'][] = ['billing_unknown', 'api_without_budget']
 const items = computed(() =>
-  (query.data.value?.items ?? []).map((b) => ({
-    key: [b.kind, b.account, b.runner_id, b.agent_type].join(' '),
-    text: sentence(b),
-    // Text of the host: shown as plain text.
-    reason: b.not_ready?.reason,
-    ...target(b),
-  })),
+  (query.data.value?.items ?? [])
+    .filter((b) => ofAccounts.includes(b.kind) === (props.about === 'accounts'))
+    .map((b) => ({
+      key: [b.kind, b.account, b.runner_id, b.agent_type].join(' '),
+      text: sentence(b),
+      // Text of the host: shown as plain text.
+      reason: b.not_ready?.reason,
+      ...target(b),
+    })),
 )
+const open = ref(false)
+const id = useId()
 </script>
 
 <template>
+  <!-- Both cards read the same list, so only the first one says that it failed. -->
   <LoadError
-    v-if="failed"
+    v-if="failed && about === 'accounts'"
     :error="query.error.value"
     :title="t('overview.blockers.failed')"
     @retry="query.refetch()"
   />
-  <UiAlert v-else-if="items.length > 0" data-testid="overview-blockers">
-    <TriangleAlert aria-hidden="true" />
-    <UiAlertTitle>{{ t('overview.blockers.title') }}</UiAlertTitle>
-    <UiAlertDescription>
-      <ul class="flex w-full min-w-0 flex-col gap-2">
-        <li v-for="item in items" :key="item.key" class="min-w-0 wrap-anywhere">
-          <p>
-            {{ item.text }}
-            <NuxtLink :to="item.to" class="font-medium underline underline-offset-4">{{
-              item.label
-            }}</NuxtLink>
-          </p>
-          <p v-if="item.reason" class="text-muted-foreground">{{ item.reason }}</p>
-        </li>
-      </ul>
-    </UiAlertDescription>
-  </UiAlert>
+  <div v-else-if="items.length > 0" class="text-sm" :data-testid="`overview-blockers-${about}`">
+    <button
+      type="button"
+      class="flex min-h-6 items-center gap-1.5 rounded-sm text-left font-medium text-destructive outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      :aria-expanded="open"
+      :aria-controls="open ? id : undefined"
+      @click="open = !open"
+    >
+      <TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+      {{ t('overview.blockers.count', { count: items.length }, items.length) }}
+      <ChevronRight class="size-4 shrink-0" :class="open ? 'rotate-90' : ''" aria-hidden="true" />
+    </button>
+    <ul v-if="open" :id="id" class="mt-2 flex min-w-0 flex-col gap-2">
+      <li v-for="item in items" :key="item.key" class="min-w-0 wrap-anywhere">
+        <p>
+          {{ item.text }}
+          <NuxtLink :to="item.to" class="font-medium underline underline-offset-4">{{ item.label }}</NuxtLink>
+        </p>
+        <p v-if="item.reason" class="text-muted-foreground">{{ item.reason }}</p>
+      </li>
+    </ul>
+  </div>
 </template>

@@ -92,14 +92,6 @@ function missing(item: Schemas['ProviderAccountRunner']) {
 function runnerOf(id: string): Schemas['Runner'] | undefined {
   return props.runners.find((runner) => runner.id === id)
 }
-
-const badgeKey: Record<SignInBadge, string> = {
-  signedIn: 'runner.signIn.signedIn',
-  signedInKey: 'runner.signIn.signedInKey',
-  signedOut: 'runner.signIn.signedOut',
-  unknown: 'runner.signIn.unknown',
-  checking: 'runner.signIn.badgeChecking',
-}
 </script>
 
 <template>
@@ -166,7 +158,7 @@ const badgeKey: Record<SignInBadge, string> = {
           <div class="flex flex-wrap items-center gap-2">
             <span class="min-w-0 font-medium wrap-anywhere">{{ item.runner_name }}</span>
             <UiBadge v-if="!missing(item)" :variant="signInVariant(signInBadge(item.sign_in))">{{
-              t(badgeKey[signInBadge(item.sign_in)])
+              t(signInKeys[signInBadge(item.sign_in)])
             }}</UiBadge>
             <UiButton
               v-if="

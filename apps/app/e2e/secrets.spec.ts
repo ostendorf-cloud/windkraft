@@ -22,7 +22,10 @@ test('a caught secret leaves list, heading and badge when a person closes it', a
   await add(request, 'github_login', '', 1)
   await page.goto('/en-US/inbox')
   await expect(page.getByRole('heading', { name: 'Needs you (3)', level: 1 })).toBeVisible()
-  await expect(page.getByRole('link', { name: '3 need you' })).toBeVisible()
+  const count = page
+    .getByRole('navigation', { name: 'Main navigation' })
+    .getByRole('link', { name: /^Inbox/ })
+  await expect(count).toContainText('3 items wait for you')
   const secret = row(page, 'GitHub login of workstation')
   await expect(secret).toContainText('Revoke the token on GitHub')
   await expect(secret).toContainText('shop-api')
@@ -33,7 +36,7 @@ test('a caught secret leaves list, heading and badge when a person closes it', a
   await secret.getByRole('button', { name: 'Login replaced' }).click()
   await expect(secret).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Needs you (2)', level: 1 })).toBeVisible()
-  await expect(page.getByRole('link', { name: '2 need you' })).toBeVisible()
+  await expect(count).toContainText('2 items wait for you')
 })
 
 test('a pattern match without a task can be closed as no real login', async ({ page, request }) => {
@@ -46,13 +49,19 @@ test('a pattern match without a task can be closed as no real login', async ({ p
   await expect(secret).toHaveCount(0)
 })
 
-test('the overview shows a caught secret and closes it', async ({ page, request }) => {
+test('the overview shows a caught secret and leads to the inbox that closes it', async ({
+  page,
+  request,
+}) => {
   await add(request, 'runner_token')
   await page.goto('/en-US')
   const needsYou = page.getByTestId('overview-needs-you')
   await expect(needsYou).toContainText('Token of the runner workstation')
-  await needsYou.getByRole('button', { name: 'Login replaced' }).click()
-  await expect(needsYou).not.toContainText('Token of the runner workstation')
+  await needsYou.getByRole('link', { name: /Token of the runner workstation/ }).click()
+  await expect(page).toHaveURL(/\/en-US\/inbox/)
+  const secret = row(page, 'Token of the runner workstation')
+  await secret.getByRole('button', { name: 'Login replaced' }).click()
+  await expect(secret).toHaveCount(0)
 })
 
 test.describe('a secret closed in the meantime', () => {

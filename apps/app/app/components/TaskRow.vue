@@ -55,6 +55,7 @@ const line = computed(() => {
 
 <template>
   <ListRow
+    :data-item="task.id"
     :to="to"
     :selected="selected"
     :number="task.number"

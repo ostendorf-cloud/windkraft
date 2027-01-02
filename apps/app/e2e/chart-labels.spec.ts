@@ -65,7 +65,7 @@ const views = [
   { name: 'activity', path: '/activity', count: 2 },
   { name: 'hold-ups', path: '/activity?view=hold-ups', count: 6 },
   { name: 'usage', path: '/usage?range=24h', count: 3 },
-  { name: 'the overview', path: '', count: 2 },
+  { name: 'the overview', path: '?details=accounts', count: 2 },
 ]
 
 for (const locale of ['en-US', 'de-DE']) {

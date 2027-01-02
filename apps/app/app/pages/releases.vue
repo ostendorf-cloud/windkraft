@@ -113,7 +113,7 @@ const publishVersion = computed(() =>
 </script>
 
 <template>
-  <SplitView :detail="selected !== null">
+  <SplitView :detail="selected !== null" :close-label="t('task.detail.close')">
     <ViewFrame
       :title="current ? title(current) : t('nav.releases')"
       :status="status"

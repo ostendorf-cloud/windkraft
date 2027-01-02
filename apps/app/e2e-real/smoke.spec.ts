@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: Elastic-2.0
 
-import type { Request } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { instanceLabel } from '../e2e/own-server.ts'
 import { createProject, createTask, expect, expectUser, signedOut, signIn, test, unique } from './fixtures'
+
+/** Opens what the panel of a task keeps behind "More". */
+async function more(page: Page) {
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await expect(page.getByTestId('task-more')).toBeVisible()
+}
 
 test.describe('without a session', () => {
   test.use({ storageState: signedOut, allowStatuses: [401] })
@@ -83,8 +89,10 @@ test.describe('with a session', () => {
     const detail = page.getByRole('region', { name: 'Task details' })
     await expect(detail.getByRole('heading', { name: title })).toBeVisible()
 
-    await detail.locator('#task-priority').selectOption('urgent')
+    await detail.getByRole('button', { name: 'Change priority' }).click()
+    await page.getByRole('menuitemradio', { name: 'Urgent' }).click()
     await expect(page.getByText('Priority changed')).toBeVisible()
+    await more(page)
     const comment = unique('Looks good')
     await detail.getByLabel('New comment').fill(comment)
     await detail.getByRole('button', { name: 'Add comment' }).click()
@@ -125,7 +133,8 @@ test.describe('with a session', () => {
       page.off('request', pending)
       page.off('requestfailed', failed)
     }
-    await expect(detail.locator('#task-priority')).toHaveValue('urgent')
+    await more(page)
+    await expect(detail).toContainText('urgent priority')
     await expect(detail.getByText(comment)).toBeVisible()
 
     // A second task waits for the first and is then started anyway.
@@ -143,6 +152,7 @@ test.describe('with a session', () => {
     expect(created.status()).toBe(201)
     await page.goto('/en-US/tasks')
     await page.getByRole('link', { name: new RegExp(second) }).click()
+    await more(page)
     await detail.getByRole('button', { name: 'Edit the task' }).click()
     const edit = page.getByRole('dialog', { name: 'Edit task' })
     const branch = `fix/export-${(await created.json()).number}`
@@ -154,13 +164,17 @@ test.describe('with a session', () => {
     await expect(edit).toBeHidden()
     await page.reload()
     await expect(detail.getByText(branch, { exact: true })).toBeVisible()
+    await more(page)
 
     // No runner is connected: the task stands on the queue step and the server holds it there.
     await expect(detail.getByText('Starts by itself when these tasks are done.')).toBeVisible()
-    await expect(page.getByRole('link', { name: new RegExp(second) }).first()).toContainText('Waits for #')
+    await expect(
+      page.getByRole('link', { name: new RegExp(second), includeHidden: true }).first(),
+    ).toContainText('Waits for #')
     await detail.getByRole('button', { name: 'Start anyway' }).click()
     await expect(detail.getByText('Started anyway', { exact: true })).toBeVisible()
     await page.reload()
+    await more(page)
     await expect(detail.getByText('Started anyway', { exact: true })).toBeVisible()
 
     // The search runs on the server: by the title without regard to case, then by the number.
@@ -274,9 +288,12 @@ for (const saving of [false, true]) {
       return new URL(page.url()).searchParams.get('task')
     }
     const a = await select(first)
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('side-panel')).toHaveCount(0)
     const b = await select(second)
     const edit = page.getByRole('button', { name: 'Edit the task' })
     const dialog = page.getByRole('dialog', { name: 'Edit task' })
+    await more(page)
     await edit.click()
     const draft = unique('Changed')
     await dialog.getByLabel('Title').fill(draft)
@@ -293,8 +310,9 @@ for (const saving of [false, true]) {
       expect((await patch).url()).toBe(url(b))
     }
     await page.goBack()
-    await expect(page.getByRole('heading', { name: first })).toBeVisible()
     await expect(dialog).toBeHidden()
+    await select(first)
+    await more(page)
     await edit.click()
     await expect(dialog.getByLabel('Title')).toHaveValue(first)
     if (saving) {
@@ -317,7 +335,10 @@ test('two task editors preserve unrelated edits after reload', async ({ page, co
   await expect(page.getByRole('heading', { name: title })).toBeVisible()
   const other = await context.newPage()
   await other.goto(page.url())
-  for (const tab of [page, other]) await tab.getByRole('button', { name: 'Edit the task' }).click()
+  for (const tab of [page, other]) {
+    await more(tab)
+    await tab.getByRole('button', { name: 'Edit the task' }).click()
+  }
   const changed = unique('Revised')
   const description = unique('Details')
   for (const [tab, field, value] of [
@@ -336,5 +357,6 @@ test('two task editors preserve unrelated edits after reload', async ({ page, co
   })
   await page.reload()
   await expect(page.getByRole('heading', { name: changed })).toBeVisible()
+  await page.getByRole('button', { name: 'Description', exact: true }).click()
   await expect(page.getByText(description, { exact: true })).toBeVisible()
 })

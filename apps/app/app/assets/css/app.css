@@ -122,7 +122,7 @@
   --accent: oklch(0.3 0.006 250);
   --accent-foreground: oklch(0.96 0.003 250);
   --destructive: oklch(0.7 0.16 25);
-  --pace-soon: #f2cc60;
+  --pace-soon: #e9a23b;
 
   --border: oklch(0.3 0.005 250);
   --input: oklch(0.56 0.01 250);
@@ -172,4 +172,15 @@
   .rotor-turning {
     animation: rotor-turn 12s linear infinite;
   }
+}
+
+/* The mark of a project or an account: its letters in its color on a quiet tile of the same color. On the
+   light theme the letters are darker, so they stay readable. */
+.tinted-mark {
+  background: color-mix(in oklab, var(--mark-color) 18%, transparent);
+  color: color-mix(in oklab, var(--mark-color) 55%, black);
+}
+
+.dark .tinted-mark {
+  color: color-mix(in oklab, var(--mark-color) 85%, white);
 }

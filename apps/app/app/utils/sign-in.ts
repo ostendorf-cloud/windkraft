@@ -8,6 +8,15 @@ type AgentType = Schemas['AgentType']
 /** The badge of a capacity. `apiKey` is its own kind and never reads as a subscription. */
 export type SignInBadge = 'signedIn' | 'signedInKey' | 'signedOut' | 'unknown' | 'checking'
 
+/** The text of each badge, as a message key. */
+export const signInKeys: Record<SignInBadge, string> = {
+  signedIn: 'runner.signIn.signedIn',
+  signedInKey: 'runner.signIn.signedInKey',
+  signedOut: 'runner.signIn.signedOut',
+  unknown: 'runner.signIn.unknown',
+  checking: 'runner.signIn.badgeChecking',
+}
+
 export function signInBadge(signIn: SignIn | null | undefined): SignInBadge {
   if (!signIn) return 'unknown'
   // The stored state is an old one until the runner answered.

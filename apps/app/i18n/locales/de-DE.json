@@ -7,7 +7,6 @@
     "toggle": "Navigation öffnen oder schließen",
     "inbox": "Posteingang",
     "tasks": "Aufgaben",
-    "board": "Board",
     "sessions": "Sitzungen",
     "projects": "Projekte",
     "workflows": "Workflows",
@@ -18,15 +17,19 @@
     "usage": "Verbrauch",
     "hosts": "Hosts",
     "overview": "Übersicht",
-    "providers": "Anbieter",
+    "providers": "Konten",
     "releases": "Releases",
     "activity": "Aktivität",
-    "incoming": "Issues",
+    "incoming": "Eingang",
     "incomingCount": "{count} Issue wartet auf eine Entscheidung | {count} Issues warten auf eine Entscheidung",
-    "orchestrator": "Orchestrator",
     "proposalCount": "{count} Vorschlag wartet auf dich | {count} Vorschläge warten auf dich",
     "chat": "Chat",
-    "decisions": "Entscheidungen"
+    "decisions": "Entscheidungen",
+    "group": {
+      "work": "Arbeit",
+      "operation": "Betrieb",
+      "setup": "Einrichten"
+    }
   },
   "preferences": {
     "language": "Sprache",
@@ -195,7 +198,9 @@
       "noDescription": "Diese Aufgabe hat keine Beschreibung.",
       "overlap": "Überschneidung mit anderen Aufgaben",
       "pullRequest": "Pull Request öffnen",
-      "openFull": "In der Vollansicht öffnen"
+      "openFull": "In der Vollansicht öffnen",
+      "actions": "Aktionen",
+      "more": "Mehr"
     },
     "stepStatus": {
       "waiting": "Wartet",
@@ -229,7 +234,6 @@
     },
     "field": {
       "state": "Status",
-      "step": "Schritt",
       "priority": "Priorität",
       "askLevel": "Fragt",
       "branch": "Branch",
@@ -237,12 +241,14 @@
       "updated": "Geändert",
       "pullRequest": "Pull Request",
       "description": "Beschreibung",
-      "release": "Release"
+      "release": "Release",
+      "waitsFor": "Wartet auf"
     },
     "priorityChanged": "Priorität geändert",
     "progress": {
       "label": "Schritte des Workflows",
-      "current": "(aktueller Schritt)"
+      "current": "(aktueller Schritt)",
+      "place": "(Schritt {step} von {total})"
     },
     "form": {
       "project": "Projekt",
@@ -335,7 +341,7 @@
     },
     "openTerminal": "Terminal öffnen",
     "repeatingChecks": "Fehlgeschlagene Checks laufen noch einmal: {checks}",
-    "waitingBlocked": "Diese Konten nehmen gerade keinen Lauf an: {accounts}. Unter Anbieter lässt sich das ändern.",
+    "waitingBlocked": "Diese Konten nehmen gerade keinen Lauf an: {accounts}. Unter Konten lässt sich das ändern.",
     "waitingReason": {
       "slot": "Wartet auf einen freien Slot.",
       "slotOn": "Wartet auf einen freien Slot auf {runner}. Die Aufgabe wechselt, sobald ein anderer Runner, der sie übernehmen darf, einen Slot frei hat.",
@@ -411,7 +417,8 @@
       "noNames": "keine",
       "knownFor": "{text} (bekannt für {known} von {ended} Läufen)",
       "pluginsLine": "Plugins: {names}",
-      "skillsLine": "Genutzte Skills: {names}"
+      "skillsLine": "Genutzte Skills: {names}",
+      "short": "{tokens} Tokens"
     },
     "runnerNotReady": {
       "title": "Runner {name} ist nicht bereit",
@@ -456,7 +463,23 @@
       "important": "Wichtig",
       "urgent": "Dringend"
     },
-    "levelBadge": "Benachrichtigung: {level}"
+    "levelBadge": "Benachrichtigung: {level}",
+    "priorityLong": {
+      "urgent": "dringende Priorität",
+      "high": "hohe Priorität",
+      "normal": "normale Priorität",
+      "low": "niedrige Priorität"
+    },
+    "priorityChange": "Priorität ändern",
+    "waitsForNothing": "nichts",
+    "history": {
+      "title": "Verlauf",
+      "waits": "wartet auf dich",
+      "waitsOrchestrator": "wartet auf den Orchestrator",
+      "skipped": "übersprungen",
+      "done": "(erledigt)",
+      "next": "(kommt noch)"
+    }
   },
   "inbox": {
     "orchestrator": {
@@ -502,7 +525,6 @@
     "proposal": {
       "title": "Der Orchestrator schlägt vor: {operation}",
       "label": "Vorschlag des Orchestrators",
-      "close": "Vorschlag schließen",
       "gone": "Dieser Vorschlag ist nicht mehr offen. Schließe die Ansicht und wähle einen anderen Eintrag."
     },
     "personReason": {
@@ -514,14 +536,20 @@
       "no_reaction": "Der Orchestrator hat nicht reagiert",
       "orchestrator_limit": "Das Tageslimit des Orchestrators ist erreicht"
     },
-    "noReactionSince": "Seit {time} reagiert der Orchestrator nicht"
+    "noReactionSince": "Seit {time} reagiert der Orchestrator nicht",
+    "toOrchestrator": "Orchestrator"
   },
   "tasks": {
     "empty": {
       "title": "Keine Aufgaben gefunden",
       "text": "Hier ist noch nichts, oder keine Aufgabe passt zu den Filtern. Um eine anzulegen, wähle ein Projekt und beschreibe die Arbeit. Ein Agent beginnt dann mit dem ersten Schritt des Workflows."
     },
-    "waitingForSlot": "{count} Aufgabe wartet in allen Projekten auf einen Slot | {count} Aufgaben warten in allen Projekten auf einen Slot"
+    "waitingForSlot": "{count} Aufgabe wartet in allen Projekten auf einen Slot | {count} Aufgaben warten in allen Projekten auf einen Slot",
+    "view": {
+      "label": "Ansicht der Aufgaben",
+      "list": "Liste",
+      "board": "Board"
+    }
   },
   "search": {
     "label": "Suche",
@@ -636,13 +664,17 @@
     },
     "metrics": {
       "unknown": "–",
-      "label": "Messwerte des Hosts"
+      "label": "Messwerte des Hosts",
+      "memory": "RAM",
+      "disk": "Platte"
     },
     "status": {
       "notReady": "Nicht bereit: {cause}",
+      "lastContact": "Nicht erreichbar, letzter Kontakt {time}",
       "refused": "Nimmt bis {time} keine Läufe an",
       "refusedProject": "Nimmt bis {time} keine Läufe für das Projekt {project} an",
-      "disconnected": "Nicht verbunden seit {time}"
+      "disconnected": "Der Server hat seit dem {time} nichts mehr gehört. Was der Runner gerade macht, ist nicht bekannt.",
+      "neverConnected": "Dieser Runner war noch nie verbunden."
     },
     "slots": "{used} von {n} Slots | {used} von {n} Slot | {used} von {n} Slots",
     "slotsLabel": "Belegte Slots von {program}",
@@ -685,7 +717,12 @@
       "checksLeft": "{count} Prüfung läuft noch. | {count} Prüfungen laufen noch.",
       "done": "Der Rechner kann ausgeschaltet werden.",
       "again": "Nimmt wieder Arbeit an: {time}."
-    }
+    },
+    "viewLabel": "Runner und Hosts",
+    "noSlots": "Keine Slots",
+    "slotCount": "{used} von {n}",
+    "slotsInUse": "{used} von {n} Slots belegt | {used} von {n} Slot belegt | {used} von {n} Slots belegt",
+    "slotsOf": "Belegte Slots auf {name}"
   },
   "hosts": {
     "empty": {
@@ -1001,7 +1038,6 @@
     "cancel": "Abbrechen"
   },
   "respond": {
-    "title": "Wartet auf deine Antwort",
     "conflict": "Die Aufgabe wurde inzwischen geändert, deshalb ist deine Antwort nicht angekommen.",
     "changed": "Die Aufgabe wurde geändert, während du sie offen hattest, und du siehst noch den alten Stand. Lade den neuen, bevor du antwortest.",
     "showNew": "Neuen Stand anzeigen",
@@ -1022,7 +1058,10 @@
     "send": "Antworten senden",
     "actionDone": "Erledigt",
     "done": "Antwort gesendet",
-    "cancelReason": "Warum lehnst du ab? (optional)"
+    "cancelReason": "Warum lehnst du ab? (optional)",
+    "readPlan": "Ganzen Plan lesen",
+    "readDescription": "Ganze Beschreibung lesen",
+    "readLess": "Weniger anzeigen"
   },
   "field": {
     "count": "{count} von {max} Zeichen"
@@ -1121,7 +1160,7 @@
       "publicationStep": "Füge den Agentenschritt {step} hinzu.",
       "publicationIndependent": "Markiere {step} als unabhängige Prüfung.",
       "publicationPersonal": "Führe {step} auch für persönliche Aufgaben aus.",
-      "independentHint": "Wenn du unter „Anbieter“ die unabhängige Prüfung eingeschaltet hast, sind Modellfamilien ausgeschlossen, die an der Aufgabe mitgeschrieben haben. Das gilt zum Beispiel für den Schritt Review.",
+      "independentHint": "Wenn du unter „Konten“ die unabhängige Prüfung eingeschaltet hast, sind Modellfamilien ausgeschlossen, die an der Aufgabe mitgeschrieben haben. Das gilt zum Beispiel für den Schritt Review.",
       "readOtherRepositories": "Andere Repositories lesen",
       "readOtherRepositoriesHint": "Der Agent bekommt schreibgeschützte Kopien der Repositories deiner anderen Projekte.",
       "timeout": "Zeitlimit",
@@ -1145,7 +1184,7 @@
       "submit": "Speichern",
       "done": "Gespeichert",
       "useDefault": "Standard der Installation verwenden",
-      "useDefaultHint": "Für diesen Schritt gilt der Standard der Installation. Du legst ihn auf der Seite „Anbieter“ fest.",
+      "useDefaultHint": "Für diesen Schritt gilt der Standard der Installation. Du legst ihn auf der Seite „Konten“ fest.",
       "run": "Läuft auf",
       "fallbacks": "Wenn das nicht geht",
       "fallbacksHint": "Lege bis zu {max} Alternativen fest. Windkraft probiert sie in der angegebenen Reihenfolge aus.",
@@ -1271,8 +1310,8 @@
   },
   "runner": {
     "create": {
-      "button": "Neuer Runner",
-      "title": "Neuer Runner",
+      "button": "Runner einrichten",
+      "title": "Runner einrichten",
       "description": "Registriere den Rechner, auf dem die Agenten arbeiten sollen. Du siehst das Token nur einmal und brauchst es, um den Runner auf dem Rechner zu starten.",
       "submit": "Runner anlegen",
       "tokenTitle": "Token des neuen Runners"
@@ -1359,8 +1398,8 @@
       "check": "Erneut prüfen",
       "checking": "Der Runner prüft die Anmeldung erneut.",
       "badgeChecking": "Anmeldung wird geprüft",
-      "incomplete": "Die Zugangsdaten für Codex auf diesem Runner sind unvollständig. Melde dich unter Anbieter erneut an.",
-      "rejected": "Codex braucht auf diesem Runner eine neue Anmeldung. Melde dich unter Anbieter an.",
+      "incomplete": "Die Zugangsdaten für Codex auf diesem Runner sind unvollständig. Melde dich unter Konten erneut an.",
+      "rejected": "Codex braucht auf diesem Runner eine neue Anmeldung. Melde dich unter Konten an.",
       "outdated": "Diese Version des Runners unterstützt das Konto noch nicht. Aktualisiere den Runner."
     },
     "delete": {
@@ -1376,7 +1415,7 @@
     "accounts": {
       "list": "Konten der Agentenprogramme",
       "none": "Kein Konto zugewiesen, keine Läufe möglich",
-      "put": "Unter Anbieter zuweisen"
+      "put": "Unter Konten zuweisen"
     },
     "notReady": {
       "since": "Nicht bereit seit {time}: {reason}",
@@ -1580,19 +1619,19 @@
       "checking": "Der Runner prüft die Anmeldung",
       "command": "Führe diesen Befehl auf dem Host aus und wähle danach „Erneut prüfen“.",
       "signInUnknown": "Der Runner kann nicht feststellen, ob dieses Programm angemeldet ist. Wähle „Erneut prüfen“ oder starte zur Probe eine Aufgabe.",
-      "privateOnly": "Das Konto {account} ist nur für private Projekte freigegeben. Du kannst es auf der Seite „Anbieter“ auch für öffentliche Projekte freigeben.",
+      "privateOnly": "Das Konto {account} ist nur für private Projekte freigegeben. Du kannst es auf der Seite „Konten“ auch für öffentliche Projekte freigeben.",
       "missing": {
         "disabled": "Der Runner ist pausiert. Setze ihn fort, damit er Arbeit annimmt.",
         "disconnected": "Der Runner ist nicht verbunden. Prüfe, ob der Host läuft, und wähle dann „Prüfung starten“.",
         "noSlots": "Für {program} sind keine Slots eingerichtet. Weise dem Programm auf der Seite „Runner“ mindestens einen Slot zu.",
         "noAccount": "Wähle ein Konto für {program} oder lege eines an.",
         "signedOut": "{program} ist auf dem Host nicht angemeldet. Melde dich unten an.",
-        "signInKind": "Die Anmeldung auf dem Host passt nicht zur Kontoart. Ändere die Kontoart auf der Seite „Anbieter“ oder melde dich auf dem Host mit den passenden Zugangsdaten an.",
+        "signInKind": "Die Anmeldung auf dem Host passt nicht zur Kontoart. Ändere die Kontoart auf der Seite „Konten“ oder melde dich auf dem Host mit den passenden Zugangsdaten an.",
         "billing_unknown": "Wähle, ob du für dieses Konto ein Abo hast oder nach Verbrauch zahlst.",
         "api_without_budget": "Lege für das Konto ein Tages- oder Monatsbudget fest.",
         "limit_pause": "Das Konto hat ein Nutzungslimit erreicht. Nach der Pause starten wieder Läufe.",
         "budget_spent": "Das Budget des Kontos ist aufgebraucht. Erhöhe es in den Einstellungen oder warte, bis der nächste Tag oder Monat beginnt.",
-        "below_reserve": "Das verbleibende Limit hat die Reserve erreicht oder unterschritten. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite „Anbieter“.",
+        "below_reserve": "Das verbleibende Limit hat die Reserve erreicht oder unterschritten. Warte, bis das Limit zurückgesetzt wird, oder senke die Reserve auf der Seite „Konten“.",
         "outsideHours": "Der Runner nimmt nur zu bestimmten Zeiten Arbeit an. Die nächste Arbeitszeit beginnt am {time}."
       },
       "account": {
@@ -2033,7 +2072,6 @@
   },
   "overview": {
     "blockers": {
-      "title": "Läufe sind blockiert",
       "failed": "Die Gründe für blockierte Läufe konnten nicht geladen werden.",
       "billingUnknown": "Für das Konto {account} fehlt die Art der Abrechnung. Wähle, ob es ein Abo ist oder nach Verbrauch abgerechnet wird.",
       "apiWithoutBudget": "Das Konto {account} wird nach Verbrauch abgerechnet und hat noch kein Budget. Lege ein Tages- oder Monatsbudget fest.",
@@ -2042,9 +2080,10 @@
       "runnerDisconnected": "Der Runner {runner} ist seit {time} nicht verbunden. Prüfe, ob sein Host läuft und eine Netzwerkverbindung hat.",
       "runnerOutdated": "Der Runner {runner} (Version {version}) ist älter als der Server. Installiere auf seinem Host den Runner aus demselben Release wie der Server.",
       "runnerOutdatedNoVersion": "Der Runner {runner} ist älter als der Server. Installiere auf seinem Host den Runner aus demselben Release wie der Server.",
-      "openProviders": "Zu den Anbietern",
+      "openProviders": "Zu den Konten",
       "openRunners": "Zu den Runnern",
-      "openSettings": "Zu den Einstellungen"
+      "openSettings": "Zu den Einstellungen",
+      "count": "{count} Problem | {count} Probleme"
     },
     "title": "Übersicht",
     "rangeLabel": "Zeitraum",
@@ -2059,12 +2098,13 @@
     "needsYou": {
       "title": "Braucht dich",
       "titleWithCount": "Braucht dich ({count})",
-      "showAll": "Alle im Posteingang anzeigen",
-      "more": "{count} weitere im Posteingang",
+      "showAll": "Alle anzeigen",
+      "more": "{count} weitere anzeigen",
       "empty": {
         "title": "Nichts wartet auf dich",
         "text": "Sobald ein Agent eine Antwort oder Freigabe von dir braucht, steht die Aufgabe hier."
-      }
+      },
+      "closeSecret": "Secret ersetzen"
     },
     "stats": {
       "title": "Agenten und Verbrauch",
@@ -2111,8 +2151,8 @@
       "failed": "Die Konten konnten nicht geladen werden. Den Verbrauch siehst du trotzdem.",
       "empty": {
         "title": "Noch keine Konten",
-        "text": "Ein Konto ist die Anmeldung, mit der ein Agentenprogramm arbeitet. Lege dein erstes auf der Seite Anbieter an.",
-        "action": "Anbieter öffnen"
+        "text": "Ein Konto ist die Anmeldung, mit der ein Agentenprogramm arbeitet. Lege dein erstes auf der Seite Konten an.",
+        "action": "Konten öffnen"
       }
     },
     "review": {
@@ -2120,18 +2160,68 @@
       "link": "Prüfung öffnen",
       "all": "Alle Prüfungen",
       "failed": "Die Verbrauchsprüfung konnte nicht geladen werden"
+    },
+    "counts": {
+      "running": "{count} Aufgabe läuft | {count} Aufgaben laufen",
+      "waiting": "{count} wartet auf dich | {count} warten auf dich"
+    },
+    "since": "seit {time}",
+    "running": {
+      "title": "Läuft gerade",
+      "showAll": "Alle anzeigen",
+      "agent": "{agent} auf {runner}",
+      "check": "Prüfung ohne Agenten",
+      "empty": {
+        "title": "Gerade läuft nichts",
+        "text": "Sobald ein Agent oder eine Prüfung an einer Aufgabe arbeitet, steht sie hier."
+      }
+    },
+    "waiting": {
+      "runner": "{count} wartet auf einen freien Slot | {count} warten auf einen freien Slot",
+      "dependency": "{count} wartet auf eine andere Aufgabe | {count} warten auf eine andere Aufgabe",
+      "limit": "{count} wartet auf ein Limit | {count} warten auf ein Limit",
+      "orchestrator": "{count} wartet auf den Orchestrator | {count} warten auf den Orchestrator",
+      "other": "{count} wartet auf etwas anderes | {count} warten auf etwas anderes",
+      "text": {
+        "runner": "Diese Aufgaben starten, sobald ein Runner einen freien Slot für ihr Agentenprogramm hat.",
+        "dependency": "Diese Aufgaben starten, sobald die Aufgabe erledigt ist, von der sie abhängen.",
+        "limit": "Diese Aufgaben gehen weiter, sobald das Limit eines Kontos zurückgesetzt wird.",
+        "orchestrator": "Über diese Aufgaben entscheidet der Orchestrator.",
+        "other": "Diese Aufgaben warten zum Beispiel auf einen Check bei GitHub, einen Merge-Stopp oder einen neuen Versuch."
+      }
+    },
+    "waitingLink": {
+      "tasks": "Wartende Aufgaben anzeigen",
+      "accounts": "Konten öffnen",
+      "inbox": "Posteingang öffnen",
+      "holdUps": "Engpässe anzeigen"
+    },
+    "accounts": {
+      "name": "{program}, {account}",
+      "more": "{count} weiteres Konto | {count} weitere Konten"
+    },
+    "runners": {
+      "more": "{count} weiterer Runner | {count} weitere Runner"
+    },
+    "finished": {
+      "title": "Heute fertig",
+      "tasks": "{count} Aufgabe | {count} Aufgaben",
+      "releases": "{count} Release | {count} Releases",
+      "incomplete": "Die Releases von heute ließen sich nicht vollständig zählen."
+    },
+    "details": {
+      "title": "Details",
+      "close": "Details schließen",
+      "totals": "Heute"
     }
   },
   "statusLine": {
     "label": "Status",
     "needYou": "{count} braucht dich | {count} brauchen dich",
-    "working": "Arbeit läuft",
     "paused": "pausiert bis {time}",
     "pausedShort": "pausiert",
     "limit": "{percent}, {time}",
     "unavailable": "k. A.",
-    "running": "{count} läuft | {count} laufen",
-    "runningLabel": "{count} läuft, Aufgaben anzeigen | {count} laufen, Aufgaben anzeigen",
     "notReacting": "Orchestrator reagiert nicht",
     "limitReached": "Orchestrator am Tageslimit"
   },
@@ -2255,7 +2345,8 @@
         "program_has_no_reading": "Das Programm zeigt kein Limit an.",
         "api_key": "Für API-Schlüssel gibt es kein Tariflimit.",
         "read_failed": "Das Limit ist nicht verfügbar, weil das Programm nicht geantwortet hat."
-      }
+      },
+      "unknown": "nicht bekannt"
     },
     "tokens": {
       "k": "{amount} Tsd.",
@@ -2300,7 +2391,13 @@
       "fiveHour": "Bei diesem Tempo ist das Limit um {time} aufgebraucht, {gap} vor dem Zurücksetzen",
       "lasts": "Bei diesem Tempo reicht es bis zum Zurücksetzen",
       "usedUp": "Bis zum Zurücksetzen aufgebraucht",
-      "tooEarly": "Noch lässt sich nicht sagen, ob das Limit reicht"
+      "tooEarly": "Noch lässt sich nicht sagen, ob das Limit reicht",
+      "short": {
+        "lastsWeek": "Reicht bis {date}",
+        "lastsFiveHour": "Reicht bis {time}",
+        "week": "Bei diesem Tempo am {day} leer",
+        "fiveHour": "Bei diesem Tempo um {time} leer"
+      }
     }
   },
   "runChoice": {
@@ -2827,7 +2924,7 @@
     "closed": "Als Duplikat geschlossen"
   },
   "incoming": {
-    "titleWithCount": "Issues ({count})",
+    "titleWithCount": "Eingang ({count})",
     "by": "von {author}",
     "labels": "Labels am Issue",
     "start": "Starten",
@@ -3716,5 +3813,14 @@
       "read": "Gelesen",
       "activated": "Aktiviert"
     }
+  },
+  "request": {
+    "plan_approval": "Plan freigeben",
+    "concept_approval": "Konzept freigeben",
+    "triage_approval": "Triage freigeben",
+    "approval": "Aufgabe freigeben",
+    "questions": "{count} Frage beantworten | {count} Fragen beantworten",
+    "answers": "Fragen beantworten",
+    "action": "Schritt selbst erledigen"
   }
 }

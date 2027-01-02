@@ -60,13 +60,17 @@ for (const text of cases) {
     page,
     request,
   }) => {
+    const choose = async (item: string) => {
+      await page.getByRole('button', { name: /^(Actions for|Aktionen für) / }).click()
+      await page.getByRole('menuitem', { name: item, exact: true }).click()
+    }
     await signIn(context)
     const work = { runs: 2, checks: 0 }
     await withWork(page, work)
     await page.setViewportSize({ width: 360, height: 740 })
 
     await page.goto(`/${text.locale}/runners`)
-    await page.getByRole('button', { name: text.pause, exact: true }).click()
+    await choose(text.pause)
     await expect(page.getByText(text.paused, { exact: true })).toBeVisible()
     const state = page.getByTestId('runner-pause')
     await expect(state).toHaveText(text.runs)
@@ -81,7 +85,7 @@ for (const text of cases) {
     await expect(state).toHaveText(text.done)
     await fits(page)
 
-    await page.getByRole('button', { name: text.resume, exact: true }).click()
+    await choose(text.resume)
     await expect(page.getByText(text.resumed, { exact: true })).toBeVisible()
     await expect(state).toHaveCount(0)
 

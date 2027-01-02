@@ -1,10 +1,10 @@
 <!-- SPDX-License-Identifier: Elastic-2.0 -->
 <script setup lang="ts">
-import { TriangleAlert } from '@lucide/vue'
+import { Server, TriangleAlert } from '@lucide/vue'
 import type { Schemas } from '@windkraft/api-client'
 
-// One runner at a glance: state, short messages, its programs and how full its host is. The long texts
-// are in the details. The page keeps the dialogs: the card only says what the person chose.
+// One runner at a glance: state, what is wrong, its programs with their slots and how full its host is. The
+// rest is in the details and in the menu. The page keeps the dialogs: the card only says what the person chose.
 const props = defineProps<{
   runner: Schemas['Runner']
   /** The live runs of this runner, or `null` while they are not known. */
@@ -37,10 +37,24 @@ const pauseText = computed(() => {
   const work = t(`runners.outside.${view.text}`, { count: view.count }, view.count)
   return `${work} ${t('runners.outside.again', { time: format.dayTime(view.until) })}`
 })
-const stateVariant = computed(() => {
-  if (pause.value) return 'outline'
-  return props.runner.connected && !props.runner.not_ready ? 'secondary' : 'destructive'
+// A runner without a connection says when the server heard from it, its version stands in the details.
+const unreachable = computed(
+  () => !pause.value && !props.runner.connected && !props.runner.not_ready && !!props.runner.last_seen_at,
+)
+const summary = computed(() => {
+  if (unreachable.value)
+    return t('runners.status.lastContact', { time: format.relative(props.runner.last_seen_at) })
+  return [
+    stateLabel.value,
+    props.runner.version ? t('runner.version', { version: props.runner.version }) : '',
+  ]
+    .filter(Boolean)
+    .join(', ')
 })
+/** The line is red only when no other part of the card says what is wrong. */
+const quiet = computed(
+  () => !!pause.value || unreachable.value || (props.runner.connected && !props.runner.not_ready),
+)
 
 const refused = computed(() => {
   const found = props.runner.refused
@@ -69,8 +83,9 @@ const bars = computed(() => {
   if (!view || !percents) return []
   const orDash = (value: number | null, show: (v: number) => string) =>
     value === null ? t('runners.metrics.unknown') : show(value)
+  // The unit stands once, behind the total.
   const used = (value: number | null, total: number | null) =>
-    `${orDash(value, format.gigabytes)} / ${orDash(total, format.gigabytes)}`
+    `${orDash(value, (size) => format.number(Math.round(size)))} / ${orDash(total, (size) => format.gigabytes(Math.round(size)))}`
   return [
     {
       key: 'cpu',
@@ -80,18 +95,26 @@ const bars = computed(() => {
     },
     {
       key: 'memory',
-      label: t('overview.hosts.memory'),
+      label: t('runners.metrics.memory'),
       percent: percents.memory,
       value: used(view.memoryUsedGb, view.memoryTotalGb),
     },
     {
       key: 'disk',
-      label: t('overview.hosts.disk'),
+      label: t('runners.metrics.disk'),
       percent: percents.disk,
       value: used(view.diskUsedGb, view.diskTotalGb),
     },
   ]
 })
+
+/** How full a host may be before its bar warns. */
+const nearlyFull = 80
+const signedIn = computed(() =>
+  rows.value.filter(
+    (row) => hasLogin(row.agentType) && !programMissing(props.runner, row.agentType, row.signIn),
+  ),
+)
 
 const uptime = computed(() => props.runner.metrics?.uptime_seconds ?? null)
 /** The ends of the sign-ins that are not near: a near one shows on its row. */
@@ -101,43 +124,37 @@ const laterEnds = computed(() =>
     return end && !end.warn ? [{ row, at: end.at }] : []
   }),
 )
-const hasDetails = computed(
-  () =>
-    uptime.value !== null ||
-    !!props.runner.hours ||
-    laterEnds.value.length > 0 ||
-    !!props.runner.not_ready ||
-    !!refused.value ||
-    refusedProjects.value.length > 0 ||
-    messages.value.length > 0,
-)
 const open = ref(false)
 </script>
 
 <template>
-  <UiCard class="min-w-0 gap-3 py-4">
-    <UiCardContent class="@container flex min-w-0 flex-col gap-3 px-4">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <!-- The logo stays beside the first line of the name. -->
-        <div class="flex min-w-0 items-start gap-2">
-          <PlatformLogo v-if="runner.platform" :platform="runner.platform" class="mt-0.5" />
-          <h2 class="min-w-0 font-semibold wrap-anywhere">{{ runner.name }}</h2>
+  <UiCard class="h-full min-w-0 gap-3 py-5">
+    <UiCardContent class="@container flex min-w-0 flex-col gap-3 px-5">
+      <div class="flex items-center gap-3">
+        <span
+          class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary"
+          aria-hidden="true"
+        >
+          <Server class="size-4" />
+        </span>
+        <div class="min-w-0 flex-1">
+          <h2 class="text-base leading-snug font-semibold wrap-anywhere">{{ runner.name }}</h2>
+          <p
+            class="text-sm wrap-anywhere"
+            :class="quiet ? 'text-muted-foreground' : 'text-destructive'"
+            data-testid="runner-state"
+          >
+            {{ summary }}
+          </p>
         </div>
-        <UiBadge :variant="stateVariant">{{ stateLabel }}</UiBadge>
-        <span v-if="runner.priority !== 0" class="text-sm text-muted-foreground">{{
-          t('runners.priority', { priority: runner.priority })
-        }}</span>
-        <span v-if="runner.version" class="text-sm text-muted-foreground wrap-anywhere">{{
-          t('runner.version', { version: runner.version })
-        }}</span>
-        <span v-if="runner.last_seen_at" class="text-sm text-muted-foreground">{{
-          t('runners.lastSeen', { time: format.relative(runner.last_seen_at) })
-        }}</span>
-        <div class="ml-auto flex items-center gap-2">
-          <UiButton type="button" variant="outline" size="sm" @click="emit('enable', !runner.enabled)">
-            {{ runner.enabled ? t('runner.pause.button') : t('runner.resume.button') }}
-          </UiButton>
+        <div class="self-start">
           <RowMenu v-slot="{ choose }" :name="runner.name">
+            <UiDropdownMenuItem @select="open = !open">{{
+              open ? t('host.runner.hide') : t('host.runner.show')
+            }}</UiDropdownMenuItem>
+            <UiDropdownMenuItem @select="emit('enable', !runner.enabled)">{{
+              runner.enabled ? t('runner.pause.button') : t('runner.resume.button')
+            }}</UiDropdownMenuItem>
             <UiDropdownMenuItem
               v-if="runner.metrics"
               @select="choose((button) => emit('dialog', 'metrics', button))"
@@ -175,13 +192,17 @@ const open = ref(false)
       <p v-if="runner.not_ready" class="text-sm text-destructive" data-testid="runner-not-ready">
         {{ t('runners.status.notReady', { cause: t(`runners.cause.${runner.not_ready.cause}`) }) }}
       </p>
-      <p
-        v-if="!pause && !runner.connected && runner.last_seen_at"
-        class="text-sm wrap-anywhere text-destructive"
+      <div
+        v-if="!pause && !runner.connected"
+        class="rounded-lg border border-destructive/50 bg-destructive/5 px-3.5 py-3 text-sm wrap-anywhere text-destructive"
         data-testid="runner-disconnected"
       >
-        {{ t('runners.status.disconnected', { time: format.dateTime(runner.last_seen_at) }) }}
-      </p>
+        {{
+          runner.last_seen_at
+            ? t('runners.status.disconnected', { time: format.dateTime(runner.last_seen_at) })
+            : t('runners.status.neverConnected')
+        }}
+      </div>
       <p v-if="refused" class="text-sm text-destructive" data-testid="runner-refused">
         {{ t('runners.status.refused', { time: format.dateTime(refused.until) }) }}
       </p>
@@ -239,7 +260,7 @@ const open = ref(false)
         </li>
       </ul>
 
-      <ul v-if="rows.length" class="flex flex-col gap-4 @2xl:gap-2" :aria-label="t('runners.programs')">
+      <ul v-if="rows.length" class="-mb-3 flex flex-col" :aria-label="t('runners.programs')">
         <RunnerProgramRow
           v-for="row in rows"
           :key="row.key"
@@ -254,33 +275,54 @@ const open = ref(false)
 
       <dl
         v-if="bars.length"
-        class="grid gap-x-4 gap-y-2 text-sm @md:grid-cols-3"
+        class="grid grid-cols-3 gap-x-3 pt-2 text-[13px] @md:gap-x-5"
         :aria-label="t('runners.metrics.label')"
         data-testid="runner-metrics"
       >
-        <div
-          v-for="bar in bars"
-          :key="bar.key"
-          class="grid min-w-0 grid-cols-[auto_1fr] content-start gap-x-2 gap-y-1"
-        >
-          <dt class="text-muted-foreground">{{ bar.label }}</dt>
-          <dd class="text-right tabular-nums">{{ bar.value }}</dd>
-          <dd v-if="bar.percent !== null" class="col-span-2">
-            <UiProgress :model-value="bar.percent" :aria-label="bar.label" />
+        <div v-for="bar in bars" :key="bar.key" class="grid min-w-0 gap-x-2 @md:grid-cols-[1fr_auto]">
+          <dt class="truncate text-muted-foreground">{{ bar.label }}</dt>
+          <dd class="tabular-nums">{{ bar.value }}</dd>
+          <dd v-if="bar.percent !== null" class="mt-1.5 @md:col-span-2">
+            <UiProgress
+              :model-value="bar.percent"
+              :aria-label="bar.label"
+              class="h-1.5 *:rounded-full"
+              :class="bar.percent >= nearlyFull ? 'bg-muted *:bg-(--pace-soon)' : 'bg-muted'"
+            />
           </dd>
         </div>
       </dl>
+      <p
+        v-else-if="runner.connected"
+        class="pt-2 text-sm text-muted-foreground"
+        data-testid="runner-no-metrics"
+      >
+        {{ t('overview.hosts.noMetrics') }}
+      </p>
 
-      <UiCollapsible v-if="hasDetails" v-model:open="open">
-        <UiCollapsibleTrigger as-child>
-          <UiButton variant="ghost" size="sm" class="-ml-3">{{
-            open ? t('host.runner.hide') : t('host.runner.show')
-          }}</UiButton>
-        </UiCollapsibleTrigger>
+      <UiCollapsible v-model:open="open">
         <UiCollapsibleContent
-          class="flex min-w-0 flex-col gap-2 pt-2 text-sm wrap-anywhere"
+          class="flex min-w-0 flex-col gap-2 border-t pt-3 text-sm wrap-anywhere"
           data-testid="runner-details"
         >
+          <p v-if="runner.platform" class="flex items-center gap-2" data-testid="runner-platform">
+            <PlatformLogo :platform="runner.platform" />
+            <span aria-hidden="true">{{ t(`runners.platform.${runner.platform}`) }}</span>
+          </p>
+          <p v-if="unreachable && runner.version">{{ t('runner.version', { version: runner.version }) }}</p>
+          <p v-if="runner.last_seen_at">
+            {{ t('runners.lastSeen', { time: format.relative(runner.last_seen_at) }) }}
+          </p>
+          <p v-if="runner.priority !== 0">{{ t('runners.priority', { priority: runner.priority }) }}</p>
+          <ul v-if="signedIn.length > 0" class="flex flex-col gap-1">
+            <li v-for="row in signedIn" :key="row.key" class="flex flex-wrap items-center gap-2">
+              {{ t(`signIn.agent.${row.agentType}`)
+              }}<template v-if="row.account">{{ ' ' }}{{ row.account }}</template>
+              <UiBadge :variant="signInVariant(signInBadge(row.signIn))" :data-testid="`sign-in-${row.id}`">{{
+                t(signInKeys[signInBadge(row.signIn)])
+              }}</UiBadge>
+            </li>
+          </ul>
           <template v-if="runner.hours">
             <p>{{ t('runners.details.hours', { zone: runner.hours.time_zone }) }}</p>
             <ul>
@@ -292,7 +334,7 @@ const open = ref(false)
           <p v-if="uptime !== null">{{ t('runners.details.uptime', { time: format.duration(uptime) }) }}</p>
           <p v-for="end in laterEnds" :key="end.row.key">
             {{ t(`signIn.agent.${end.row.agentType}`)
-            }}<template v-if="end.row.several"> {{ end.row.account }}</template
+            }}<template v-if="end.row.several">{{ ' ' }}{{ end.row.account }}</template
             >:
             {{ t('runner.signIn.ends', { date: format.date(end.at) }) }}
           </p>
@@ -332,6 +374,7 @@ const open = ref(false)
               {{ message.text }}
             </li>
           </ul>
+          <RunnerStart />
         </UiCollapsibleContent>
       </UiCollapsible>
     </UiCardContent>

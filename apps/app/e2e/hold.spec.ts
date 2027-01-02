@@ -127,6 +127,8 @@ for (const [locale, scheme, words] of [
 }
 
 test('the pages say that the orchestrator does not react', async ({ page, request }) => {
+  // It walks through many pages in one test.
+  test.slow()
   await request.post(`${apiOrigin}/__mock/silent`)
   const notices = page.getByTestId('orchestrator-not-reacting').filter({ visible: true })
   for (const [locale, title, short] of [
@@ -142,9 +144,9 @@ test('the pages say that the orchestrator does not react', async ({ page, reques
       expect(await overflow(page)).toBe(0)
     }
     expect(await accessibilityFindings(page)).toEqual([])
-    // An open item takes the place of the list and of its notice.
+    // An open item covers the list and its notice, so the panel has one too.
     await page.goto(`/${locale}/inbox?task=${taskId(3)}`)
-    await expect(notices).toHaveCount(1)
+    await expect(page.getByTestId('side-panel').getByTestId('orchestrator-not-reacting')).toBeVisible()
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto(`/${locale}/tasks`)
     await expect(page.getByTestId('status-orchestrator')).toBeVisible()

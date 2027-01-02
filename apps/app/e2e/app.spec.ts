@@ -232,8 +232,8 @@ test.describe('with a session', () => {
 
   test('the task detail names the branch and says it is not pushed yet', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(1)}`)
-    await expect(page.getByText('windkraft/1', { exact: true })).toBeVisible()
-    await expect(page.getByText('(not pushed yet)')).toBeVisible()
+    await expect(page.getByTestId('task-facts')).toContainText('windkraft/1')
+    await expect(page.getByTestId('task-handover')).toContainText('not pushed yet')
   })
 
   test('a task is created with a branch name', async ({ page }) => {
@@ -419,7 +419,8 @@ test.describe('with a session', () => {
 
   test('the priority and the title can change, a comment can be added', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(1)}`)
-    await page.getByLabel('Priority').selectOption('urgent')
+    await page.getByRole('button', { name: 'Change priority' }).click()
+    await page.getByRole('menuitemradio', { name: 'Urgent' }).click()
     await expect(page.getByText('Priority changed')).toBeVisible()
 
     await page.getByRole('button', { name: 'Edit the task' }).click()
@@ -449,7 +450,8 @@ test.describe('with a session', () => {
 
   test('a priority change shows a toast inside the window', async ({ page }) => {
     await page.goto(`/en-US/tasks/${taskId(1)}`)
-    await page.getByLabel('Priority').selectOption('urgent')
+    await page.getByRole('button', { name: 'Change priority' }).click()
+    await page.getByRole('menuitemradio', { name: 'Urgent' }).click()
     const toast = page.getByText('Priority changed')
     await expect(toast).toBeVisible()
     // The toast slides in. It ends inside the window, not below it.
@@ -524,7 +526,7 @@ test.describe('with a session', () => {
     const views = [
       ['/en-US/tasks', 'Add cursor pagination'],
       ['/en-US/inbox', 'Plan the export'],
-      ['/en-US/board', 'Plan'],
+      ['/en-US/tasks?view=board', 'Plan'],
       ['/en-US/sessions', 'Fix login redirect'],
       ['/en-US/projects', 'shop-api'],
       ['/en-US/workflows', 'Default'],
@@ -541,7 +543,7 @@ test.describe('with a session', () => {
 
   test('a plan is approved and the next item is selected', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(3)}`)
-    await expect(page.getByText('Waiting for your response')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Approve the plan' })).toBeVisible()
     await page.getByRole('button', { name: 'Approve' }).click()
     await expect(page.getByText('Response sent')).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`task=${taskId(4)}`))
@@ -563,7 +565,7 @@ test.describe('with a session', () => {
   test('questions are answered, one with the recommendation', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
     await page.getByRole('button', { name: 'Use this answer' }).first().click()
-    await expect(page.getByLabel('Pagination')).toHaveValue('Cursor pagination.')
+    await expect(page.getByRole('textbox', { name: 'Pagination' })).toHaveValue('Cursor pagination.')
 
     // The second question has no answer yet.
     await page.getByRole('button', { name: 'Send answers' }).click()
@@ -580,6 +582,25 @@ test.describe('with a session', () => {
     await page.getByRole('button', { name: 'Send answers' }).click()
     await expect(page.getByText('Response sent')).toBeVisible()
   })
+
+  for (const [text, description] of [
+    ['one line', 'Fix the typo in the footer.'],
+    ['no text', ''],
+  ] as const) {
+    test(`an approval with ${text} shows the instruction of its step`, async ({ page }) => {
+      await page.route(`${apiOrigin}/v1/tasks/${taskId(3)}`, async (route) => {
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...(await response.json()), description } })
+      })
+      await page.goto(`/en-US/inbox?task=${taskId(3)}`)
+      const form = page.getByTestId('respond')
+      await expect(form).toContainText('Read the plan and decide.')
+      if (description) await expect(form).toContainText(description)
+      // Nothing is left to open.
+      await expect(form.getByRole('button', { expanded: false })).toHaveCount(0)
+      await expect(form.getByRole('button', { name: 'Approve' })).toBeVisible()
+    })
+  }
 
   test('every question is left to the agent with "Decide all open questions"', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
@@ -599,7 +620,7 @@ test.describe('with a session', () => {
   test('a single question is left to the agent and its inputs are disabled', async ({ page }) => {
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
     const group = page.getByRole('group', { name: 'Export format' })
-    await page.getByLabel('Pagination').fill('Cursor pagination.')
+    await page.getByRole('textbox', { name: 'Pagination' }).fill('Cursor pagination.')
     await page.getByLabel('Page size').fill('50')
     await group.getByRole('radio', { name: 'CSV' }).click()
     await group.getByLabel('Note (optional)').fill('A note.')
@@ -665,7 +686,7 @@ test.describe('with a session', () => {
     })
     await page.goto(`/en-US/inbox?task=${taskId(4)}`)
     const group = page.getByRole('group', { name: 'Export format' })
-    await page.getByLabel('Pagination').fill('Cursor pagination.')
+    await page.getByRole('textbox', { name: 'Pagination' }).fill('Cursor pagination.')
     await page.getByLabel('Page size').fill('50')
     await page.getByRole('button', { name: 'Send answers' }).click()
     await expect(page.getByText('Choose an option.')).toBeVisible()
@@ -796,6 +817,7 @@ test.describe('with a session', () => {
     )
     expect(overflow).toBeLessThanOrEqual(0)
 
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('link', { name: 'Open in full view' }).click()
     await expect(page.getByRole('heading', { name: 'Add cursor pagination', level: 1 })).toBeVisible()
   })
@@ -842,14 +864,16 @@ test.describe('with a session', () => {
     await page.goto('/en-US/tasks')
     const toggle = page.getByRole('button', { name: 'Open or close the navigation' })
     await toggle.click()
-    await expect(page.getByRole('link', { name: 'Inbox' })).toBeVisible()
+    await expect(page.getByRole('link', { name: /^Inbox/ })).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('link', { name: 'Inbox' })).toBeHidden()
+    await expect(page.getByRole('link', { name: /^Inbox/ })).toBeHidden()
   })
 
   test('the inbox count shows in the navigation', async ({ page }) => {
     await page.goto('/en-US/tasks')
-    await expect(page.getByLabel('2 items wait for you')).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: /^Inbox.*2 items wait for you/, includeHidden: true }),
+    ).toBeVisible()
   })
 
   test('what is with the orchestrator stays collapsed and can be passed to a person', async ({ page }) => {
@@ -861,12 +885,15 @@ test.describe('with a session', () => {
     // The row says what it waits for: the fault.
     await expect(item).toContainText('A run failed twice.')
     await item.click()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('button', { name: 'Pass to a person' }).click()
     const dialog = page.getByRole('dialog')
     const send = dialog.getByRole('button', { name: 'Pass to a person' })
     await expect(send).toBeDisabled()
     await dialog.getByLabel('Reason').fill('Sign in on the runner.')
     await send.click()
+    await expect(dialog.getByRole('button', { name: 'Pass to a person' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await expect(page.getByRole('heading', { name: 'Needs you (3)' })).toBeVisible()
     await expect(item).toContainText('Sign in on the runner.')
     await expect(page.getByText('With the orchestrator (1)')).toBeVisible()
@@ -890,7 +917,9 @@ test.describe('with a session', () => {
     await request.post(`${apiOrigin}/__mock/propose?reason=A+budget+runs+out.`)
     await page.goto('/en-US/inbox')
     await expect(page.getByRole('heading', { name: 'Needs you (4)', level: 1 })).toBeVisible()
-    await expect(page.getByLabel('4 items wait for you')).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: /^Inbox.*4 items wait for you/, includeHidden: true }),
+    ).toBeVisible()
     const row = page.getByRole('link', { name: /The limit is too low/ })
     await expect(row).toContainText('The orchestrator proposes: Change a task')
     await expect(row).toContainText('#1 Add cursor pagination')
@@ -898,7 +927,9 @@ test.describe('with a session', () => {
     const detail = page.getByRole('region', { name: 'Proposal of the orchestrator' })
     await expect(detail.getByRole('button', { name: 'Decline proposal' })).toBeVisible()
     await detail.getByRole('button', { name: 'Accept proposal' }).click()
-    await expect(page.getByRole('heading', { name: 'Needs you (3)', level: 1 })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Needs you (3)', level: 1, includeHidden: true }),
+    ).toBeVisible()
     await expect(page).toHaveURL(/proposal=/)
     await expect(detail).toContainText('A budget runs out.')
   })
@@ -917,6 +948,8 @@ test.describe('with a session', () => {
     await proposals.getByRole('button', { name: 'Decline proposal' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Decline proposal' }).click()
     await expect(proposals).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close the details' }).click()
+    await expect(row).toBeVisible()
     await expect(row).not.toContainText('The orchestrator proposes something')
   })
 
@@ -954,7 +987,9 @@ test.describe('with a session', () => {
     await expect(page.getByRole('heading', { name: 'Done (2)', level: 2 })).toBeVisible()
     const done = page.getByRole('region', { name: 'Done (2)' })
     await expect(done.getByRole('link')).toHaveText([/Update the changelog/, /Ship the release/])
-    await expect(page.getByLabel('2 items wait for you')).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: /^Inbox.*2 items wait for you/, includeHidden: true }),
+    ).toBeVisible()
   })
 
   test('a finished task is marked as seen and leaves the section', async ({ page }) => {
@@ -976,7 +1011,7 @@ test.describe('with a session', () => {
   })
 
   test('the board shows the columns of the project', async ({ page }) => {
-    await page.goto('/en-US/board')
+    await page.goto('/en-US/tasks?view=board')
     await expect(page.getByRole('region', { name: 'Plan' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Needs attention' })).toBeVisible()
   })
@@ -1186,7 +1221,7 @@ test.describe('accessibility', () => {
   const views = [
     ['login', '/en-US/login', false],
     ['tasks', '/en-US/tasks', true],
-    ['board', '/en-US/board', true],
+    ['board', '/en-US/tasks?view=board', true],
     ['task detail', `/en-US/tasks/${taskId(1)}`, true],
     ['inbox with a form', `/en-US/inbox?task=${taskId(4)}`, true],
   ] as const

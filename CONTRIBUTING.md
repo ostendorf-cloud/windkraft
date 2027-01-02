@@ -27,6 +27,11 @@ task dev:docs      # the documentation on http://localhost:3100
 task dev:landing   # the landing page on http://localhost:3200
 ```
 
+To look at the web app without a server, an account or a runner, run `task web:preview`. It builds the app and serves it with invented data on a free port of 127.0.0.1, already signed in. It prints links in both languages to the overview, an approval and a question in the panel, a task on its own page, both views of the tasks, the runners and the hosts. Every entry of the menu works. Your answers and priorities are kept until you stop it with Ctrl+C.
+
+- Language and theme: open the menu below your name in the sidebar.
+- Save a page: wait until it is complete, press Ctrl+S (Cmd+S on macOS) and choose "Webpage, Complete". The saved file opens without the preview and shows the same content. Its links and buttons do nothing.
+
 The API listens on `http://localhost:8080`. Sign in locally at `http://localhost:8080/v1/auth/github/login`: a stand-in for GitHub approves you as `octocat`. Set `COMPOSE="docker compose"` when you use Docker. The settings are in [the configuration reference](docs/04.reference/1.server-configuration.md).
 
 To try the sources locally, `task dev` and the sign-in stand-in on port 8081 also stand in for the GitHub App. The hook answers 404 until the server has the App settings, so export them before `task dev`. The stand-in accepts any key and any App ID, so make a key for this purpose and keep it out of the repository:
@@ -38,7 +43,7 @@ export WINDKRAFT_GITHUB_APP_ID=1 WINDKRAFT_GITHUB_API_URL=http://localhost:8081 
 task dev
 ```
 
-Add a GitHub source under Settings, tab Connections, card Sources, for a repository that has a project, then send a signed delivery. The item shows under Incoming. Start it and the stand-in receives one status comment, and later changes of the task edit it. `curl http://localhost:8081/stub/comments` lists it with the count of its edits.
+Add a GitHub source under Settings, tab Connections, card Sources, for a repository that has a project, then send a signed delivery. The item shows in the Triage inbox. Start it and the stand-in receives one status comment, and later changes of the task edit it. `curl http://localhost:8081/stub/comments` lists it with the count of its edits.
 
 ```sh
 body='{"action":"opened","repository":{"full_name":"owner/repo"},"issue":{"node_id":"I_1","number":1,"html_url":"https://github.com/owner/repo/issues/1","title":"Try it","body":"text","state":"open","user":{"login":"octocat"},"labels":[]}}'
