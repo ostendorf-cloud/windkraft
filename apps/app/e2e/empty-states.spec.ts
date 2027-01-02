@@ -77,8 +77,12 @@ test('providers: every provider says it has no account and offers to add one', a
   await expect(page.getByRole('heading', { name: 'Accounts', level: 1 })).toBeVisible()
   await expect(page.getByText('No account yet. Add one to put it on a runner.')).toHaveCount(4)
   await expect(page.getByRole('button', { name: /Add account/ })).toHaveCount(4)
-  await expect(page.getByTestId('provider-api-keys')).toContainText('Comes with task #659')
-  await expect(main(page)).not.toContainText(/\bAPI\b(?! keys)/)
+  await expect(page.getByTestId('provider-api-keys')).toContainText(
+    'An API key cannot be an account of its own yet.',
+  )
+  await expect(main(page)).not.toContainText(/\bAPI\b(?! key)/)
+  // A number of a task of the developers tells the person nothing.
+  await expect(main(page)).not.toContainText(/#\d/)
   await page
     .getByTestId('provider-claude')
     .getByRole('button', { name: /Add account/ })
