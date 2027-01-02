@@ -32,7 +32,7 @@ kubectl = "1.37.4"
 cosign = "3.1.6"
 gh = "2.107.0"
 "github:ostendorf-cloud/release-me" = "0.7.0"
-"npm:@openai/codex" = "0.179.0"
+"npm:@openai/codex" = "0.180.0"
 
 # The Antigravity CLI is a native binary that Google publishes as a versioned archive with a SHA-512 sum.
 # Its installer script installs the latest version, so the archive of the pinned version is named here.
