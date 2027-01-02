@@ -9,6 +9,7 @@ const label = useEnumLabel()
 definePageMeta({ ownOrchestratorNotice: true })
 const route = useRoute()
 const router = useRouter()
+const localePath = useLocalePath()
 const settingsLink = useSettingsLink()
 useHead({ title: () => t('orchestrator.name') })
 
@@ -71,6 +72,7 @@ function retry() {
 <template>
   <ViewFrame
     :title="t('orchestrator.name')"
+    :back="{ to: localePath('/inbox'), label: t('nav.inbox') }"
     :status="status"
     :error="error"
     :empty-title="t('orchestrator.empty.title')"
