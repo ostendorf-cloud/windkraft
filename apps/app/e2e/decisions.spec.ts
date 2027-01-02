@@ -30,6 +30,43 @@ test('the page opens from the sidebar, and Load more reads the next page', async
   await expect(rows(page).nth(1)).toContainText('example/shop-api')
 })
 
+test('Load more keeps the focus, so the next page is one key away', async ({ page }) => {
+  // The list never ends, and each page after the first waits until the test lets it go.
+  const waiting: (() => void)[] = []
+  const pages: string[] = []
+  await page.route(`${apiOrigin}/v1/decisions?*`, async (route) => {
+    const url = new URL(route.request().url())
+    const response = await route.fetch()
+    const body = await response.json()
+    if (url.searchParams.has('cursor')) {
+      pages.push(url.searchParams.get('cursor')!)
+      await new Promise<void>((resolve) => waiting.push(resolve))
+      body.items = body.items.map((item: { id: string }) => ({
+        ...item,
+        id: item.id.replace(/.{4}$/, String(1000 * pages.length + Number(item.id.slice(-2)))),
+      }))
+    }
+    await route.fulfill({ response, json: { ...body, next_cursor: body.next_cursor ?? 'more' } })
+  })
+  await page.goto('/en-US/decisions')
+  const more = page.getByRole('button', { name: 'Load more' })
+  await more.press('Enter')
+  await expect.poll(() => pages.length).toBe(1)
+  await expect(more).toBeFocused()
+  await expect(more).toHaveAttribute('aria-disabled', 'true')
+  // A second press while the page loads asks for nothing.
+  await page.keyboard.press('Enter')
+  waiting.shift()!()
+  await expect(rows(page)).toHaveCount(5)
+  expect(pages).toHaveLength(1)
+  await expect(more).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => pages.length).toBe(2)
+  waiting.shift()!()
+  await expect(more).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(more).toBeFocused()
+})
+
 test('the filters are in the URL and stay after a reload', async ({ page }) => {
   await page.goto('/en-US/decisions')
   await page.getByRole('combobox', { name: 'Scope' }).selectOption('project')
