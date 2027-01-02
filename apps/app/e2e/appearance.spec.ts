@@ -48,10 +48,9 @@ test.describe('the signed-in app', () => {
 
   test('account: the color mode switches, is marked and survives a reload', async ({ page }) => {
     await page.goto('/en-US/account')
-    const theme = page.locator('#appearance').getByTitle('Theme')
-    await theme.click()
-    await expect(page.getByRole('menuitemradio', { name: 'System' })).toBeChecked()
-    await page.getByRole('menuitemradio', { name: 'Dark' }).click()
+    const theme = page.locator('#appearance').getByRole('group', { name: 'Theme' })
+    await expect(theme.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true')
+    await theme.getByRole('button', { name: 'Dark' }).click()
     expect(await rootClass(page)).toContain('dark')
     await page.reload()
     await page.getByRole('button', { name: 'Account menu' }).click()
@@ -59,8 +58,7 @@ test.describe('the signed-in app', () => {
     await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toBeChecked()
     expect(await rootClass(page)).toContain('dark')
     await page.getByRole('menuitemradio', { name: 'Light' }).click()
-    await theme.click()
-    await expect(page.getByRole('menuitemradio', { name: 'Light' })).toBeChecked()
+    await expect(theme.getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'true')
     expect(await rootClass(page)).not.toContain('dark')
   })
 
@@ -70,14 +68,12 @@ test.describe('the signed-in app', () => {
       window.requestIdleCallback = () => 0
     })
     await page.goto('/en-US/account')
-    const theme = page.locator('#appearance').getByTitle('Theme')
-    await theme.click()
-    await expect(page.getByRole('menuitemradio', { name: 'System' })).toBeChecked()
-    await page.getByRole('menuitemradio', { name: 'Dark' }).click()
+    const theme = page.locator('#appearance').getByRole('group', { name: 'Theme' })
+    await expect(theme.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true')
+    await theme.getByRole('button', { name: 'Dark' }).click()
     await expect(page.locator('html')).toHaveClass(/\bdark\b/)
     await page.reload()
-    await theme.click()
-    await expect(page.getByRole('menuitemradio', { name: 'Dark' })).toBeChecked()
+    await expect(theme.getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true')
     await expect(page.locator('html')).toHaveClass(/\bdark\b/)
   })
 
