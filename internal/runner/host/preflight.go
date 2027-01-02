@@ -177,8 +177,8 @@ type Checkout struct {
 	// of it that the dry run pushes.
 	Mirror, Ref string
 	RunID       string
-	// Install runs `mise install` in the worktree, in the box of the run when
-	// there is one. Nil means the host.
+	// Install runs `mise install` and the check of its tools, in the box of the
+	// run when there is one. Nil means the host.
 	Install checks.Exec
 	// LockInstall waits until no other run installs into the same mise data
 	// folder. Parallel installs into one folder break each other. Nil means no lock.
@@ -186,10 +186,11 @@ type Checkout struct {
 }
 
 // RepositoryPreflight checks the repository of a run: the tools of mise are
-// installed and git can push. install runs `mise install`, which may take
-// long, so it has its own time limit (MiseTimeout). A failed one runs a second
-// time, and RepositoryTimeout covers the wait for the lock and both. The push runs in the
-// mirror: the runner never runs git in what an agent can write.
+// installed, none of their folders is empty, and git can push. install runs
+// `mise install`, which may take long, so it has its own time limit
+// (MiseTimeout). A failed one runs a second time. RepositoryTimeout covers the
+// wait for the lock, both calls and the repair of empty folders. The push runs in
+// the mirror: the runner never runs git in what an agent can write.
 func RepositoryPreflight(ctx context.Context, run, install checks.Exec, in Checkout) RepositoryResult {
 	ctx, cancel := context.WithTimeout(ctx, RepositoryTimeout)
 	defer cancel()
@@ -217,7 +218,8 @@ func RepositoryPreflight(ctx context.Context, run, install checks.Exec, in Check
 }
 
 // installTools runs `mise install` under the lock of its data folder, a second
-// time when it ends with an error code.
+// time when it ends with an error code. It repairs empty folders under the same
+// lock, so no other run sees a tool that is being installed again.
 func installTools(ctx context.Context, install checks.Exec, in Checkout, result *RepositoryResult) {
 	if in.LockInstall != nil {
 		unlock, err := in.LockInstall(ctx)
@@ -239,7 +241,9 @@ func installTools(ctx context.Context, install checks.Exec, in Checkout, result 
 	if err != nil || out.ExitCode != 0 {
 		result.Problems = append(result.Problems, "mise install failed in the repository"+failure(out, err))
 		result.Cause = workspace.HostCauseOfText(out.Stderr)
+		return
 	}
+	repairTools(ctx, install, in.Worktree, result)
 }
 
 func hasMise(worktree string) bool {
